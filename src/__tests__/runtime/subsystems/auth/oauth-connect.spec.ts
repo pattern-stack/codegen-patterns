@@ -102,6 +102,7 @@ describe.each([
     ['a tenant, then another one and no user', ann('t-1'), { tenantId: 't-2' }, ann('t-1')],
     ['a tenant, then signed in to another, with a wider reach', ann('t-1'), { ...admin, tenantId: 't-2' }, ann('t-1')],
     ['a tenant, then signed in with none', ann('t-1'), ann(), ann('t-1')],
+    ['a tenant, then a blank user id in another one', ann('t-1'), { userId: ' ', tenantId: 't-2' }, ann('t-1')],
     ["a tenant, then the app's own work", ann('t-1'), systemActor('t-1'), ann('t-1')],
     ['a tenant with no user signed in, then nobody', { tenantId: 't-1' }, null, ann('t-1')],
     ['the partition with no tenant, then nobody', ann(null), null, ann(null)],

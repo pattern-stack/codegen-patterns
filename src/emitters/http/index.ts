@@ -45,8 +45,8 @@ export interface HttpAppWayIn {
 
 /**
  * Who each request is from (WAYS-1): with identity installed, the composition's `requester` system; without, the port the
- * app passes to `createApp`. `scoped` names the entities with a way in whose rows depend on who is asking: with one of them
- * and no port, `createApp` refuses to start.
+ * app passes to `createApp`. With no port every generated way in answers 401. `scoped` names the entities with a way in whose
+ * rows depend on who is asking: with one of them and no port, `createApp` refuses to start.
  */
 export type HttpAppRequester =
 	| { from: 'system' }
@@ -90,8 +90,8 @@ function honoRequester(requester: HttpAppRequester, sync: HttpAppSync | null): {
 		runtimeNames: ['noRequesterStep', 'requesterStep'],
 		imports: `import type { RequesterPort } from '${requester.portImport}';\n`,
 		option: `  /**
-   * Who each request is from, and in which workspace: your sign-in. Without one, commands run with no requester, and an
-   * app whose rows depend on who is asking doesn't start. (\`codegen subsystem install identity\` composes one.)
+   * Who each request is from, and in which workspace: your sign-in. Without one nobody is signed in: every generated route
+   * answers 401, and an app whose rows depend on who is asking doesn't start. (\`codegen subsystem install identity\` composes one.)
    */
   requester?: RequesterPort;
 `,
@@ -220,6 +220,9 @@ async function main(): Promise<void> {
   if (stopping) return;
   // The \`port\` format checked it when the app composed: 1 to 65535.
   const port = globalThis.Number(app.system('settings').http.port);
+  // Every generated route needs somebody signed in, and answers 401 until the app can say who is asking. Pass a port that reads
+  // your sign-in, \`createApp(app, { requester })\`, or run \`codegen subsystem install identity\`. One for development is in
+  // CONSUMER-SETUP.md, "Who may call a generated route".
   server = serve({ fetch: createApp(app).fetch, port });
   server.on('error', (err) => {
     // eslint-disable-next-line no-console

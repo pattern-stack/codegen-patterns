@@ -75,6 +75,10 @@ The generated data plane is **closed by default**:
   off. A sign-in of the app's own must set the requester (`IUserContext` plus
   `installRequesterContext(app)`). Never give a stranger a role: a requester with
   a role is somebody.
+- On Hono (`target.http: hono`) every generated way in asks one requester port:
+  401 with no port, or when it names nobody. Pass `createApp(app, { requester })`
+  or install identity and say who is signed in, in its `principal-source.ts`
+  (as written, nobody). A blank user id or role is nobody, on Nest too.
 - `AuthModule.forRoot` binds `AuthenticatedGuard` globally, for the app's own
   routes too. Any route not marked `@Public()` returns 401 when the request has
   no authenticated requester.

@@ -86,6 +86,8 @@ export interface InitPlan {
 		wiring: TargetWiring;
 		/** What the HTTP layer and the ways in need installed (H-1b, ADR-051): their rows' `packages`; none without one. */
 		httpPackages: readonly string[];
+		/** What the HTTP layer's author does before a generated route answers (its row's `signInStep`); null without a layer. */
+		httpSignInStep: string | null;
 	};
 }
 
@@ -1760,6 +1762,7 @@ export async function buildInitPlan(
 			frontend,
 			runtimePath,
 			wiring,
+			httpSignInStep: httpLayer?.signInStep ?? null,
 			httpPackages: [...(httpLayer?.packages ?? []), ...waysIn.flatMap((way) => wayInRow(way).packages)],
 		},
 	};

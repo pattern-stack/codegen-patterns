@@ -680,7 +680,8 @@ if (access.allows('task.delete')) { … }
 
 What an actor may do is resolved once, where the request finds out who is asking, and travels with the request. Under
 `wiring: pattern-stack` with `http: hono` that happens for you: the requester port says who and with which `roles`, and
-the app's `access` system turns the roles into grants. `roles: []` is somebody with no role, who holds nothing; leaving
+the app's `access` system turns the roles into grants. With no port, or one that names nobody, every generated way in
+answers 401. `roles: []` is somebody with no role, who holds nothing; leaving
 `roles` out says the way in names none, and gives `default_role`. A job, an event handler and an integration run act as the
 app itself, with what the role `system` grants. In your own script or test harness, call `app.system('access').runAs(…)`
 ([who runs what](docs/CONSUMER-SETUP.md#who-your-code-runs-as)).

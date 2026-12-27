@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import type { PgTable } from 'drizzle-orm/pg-core';
 
 import type { TableScope } from '../base-classes/scope-filters';
-import { MissingTenantIdError, personOf, type RequesterContext } from '../base-classes/tenant-context';
+import { MissingTenantIdError, namesUser, personOf, type RequesterContext } from '../base-classes/tenant-context';
 import { BadRequestError, NotFoundError, UnauthorizedError, type AppError, type AppErrorOptions } from '../errors';
 import { createLogger } from '../logger';
 import { feedRule, FeedRefusedError, type FeedRefusal } from './feed-rule';
@@ -68,13 +68,13 @@ export type SignedIn = RequesterContext & { readonly userId: string };
 export const nobodySignedIn = (): UnauthorizedError => new UnauthorizedError('sign in to open a feed', { code: 'unauthenticated' });
 
 /**
- * The person asking, or a 401. An id that names nobody (a job's actor, the app's own) is nobody here: it would be one reader
- * for everybody who comes in under it.
+ * The person asking, or a 401. Whether anybody is, is `namesUser`'s to say, as on every way in: a blank id is nobody, and so is
+ * a role with no person. An id that names no person (a job's actor, the app's own) is nobody here too: it would be one reader for
+ * everybody who comes in under it.
  */
 export function signedIn(requester: RequesterContext | undefined): SignedIn {
-  const userId = personOf(requester?.userId);
-  if (!userId) throw nobodySignedIn();
-  return { ...requester, userId };
+  if (!namesUser(requester) || personOf(requester.userId) === undefined) throw nobodySignedIn();
+  return requester;
 }
 
 /** A feed as one person reads it: what Electric is asked for, but for the place they have read to. */

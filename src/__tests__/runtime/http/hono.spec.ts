@@ -32,6 +32,7 @@ import { NotFoundError } from '../../../../runtime/errors';
 import { requestSchema } from '../../../../runtime/http/request';
 import { factsOf, type RequesterPort } from '../../../../runtime/requester';
 import { OpenApiRegistry } from '../../../../runtime/shared/openapi';
+import { getLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
 import { WORKSPACE_SOURCES, workspaceCommandsFor } from '../../../../runtime/subsystems/identity/core';
 import { A, B, W, fakeWorkspaces } from '../subsystems/identity/fake-workspaces';
 
@@ -365,6 +366,13 @@ function headerPort() {
 	return { port, asked };
 }
 
+const NOBODY_SIGNED_IN = {
+	statusCode: 401,
+	error: 'Unauthorized',
+	code: 'unauthenticated',
+	message: 'nobody is signed in, and this needs somebody who is: sign in, then try again',
+};
+
 describe('the step before every route that runs a command (WAYS-1)', () => {
 	it('refuses before the route runs, and runs it as the requester otherwise', async () => {
 		const { port } = headerPort();
@@ -424,13 +432,38 @@ describe('the step before every route that runs a command (WAYS-1)', () => {
 		expect(ran).toBe(false);
 	});
 
-	it('with no port, an app whose rows depend on who is asking refuses to start; any other runs as before', async () => {
+	it('with no port, an app whose rows depend on who is asking refuses to start; any other answers 401, and no route runs', async () => {
 		expect(() => noRequesterStep(['task', 'note'])).toThrow(/task, note depends on who is asking[^]*subsystem install identity[^]*createApp\(app, \{ requester \}\)/);
 		// SYNC-2: nor does one that serves live feeds, though none of its rows depends on it.
 		expect(() => noRequesterStep([], ['labels'])).toThrow(/only someone signed in may open a live feed, and it has labels[^]*createApp\(app, \{ requester \}\)/);
 		const app = new Hono();
-		app.get('/open', noRequesterStep([]), (c) => c.json({ requester: tryGetRequester() ?? null }));
-		expect(await (await app.request('/open')).json()).toEqual({ requester: null });
+		let ran = 0;
+		const warned: unknown[] = [];
+		const bound = getLoggerFactory();
+		setLoggerFactory((context) => ({ ...bound(context), warn: (message) => warned.push(message) }));
+		try {
+			app.all('/notes', noRequesterStep([]), (c) => c.json({ ran: ++ran }));
+		} finally {
+			setLoggerFactory(bound);
+		}
+		expect(warned).toEqual([expect.stringMatching(/every generated route answers 401[^]*createApp\(app, \{ requester \}\)/)]);
+		for (const method of ['GET', 'POST']) {
+			const refused = await app.request('/notes', { method, headers: { 'X-User': 'u' } });
+			expect([refused.status, await refused.json()]).toEqual([401, NOBODY_SIGNED_IN]);
+		}
+		expect(ran).toBe(0);
+	});
+
+	it('a port that names nobody is refused too: a tenant and no more, or a blank name, is not somebody', async () => {
+		let ran = 0;
+		const app = new Hono();
+		const nobody = Object.entries({ '/none': {}, '/tenant': { tenantId: 't' }, '/no-role': { roles: [] }, '/blank-role': { roles: [''] }, '/blank-user': { userId: ' ' } });
+		for (const [path, requester] of nobody) app.get(path, requesterStep({ resolve: async () => ({ requester }) }, access), (c) => c.json({ ran: ++ran }));
+		for (const [path] of nobody) {
+			const refused = await app.request(path);
+			expect([path, refused.status, await refused.json()]).toEqual([path, 401, NOBODY_SIGNED_IN]);
+		}
+		expect(ran).toBe(0);
 	});
 
 	it("looks up who is asking as nobody, whoever's context the request started in", async () => {
@@ -443,7 +476,7 @@ describe('the step before every route that runs a command (WAYS-1)', () => {
 		expect(as).toEqual(['nobody', 'nobody']);
 	});
 
-	it("a request that starts inside somebody else's context: refused, its own requester, or nobody; never them", async () => {
+	it("a request that starts inside somebody else's context: refused, or its own requester; never them", async () => {
 		let ran = 0;
 		const app = new Hono();
 		app.get('/me', requesterStep(headerPort().port, access), async (c) => {
@@ -451,16 +484,11 @@ describe('the step before every route that runs a command (WAYS-1)', () => {
 			await new Promise((r) => setTimeout(r, 1));
 			return c.json([tryGetRequester()?.userId, tryGetRequester()?.tenantId ?? null]);
 		});
-		app.get('/open', noRequesterStep([]), async (c) => {
-			await new Promise((r) => setTimeout(r, 1));
-			return c.json({ requester: tryGetRequester() ?? null });
-		});
 		const inside = (path: string, headers = {}) =>
 			withRequester({ userId: 'somebody', tenantId: 'theirs' }, async () => await app.request(path, { headers }));
 		expect((await inside('/me')).status).toBe(401);
 		expect(ran).toBe(0);
 		expect(await (await inside('/me', { 'X-User': 'u' })).json()).toEqual(['u', null]);
-		expect(await (await inside('/open')).json()).toEqual({ requester: null });
 	});
 });
 
@@ -483,6 +511,18 @@ describe('the routes of the commands that carry their own (WAYS-1)', () => {
 		};
 		return { ...fake, call };
 	};
+
+	it('with nobody to ask who is asking, each is a 401 and none runs', async () => {
+		const fake = fakeWorkspaces();
+		const commands = workspaceCommandsFor({ source: WORKSPACE_SOURCES.header(), limits: LIMITS });
+		const app = new Hono();
+		app.route('/', commandRoutes(commands as never, new Proxy({}, { get: () => { throw new Error('a command ran'); } }) as never, noRequesterStep([])));
+		for (const { http } of commands) {
+			const refused = await app.request(http.path.replace(':userId', B), { method: http.verb });
+			expect([http.path, refused.status, await refused.json()]).toEqual([http.path, 401, NOBODY_SIGNED_IN]);
+		}
+		expect(fake.memberships).toEqual([]);
+	});
 
 	it('binds the path and the body as each command says, and answers with its status', async () => {
 		const { call, memberships } = setup('header');

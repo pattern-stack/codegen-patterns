@@ -331,6 +331,7 @@ export class ProjectInitCommand extends Command {
 		console.log(
 			`  4. Set ${theme.system('DATABASE_URL')} in .env, then ${theme.system('bunx drizzle-kit push')} to create the tables and ${theme.system(`bun ${path.relative(ctx.cwd, projectLayout(ctx.cwd, ctx.config).mainTs)}`)} to run`,
 		);
+		if (plan.summary.httpSignInStep) console.log(`  5. Say who is asking: ${plan.summary.httpSignInStep}`);
 
 		return 0;
 	}

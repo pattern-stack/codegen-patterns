@@ -266,6 +266,10 @@ describe('a requester with no userId — a tenant-only boundary (#853)', () => {
 				scopeFilter(widgets, cfg({ userTracking: true, tenantScoped: true }), 'W'),
 			).toThrow(MissingUserIdError);
 		});
+		// A blank id beside a role is a key and no person: not the owner of the rows whose user is blank.
+		await withRequester({ userId: ' ', roles: ['robot'] }, async () => {
+			expect(() => userScopePredicateFor(widgets, 'WidgetRepository')).toThrow(MissingUserIdError);
+		});
 	});
 
 	it('an include hop onto a user_tracking target throws the same error, naming the relation', async () => {

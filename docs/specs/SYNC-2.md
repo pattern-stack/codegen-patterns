@@ -57,7 +57,7 @@ feed,** asked on every request, a waiting one (`live=true`) too. A new rule abou
 
 | `code` | Status | When |
 |---|---|---|
-| `unauthenticated` | 401 | nobody is signed in, or the id names nobody (`personOf`: a job's actor, the app's own). What stands before it answers first: on Nest a guard, whose bare 401 gets these same words here (`NobodyFilter`); on Hono the step, in the words it has for every route |
+| `unauthenticated` | 401 | nobody is signed in: no user, or a blank one (`namesUser`, the rule of every way in; a role alone is no user). Or the id names no person (`personOf`: a job's actor, the app's own). What stands before it answers first: on Nest a guard, whose bare 401 gets these same words here (`NobodyFilter`); on Hono the step, in the words it has for every route |
 | `unknown_feed` | 404 | the name is not in `FEEDS` (its own keys only: `constructor` is unknown) |
 | `workspace_required` | 400 | the feed's rows belong to workspaces, and the requester names none, acts across them, or acts in the system partition |
 | `not_available` | 404 | the printer has no rule for this table: its rows are one person's, or its scope is not all there. SYNC-1 gives neither a feed, so this is a project whose files are out of step. The server logs which and why |
@@ -201,7 +201,7 @@ and is never a guess.
 
 **No requester, no feed.** On Hono an app that syncs anything and has no requester port does not start (WAYS-1's rule for a scoped entity with routes, widened to one with a
 feed). A Nest app has no such port to miss: it starts, and answers 401 to every feed request made outside `withRequester`. On either, a requester that names no
-`userId` is nobody: an app may set one for every request, signed in or not.
+`userId`, or a blank one, is nobody: an app may set one for every request, signed in or not.
 
 **Electric connects as the generated role** (`electric_user`), which SYNC-1 proves in the electric suite. The end-to-end cases here use whatever `test/integration/_electric.ts` starts.
 
@@ -249,7 +249,7 @@ feeds: `entity new` writes them with the first entity that syncs, `project updat
   - another workspace's feed handle reads none of their rows;
   - a subset narrows the feed, from a body and from a query, over every form the grammar prints; it can't widen it (the other workspace's id, `OR true`, a deleted
     row); a column the feed doesn't carry is a 400, one its table has included; a feed read whole refuses any subset; a subset of 200 kB is read, while the app's other routes keep their 100 kB.
-- **Shown to fail:** nobody asked for, the guard taken off Nest's route, the route made public, the app's own id taken for a person, Hono's step left out, any page let in, the request's own `where` used, event streams let through, Electric's caching passed on, the step's answers
+- **Shown to fail:** nobody asked for, the guard taken off Nest's route, the route made public, the app's own id or a blank one taken for a person, Hono's step left out, any page let in, the request's own `where` used, event streams let through, Electric's caching passed on, the step's answers
   kept, the mark without the person or without the workspace, and the answer under Nest streamed through `Readable.fromWeb`: each turned its cases red. On a real Electric, over a copy of the
   code: no mark in the rule turned six cases red, on both apps; the mark without the person two; a window that never turns two.
 

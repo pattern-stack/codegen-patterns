@@ -16,7 +16,7 @@ import type { AnyRouter } from '@trpc/server';
 import type { z } from 'zod';
 import type { Command, Outcome, Refusal } from '@pattern-stack/wiring/commands';
 import type { GrantResolver } from './access/grant-resolver';
-import { withNoRequester, withRequester, type RequesterContext } from './base-classes/tenant-context';
+import { withRequester, type RequesterContext } from './base-classes/tenant-context';
 import { attempt, expectCommand, invokeCommand } from './commands';
 import type { ConstraintViolationStatus } from './db-constraint-errors';
 import type { AppErrorStatus } from './errors';
@@ -130,8 +130,8 @@ export function mutation<App, Apis, S extends z.ZodType, T>(name: string, comman
 }
 
 /**
- * The router as a way in the HTTP layer mounts. `requester` is the app's port, or null for an app where who is asking
- * decides nothing (`createApp` refuses to start one where it does). A refused requester is every call's error, in a batch
+ * The router as a way in the HTTP layer mounts. `requester` is the app's port, or null for an app that has none, whose every
+ * call is refused as nobody's. A refused requester is every call's error, in a batch
  * too; one that was never resolved never runs as nobody. `access` is the app's `access` system: what a requester may do is
  * added there, once, before anything runs.
  */
@@ -147,7 +147,6 @@ export function trpcWayIn(appRouter: AnyRouter, app: unknown, requester: Request
           if (error.code === 'INTERNAL_SERVER_ERROR') logger.error(`${path ?? 'a request'} crashed`, error.cause ?? error);
         },
       });
-    if (requester === null) return withNoRequester(() => serve(() => ({ app })));
     let asking: Outcome<RequesterContext>;
     try {
       asking = await attempt(() => resolveRequester(requester, access, factsOf(request)));

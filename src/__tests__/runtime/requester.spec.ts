@@ -60,6 +60,17 @@ describe('resolveRequester', () => {
 		await expect(resolveRequester(port({ refusal }), access, facts)).rejects.toMatchObject({ status: 403, code: 'not-a-member' });
 	});
 
+	it('refuses nobody: no port to ask, or a port that names nobody', async () => {
+		const none = [null, ...[{}, { tenantId: 't' }, { userId: '', roles: [] }, { userId: ' ' }, { roles: [''] }, { userId: '\t', roles: ['', ' '] }].map((requester) => port({ requester }))];
+		for (const from of none) {
+			await expect(resolveRequester(from, access, facts)).rejects.toMatchObject({ status: 401, code: 'unauthenticated' });
+		}
+		// A key with a role and no person is somebody, a blank role beside it or not.
+		for (const roles of [['member'], ['', 'member']]) {
+			expect((await resolveRequester(port({ requester: { roles } }), access, facts)).roles).toEqual(roles);
+		}
+	});
+
 	it('throws, never goes on, when the port answers with neither', async () => {
 		for (const outcome of [{}, { requester: undefined }, { requester: null }]) {
 			await expect(resolveRequester(port(outcome), access, facts)).rejects.toThrow('neither a requester nor a refusal');

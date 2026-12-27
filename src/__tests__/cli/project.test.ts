@@ -3,6 +3,7 @@
  * and the NounModule summary/hints behavior.
  */
 
+import { spawnSync } from 'node:child_process';
 import { WAYS_IN_NAMES } from '../../schema/expose';
 import { SYNC_LAYERS } from '../../targets/sync.js';
 import { HTTP_LAYERS } from '../../targets/http';
@@ -699,7 +700,19 @@ describe('project init, wiring: pattern-stack, http: hono (H-1b)', () => {
 		expect(content('src/generated/settings.ts')).toContain("env: 'PORT'");
 		expect(content('.env.example')).toContain('# PORT=3000');
 		expect(plan.summary.httpPackages).toEqual(['hono@4', '@hono/node-server@1']);
+		// A new app has no sign-in, so its first request is a 401: `main.ts` and init's next steps say what to pass.
+		for (const says of [content('src/main.ts'), plan.summary.httpSignInStep!]) {
+			for (const words of ['401', 'createApp(app, { requester })', 'codegen subsystem install identity', 'CONSUMER-SETUP.md']) expect(says).toContain(words);
+		}
 	});
+
+	test("init's next steps print the sign-in step", () => {
+		const cwd = mkTempDir('steps-hono');
+		const args = ['project', 'init', '--runtime', 'vendored', '--wiring', 'pattern-stack', '--http', 'hono', '--yes', '--no-skills', '--cwd', cwd];
+		const run = spawnSync('bun', [path.resolve(import.meta.dir, '../../cli/index.ts'), ...args], { encoding: 'utf8' });
+		expect([run.status, run.stderr]).toEqual([0, '']);
+		expect(run.stdout).toContain('5. Say who is asking: every generated route answers 401');
+	}, 60_000);
 
 	test('refuses an --http the existing config does not say, naming --http', async () => {
 		const cwd = mkTempDir('plan-http-mismatch');
@@ -717,6 +730,7 @@ describe('project init, wiring: pattern-stack, http: hono (H-1b)', () => {
 		expect(paths).not.toContain('src/shared/http/hono.ts');
 		expect(plan.entries.find((e) => e.relPath === '.env.example')!.content).not.toContain('PORT');
 		expect(plan.summary.httpPackages).toEqual([]);
+		expect(plan.summary.httpSignInStep).toBeNull();
 	});
 });
 

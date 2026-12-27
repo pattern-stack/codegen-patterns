@@ -7,22 +7,22 @@
  * and that body (the Nest target's, byte for byte). What a route checks before it binds, and what
  * the app answers outside any route, are Nest's too: a malformed `:id` (`ParseUUIDPipe`), an unknown route, a crash.
  *
- * Every route that runs a command has one step before it (WAYS-1, `docs/specs/WAYS-1.md`): who is asking
- * (`requesterStep`). It is an argument of each `<entity>Routes` and of `commandRoutes`, so a route can't be mounted
- * without saying what runs before it.
+ * Every route that runs a command or gives a live feed has one step before it (WAYS-1, `docs/specs/WAYS-1.md`): who is asking
+ * (`requesterStep`). It is an argument of each `<entity>Routes`, of `commandRoutes` and of `feedRoutes`, so a route can't be
+ * mounted without saying what runs before it.
  */
 import { Duplex } from 'node:stream';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { z } from 'zod';
 import type { Command, Outcome } from '@pattern-stack/wiring/commands';
-import { withNoRequester, withRequester } from '../base-classes/tenant-context';
+import { withRequester } from '../base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand, type CommandHttp } from '../commands';
 import { BadRequestError, errorBody } from '../errors';
 import { createLogger } from '../logger';
 import { isJsonBody, NOT_JSON } from './request';
 import type { GrantResolver } from '../access/grant-resolver';
-import { factsOf, resolveRequester, type RequesterPort, type WayInHandler } from '../requester';
+import { factsOf, nobodySignedIn, resolveRequester, type RequesterPort, type WayInHandler } from '../requester';
 
 const logger = createLogger('http');
 
@@ -200,7 +200,7 @@ export async function runRouted<Apis, I, T>(
 }
 
 /**
- * The step before every route that runs a command: who is asking, by the app's requester port, and what they may do, by
+ * The step before every route that runs a command or gives a live feed: who is asking, by the app's requester port, and what they may do, by
  * its `access` system, for the rest of the request. A refusal is answered here (401, 403, 400: `requesterError`'s), so the command never runs. It sits on the
  * routes themselves, so an unknown route is still a 404 and the OpenAPI document is still public.
  */
@@ -212,11 +212,13 @@ export function requesterStep(port: RequesterPort, access: GrantResolver): Middl
   };
 }
 
+const SAY_WHO_IS_ASKING =
+  'Install identity (`codegen subsystem install identity`), or pass your own requester port: createApp(app, { requester }).';
+
 /**
- * The step of an app that says nothing about who is asking: its commands run with no requester. Only for an app where
- * that decides nothing: `scoped` names the entities a request can reach whose rows depend on who is asking, and with any the app
- * doesn't start, because each of their reads would fail. Nor does one that serves live feeds (`feeds`, by name), because
- * each is opened by somebody.
+ * The step of an app that says nothing about who is asking: nobody can be somebody there, so every route it is before is a
+ * 401 and no command runs, whatever the entity. That is logged once, when the app is made. With an entity whose rows depend
+ * on who is asking (`scoped`, by name) or a live feed (`feeds`) the app doesn't start at all.
  */
 export function noRequesterStep(scoped: readonly string[], feeds: readonly string[] = []): MiddlewareHandler {
   const needs = [
@@ -224,12 +226,11 @@ export function noRequesterStep(scoped: readonly string[], feeds: readonly strin
     ...(feeds.length > 0 ? [`only someone signed in may open a live feed, and it has ${feeds.join(', ')} (sync in the entity YAML)`] : []),
   ];
   if (needs.length > 0) {
-    throw new Error(
-      `createApp: ${needs.join('; ')}, and this app has no way to know who that is. ` +
-        'Install identity (`codegen subsystem install identity`), or pass your own requester port: createApp(app, { requester }).',
-    );
+    throw new Error(`createApp: ${needs.join('; ')}, and this app has no way to know who that is. ${SAY_WHO_IS_ASKING}`);
   }
-  return (_c, next) => withNoRequester(next);
+  logger.warn(`createApp: nobody can sign in to this app, so every generated route answers 401. ${SAY_WHO_IS_ASKING}`);
+  return async (c) =>
+    answer(c, await attempt(async () => { throw nobodySignedIn(); }), 200);
 }
 
 /** A command in the app's table, routed when it carries its HTTP binding. */

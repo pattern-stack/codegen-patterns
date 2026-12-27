@@ -17,7 +17,9 @@ export async function httpCheck(url: string): Promise<void> {
   await app.start();
   try {
     // The document is served only when `openapi.enabled` (as on the Nest target); this check turns it on.
-    const http = createApp(app, { openApi: { enabled: true } });
+    const openApi = { enabled: true };
+    // Everybody is signed in here. With no requester port nobody is, and each way in is a 401 (the last assertion).
+    const http = createApp(app, { openApi, requester: { resolve: async () => ({ requester: { userId: '00000000-0000-4000-8000-00000000a11c' } }) } });
     const call = async (method: string, path: string, body?: unknown, raw?: string) => {
       const res = await http.request(path, {
         method,
@@ -132,6 +134,9 @@ export async function httpCheck(url: string): Promise<void> {
     const unknown = await call('GET', '/nope');
     assert(unknown.status === 404, `an unknown route is 404: ${unknown.status}`);
     same(unknown.body, { message: 'Cannot GET /nope', error: 'Not Found', statusCode: 404 }, "the unknown route's body is Nest's");
+
+    const stranger = await createApp(app).request('/accounts');
+    same([stranger.status, ((await stranger.json()) as { code: string }).code], [401, 'unauthenticated'], 'a list with no requester port');
   } finally {
     await app.stop();
   }

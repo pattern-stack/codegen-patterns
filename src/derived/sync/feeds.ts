@@ -1,7 +1,7 @@
 /**
  * `deriveProjectFeeds`: every entity and every junction that syncs, derived once from the YAML (SYNC-1, ADR-046). What each
  * feed streams, which tables its rule reads, and which permission reads it. `<generated>/sync/electric.sql` and
- * `codegen project sync` print it; the tokens, the gateway and the browser of the next steps read it too.
+ * `codegen project sync` print it, and `<generated>/sync/feeds.ts`, which the feeds' route reads.
  *
  * A feed's rule is its table's read scope (REL-1's `tableScopes`, the ones the manifest carries as `SCOPES`), so which rows
  * a feed may give is never a second answer: this only follows that scope to the tables it reads.

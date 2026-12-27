@@ -194,7 +194,7 @@ export async function resolveRequester(
 
 `access` is a required argument, so nothing that calls `resolveRequester` can skip it. `requesterStep(port, access)`
 (`runtime/http/hono.ts`) passes it on, and `createApp` prints `app.system('access')` beside the port in both of its forms
-(identity's `requester` system, and the app's own port). An app with no port still runs its commands with no requester.
+(identity's `requester` system, and the app's own port). An app with no port runs none of its commands: each generated way in answers 401.
 
 **Work with no request does not pass here.** It enters its actor with `runAs` (ACCESS-2b-1, `docs/specs/ACCESS-2b-1.md`):
 on the `access` system for the app's own work, on identity's `requester` system for a person's.

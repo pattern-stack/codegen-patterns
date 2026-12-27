@@ -161,9 +161,17 @@ export interface RequesterContext {
   readonly grants?: Grants;
 }
 
-/** Whether a requester names nobody: no user and no role (a boundary that set only a tenant). Nobody is signed in. */
+/** Whether a user id or a role says anything. A blank one is what a missing header leaves: `''.split(',')` is `['']`. */
+const isNamed = (name: string | undefined): boolean => /\S/.test(name ?? '');
+
+/** Whether a requester names a user. A blank id is no user. */
+export function namesUser(requester: RequesterContext | undefined): requester is RequesterContext & { readonly userId: string } {
+  return isNamed(requester?.userId);
+}
+
+/** Whether a requester names nobody: no user and no role (a boundary that set only a tenant), or blank ones. Nobody is signed in. */
 export function namesNobody(requester: RequesterContext): boolean {
-  return !requester.userId && !requester.roles?.length;
+  return !namesUser(requester) && !requester.roles?.some(isNamed);
 }
 
 const als = new AsyncLocalStorage<RequesterContext | undefined>();

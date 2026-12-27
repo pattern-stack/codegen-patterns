@@ -154,10 +154,16 @@ describe('a refusal', () => {
 });
 
 describe('who is asking', () => {
-	it('is there while the command runs, and nobody where the app has no port', async () => {
+	it('is there while the command runs; with no port, or one that names nobody, every call is a 401 and none runs', async () => {
 		const who = apis(() => tryGetRequester()?.userId ?? 'nobody');
 		expect((await ask(who, 'things.open', { sent: { name: 'a' } })).answer.result!.data).toBe('ada');
-		expect((await ask(who, 'things.open', { sent: { name: 'a' }, port: null })).answer.result!.data).toBe('nobody');
+		const namesNobody: RequesterPort = { resolve: async () => ({ requester: { tenantId: 't' } }) };
+		for (const port of [null, namesNobody]) {
+			for (const sent of [{ sent: { name: 'a' } }, { body: { name: 'a' } }]) {
+				const { status, answer, ran: runs } = await ask(who, 'body' in sent ? 'things.create' : 'things.open', { ...sent, port });
+				expect([status, answer.error!.data.code, answer.error!.data.refusal!.reason, runs]).toEqual([401, 'UNAUTHORIZED', 'unauthenticated', 0]);
+			}
+		}
 	});
 
 	it("is looked up as nobody, whoever's context the request started in", async () => {
@@ -167,15 +173,16 @@ describe('who is asking', () => {
 		expect([status, as]).toEqual([200, ['nobody']]);
 	});
 
-	it("is never whoever's context the request started in: its own requester, a refusal, or nobody", async () => {
+	it("is never whoever's context the request started in: its own requester, or a refusal", async () => {
 		const who = apis(() => tryGetRequester()?.userId ?? 'nobody');
 		const inside = (port: RequesterPort | null) =>
 			withRequester({ userId: 'somebody' }, () => ask(who, 'things.open', { sent: { name: 'a' }, port }));
 		expect((await inside(signedIn)).answer.result!.data).toBe('ada');
-		expect((await inside(null)).answer.result!.data).toBe('nobody');
 		const refuses: RequesterPort = { resolve: async () => ({ refusal: { reason: 'unauthenticated', detail: 'nobody is signed in', instead: 'sign in' } }) };
-		const { status, ran: runs } = await inside(refuses);
-		expect([status, runs]).toEqual([401, 0]);
+		for (const port of [refuses, null]) {
+			const { status, ran: runs } = await inside(port);
+			expect([status, runs]).toEqual([401, 0]);
+		}
 	});
 
 	it('has what their roles grant them, resolved by the step every way in shares', async () => {

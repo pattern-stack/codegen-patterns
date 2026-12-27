@@ -1,14 +1,14 @@
 /**
  * The requester port (ID-1): who a request is, and in which workspace. Framework-free, so every way in shares it.
  *
- * A way in that has a request (HTTP, `runtime/http/hono.ts`; tRPC, MCP and a sync token route the same way, WAYS-1)
+ * A way in that has a request (HTTP, `runtime/http/hono.ts`; tRPC, MCP and the live feeds the same way, WAYS-1)
  * reads its facts (`factsOf`), calls `resolveRequester(port, access, facts)`, and runs the rest of the request inside
  * `withRequester(requester, …)`. A refusal is thrown as the application error every way in already knows how to answer
  * (`requesterError`, one table). A job's step or an agent that acts for a person has no request: it calls the identity
  * `requester` system's `runAs({ principalId, workspaceId }, fn)`.
  */
 import type { GrantResolver } from './access/grant-resolver';
-import { tenantOf, withNoRequester, type RequesterContext } from './base-classes/tenant-context';
+import { namesNobody, tenantOf, withNoRequester, type RequesterContext } from './base-classes/tenant-context';
 import { BadRequestError, ForbiddenError, UnauthorizedError, type AppError, type AppErrorOptions } from './errors';
 
 /** What a way in knows about a request: `factsOf` a web `Request`, `requestFacts` of a plain header map. */
@@ -90,12 +90,17 @@ export function requesterError({ reason, detail, instead }: RequesterRefusal): A
  * a request never runs with no requester by accident. `access` is the app's `access` system: the requester's roles
  * become its grants here, once for every way in, whatever grants the port gave (ACCESS-2a). The look-up runs with no
  * requester, whatever context the request started in: a port that reads a scoped table enters the context it needs itself.
+ *
+ * Nobody is refused: a requester that names no user and no role (`namesNobody`, what Nest's `SignedInGuard` asks), and every
+ * request of an app that has no port (`null`), because there nobody can say who they are.
  */
-export async function resolveRequester(port: RequesterPort, access: GrantResolver, facts: RequestFacts): Promise<RequesterContext> {
+export async function resolveRequester(port: RequesterPort | null, access: GrantResolver, facts: RequestFacts): Promise<RequesterContext> {
+  if (port === null) throw nobodySignedIn();
   return await withNoRequester(async () => {
     const outcome = await port.resolve(facts);
     if ('refusal' in outcome) throw requesterError(outcome.refusal);
     if (!outcome.requester) throw new Error('The requester port resolved a request to neither a requester nor a refusal.');
+    if (namesNobody(outcome.requester)) throw nobodySignedIn();
     // A job run's two words for having no tenant mean something to the app's own work, and nothing a request may say: a
     // port that copies a header unchecked would put whoever sends one among the rows that belong to nobody (ACCESS-2b-1).
     const { tenantId } = outcome.requester;
@@ -104,6 +109,15 @@ export async function resolveRequester(port: RequesterPort, access: GrantResolve
     }
     return await access.withGrants(outcome.requester);
   });
+}
+
+/**
+ * The 401 a request gets when nobody is signed in and what it asks for needs somebody. One code for all of them, the port's
+ * own refusals included.
+ */
+export function nobodySignedIn(needs = 'somebody who is'): UnauthorizedError {
+  const code: RequesterRefusal['reason'] = 'unauthenticated';
+  return new UnauthorizedError(`nobody is signed in, and this needs ${needs}: sign in, then try again`, { code });
 }
 
 /** The code of the 400 a request gets when it names no workspace and asks for what is in one. */

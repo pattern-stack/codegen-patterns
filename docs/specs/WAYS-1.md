@@ -13,7 +13,7 @@ ran outside any requester: a read of a tenant-scoped entity threw and the caller
 
 ### One answer, for every way in: `runtime/requester.ts`
 
-Framework-free (on the Nest-free list), because tRPC, MCP and the sync token route need the same answer:
+Framework-free (on the Nest-free list), because tRPC, MCP and the live feeds need the same answer:
 
 ```ts
 /** The facts of a web `Request`. */
@@ -67,9 +67,10 @@ in, and the OpenAPI document stays public.
 
 - **Identity installed:** the composition's `requester` system. `createApp(app)` uses it, and has no `requester` option:
   passing one is a type error, so there is never a question of which wins.
-- **Not installed:** the app passes its own, `createApp(app, { requester })`. With neither, requests run with no
-  requester, as before (an app with no tenants and no sign-in keeps working). ACCESS-2 decides what such an app does once
-  permissions are checked.
+- **Not installed:** the app passes its own, `createApp(app, { requester })`. With neither, nobody can be signed in:
+  every generated way in (REST, tRPC, MCP, the live feeds) answers 401 and runs nothing. The app still starts, and
+  logs it once, except in the case below. No option opens it.
+- **A port that names nobody** (a requester with no user and no role, or blank ones: `namesNobody`) gets the same 401, in `resolveRequester`.
 - **Neither, and the rows of an entity a request can reach depend on who is asking:** `createApp` throws at startup, naming each entity and
   the two ways to fix it (`noRequesterStep`). The generator computes the names from each entity's scope (`scopeOfEntity`,
   the one its repository carries, never the YAML's `tenant_scoped:`, which a family's child has only on its base) and
@@ -113,7 +114,7 @@ same check and ends in the same step (ACCESS-2b-1).
   `workspace_from: path` the unprefixed route is 404, the one under `/w/<id>` answers and is the one the document lists;
   `header`; and the refusal to start); `emitters/composition/http-requester.test.ts` (which entities are named: each axis,
   a family's child on each, a part, and none for `api: false`).
-- `just test-smoke-hono`, two projects. The first has nothing that says who is asking, as before; given a tenant-scoped
+- `just test-smoke-hono`, two projects. The first has nothing that says who is asking, so its generated routes answer 401; given a tenant-scoped
   entity, its `main.ts` exits naming it. The second installs identity, and compiles.
 - The second's Postgres leg (`fixtures-hono-usage/requester-check.ts`), over a real port, two workspaces:
   - nobody signed in is 401, a malformed workspace 400, another's workspace 403, each on six routes; no workspace named is

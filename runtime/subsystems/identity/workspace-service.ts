@@ -10,7 +10,7 @@
  *
  * Typed over the generated repositories' members it calls, structurally (as the connection store is, S-2).
  */
-import { requireRequester } from '../../base-classes/tenant-context';
+import { namesUser, requireRequester } from '../../base-classes/tenant-context';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from '../../errors';
 import { constraintViolationOf } from '../../db-constraint-errors';
 import { workspaceRequired } from '../../requester';
@@ -214,9 +214,9 @@ function notAMember(workspaceId: string, userId: string): NotFoundError {
 }
 
 function principal(): string {
-  const userId = requireRequester().userId;
-  if (!userId) throw new UnauthorizedError('nobody is signed in');
-  return idOf(userId, 'user');
+  const requester = requireRequester();
+  if (!namesUser(requester)) throw new UnauthorizedError('nobody is signed in');
+  return idOf(requester.userId, 'user');
 }
 
 /** What the roles may do together. */
