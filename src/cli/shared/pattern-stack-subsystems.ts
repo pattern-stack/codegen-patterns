@@ -20,6 +20,7 @@ import { generateJobRegistry, JOB_REGISTRY_FILE } from './job-registry-generator
 import { projectLayout } from './project-layout.js';
 import { resolveRuntimeMode, type RuntimeMode } from './runtime-import.js';
 import type { SubsystemBackend, SubsystemName } from './subsystem-detect.js';
+import type { TargetWiring } from '../../targets/apps.js';
 import * as detectModule from './subsystem-detect.js';
 import * as compositionModule from '../../emitters/composition/emit-composition.js';
 import { configOrDefaults } from '../../config/project-config.js';
@@ -255,3 +256,14 @@ export function patternStackFileFilter(name: SubsystemName, base: (file: string)
 		return rel.includes('/') || !nestedNames.has(rel);
 	};
 }
+
+/**
+ * The vendored copy's filter, by `target.wiring`: the backend's, or under pattern-stack the row's too. Which runtime
+ * files an app has, asked by `subsystem install` and `codegen update` alike.
+ */
+export const INSTALL_FILE_FILTER: Readonly<
+	Record<TargetWiring, (name: SubsystemName, base: (file: string) => boolean) => (file: string) => boolean>
+> = {
+	nest: (_name, base) => base,
+	'pattern-stack': patternStackFileFilter,
+};

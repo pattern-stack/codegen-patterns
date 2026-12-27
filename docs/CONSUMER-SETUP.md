@@ -324,7 +324,24 @@ subclass them in your own module instead.
 
 ## Updating `@pattern-stack/codegen`
 
-The package vendors three kinds of file into your project: the shared runtime
+In the default `runtime: package` the runtime comes from the package: `codegen update` writes, changes and deletes
+nothing under `src/shared/`, and only refreshes the skills. If your app has copies of the runtime there, from an earlier
+`update` or from `runtime: vendored`, it names them (all of them under `--json`) and says what to do, in order:
+
+1. **Before you delete anything,** `codegen subsystem install <name>` for each subsystem it names. A vendored install
+   never wrote `subsystems.install`, and without it `entity new` leaves their modules and tables out.
+2. Delete the copies once nothing imports them, and `subsystems/*/generated` with them; `tsc --noEmit` shows what does.
+3. Point those imports at `@pattern-stack/codegen/runtime/<the same file>` (`runtime/http/pagination` for `http/page`);
+   a subsystem's folder is `…/runtime/subsystems/<name>/index` (`<name>/core` under pattern-stack), with `jobTriggers` in
+   `bridge`'s and `TypedEventBus` in `<generated>/events/bus`. `codegen project upgrade-openapi` does it for `openapi/`
+   in `main.ts` and `app.module.ts`.
+4. With the connections starter, `codegen subsystem install auth-integrations --force` (over your edits; commit first).
+5. Commit, then `codegen entity new --all`. With events, expect `drizzle-kit generate` to add a unique index to
+   `domain_events` that the vendored table never had, and with `events.multi_tenant` off a `tenant_id` column too (the
+   setting keeps working, the column stays empty). The index can't be created over two events of the same schedule slot;
+   the CHANGELOG has the query that finds them.
+
+The rest of this section is for `runtime: vendored`, where the package vendors three kinds of file into your project: the shared runtime
 (`src/shared/**` base classes, types, the `DRIZZLE` token, the Zod pipe, the
 OpenAPI registry), the runtime of any subsystem you installed
 (`<subsystems-root>/<name>/`), and the agent skills (`.claude/skills/`, see
@@ -348,6 +365,20 @@ codegen update --dry-run       # preview what would change first
   diff`.
 - **Never touches files you own** — `codegen.config.yaml`, `app.module.ts`,
   `main.ts`, `database.module.ts`, entity YAML, or the generated barrels.
+- **Writes the files your wiring uses.** In a subsystem's folder it writes what
+  `subsystem install` writes for your `target.wiring`. Under `pattern-stack`, a
+  file the package ships that your wiring leaves out, such as `events.module.ts`
+  written there by an earlier update, is named and not deleted (`unused` under
+  `--json`). It is found by its name, so look first if you wrote or edited one.
+  Delete them once nothing imports them: `tsc --noEmit` after deleting shows
+  what still does. In an app moved from Nest:
+  - delete `<generated>/subsystems.ts`, the Nest barrel this wiring no longer
+    writes;
+  - with the `auth-integrations` starter, `codegen subsystem install
+    auth-integrations --force` writes this wiring's, **over your edits** to its
+    files and `connection.yaml` (commit first); then delete
+    `connections-auth.module.ts`;
+  - then commit, and `codegen entity new --all`.
 - **Refreshes only what's installed** — it re-syncs files already present for a
   subsystem; it does not install a subsystem you never added (that's `subsystem
   install`).

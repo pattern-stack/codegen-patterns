@@ -24,10 +24,10 @@ afterEach(() => {
 const SOUND = 'entity:\n  name: note\n  plural: notes\n  table: notes\nfields:\n  title:\n    type: string\n';
 const REFUSED = SOUND.replace('  table: notes\n', '  table: notes\n  expose: [repository]\n');
 
-function mkProject(entity?: string): string {
+function mkProject(entity?: string, runtime: 'package' | 'vendored' = 'package'): string {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'project-update-'));
 	tempDirs.push(root);
-	fs.writeFileSync(path.join(root, 'codegen.config.yaml'), 'paths:\n  entities: entities\n');
+	fs.writeFileSync(path.join(root, 'codegen.config.yaml'), `runtime: ${runtime}\npaths:\n  entities: entities\n`);
 	if (entity !== undefined) {
 		fs.mkdirSync(path.join(root, 'entities'));
 		fs.writeFileSync(path.join(root, 'entities', 'note.yaml'), entity);
@@ -78,9 +78,14 @@ async function run(argv: string[]): Promise<{ code: number; out: string }> {
 }
 
 describe('codegen update — a refused definition', () => {
-	for (const flags of [[], ['--dry-run']]) {
-		test(`names the file, the key and the reason, and writes nothing ${flags.join(' ')}`, async () => {
-			const root = mkProject(REFUSED);
+	for (const [runtime, flags] of [
+		['package', []],
+		['package', ['--dry-run']],
+		['vendored', []],
+		['vendored', ['--dry-run']],
+	] as const) {
+		test(`${runtime}: names the file, the key and the reason, and writes nothing ${flags.join(' ')}`, async () => {
+			const root = mkProject(REFUSED, runtime);
 			const before = tree(root);
 
 			const { code, out } = await run(['project', 'update', '--cwd', root, ...flags]);
@@ -94,8 +99,8 @@ describe('codegen update — a refused definition', () => {
 			expect(tree(root)).toEqual(before);
 		});
 
-		test(`--json prints one document with failed[] ${flags.join(' ')}`, async () => {
-			const root = mkProject(REFUSED);
+		test(`${runtime}: --json prints one document with failed[] ${flags.join(' ')}`, async () => {
+			const root = mkProject(REFUSED, runtime);
 			const before = tree(root);
 
 			const { code, out } = await run(['project', 'update', '--json', '--cwd', root, ...flags]);
@@ -143,7 +148,7 @@ describe('codegen update — nothing to refuse', () => {
 		['a project with no entities', undefined],
 	] as const) {
 		test(`${name} updates`, async () => {
-			const root = mkProject(entity);
+			const root = mkProject(entity, 'vendored');
 
 			const { code, out } = await run(['project', 'update', '--json', '--cwd', root]);
 

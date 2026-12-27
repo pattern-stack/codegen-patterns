@@ -59,7 +59,7 @@ import { subsystemTableRefusal } from '../shared/entity-render.js';
 import { regenerateSubsystemSchemaBarrel } from '../shared/subsystem-schema-generator.js';
 import { referencedBy, SUBSYSTEM_TABLES, vendoredLeafFile } from '../shared/subsystem-tables.js';
 import {
-	patternStackFileFilter,
+	INSTALL_FILE_FILTER,
 	patternStackSubsystem,
 	patternStackSubsystemRefusal,
 } from '../shared/pattern-stack-subsystems.js';
@@ -312,14 +312,6 @@ export const IDENTITY_INSTALL: Readonly<Record<TargetWiring, string | null>> = {
 		"the identity subsystem needs target.wiring: pattern-stack: under Nest it comes in a later step (the identity plan's " +
 		'Nest step). Its workspace operations and the requester system are composed with @pattern-stack/wiring.',
 	'pattern-stack': null,
-};
-
-/** The vendored copy's filter, by `target.wiring`: the backend's, or under pattern-stack the row's too. */
-const INSTALL_FILE_FILTER: Readonly<
-	Record<TargetWiring, (name: SubsystemName, base: (file: string) => boolean) => (file: string) => boolean>
-> = {
-	nest: (_name, base) => base,
-	'pattern-stack': patternStackFileFilter,
 };
 
 export class SubsystemInstallCommand extends Command {
