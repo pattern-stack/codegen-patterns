@@ -437,6 +437,17 @@ export const API_READ_METHOD = {
 	search: 'search',
 } as const;
 
+/**
+ * The service's writes: what the create, update and delete routes and commands call (LAYER-3b). A generated service
+ * declares its own, when the entity has them, so a pattern's service method of the same name is refused on every entity,
+ * as is one named like the natural-key upsert (`writeVocabulary`, `src/patterns/compose.ts`).
+ */
+export const WRITE_METHOD = {
+	create: 'create',
+	update: 'update',
+	delete: 'delete',
+} as const;
+
 // ----------------------------------------------------------------------------
 // The event a write publishes (EVT-7 `emits:`)
 // ----------------------------------------------------------------------------

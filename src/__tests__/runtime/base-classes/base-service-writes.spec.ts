@@ -98,9 +98,9 @@ function harness(over: { row?: Contact | null; failBus?: boolean; typed?: readon
 type Service = ReturnType<typeof harness>['service'];
 /** Every way a service writes, and the statement it makes. */
 const WRITES: Record<string, { run: (s: Service, tx?: unknown) => Promise<unknown>; events: string[] }> = {
-	create: { run: (s, tx) => s.create({ name: 'Ada' }, tx), events: ['contact.created'] },
-	update: { run: (s, tx) => s.update('c1', { name: 'Ada L.' }, tx), events: ['contact.updated', 'contact.field_changed'] },
-	delete: { run: (s, tx) => s.delete('c1', tx), events: ['contact.deleted'] },
+	create: { run: (s, tx) => s['createRow']({ name: 'Ada' }, tx), events: ['contact.created'] },
+	update: { run: (s, tx) => s['updateRow']('c1', { name: 'Ada L.' }, tx), events: ['contact.updated', 'contact.field_changed'] },
+	delete: { run: (s, tx) => s['deleteRow']('c1', tx), events: ['contact.deleted'] },
 	upsert: { run: (s, tx) => s.upsert({ name: 'Ada' }, tx), events: ['contact.created'] },
 };
 
@@ -170,7 +170,7 @@ describe('whose event it is, under `events.multi_tenant: true`', () => {
 		await (requester ? withRequester(requester, write) : write());
 		return bus.publishedEvents.map((e) => [e.type, e.metadata?.tenantId]);
 	}
-	const create = (s: Service) => s.create({ name: 'Ada', tenantId: 't2' } as Partial<Contact>);
+	const create = (s: Service) => s['createRow']({ name: 'Ada', tenantId: 't2' } as Partial<Contact>);
 
 	it('inside withAllTenants, the tenant of the row a create named, not the caller’s, for both kinds of event', async () => {
 		const theirs = [['contact.created', 't2'], ['contact_created', 't2']];
@@ -184,7 +184,7 @@ describe('whose event it is, under `events.multi_tenant: true`', () => {
 		expect(await tenantsOf({ userId: 'admin', tenantId: 't1' }, upsert, true)).toEqual([['contact.created', 't2']]);
 	});
 
-	const untenanted = (s: Service) => s.create({ name: 'Ada' });
+	const untenanted = (s: Service) => s['createRow']({ name: 'Ada' });
 
 	// ACCESS-2b-1: the row belongs to none, so its events do. Without this a nightly job couldn't write a `rate`.
 	it.each([
@@ -198,7 +198,7 @@ describe('whose event it is, under `events.multi_tenant: true`', () => {
 
 	it('and who wrote it is still the caller: the publish alone is in the null partition', async () => {
 		const h = harness({ typed: ['created'] });
-		await withRequester(systemActor(undefined), () => h.service.create({ name: 'Ada' }));
+		await withRequester(systemActor(undefined), () => h.service['createRow']({ name: 'Ada' }));
 		expect(h.typed).toEqual([{ write: 'created', options: { tx: OPENED, metadata: { userId: SYSTEM_ACTOR_ID } }, actorId: SYSTEM_ACTOR_ID }]);
 	});
 
@@ -246,7 +246,7 @@ describe('the typed event', () => {
 
 	it("another write's event opens nothing", async () => {
 		const h = harness({ bus: false, typed: ['deleted'] });
-		await h.service.create({ name: 'Ada' });
+		await h.service['createRow']({ name: 'Ada' });
 		expect(h.transactions()).toEqual([]);
 		expect(h.typed).toEqual([]);
 	});
@@ -255,7 +255,7 @@ describe('the typed event', () => {
 describe("a row that isn't there", () => {
 	for (const [title, over] of [['with a bus', {}], ['with none', { bus: false }], ['with a typed event', { typed: ['updated', 'deleted'] as const }]] as const) {
 		it(`update and delete throw \`Contact <id> not found\` and record nothing, ${title}`, async () => {
-			for (const run of [(s: Service) => s.update('ghost', { name: 'x' }), (s: Service) => s.delete('ghost')]) {
+			for (const run of [(s: Service) => s['updateRow']('ghost', { name: 'x' }), (s: Service) => s['deleteRow']('ghost')]) {
 				const h = harness({ row: null, ...over });
 				const err = await run(h.service).catch((e: unknown) => e);
 				expect(err).toBeInstanceOf(NotFoundError);
@@ -274,7 +274,7 @@ describe('an update that names no field (HTTP-1)', () => {
 		for (const over of [{ bus: false }, {}, { typed: ['updated'] as const }]) {
 			it(`${name}: the row as it is, read and never written, nothing recorded (${JSON.stringify(over)})`, async () => {
 				const h = harness(over);
-				expect(await h.service.update('c1', input)).toEqual(ADA);
+				expect(await h.service['updateRow']('c1', input)).toEqual(ADA);
 				expect(h.calls.map((c) => c.call)).toEqual(['findForWrite']);
 				expect([h.events, h.typed]).toEqual([[], []]);
 			});
@@ -283,19 +283,19 @@ describe('an update that names no field (HTTP-1)', () => {
 
 	it("a row that isn't there is not found, as for any other update", async () => {
 		const h = harness({ row: null, bus: false });
-		await expect(h.service.update('c1', {})).rejects.toThrow(new NotFoundError('Contact c1 not found'));
+		await expect(h.service['updateRow']('c1', {})).rejects.toThrow(new NotFoundError('Contact c1 not found'));
 	});
 
 	it('with something of the row saved beside it (its custom fields), it is an update, with its events', async () => {
 		const h = harness({ typed: ['updated'] });
-		await h.service.update('c1', {}, undefined, { savedBeside: true });
+		await h.service['updateRow']('c1', {}, undefined, { savedBeside: true });
 		expect(h.calls.map((c) => c.call)).toEqual(['findForWrite', 'update', 'publishMany', 'typed updated']);
 		expect(h.events.map((e) => e.type)).toEqual(['contact.updated']);
 	});
 
 	it('`null` is a value: it clears the field', async () => {
 		const h = harness({ bus: false });
-		await h.service.update('c1', { name: null as never });
+		await h.service['updateRow']('c1', { name: null as never });
 		expect(h.calls.map((c) => c.call)).toEqual(['update']);
 	});
 });
@@ -303,8 +303,8 @@ describe('an update that names no field (HTTP-1)', () => {
 describe('what an event holds', () => {
 	it("an update's: the row after it, and each field that changed; a delete's: nothing but the id", async () => {
 		const h = harness();
-		await h.service.update('c1', { name: 'Ada L.' });
-		await h.service.delete('c1');
+		await h.service['updateRow']('c1', { name: 'Ada L.' });
+		await h.service['deleteRow']('c1');
 		expect(h.events.map((e) => [e.type, e.aggregateId, e.payload])).toEqual([
 			['contact.updated', 'c1', { snapshot: { name: 'Ada L.' } }],
 			['contact.field_changed', 'c1', { fieldName: 'name', oldValue: 'Ada', newValue: 'Ada L.' }],

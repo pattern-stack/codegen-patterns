@@ -96,6 +96,9 @@ export async function familyFlatRowsType(meetingRepo: MeetingRepository, meeting
 	const upserted = (await meetingRepo.upsertByNaturalKey(input)).row;
 	const found = await meetingRepo.findWithBase('x');
 	const many = await meetingRepo.findManyWithBase(['x']);
+	// LAYER-3b: the service's `create` takes what a create request must have, the base's fields included.
+	// @ts-expect-error — `occurredAt`, `source` and `externalId` are communication's, and required
+	await meetingService.create({ title: 't', startsAt: new Date() });
 	const viaService = [
 		await meetingService.create(input),
 		await meetingService.update('x', { title: 'u' }),

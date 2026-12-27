@@ -22,7 +22,7 @@ export const BasePattern = definePattern({
 		'findById, findByIds, list, count, exists, create, update, delete',
 	],
 	serviceInheritedMethods: [
-		'findById, findByIds, list, count, exists, create, update, delete',
+		'findById, findByIds, list, count, exists',
 	],
 	description: 'Identity pattern — base CRUD, no extra columns or methods',
 });

@@ -91,8 +91,8 @@ describe("a base's operations that reach a kind's row", () => {
 		expect(Object.fromEntries(Object.entries(ACTIONS).map(([name, row]) => [name, row.onKindRows]))).toEqual({
 			read: { useCases: [], service: ['all_kinds', 'kind_by_id', 'list_kind', 'count_kind'] },
 			create: { useCases: [], service: [] },
-			update: { useCases: ['update'], service: ['upsert_own'] },
-			delete: { useCases: ['delete'], service: [] },
+			update: { useCases: ['update'], service: ['update', 'upsert_own'] },
+			delete: { useCases: ['delete'], service: ['delete'] },
 		});
 		expect(actionsReachingKindRows({ layer: 'use_case', kind: 'delete' })).toEqual(['delete']);
 		expect(actionsReachingKindRows({ layer: 'service', kind: 'upsert_own' })).toEqual(['update']);

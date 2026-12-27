@@ -93,47 +93,47 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | Permission | What it means | Why it exists | Checked by |
 | --- | --- | --- | --- |
 | asset.read | See it. | built-in action `read` | 12 generated operations |
-| asset.create | Add one. | built-in action `create` | 1 generated operation |
-| asset.update | Change one. | built-in action `update` | 1 generated operation |
-| asset.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| asset.create | Add one. | built-in action `create` | 2 generated operations |
+| asset.update | Change one. | built-in action `update` | 2 generated operations |
+| asset.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | audit_entry.read | See it. | built-in action `read` | 7 generated operations |
 | contact.read | See it. | built-in action `read` | 7 generated operations |
-| contact.create | Add one. | built-in action `create` | 1 generated operation |
-| contact.update | Change one. | built-in action `update` | 1 generated operation |
-| contact.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| contact.create | Add one. | built-in action `create` | 2 generated operations |
+| contact.update | Change one. | built-in action `update` | 2 generated operations |
+| contact.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | document.read | See it. | built-in action `read` | 12 generated operations |
-| document.update | Change one. | built-in action `update` | 1 generated operation |
-| document.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| document.update | Change one. | built-in action `update` | 2 generated operations |
+| document.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | image.read | See it. | built-in action `read` | 15 generated operations |
 | image.create | Add one. | built-in action `create` | 2 generated operations |
-| image.update | Change one. | built-in action `update` | 3 generated operations |
-| image.delete | Remove one. | built-in action `delete` | 3 generated operations |
+| image.update | Change one. | built-in action `update` | 4 generated operations |
+| image.delete | Remove one. | built-in action `delete` | 4 generated operations |
 | invoice.read | See it. | built-in action `read` | 21 generated operations |
-| invoice.create | Add one. | built-in action `create` | 1 generated operation |
-| invoice.update | Change one. | built-in action `update` | 6 generated operations |
-| invoice.delete | Remove one. | built-in action `delete` | 1 generated operation |
-| invoice_note.delete | Remove one. | declared by invoice_note (`permissions:`) | 1 generated operation |
+| invoice.create | Add one. | built-in action `create` | 2 generated operations |
+| invoice.update | Change one. | built-in action `update` | 12 generated operations |
+| invoice.delete | Remove one. | built-in action `delete` | 2 generated operations |
+| invoice_note.delete | Remove one. | declared by invoice_note (`permissions:`) | 2 generated operations |
 | meeting.read | See it. | built-in action `read` | 7 generated operations |
-| meeting.create | Add one. | built-in action `create` | 1 generated operation |
-| meeting.update | Change one. | built-in action `update` | 1 generated operation |
-| meeting.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| meeting.create | Add one. | built-in action `create` | 2 generated operations |
+| meeting.update | Change one. | built-in action `update` | 2 generated operations |
+| meeting.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | memo.read | See it. | built-in action `read` | 11 generated operations |
 | memo.create | Add one. | built-in action `create` | 2 generated operations |
 | memo.update | Change one. | built-in action `update` | 2 generated operations |
 | memo.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | project.read | See it. | built-in action `read` | 7 generated operations |
-| project.create | Add one. | built-in action `create` | 1 generated operation |
-| project.update | Change one. | built-in action `update` | 1 generated operation |
-| project.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| project.create | Add one. | built-in action `create` | 2 generated operations |
+| project.update | Change one. | built-in action `update` | 2 generated operations |
+| project.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | project.archive | Put a finished project away, out of every list. | declared by project (`permissions:`) | hand-written methods |
 | report.read | See it. | built-in action `read` | 11 generated operations |
 | report.create | Add one. | built-in action `create` | 2 generated operations |
 | report.update | Change one. | built-in action `update` | 2 generated operations |
 | report.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | task.read | See it. | built-in action `read` | 7 generated operations |
-| task.create | Add one. | built-in action `create` | 1 generated operation |
-| task.update | Change one. | built-in action `update` | 1 generated operation |
-| task.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| task.create | Add one. | built-in action `create` | 2 generated operations |
+| task.update | Change one. | built-in action `update` | 2 generated operations |
+| task.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | task.reassign |  | declared by task (`permissions:`) | hand-written methods |
 
 ## Actions
@@ -164,6 +164,8 @@ that kind's permission, on a row of that kind.
 | `asset.findKindById` | image.read on a row whose kind is image |
 | `asset.listKind` | image.read on a row whose kind is image |
 | `asset.countKind` | image.read on a row whose kind is image |
+| `asset.update` | image.update on a row whose kind is image |
+| `asset.delete` | image.delete on a row whose kind is image |
 | `asset.UpdateAssetUseCase` | image.update on a row whose kind is image |
 | `asset.DeleteAssetUseCase` | image.delete on a row whose kind is image |
 
@@ -172,18 +174,18 @@ that kind's permission, on a row of that kind.
 Service methods no permission gates yet, by why:
 
 - a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2):
-  - `asset`: `count`, `exists`, `create`, `update`, `delete`
-  - `audit_entry`: `count`, `exists`, `create`, `update`, `delete`
-  - `contact`: `count`, `exists`, `create`, `update`, `delete`
-  - `document`: `count`, `exists`, `create`, `update`, `delete`
+  - `asset`: `count`, `exists`
+  - `audit_entry`: `count`, `exists`
+  - `contact`: `count`, `exists`
+  - `document`: `count`, `exists`
   - `image`: `count`, `exists`
-  - `invoice`: `count`, `exists`, `create`, `update`, `delete`
-  - `invoice_line`: `count`, `exists`, `create`, `update`, `delete`
-  - `invoice_note`: `count`, `exists`, `create`, `update`, `delete`
-  - `meeting`: `count`, `exists`, `create`, `update`, `delete`, `findByDateRange`, `findByUser`, `findBySubject`, `findRecent`
+  - `invoice`: `count`, `exists`
+  - `invoice_line`: `count`, `exists`
+  - `invoice_note`: `count`, `exists`
+  - `meeting`: `count`, `exists`, `findByDateRange`, `findByUser`, `findBySubject`, `findRecent`
   - `memo`: `count`, `exists`
-  - `project`: `count`, `exists`, `create`, `update`, `delete`
+  - `project`: `count`, `exists`
   - `report`: `count`, `exists`
-  - `task`: `count`, `exists`, `create`, `update`, `delete`
+  - `task`: `count`, `exists`
 - a capability's forwarder, declared by name with no read-or-write: it gains an action when the check lands (ACCESS-2):
   - `meeting`: `findByRole`, `participants`

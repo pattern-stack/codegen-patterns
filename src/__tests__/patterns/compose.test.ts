@@ -7,10 +7,13 @@
  * to the consumer's compiler (§4).
  */
 
+import { VERSION_OPERATIONS } from '../../derived/api/versions';
 import { describe, test, expect } from 'bun:test';
 
 import {
 	apiReadVocabulary,
+	versionOperationVocabulary,
+	writeVocabulary,
 	composePatterns,
 	declaredPatternNames,
 	detectMethodCollisions,
@@ -236,6 +239,28 @@ describe('detectMethodCollisions (ADR-041 §4)', () => {
 	test('`search` is the service\'s only where the entity declares one', () => {
 		expect(detectMethodCollisions([spineService(['search']), apiReadVocabulary(false)])).toEqual([]);
 		expect(detectMethodCollisions([spineService(['search']), apiReadVocabulary(true)])).toHaveLength(1);
+	});
+
+	test("a pattern's service method named like a generated write is reported, with what to do (LAYER-3b)", () => {
+		for (const name of ['create', 'update', 'delete', 'upsertByNaturalKey']) {
+			expect(detectMethodCollisions([spineService(['findByKey', name]), writeVocabulary()]).map((e) => e.message)).toEqual([
+				`Method '${name}' is contributed by the spine 'Keyed' (service) and the generated service's own writes. Take it off the pattern's list — a generated service declares its own writes, only when its entity has them. To wrap one, override \`createRow\`, \`updateRow\` or \`deleteRow\` on the pattern's service base; a keyed upsert of your own takes another name.`,
+			]);
+		}
+		// The library's repositories list all three, and keep them.
+		expect(detectMethodCollisions([spineRepository(['create', 'update', 'delete']), writeVocabulary()])).toEqual([]);
+	});
+
+	test("on a version, a pattern's service method or a capability's forwarder named like an operation is reported; elsewhere it is free (LAYER-3b)", () => {
+		for (const { name } of VERSION_OPERATIONS) {
+			for (const by of [spineService([name]), cap("capability 'Publishing'", [name])]) {
+				const [error, ...more] = detectMethodCollisions([by, versionOperationVocabulary(true)]);
+				expect(more).toEqual([]);
+				expect(error?.message).toStartWith(`Method '${name}' is contributed by ${by.source} and the generated service's operations on a version. Rename the pattern's`);
+				expect(detectMethodCollisions([by, versionOperationVocabulary(false)])).toEqual([]);
+			}
+			expect(detectMethodCollisions([spineRepository([name]), versionOperationVocabulary(true)])).toEqual([]);
+		}
 	});
 
 	test("a pattern's REPOSITORY method of that name is another class's, so it is free", () => {

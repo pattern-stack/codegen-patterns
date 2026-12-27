@@ -7,7 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { Module, type INestApplication, type Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
-import { BaseService, type IBaseRepository } from '../../../runtime/base-classes/base-service';
 import { invokeCommand } from '../../../runtime/commands';
 import type { Command } from '@pattern-stack/wiring/commands';
 import { anyClass, evaluate } from './_evaluate';
@@ -126,17 +125,17 @@ describe('an update of custom fields alone, from code (no body has them on this 
 		it(`is an update of the row too, with ${behaviors.length > 0 ? 'timestamps' : 'none'}: its event is recorded, and nothing for no fields`, async () => {
 			const set = structuredClone(matrix('matrix-eav')) as MatrixCase;
 			(set.entities.find((d) => d.entity.name === 'lead') as { behaviors: string[] }).behaviors = behaviors;
-			const { UpdateLeadUseCase } = await evaluate(renderAllBackendFiles(set, every(set)), 'src/modules/leads/use-cases/update-lead.use-case.ts', { '.service.ts': anyClass() });
+			const files = renderAllBackendFiles(set, every(set));
+			const { UpdateLeadUseCase } = await evaluate(files, 'src/modules/leads/use-cases/update-lead.use-case.ts', { '.service.ts': anyClass() });
+			// The generated service itself: it declares `update`, and has to hand on what the use case says (LAYER-3b).
+			const { LeadService } = await evaluate(files, 'src/modules/leads/lead.service.ts', { '.repository.ts': anyClass(), '/field-value.service.ts': anyClass() });
 			const row = { id: ID, userId: ID };
 			const written: string[] = [];
 			const events: string[] = [];
-			class LeadService extends BaseService<IBaseRepository<typeof row>, typeof row> {
-				protected override entityName = 'lead';
-				protected override eventBus = { publishMany: async (published: { type: string }[]) => void events.push(...published.map((e) => e.type)) } as never;
-			}
+			const eventBus = { publishMany: async (published: { type: string }[]) => void events.push(...published.map((e) => e.type)) };
 			const repository = { findForWrite: async () => row, update: async () => (written.push('row'), row), tenantOf: () => undefined, isEncrypted: () => false };
 			const useCase = new (UpdateLeadUseCase as new (...args: unknown[]) => { execute(id: string, dto: object): Promise<unknown> })(
-				new LeadService(repository as never),
+				Object.assign(new (LeadService as new (...args: unknown[]) => object)(repository), { eventBus }),
 				{ upsertFieldsTransactional: async (...args: unknown[]) => void written.push(JSON.stringify(args[3])) },
 				{ transaction: (fn: (tx: object) => Promise<unknown>) => fn({}) },
 			);

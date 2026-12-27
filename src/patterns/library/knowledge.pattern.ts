@@ -2,12 +2,9 @@
  * KnowledgePattern — replaces `family: knowledge`.
  *
  * Knowledge entities hold long-form content with a workflow status and
- * semantic-search support (vectors, pending/approved states). The base
- * classes expose `semanticSearch`, pending-by-opportunity lookups, and
- * batch status updates.
- *
- * Class names, import paths, and inherited-method strings match the
- * legacy `FAMILY_MAP` entry verbatim.
+ * semantic-search support (vectors, pending/approved states). Both base
+ * classes are stubs until pgvector is available, so the pattern lists only what
+ * they inherit from the base.
  */
 
 import { definePattern } from '../pattern-definition.js';
@@ -21,11 +18,9 @@ export const KnowledgePattern = definePattern({
 	serviceImport: '@shared/base-classes/knowledge-entity-service',
 	repositoryInheritedMethods: [
 		'findById, findByIds, list, count, exists, create, update, delete',
-		'semanticSearch, findPendingByOpportunityId, updateStatus, updateStatusBatch',
 	],
 	serviceInheritedMethods: [
-		'findById, findByIds, list, count, exists, create, update, delete',
-		'semanticSearch, findPendingByOpportunityId, updateStatus, updateStatusBatch',
+		'findById, findByIds, list, count, exists',
 	],
-	description: 'Knowledge entities — semantic search + workflow status',
+	description: 'Knowledge entities — a stub until pgvector is available: base CRUD only',
 });

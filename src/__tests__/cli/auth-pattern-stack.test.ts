@@ -9,6 +9,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import yaml from 'yaml';
+
 import { patternStackFileFilter, patternStackSubsystemRefusal } from '../../cli/shared/pattern-stack-subsystems';
 import {
 	emitPatternStackIntegrations,
@@ -22,10 +26,12 @@ import { providerSettings } from '../../derived/settings';
 import { findYamlFiles } from '../../utils/find-yaml-files';
 import { loadProvidersFromYaml } from '../../utils/yaml-loader';
 import type { ActiveProviderDefinition } from '../../schema/provider-definition.schema';
-import { BaseService } from '../../../runtime/base-classes/base-service';
+import { BaseRepository } from '../../../runtime/base-classes/base-repository';
 import { EnvEncryptionKey, oauthCallbackUrl } from '../../../runtime/subsystems/auth/core';
 import { createConnectionStore } from '../../../examples/auth-integrations/runtime/connections/connection-store';
 import type { ConnectionRows } from '../../../examples/auth-integrations/runtime/connections/connection-rows';
+import type { EntityDefinitionInput } from '../../derived/api/entity';
+import { deriveSet } from '../derived/_inputs';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 const ROOT = '/app/src';
@@ -269,18 +275,62 @@ describe('runtime', () => {
 		expect((await s.connections.listByUser('u1'))[0]).not.toHaveProperty('accessTokenEncrypted');
 	});
 
-	it('createConnectionStore over a service with an event bus: an id the caller cannot read writes and publishes nothing (USER-1)', async () => {
+	it('createConnectionStore: an id the caller cannot read writes nothing, and a refreshed token for it is an error (USER-1)', async () => {
 		const calls: string[] = [];
 		// What a repository answers for a row out of scope, as for one that isn't there: nothing found, nothing updated.
-		const repository = { findById: async () => null, update: async () => void calls.push('update') };
-		class ConnectionService extends BaseService<never, never> {
-			protected override readonly entityName = 'connection';
-			protected override eventBus = { publish: async () => void calls.push('publish'), publishMany: async () => void calls.push('publish') } as never;
-		}
-		const rows = new ConnectionService(repository as never) as unknown as ConnectionRows;
+		const rows = { findById: async () => null, update: async () => (calls.push('update'), null) } as unknown as ConnectionRows;
 		const s = createConnectionStore(rows, new EnvEncryptionKey({ key: KEY }));
 		await s.connections.disconnect('another-users');
 		await s.connections.markRequiresReauth('another-users');
 		expect(calls).toEqual([]);
+		const refresh = { connectionId: 'another-users', accessToken: 'a2', refreshToken: 'r2', expiresAt: null };
+		await expect(s.tokenWriter.persistRefresh(refresh)).rejects.toThrow('Connection another-users not found');
+	});
+
+	it("both wirings hand the store the generated repository, which has every write it makes; the generated service has none (LAYER-3b)", () => {
+		const starter = path.join(REPO, 'examples/auth-integrations');
+		const read = (file: string) => fs.readFileSync(path.join(starter, file), 'utf-8');
+		const user = { entity: { name: 'user', plural: 'users' }, fields: { email: { type: 'string', required: true } } };
+		const definitions = [yaml.parse(read('definitions/entities/connection.yaml')), user] as EntityDefinitionInput[];
+		const { repository, service } = deriveSet({ entities: definitions, junctions: [] }).get('connection')!;
+		const missing = (cls: typeof repository | typeof service) => {
+			const has = new Set<string>(cls.methods.map((m) => m.name));
+			const needed = [...read('runtime/connections/connection-rows.ts').matchAll(/^  (\w+)\(/gm)].map(([, name]) => name!);
+			expect(needed).toContain('update');
+			return needed.filter((name) => !has.has(name));
+		};
+		expect(missing(service)).toEqual(['create', 'update']);
+		expect(missing(repository)).toEqual([]);
+
+		const nest = read('runtime/connections/connections-auth.module.ts');
+		expect(nest).toContain(`inject: [${repository.className}, ENCRYPTION_KEY]`);
+		expect(nest).toContain(`(connections: ${repository.className}, encryption: IEncryptionKey)`);
+	});
+
+	it('createConnectionStore over a real BaseRepository: a refreshed token is saved, sealed', async () => {
+		const connections = pgTable('connections', {
+			id: uuid('id').primaryKey(),
+			accessTokenEncrypted: text('access_token_encrypted'),
+			refreshTokenEncrypted: text('refresh_token_encrypted'),
+			expiresAt: timestamp('expires_at'),
+			status: text('status'),
+		});
+		class ConnectionRepository extends BaseRepository<typeof connections.$inferSelect, typeof connections> {
+			readonly table = connections;
+			protected override readonly behaviors = { timestamps: false, softDelete: false, userTracking: false };
+		}
+		const statements: { text: string; values: unknown[] }[] = [];
+		const client = {
+			query: async (q: { text: string }, values: unknown[] = []) => {
+				statements.push({ text: q.text, values });
+				return { rows: [['c1', 'x', 'y', null, 'active']], fields: [] };
+			},
+		};
+		const key = new EnvEncryptionKey({ key: KEY });
+		const s = createConnectionStore(new ConnectionRepository(drizzle({ client: client as never }) as never) as never, key);
+		await s.tokenWriter.persistRefresh({ connectionId: 'c1', accessToken: 'a2', refreshToken: 'r2', expiresAt: null });
+		const update = statements.find((q) => q.text.startsWith('update "connections"'))!;
+		const sealed = await Promise.all(update.values.filter((v) => typeof v === 'string' && v.length > 20).map((v) => key.decrypt(v as string)));
+		expect(sealed).toEqual(['a2', 'r2']);
 	});
 });

@@ -1103,6 +1103,14 @@ async function main(): Promise<number> {
 			);
 		}
 
+		// 5.6a'. LAYER-3b: a service with its writes off has none of them, as `tsc` (step 6) sees it.
+		if (SCENARIO === 'default') {
+			fs.copyFileSync(
+				path.join(REPO_ROOT, 'test', 'smoke', 'fixtures', 'writes-usage', 'writes-off.type-test.ts'),
+				path.join(tmpDir, 'src', 'writes-off.type-test.ts'),
+			);
+		}
+
 		// 5.6b. Copy the auth-probe module into src/ so step 7.5 can boot it
 		// over HTTP against the vendored auth runtime (ADR-043 both-direction
 		// assertion). Lives in src/ so tsc (step 6) validates it too.

@@ -7,7 +7,7 @@ import {
   type IEncryptionKey,
 } from '@pattern-stack/codegen/runtime/subsystems/auth';
 import { ConnectionsModule } from './connections.module';
-import { ConnectionService } from './connection.service';
+import { ConnectionRepository } from './connection.repository';
 import { createConnectionStore, type ConnectionStore } from './connection-store';
 import { ConnectionsService } from './facade/connections.service';
 
@@ -20,13 +20,14 @@ const CONNECTION_STORE = Symbol.for('auth-integrations:connection-store');
  * `ConnectionsService` facade and its use cases.
  *
  * The classes are plain (S-2): `createConnectionStore` builds them all over
- * the codegen-emitted `ConnectionService` and the `ENCRYPTION_KEY` — the same
- * construction the pattern-stack `connections` system runs over the
- * connection repository. This module provides that store once and binds its
- * parts.
+ * the codegen-emitted `ConnectionRepository` and the `ENCRYPTION_KEY` — the
+ * same construction the pattern-stack `connections` system runs. The
+ * repository, not `ConnectionService`: `connection.yaml` turns the service's
+ * writes off, so only the store writes a connection. This module provides that
+ * store once and binds its parts.
  *
  * Imports `ConnectionsModule` (the codegen-emitted entity module) to
- * pull in `ConnectionService` + its repository.
+ * pull in `ConnectionRepository`.
  *
  * Depends on a registered `ENCRYPTION_KEY` provider — that comes from
  * `AuthModule.forRoot({ encryptionKey: ... })`. Make sure
@@ -52,9 +53,9 @@ const CONNECTION_STORE = Symbol.for('auth-integrations:connection-store');
   providers: [
     {
       provide: CONNECTION_STORE,
-      useFactory: (connections: ConnectionService, encryption: IEncryptionKey): ConnectionStore =>
+      useFactory: (connections: ConnectionRepository, encryption: IEncryptionKey): ConnectionStore =>
         createConnectionStore(connections, encryption),
-      inject: [ConnectionService, ENCRYPTION_KEY],
+      inject: [ConnectionRepository, ENCRYPTION_KEY],
     },
     // Facade (consumer-facing API; controllers/handlers inject this class).
     {

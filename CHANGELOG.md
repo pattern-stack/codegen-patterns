@@ -423,7 +423,9 @@ api: false
 generate: { writes: false, commands: false }
 ```
 
-`/connections` goes. A settings page calls `ConnectionsService.listByUser` from a route of your own. `examples/auth-integrations/README.md` lists the
+`/connections` goes. On Nest, take the starter's `connections-auth.module.ts`, `connection-rows.ts`, token writer and three use cases again too:
+`writes: false` takes the writes off `ConnectionService` (LAYER-3b), so the store saves a refreshed token through the repository.
+A settings page calls `ConnectionsService.listByUser` from a route of your own. `examples/auth-integrations/README.md` lists the
 file's other changes and what to delete.
 
 **2. If your app has a broadcast gateway from before, make it again,** then say who may join (the BCAST-1 entry below has the binding). If you wrote or changed `websocket-broadcast.backend.ts` yourself, move your version to
@@ -624,8 +626,8 @@ Regenerate entities (`entity new --all`) and make a migration. Spec: `docs/specs
 - **`upsertMany` writes each row its own values.** Over two rows that existed it failed with `23505`, because every conflicting row was given the first
   row's values, its key included; over one, it reset `created_at`. Now each row sets the columns it names. One it doesn't name keeps its value, an explicit
   `null` clears it, and `created_at` stays.
-- **Breaking: `upsertMany(rows, tx, { conflictTarget: 'key' })` is `upsertMany(rows, ['key'], tx)`**, on Metadata entities only, and
-  `upsertValues(rows, 'key', tx)` is `upsertValues(rows, ['key'], tx)`. The columns are those of one unique the entity declares, one or several; any others
+- **Breaking: `upsertMany(rows, tx, { conflictTarget: 'key' })` is `upsertMany(rows, ['key'], tx)`**, on Metadata entities only.
+  The columns are those of one unique the entity declares, one or several; any others
   are refused, naming the ones you can use. A unique with a `where:`, an `expression:` or `tenant: false` is not one of them,
   nor one over a `match:` column that can be empty.
 - **It works on a `tenant_scoped` entity**, where it used to throw. Leave the tenant column out: the repository adds it.
@@ -1058,6 +1060,49 @@ The free-text `search` is as it was: an empty one is no search.
 In an app: regenerate. A caller that sent `size=`, `price=` or `due_on=` for "any" leaves the filter out. `is_closed=` and
 `is_closed=on` (what an HTML checkbox sends) are a 400: send `true` or `false`. On a kind of a base, an empty text filter now
 counts as a filter, so it can't be combined with a sort on the base's fields.
+
+### `generate: { writes: false }` takes the writes off the service (LAYER-3b)
+
+An entity with its writes off had no route and no use case that writes it, but its service still did. Now it has no
+`create`, `update`, `delete` or `upsertByNaturalKey` either: calling one doesn't compile. Its repository keeps every write.
+Spec: `docs/specs/LAYER-3b.md`.
+
+#### Changed
+
+- A generated service declares its own `create`, `update` and `delete`. The library's service bases have no public write:
+  the bodies are `createRow`, `updateRow` and `deleteRow`, `protected`, typed by the service's repository.
+- `create` takes what a create request must have, and any other column of the row. It used to accept `{}`.
+- The catalog gates the three on every service. An entity with writes off loses its `create` and `update` permissions
+  when it has a natural key, and all three when it is a kind of a base.
+- A base whose every kind has a child has no `create` or `upsertByNaturalKey` on its service. Both refused every kind.
+- The service of an `insert_only` entity has no `update` or `delete`. Both answered 409; the repository's still do.
+- The Metadata and Knowledge patterns list the methods their base classes really have.
+- The `auth-integrations` starter's Nest module hands its store `ConnectionRepository`, as pattern-stack does. Its
+  `connection` has its writes off, so `ConnectionService` can't save a refreshed token.
+
+#### Removed
+
+- `MetadataEntityService.upsertValues`. Call `upsertMany(rows, ['key'], tx)` on the repository, on Metadata entities only.
+- A junction's service no longer inherits `create`, `update` and `delete`. It has `attach`, `detach` and `setPrimary`.
+- Nor does a `relationship:` service. A hand-written use case writes through its repository, or, to keep the lifecycle
+  events, through a method on a subclass of the service, over `this.createRow(…)`.
+
+#### Upgrading
+
+1. A vendored app runs `codegen update` before `entity new`. Without the new `base-service.ts`, a service with writes on
+   doesn't compile, and one with writes off still inherits the old public `create`.
+2. `service.create` asks for the create request's required fields, a boolean with a `default:` included. Pass the field, or
+   parse the input with `Create<Entity>Schema`, which fills the default in. A `Partial<Entity>` no longer compiles.
+3. Where your code writes an entity with `writes: false` through its service, put a method of your own on a subclass, over
+   `this.createRow(…)`. It checks no permission for you.
+4. Take a permission that is gone out of `access:`. `entity new` stops and names it.
+5. A service base of your own calls and wraps `createRow`, `updateRow` and `deleteRow`. If its pattern lists `create`,
+   `update` or `delete` in `serviceInheritedMethods`, take them out. An `upsertByNaturalKey` of its own takes another name,
+   and on a version (`version_of`) so does a `publish`, a `freeze` or any other operation's.
+6. On Nest, if you vendored the `auth-integrations` starter and its `connection.yaml` says `writes: false`: take its
+   `connections-auth.module.ts` again, before you deploy. Yours hands the store `ConnectionService`, which can't write any
+   more: it doesn't compile, and run anyway it loses the token a provider has just refreshed. The new one hands it
+   `ConnectionRepository`, which needs the starter's current `connection-rows.ts`, token writer and three use cases.
 
 ### `@pattern-stack/jobs` 0.3.0: agents as steps of workflow jobs (J-3 Part 1)
 

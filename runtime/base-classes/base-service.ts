@@ -2,7 +2,11 @@
  * BaseService<TRepo, TEntity>
  *
  * The base of every generated service: the plain reads, forwarded to the
- * repository, and the three writes.
+ * repository, and the bodies of the three writes.
+ *
+ * It has no public write. A generated service declares `create`, `update` and
+ * `delete` itself, over `createRow`, `updateRow` and `deleteRow`, and only when
+ * its entity has them: `generate: { writes: false }` leaves them out (LAYER-3b).
  *
  * A write and every event about it are recorded in one transaction (LAYER-3,
  * ADR-049 §2): the lifecycle events, and the typed event the entity's `emits:`
@@ -63,6 +67,14 @@ export interface IBaseRepository<TEntity> {
   transaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T>;
 }
 
+/**
+ * What a write takes and returns, as the service's own repository types it: a joined-table child's repository takes the
+ * flat input and returns the flat row, which is more than `TEntity`.
+ */
+export type CreateInput<TRepo extends IBaseRepository<any>> = Parameters<TRepo['create']>[0];
+export type UpdateInput<TRepo extends IBaseRepository<any>> = Parameters<TRepo['update']>[1];
+export type WrittenRow<TRepo extends IBaseRepository<any>> = Awaited<ReturnType<TRepo['create']>>;
+
 // ============================================================================
 // Events
 // ============================================================================
@@ -95,6 +107,17 @@ export interface TypedWriteEvents<TEntity> {
 // ============================================================================
 // BaseService
 // ============================================================================
+
+/**
+ * The writes a generated service declares itself, when its entity has them, and what an app's service base does instead
+ * of having one: it would hide the generated write, or bring one back on an entity with none (LAYER-3b).
+ */
+const GENERATED_WRITES = {
+  create: 'To wrap it, override `createRow` instead.',
+  update: 'To wrap it, override `updateRow` instead.',
+  delete: 'To wrap it, override `deleteRow` instead.',
+  upsertByNaturalKey: "Give yours a name of its own, over `this.writing(…)` and the repository's `upsertByNaturalKey`.",
+} as const;
 
 export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntity> {
   /**
@@ -149,9 +172,11 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
    * with their typed options, and defines the API reads itself, so such a method
    * would never run; this makes that loud instead of silent (READ-1 §3.4).
    * `count` is refused too: `page` counts through the repository, so an override
-   * here would not decide its total. Called by the generated constructor with its
-   * own class and its API reads' names (`get`, `page`, and `search` where the
-   * entity declares one; LAYER-2).
+   * here would not decide its total. So is every write a generated service may
+   * declare ({@link GENERATED_WRITES}), on every entity, whether or not this one
+   * has it. Called by the generated constructor with its own class and its API
+   * reads' names (`get`, `page`, and `search` where the entity declares one;
+   * LAYER-2).
    */
   protected claimGeneratedReads(
     owner: abstract new (...args: never[]) => unknown,
@@ -159,19 +184,49 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
   ): void {
     // Up to 0.37.1 a generated service passed its class alone.
     if (apiReads === undefined) refuseOlderGeneratedCode(owner.name);
-    const counts = overrideBetween(owner, BaseService, ['count']);
+    const counts = overrideBetween(this, owner, BaseService, ['count']);
     if (counts) {
       throw new Error(
-        `${owner.name}: ${counts.by}.count would not decide a page's total, because the generated ${owner.name} ` +
+        `${owner.name}: ${counts.at} would not decide a page's total, because the generated ${owner.name} ` +
           "counts through its repository (READ-1 §3.4). Override `count` on the pattern's repository base instead.",
       );
     }
+    const writes = Object.keys(GENERATED_WRITES) as (keyof typeof GENERATED_WRITES)[];
+    const write = overrideBetween(this, owner, BaseService, writes);
+    if (write) {
+      throw new Error(
+        `${owner.name}: ${write.at} is a write, and a generated service declares its own, only when its entity has them ` +
+          `(\`generate: { writes: false }\` takes them all off, \`insert_only\` the update and the delete). ${GENERATED_WRITES[write.method]}`,
+      );
+    }
     assertGeneratedReadsOwned(
+      this,
       owner,
       BaseService,
       [...GENERATED_READS, ...apiReads],
       'To wrap a read, give the wrapper its own name or override it on a subclass of the generated service; ' +
         "to narrow which rows it returns, do it on the repository's `scopeAndOn`.",
+    );
+  }
+
+  /**
+   * Fail at CONSTRUCTION when a class between this base and the generated service
+   * `owner` has a method, or a field, named like an operation on a version
+   * (`publish`, `freeze`, …). Called by the generated constructor of a version's
+   * service (`version_of`, VERSION-1) and by no other: elsewhere those names are
+   * free. It is called with `generate: { writes: false }` too, which takes the
+   * operations off this service: one from here would bring it back (LAYER-3b).
+   */
+  protected claimVersionOperations(
+    owner: abstract new (...args: never[]) => unknown,
+    operations: readonly string[],
+  ): void {
+    const operation = overrideBetween(this, owner, BaseService, operations);
+    if (!operation) return;
+    throw new Error(
+      `${owner.name}: ${operation.at} is named like an operation on a version, and the generated service of a version declares ` +
+        "its own, unless `generate: { writes: false }` takes them off. Give yours a name of its own, over the repository's " +
+        `\`${operation.method}\`.`,
     );
   }
 
@@ -212,20 +267,24 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
   }
 
   // ==========================================================================
-  // Writes
+  // The bodies of the writes
+  //
+  // For the generated `create` / `update` / `delete`, and for a method of your
+  // own on a subclass, whether or not the entity has those three. They check no
+  // permission: a method that calls one makes its own check first.
   // ==========================================================================
 
   /**
    * Insert a new entity, and record its `created` events — under the base's
    * name as well, with the base's slice, for a joined-table child.
    */
-  create(input: Partial<TEntity>, tx?: unknown): Promise<TEntity> {
+  protected createRow(input: CreateInput<TRepo>, tx?: unknown): Promise<WrittenRow<TRepo>> {
     return this.writing(
       tx,
-      async (handle) => {
-        const row = await this.repository.create(input, handle);
+      async (handle): Promise<WrittenRow<TRepo>> => {
+        const row = await this.repository.create(input as Partial<TEntity>, handle);
         await this.recordWrite('created', row, undefined, handle);
-        return row;
+        return row as WrittenRow<TRepo>;
       },
       'created',
     );
@@ -244,18 +303,24 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
    * it (its custom fields): then it is an update, with its events, and its
    * `updated_at` where the row has one.
    */
-  update(id: string, input: Partial<TEntity>, tx?: unknown, { savedBeside = false }: { savedBeside?: boolean } = {}): Promise<TEntity> {
+  protected updateRow(
+    id: string,
+    input: UpdateInput<TRepo>,
+    tx?: unknown,
+    { savedBeside = false }: { savedBeside?: boolean } = {},
+  ): Promise<WrittenRow<TRepo>> {
     return this.writing(
       tx,
-      async (handle) => {
-        const asksNothing = !savedBeside && Object.values(input).every((value) => value === undefined);
-        const before = asksNothing || this.recordsLifecycle() ? await this.repository.findForWrite(id, input, handle) : undefined;
+      async (handle): Promise<WrittenRow<TRepo>> => {
+        const patch = input as Partial<TEntity>;
+        const asksNothing = !savedBeside && Object.values(patch).every((value) => value === undefined);
+        const before = asksNothing || this.recordsLifecycle() ? await this.repository.findForWrite(id, patch, handle) : undefined;
         if (before === null) throw this.notFound(id);
-        if (asksNothing) return before as TEntity;
-        const row = await this.repository.update(id, input, handle);
+        if (asksNothing) return before as WrittenRow<TRepo>;
+        const row = await this.repository.update(id, patch, handle);
         if (row === null) throw this.notFound(id);
         await this.recordWrite('updated', row, before, handle);
-        return row;
+        return row as WrittenRow<TRepo>;
       },
       'updated',
     );
@@ -266,7 +331,7 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
    * child's under the base's name too (its delete removes the base row). Throws
    * {@link notFound} when no live row in the caller's scope has the id.
    */
-  delete(id: string, tx?: unknown): Promise<void> {
+  protected deleteRow(id: string, tx?: unknown): Promise<void> {
     return this.writing(
       tx,
       async (handle) => {

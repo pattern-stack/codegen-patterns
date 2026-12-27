@@ -33,6 +33,8 @@ export {
 	composePatterns,
 	declaredPatternNames,
 	apiReadVocabulary,
+	versionOperationVocabulary,
+	writeVocabulary,
 	detectMethodCollisions,
 	DEFAULT_SPINE,
 	type ComposedPatterns,

@@ -68,7 +68,7 @@ export const ActivityPattern = definePattern<ActivityPatternConfig>({
 		'findByDateRange, findByUserId, findBySubjectId, findRecentBySubjectId',
 	],
 	serviceInheritedMethods: [
-		'findById, findByIds, list, count, exists, create, update, delete',
+		'findById, findByIds, list, count, exists',
 		'findByDateRange, findByUser, findBySubject, findRecent',
 	],
 	description:

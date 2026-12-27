@@ -13,6 +13,7 @@
  *       - duplicates inside the same `emits:` array surface as warnings.
  *   • For every entity with `emits === undefined`:
  *       - surface a `no_emits` warning — visibility only, not a gate (EVT-Q4).
+ *         Not for an entity with its writes off: it generates no write to publish.
  *
  * `emits: []` (explicit opt-out) → no warning, no errors.
  *
@@ -36,6 +37,7 @@ export function validateEntityEmits(
 
 	for (const entity of entities) {
 		if (entity.emits === undefined) {
+			if (entity.writesOff) continue;
 			issues.push({
 				severity: 'warning',
 				type: 'no_emits',

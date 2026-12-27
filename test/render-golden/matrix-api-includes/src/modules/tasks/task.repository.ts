@@ -3,7 +3,7 @@ import { Injectable, Inject } from '@nestjs/common';
 
 import { eq, inArray } from 'drizzle-orm';
 import { DRIZZLE } from '@shared/constants/tokens';
-import type { DrizzleClient } from '@shared/types/drizzle';
+import type { DrizzleClient, DrizzleTx } from '@shared/types/drizzle';
 // REL-2 (#587): the generated relation graph. `Relations` binds the repository's
 // third type parameter; `IncludeOf`/`ResultOf` are what make a `with` include
 // typed. Generated code reaching a generated manifest — the runtime package never
@@ -83,6 +83,9 @@ export type TaskApiSummary = TaskApiShape<
 @Injectable()
 export class TaskRepository extends BaseRepository<Task, typeof tasks, Relations> {
   readonly table = tasks;
+
+  // What the errors of an upsert call this entity.
+  protected override readonly entityName = 'task';
 
   constructor(@Inject(DRIZZLE) db: DrizzleClient<Relations>) {
     super(db);
@@ -182,6 +185,23 @@ export class TaskRepository extends BaseRepository<Task, typeof tasks, Relations
    */
   override async count(where?: RowFilter<typeof tasks>): Promise<number> {
     return super.count(where);
+  }
+
+  /**
+   * One statement, `INSERT … ON CONFLICT (title) DO UPDATE` (RFC-0006 §4.2): the natural key
+   * is the declared `natural_key` index, tenant-prefixed, so one tenant's upsert never touches another's row.
+   * `SET` carries the columns the input carries plus `updated_at` — never the key, the kind, the tenant, the natural
+   * key's columns or `created_at`; a key left out is left alone, an explicit `null` clears. A soft-deleted match is
+   * updated and stays deleted. `created` is true when the row was inserted.
+   *
+   * It updates only a row `update()` would (charter I3). One out of the caller's scope is `OutOfScopeWriteError`, and
+   * nothing is written.
+   */
+  async upsertByNaturalKey(
+    input: globalThis.Partial<Task>,
+    tx?: DrizzleTx,
+  ): Promise<{ row: Task; created: boolean }> {
+    return this.upsertRow(input, { conflictTarget: ['title'] }, tx);
   }
 
   // ═══════════════════════════════════════════════════════════════════════

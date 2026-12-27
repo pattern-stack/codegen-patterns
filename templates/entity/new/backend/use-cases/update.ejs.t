@@ -5,6 +5,7 @@ force: true
 ---
 <%- generatedBanner %>
 <% if (eavEnabled) { -%>
+<% const _options = apiSurface.service.methods.find((m) => m.kind === 'update').params.some((p) => p.name === 'options'); -%>
 <% if (!patternStackWiring) { -%>
 import { Injectable, Inject } from '@nestjs/common';
 import { DRIZZLE } from '<%= drizzleTokenImport %>';
@@ -47,7 +48,7 @@ export class <%= classNames.updateUseCase %> {
       const { fields, ...core } = dto;
       // Custom fields sent alone are an update of the row too (HTTP-1): its event is recorded and its `updated_at` moves.
       const saves = fields !== undefined && globalThis.Object.keys(fields).length > 0;
-      const entity = await this.service.update(id, core as <%= classNames.updateDto %>, tx, { savedBeside: saves });
+      const entity = await this.service.update(id, core as <%= classNames.updateDto %>, tx<% if (_options) { %>, { savedBeside: saves }<% } %>);
       if (saves) {
         await this.fields.upsertFieldsTransactional(
           '<%= entityName %>',

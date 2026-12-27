@@ -148,8 +148,9 @@ hand-written code to the rules, except where a line says it can't be done yet.
 
 ## Non-obvious rules
 
-- **`generate.writes: true` (default) emits POST/PATCH/DELETE** + create/update/
-  delete use cases. Set it `false` for read-only entities.
+- **`generate.writes: true` (default) emits POST/PATCH/DELETE**, the create/update/
+  delete use cases and the service's three methods. `false` takes all of them off;
+  your own write then goes on a subclass, over `createRow` (yaml-reference.md, `generate:`).
 - **Cross-entity references must resolve.** If `account.yaml` references
   `contact`, the analyzer needs `contact.yaml` present; `codegen entity new
   --all` is the safe way to regenerate a set with cross-refs.

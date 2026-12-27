@@ -157,7 +157,7 @@ export const SUBSYSTEMS: SubsystemDescriptor[] = [
 		// Bundles a canonical `connection` entity yaml + the three
 		// connection-store-port adapters + the `ConnectionsService`
 		// facade. Single-backend (drizzle); the runtime adapters call
-		// directly into the codegen-emitted `ConnectionService` from the
+		// directly into the codegen-emitted `ConnectionRepository` from the
 		// entity layer. Detection: presence of
 		// `<vendorRoot>/connections/connections-auth.module.ts`.
 		name: 'auth-integrations',

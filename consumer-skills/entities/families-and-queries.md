@@ -9,8 +9,10 @@ generated repository and service inherit on top of the standard CRUD set. The
 base classes are vendored into `@shared/base-classes/*` at project init.
 
 **Standard CRUD set (every family):** `findById`, `findByIds`, `list`, `count`,
-`exists`, `create`, `update`, `delete`. Every write method accepts
-an optional `tx?: DrizzleTx` for transactional composition.
+`exists`, `create`, `update`, `delete` on the repository. Every write method accepts
+an optional `tx?: DrizzleTx` for transactional composition. The service has the reads, and `create`,
+`update` and `delete` unless the entity says `generate: { writes: false }` (none of them) or
+`insert_only: true` (`create` alone).
 
 | Family | Use it for | Adds on top of CRUD |
 |---|---|---|
@@ -18,7 +20,7 @@ an optional `tx?: DrizzleTx` for transactional composition.
 | `Integrated` | records mirrored from an external system (have an external id + provider) | `findByExternalId`, `findManyByExternalIds`, `integrationUpsert` |
 | `Activity` | time-ordered activity/interaction rows scoped to a subject | `findByDateRange`, `findByUserId`, `findBySubjectId`, `findRecentBySubjectId` (subject FK + recency column resolved from `config: { Activity: { subject: <entity> } }`) |
 | `Metadata` | key/value or definition/value rows describing other entities | `findByEntityIdAndType`, `listByEntityId`, `listHistoryByEntityId`, `upsertMany` (below) |
-| `Knowledge` | semantically-searchable knowledge rows (pgvector at runtime) | `semanticSearch`, `findPendingByOpportunityId`, `updateStatus`, `updateStatusBatch` |
+| `Knowledge` | semantically-searchable knowledge rows | nothing yet — a stub, waiting for pgvector |
 
 Choosing a family:
 - Mirrors an external system (CRM, etc.)? → `Integrated` (often paired with the

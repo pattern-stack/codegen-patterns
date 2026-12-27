@@ -25,8 +25,8 @@ export const MetadataPattern = definePattern({
 		'findByEntityIdAndType, listByEntityId, listHistoryByEntityId, upsertMany',
 	],
 	serviceInheritedMethods: [
-		'findById, findByIds, list, count, exists, create, update, delete',
-		'findByEntityIdAndType, listByEntityId, listHistoryByEntityId',
+		'findById, findByIds, list, count, exists',
+		'findByEntityIdAndType, listByEntity, listHistory',
 	],
 	description:
 		'History-tracked metadata rows — entity-id + type scoped lookups',

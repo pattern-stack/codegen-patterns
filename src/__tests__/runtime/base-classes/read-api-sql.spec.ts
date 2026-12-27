@@ -37,7 +37,8 @@ import {
 	tableScope,
 } from '../../../../runtime/base-classes/scope-filters';
 import { withRequester } from '../../../../runtime/base-classes/tenant-context';
-import { BaseService } from '../../../../runtime/base-classes/base-service';
+import { BaseService, type CreateInput, type IBaseRepository, type WrittenRow } from '../../../../runtime/base-classes/base-service';
+import { VERSION_OPERATIONS } from '../../../derived/api/versions';
 
 // ── the schema, as the entity templates emit one ───────────────────────────
 const owners = pgTable('owners', {
@@ -612,6 +613,47 @@ class OverEstimatedCount extends EstimatedCountBase {
 	}
 }
 
+/** The generated shape, with its writes off, over an app's service base. */
+const generatedOver = (Base: abstract new (repository: WidgetRepository) => BaseService<WidgetRepository, Widget>) =>
+	class OverAppBase extends Base {
+		constructor(repository: WidgetRepository) {
+			super(repository);
+			this.claimGeneratedReads(OverAppBase, ['get', 'page']);
+		}
+	};
+/** An app's service base with `name` as a method, and one with it as a field, which is on no prototype. */
+const asMethod = (name: string) => {
+	abstract class AppBase extends BaseService<WidgetRepository, Widget> {
+		async [name](_actorId: string, input: Partial<Widget>): Promise<unknown> {
+			return this.repository.create(input);
+		}
+	}
+	return AppBase;
+};
+const asField = (name: string) => {
+	abstract class AppBase extends BaseService<WidgetRepository, Widget> {
+		[name] = async (input: Partial<Widget>): Promise<unknown> => this.repository.create(input);
+	}
+	return AppBase;
+};
+/** One that wraps the write's body, as the refusal says to. */
+abstract class StampedBase<TRepo extends IBaseRepository<TEntity>, TEntity> extends BaseService<TRepo, TEntity> {
+	stamped = 0;
+	protected override createRow(input: CreateInput<TRepo>, tx?: unknown): Promise<WrittenRow<TRepo>> {
+		this.stamped++;
+		return super.createRow(input, tx);
+	}
+}
+class OverStamped extends StampedBase<WidgetRepository, Widget> {
+	constructor(repository: WidgetRepository) {
+		super(repository);
+		this.claimGeneratedReads(OverStamped, ['get', 'page']);
+	}
+	create(input: Partial<Widget>): Promise<Widget> {
+		return this.createRow(input);
+	}
+}
+
 describe('READ-1 §3.4 — a base-class or mixin override of a generated read is refused at construction', () => {
 	it('a pattern base class overriding `findById`: construction throws, naming the method and the class', () => {
 		const { db } = fakeDb();
@@ -670,6 +712,81 @@ describe('READ-1 §3.4 — a base-class or mixin override of a generated read is
 		// `search` is claimed only by a service that has one.
 		expect(() => new OverFullTextService(repo, ['get', 'page', 'search'])).toThrow(/FullTextServiceBase\.search overrides a read/);
 		expect(() => new OverFullTextService(repo, ['get', 'page'])).not.toThrow();
+	});
+
+	// `OverAppBase` declares none of these, as a service with its writes off doesn't: the base holds the names itself.
+	for (const [name, instead] of [
+		['create', 'override `createRow` instead'],
+		['update', 'override `updateRow` instead'],
+		['delete', 'override `deleteRow` instead'],
+		['upsertByNaturalKey', "over `this.writing(…)` and the repository's `upsertByNaturalKey`"],
+	] as const) {
+		it(`the service: a service base with its own \`${name}\` throws, as a method or as a field, and says what to do (LAYER-3b)`, () => {
+			const repo = new WidgetRepository(fakeDb().db);
+			const message = (Base: ReturnType<typeof asMethod>) => {
+				try {
+					new (generatedOver(Base))(repo);
+				} catch (err) {
+					return (err as Error).message;
+				}
+				return 'constructed';
+			};
+			expect(message(asMethod(name))).toStartWith(`OverAppBase: AppBase.${name} is a write, and a generated service declares its own`);
+			expect(message(asField(name))).toStartWith(`OverAppBase: the field \`${name}\` on one of its base classes is a write`);
+			for (const Base of [asMethod(name), asField(name)]) expect(message(Base)).toContain(instead);
+		});
+	}
+
+	it("a version's service: a base with an operation of its own throws, as a method or as a field; elsewhere the names are free (LAYER-3b)", () => {
+		const repo = new WidgetRepository(fakeDb().db);
+		// As generated for a version, with its writes on or off: the names come from the repository's operations.
+		const versionOver = (Base: ReturnType<typeof asMethod>) =>
+			class OverVersionBase extends Base {
+				constructor(repository: WidgetRepository) {
+					super(repository);
+					this.claimGeneratedReads(OverVersionBase, ['get', 'page']);
+					this.claimVersionOperations(OverVersionBase, VERSION_OPERATIONS.map((o) => o.name));
+				}
+			};
+		for (const { name } of VERSION_OPERATIONS) {
+			expect(() => new (versionOver(asMethod(name)))(repo)).toThrow(`OverVersionBase: AppBase.${name} is named like an operation on a version`);
+			expect(() => new (versionOver(asField(name)))(repo)).toThrow(`the field \`${name}\` on one of its base classes is named like an operation on a version`);
+			expect(() => new (versionOver(asMethod(name)))(repo)).toThrow(`over the repository's \`${name}\``);
+			for (const Base of [asMethod(name), asField(name)]) expect(() => new (generatedOver(Base))(repo)).not.toThrow();
+		}
+	});
+
+	it('a read or `count` written as a field on a base class is refused too, on the service and the repository', () => {
+		const repo = new WidgetRepository(fakeDb().db);
+		for (const name of ['findById', 'findByIds', 'list', 'get', 'page']) {
+			expect(() => new (generatedOver(asField(name)))(repo)).toThrow(`the field \`${name}\` on one of its base classes overrides a read`);
+		}
+		expect(() => new (generatedOver(asField('count')))(repo)).toThrow("the field `count` on one of its base classes would not decide a page's total");
+		abstract class FieldRepositoryBase extends BaseRepository<Widget, typeof widgets, Relations> {
+			override findById = async () => null;
+		}
+		class OverFieldRepository extends FieldRepositoryBase {
+			readonly table = widgets;
+			constructor(db: WidgetDb) {
+				super(db);
+				this.claimGeneratedReads(OverFieldRepository);
+			}
+		}
+		expect(() => new OverFieldRepository(fakeDb().db)).toThrow('OverFieldRepository: the field `findById` on one of its base classes overrides a read');
+	});
+
+	it('a project SUBCLASS of the generated service may have a field of any name: it comes after the check', () => {
+		class Custom extends PlainWidgetService {
+			create = async (): Promise<null> => null;
+		}
+		expect(() => new Custom(new WidgetRepository(fakeDb().db))).not.toThrow();
+	});
+
+	it('the service: a service base that wraps `createRow` constructs, and its wrapper runs', async () => {
+		const { db } = fakeDb([['w1', 'n', 's', null, T1, 'o1']]);
+		const service = new OverStamped(new WidgetRepository(db));
+		await asT1(() => service.create({ name: 'n' })).catch(() => undefined);
+		expect(service.stamped).toBe(1);
 	});
 
 	it("the service: a service base overriding `count` throws, naming the repository as its place: `page` counts there", () => {

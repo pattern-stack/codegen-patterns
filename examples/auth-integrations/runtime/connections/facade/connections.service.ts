@@ -33,7 +33,7 @@ export interface DecryptedConnectionRow {
 
 /**
  * ConnectionsService — consumer-facing facade over the codegen-emitted
- * `ConnectionService` plus the auth subsystem's `IEncryptionKey`.
+ * `ConnectionRepository` plus the auth subsystem's `IEncryptionKey`.
  *
  * Wider than the auth subsystem ports (`IConnectionReader`,
  * `IConnectionTokenWriter`, `IConnectionGrantSink`) on purpose: the

@@ -5,6 +5,7 @@
  * Reuses existing yaml-loader and entity-definition schema from codegen.
  */
 
+import { writesDisabledBy } from '../derived/api/entity.js';
 import { sqlTableName } from '../config/table-naming.js';
 import { existsSync } from 'node:fs';
 import { basename, dirname, relative, resolve } from 'node:path';
@@ -303,6 +304,9 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 	// validator treats absence as a warning and explicit empty as opt-out.
 	if (definition.emits !== undefined) {
 		entity.emits = definition.emits;
+	}
+	if (writesDisabledBy({ entity: definition.entity, generate: definition.generate }) !== null) {
+		entity.writesOff = true;
 	}
 
 	// Parse the entity-level analytics block (SEM-1). Carried through

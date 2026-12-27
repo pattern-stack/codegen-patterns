@@ -845,7 +845,7 @@ says what the request takes. The keys of a body are `inputColumns` (`src/derived
 and the browser client's `<Entity>CreateInput` / `<Entity>UpdateInput` are both printed from. A command's input is the same schema, so every way in refuses it alike. Never read a query
 through a loose or a stripping object: an ignored filter answers with every row. A create's or an update's body that isn't
 sent as `application/json` is a 400 (`isJsonBody`, asked by Nest's `JsonBodyGuard` and Hono's `jsonBody`), so `{}` always
-means that nothing was asked: `BaseService.update` then answers the row as it is and writes nothing. A result's status is
+means that nothing was asked: `BaseService.updateRow` then answers the row as it is and writes nothing. A result's status is
 its command's, by verb (`SUCCESS_STATUS`, `runtime/commands.ts`: a delete is 204 with no body): the routes, the Nest
 controller's `@HttpCode` and the API document all print it, so none states a status of its own. **An answer holds the columns
 its output schema has** (`outputColumns`, `src/derived/tables/columns.ts`, which the live feeds read too): `<Entity>Shapes.http`
@@ -910,10 +910,20 @@ service asks yet).** What is still true of the generated code, each until the st
 - no generated service checks a permission, and an app's own authorization stays in its use case or controller
   (ACCESS-2c; the runtime that answers is there since ACCESS-2a).
 
+**Which writes a service has (LAYER-3b, `docs/specs/LAYER-3b.md`).** `BaseService` has no public write: it holds the
+bodies as `protected` `createRow` / `updateRow` / `deleteRow` (the transaction, the events, the not-found), typed by the
+service's own repository. A generated service declares `create` / `update` / `delete` over them, and the natural-key
+upsert, exactly when the derivation lists them: never with `generate: { writes: false }`, no `create` or upsert on a
+base whose every kind has a child, and no `update` or `delete` where rows are only ever added (`insert_only`). The
+repository keeps every write. No library service base may have a public write (`api-surface-parity.test.ts` holds each
+pattern's list to its class), and both name checks refuse a pattern's own `create`, `update`, `delete` or
+`upsertByNaturalKey` on every entity, and on a version its operations' names, a field included. The bodies check no
+permission. A hand-written method on a subclass may call them, writes on or off, and then checks its own.
+
 Don't add a new use-case kind: a new generated operation waits for LAYER-5 or goes through a one-line use case. Each
 step updates this paragraph.
 
-**Writes and events (LAYER-3, `docs/specs/LAYER-3.md`).** `BaseService.create` / `update` / `delete`, the upserts and a
+**Writes and events (LAYER-3, `docs/specs/LAYER-3.md`).** A service's `create` / `update` / `delete`, the upserts and a
 junction's `attach` / `detach` / `setPrimary` have one path: `writing(tx, fn, write?)` runs the body in the caller's
 `tx`, else in one it opens when there is an event to record, else with none; `recordWrite` publishes on that handle, the
 lifecycle events (`contact.created`, `.field_changed`) then the typed one. An event that can't be written fails the

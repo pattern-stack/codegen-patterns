@@ -14,6 +14,7 @@ import type {
   EmailNoInclude,
   EmailResult,
 } from './email.repository';
+import type { CreateEmailDto } from './dto/create-email.dto';
 import { EMAIL_BASE_KEYS } from './email.repository';
 import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
@@ -105,18 +106,25 @@ export class EmailService extends WithAnalytics(
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // The pair write (RFC-0006 §4.1) — BaseService's, over the repository's
+  // The entity's writes (LAYER-3b)
   //
-  // The repository's `create` / `update` take the FLAT input (the base's columns and this table's) and return the
-  // FLAT row; `BaseService`'s are typed on the table row alone, so these narrow them to what actually flows.
+  // Each records its events in the write's own transaction (`createRow`,
+  // `updateRow`, `deleteRow`, in BaseService). With `generate: { writes: false }`
+  // this service has none of them.
+  // A email is written flat (RFC-0006 §4.1): the base's columns and this table's, both rows at once.
   // ═══════════════════════════════════════════════════════════════════════
 
-  override create(input: EmailCreate, tx?: DrizzleTx): Promise<EmailFlat> {
-    return super.create(input as globalThis.Partial<Email>, tx) as Promise<EmailFlat>;
+  /** Takes every field a create request must have, and any other column of the row. */
+  create(input: CreateEmailDto & EmailCreate, tx?: DrizzleTx): Promise<EmailFlat> {
+    return this.createRow(input, tx);
   }
 
-  override update(id: string, patch: EmailUpdate, tx?: DrizzleTx): Promise<EmailFlat> {
-    return super.update(id, patch as globalThis.Partial<Email>, tx) as Promise<EmailFlat>;
+  update(id: string, patch: EmailUpdate, tx?: DrizzleTx): Promise<EmailFlat> {
+    return this.updateRow(id, patch, tx);
+  }
+
+  delete(id: string, tx?: DrizzleTx): Promise<void> {
+    return this.deleteRow(id, tx);
   }
 
   /** Base on its natural key, then this table on `id`, one transaction; records `created` / `updated` under both names in it. */
@@ -136,7 +144,7 @@ export class EmailService extends WithAnalytics(
   // installed.
   //
   // Inherited from BaseService:
-  //   findById, findByIds, list, count, exists, create, update, delete
+  //   findById, findByIds, list, count, exists
 
   // ═══════════════════════════════════════════════════════════════════════
   // The entity's API reads (LAYER-2, ADR-049)

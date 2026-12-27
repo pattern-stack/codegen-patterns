@@ -77,7 +77,7 @@ export class TaskService extends WithAnalytics(
   // installed.
   //
   // Inherited from BaseService:
-  //   findById, findByIds, list, count, exists, create, update, delete
+  //   findById, findByIds, list, count, exists
 
   // ═══════════════════════════════════════════════════════════════════════
   // The entity's API reads (LAYER-2, ADR-049)

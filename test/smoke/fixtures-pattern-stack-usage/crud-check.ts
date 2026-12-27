@@ -268,7 +268,7 @@ async function versionsCheck(app: App): Promise<void> {
   const change = await billing.priceChange.useCases.create.execute({ priceListId: list.id, entry: 1, note: 'opened' });
   const again = await billing.priceChange.service.upsertByNaturalKey({ priceListId: list.id, entry: 1, note: 'rewritten' });
   assert(!again.created && again.row.id === change.id && again.row.note === 'opened', `a row that is there stays as it is: ${JSON.stringify(again)}`);
-  const kept = await billing.priceChange.service.delete(change.id).then(() => null, (err: unknown) => err);
+  const kept = await billing.repositories.priceChange.delete(change.id).then(() => null, (err: unknown) => err);
   assert(kept instanceof ConflictError && kept.code === 'insert_only', `a row of a log is not deleted: ${String(kept)}`);
   // @ts-expect-error rows are only ever added, so there is no update use case
   void billing.priceChange.useCases.update;

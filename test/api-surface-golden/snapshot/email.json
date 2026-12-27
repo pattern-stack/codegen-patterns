@@ -593,7 +593,7 @@
 			},
 			{
 				"name": "create",
-				"kind": "pair_create",
+				"kind": "create",
 				"emitted": true,
 				"params": [
 					{
@@ -624,7 +624,7 @@
 			},
 			{
 				"name": "update",
-				"kind": "pair_update",
+				"kind": "update",
 				"emitted": true,
 				"params": [
 					{
@@ -658,8 +658,8 @@
 			},
 			{
 				"name": "delete",
-				"kind": "pair_delete",
-				"emitted": false,
+				"kind": "delete",
+				"emitted": true,
 				"params": [
 					{
 						"name": "id"

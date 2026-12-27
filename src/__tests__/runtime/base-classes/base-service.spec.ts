@@ -155,7 +155,7 @@ describe('BaseService', () => {
       const repo = makeMockRepo({ create: mock(async () => entity) });
       const service = new TestService(repo);
 
-      const result = await service.create({ name: 'Created' });
+      const result = await service['createRow']({ name: 'Created' });
 
       expect(result).toBe(entity);
       expect(repo.create).toHaveBeenCalledWith({ name: 'Created' }, undefined);
@@ -168,7 +168,7 @@ describe('BaseService', () => {
       const repo = makeMockRepo({ update: mock(async () => entity) });
       const service = new TestService(repo);
 
-      const result = await service.update('upd', { name: 'Updated' });
+      const result = await service['updateRow']('upd', { name: 'Updated' });
 
       expect(result).toBe(entity);
       expect(repo.update).toHaveBeenCalledWith('upd', { name: 'Updated' }, undefined);
@@ -180,7 +180,7 @@ describe('BaseService', () => {
       const repo = makeMockRepo();
       const service = new TestService(repo);
 
-      await service.delete('del-id');
+      await service['deleteRow']('del-id');
 
       expect(repo.delete).toHaveBeenCalledWith('del-id', undefined);
     });

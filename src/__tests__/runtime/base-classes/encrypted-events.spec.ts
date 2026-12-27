@@ -91,13 +91,13 @@ const rest = { label: 'b', isEncrypted: true, dateEncrypted: '2026-01-02', lastE
 describe('an encrypted column stays out of a write’s events', () => {
 	it('a create: the snapshot has the rest of the row', async () => {
 		const h = serviceOver(grants, before, after);
-		await h.service.create({});
+		await h.service['createRow']({});
 		expect(h.snapshot('grant.created')).toEqual(rest);
 	});
 
 	it('an update: no snapshot of it and no change of it, and every other change with its old value', async () => {
 		const h = serviceOver(grants, before, after);
-		await h.service.update('g1', { label: 'b' });
+		await h.service['updateRow']('g1', { label: 'b' });
 		expect(h.snapshot('grant.updated')).toEqual(rest);
 		expect(h.changes()).toEqual(Object.entries(rest).map(([fieldName, newValue]) => ({ fieldName, oldValue: before[fieldName], newValue })));
 		expect(JSON.stringify(h.events)).not.toContain('CIPHER');
@@ -106,7 +106,7 @@ describe('an encrypted column stays out of a write’s events', () => {
 	it('an update of nothing else is still an update, whichever side is empty', async () => {
 		for (const [was, is] of [[null, 'CIPHER'], ['CIPHER', null], ['CIPHER-old', 'CIPHER']]) {
 			const h = serviceOver(grants, { ...after, accessTokenEncrypted: was }, { ...after, accessTokenEncrypted: is });
-			await h.service.update('g1', { accessTokenEncrypted: is });
+			await h.service['updateRow']('g1', { accessTokenEncrypted: is });
 			expect(h.events.map((e) => e.type)).toEqual(['grant.updated']);
 			expect(h.snapshot('grant.updated')).toEqual(rest);
 		}
@@ -132,7 +132,7 @@ describe('an encrypted column stays out of a write’s events', () => {
 	it("a table written by hand: the column's own name counts as the property does", async () => {
 		const table = pgTable('grants', { id: uuid('id').primaryKey(), token: text('token_encrypted'), keyEncrypted: text('key') });
 		const h = serviceOver(table, before, { id: 'g1', token: 'CIPHER', keyEncrypted: 'CIPHER' });
-		await h.service.create({});
+		await h.service['createRow']({});
 		expect(h.snapshot('grant.created')).toEqual({});
 	});
 });
@@ -156,7 +156,7 @@ describe("a family child's base columns", () => {
 	for (const [name, people] of Object.entries(TABLES)) {
 		it(`are asked of its base's table, found ${name}`, async () => {
 			const h = serviceOver(people, was, is, { name: 'party', keys: ['id', 'kind', 'pinEncrypted', 'isEncrypted'] });
-			await h.service.update('p1', { name: 'Eve' });
+			await h.service['updateRow']('p1', { name: 'Eve' });
 			expect(h.snapshot('grant.updated')).toEqual({ kind: 'person', isEncrypted: true, name: 'Eve' });
 			expect(h.snapshot('party.updated')).toEqual({ kind: 'person', isEncrypted: true });
 			expect(h.changes().map((c) => c['fieldName'])).toEqual(['isEncrypted', 'name']);
@@ -170,7 +170,7 @@ describe("a family child's base columns", () => {
 		const kinds = pgTable('kinds', { id: uuid('id').primaryKey().references(() => bases.id) });
 		const old: Row = { id: 'k1', keyAEncrypted: 'CIPHER-old', token: 'CIPHER-old', note: 'a' };
 		const h = serviceOver(kinds, old, { ...old, keyAEncrypted: 'CIPHER-new', token: 'CIPHER-new', note: 'b' }, { name: 'base', keys: ['keyAEncrypted', 'token', 'note'] });
-		await h.service.update('k1', { note: 'b' });
+		await h.service['updateRow']('k1', { note: 'b' });
 		expect(h.events.map((e) => e.type)).toEqual(['grant.updated', 'base.updated', 'grant.field_changed', 'base.field_changed']);
 		expect(h.changes('base')).toEqual([{ fieldName: 'note', oldValue: 'a', newValue: 'b' }]);
 		expect(JSON.stringify(h.events)).not.toContain('CIPHER');

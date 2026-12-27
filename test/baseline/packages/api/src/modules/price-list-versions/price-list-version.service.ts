@@ -10,6 +10,7 @@ import type {
   PriceListVersionNoInclude,
   PriceListVersionResult,
 } from './price-list-version.repository';
+import type { CreatePriceListVersionDto } from './dto/create-price-list-version.dto';
 import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
 import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
@@ -35,6 +36,8 @@ export class PriceListVersionService extends WithAnalytics(
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
     this.claimGeneratedReads(PriceListVersionService, ['get', 'page']);
+    // Nor may that base have an operation on a version of its own: this service declares them.
+    this.claimVersionOperations(PriceListVersionService, ['draftFrom', 'freeze', 'goLive', 'publish', 'withdraw', 'retire', 'lockDraft']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -64,6 +67,27 @@ export class PriceListVersionService extends WithAnalytics(
     listOptions?: ListOptions<typeof price_list_versions> & ReadOptions<W, C>,
   ): Promise<Array<PriceListVersionResult<W, C>>> {
     return this.repository.list<W, C>(listOptions);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // The entity's writes (LAYER-3b)
+  //
+  // Each records its events in the write's own transaction (`createRow`,
+  // `updateRow`, `deleteRow`, in BaseService). With `generate: { writes: false }`
+  // this service has none of them.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /** Takes every field a create request must have, and any other column of the row. */
+  create(input: CreatePriceListVersionDto & globalThis.Partial<PriceListVersion>, tx?: DrizzleTx): Promise<PriceListVersion> {
+    return this.createRow(input, tx);
+  }
+
+  update(id: string, patch: globalThis.Partial<PriceListVersion>, tx?: DrizzleTx): Promise<PriceListVersion> {
+    return this.updateRow(id, patch, tx);
+  }
+
+  delete(id: string, tx?: DrizzleTx): Promise<void> {
+    return this.deleteRow(id, tx);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -163,7 +187,7 @@ export class PriceListVersionService extends WithAnalytics(
   // installed.
   //
   // Inherited from BaseService:
-  //   findById, findByIds, list, count, exists, create, update, delete
+  //   findById, findByIds, list, count, exists
 
   // ═══════════════════════════════════════════════════════════════════════
   // The entity's API reads (LAYER-2, ADR-049)

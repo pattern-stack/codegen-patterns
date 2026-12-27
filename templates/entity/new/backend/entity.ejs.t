@@ -44,7 +44,7 @@ export const <%= entityNamePlural %> = pgTable(
 <%_ /* PART-2: a part's key is not warned on: the part follows its owner's soft delete on every read (`ownerScope`). */ _%>
 <%_ if (hasSoftDelete && !rel.owns) { _%>
     // WARNING: on_delete: '<%= rel.onDeleteYaml %>' is a no-op when this entity uses soft_delete.
-    // BaseService.delete() issues UPDATE … SET deleted_at = now(), not DELETE, so Postgres
+    // The service's delete issues UPDATE … SET deleted_at = now(), not DELETE, so Postgres
     // cascade rules never fire for a soft-deleted parent. This FK constraint only applies on
     // hard-delete (e.g. admin purge). See ADR-021: docs/adrs/ADR-021-on-delete-semantics.md
 <%_ } _%>

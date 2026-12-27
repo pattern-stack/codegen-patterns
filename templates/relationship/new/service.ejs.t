@@ -28,7 +28,7 @@ export class <%= classNames.service %> extends WithAnalytics(
   // automatically by BaseService when the events subsystem is installed.
   //
   // Inherited from BaseService:
-  //   findById, findByIds, list, count, exists, create, update, delete
+  //   findById, findByIds, list, count, exists
 <% if (hasDeclarativeQueries) { %>
   // ═══════════════════════════════════════════════════════════════════════
   // Declarative queries (from queries: block in relationship YAML)

@@ -9,6 +9,8 @@ import type {
   LeadNoInclude,
   LeadResult,
 } from './lead.repository';
+import type { CreateLeadDto } from './dto/create-lead.dto';
+import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
 import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { leads, type Lead } from './lead.entity';
@@ -66,12 +68,34 @@ export class LeadService extends WithAnalytics(
     return this.repository.list<C>(listOptions);
   }
 
+  // ═══════════════════════════════════════════════════════════════════════
+  // The entity's writes (LAYER-3b)
+  //
+  // Each records its events in the write's own transaction (`createRow`,
+  // `updateRow`, `deleteRow`, in BaseService). With `generate: { writes: false }`
+  // this service has none of them.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /** Takes every field a create request must have, and any other column of the row. */
+  create(input: CreateLeadDto & globalThis.Partial<Lead>, tx?: DrizzleTx): Promise<Lead> {
+    return this.createRow(input, tx);
+  }
+
+  /** `savedBeside`: custom fields are saved with it, so it is an update even when `patch` names no column. */
+  update(id: string, patch: globalThis.Partial<Lead>, tx?: DrizzleTx, options?: { savedBeside?: boolean }): Promise<Lead> {
+    return this.updateRow(id, patch, tx, options);
+  }
+
+  delete(id: string, tx?: DrizzleTx): Promise<void> {
+    return this.deleteRow(id, tx);
+  }
+
   // BaseService records each write's lifecycle events (created/updated/deleted +
   // per-field changes) in the write's transaction, when the events subsystem is
   // installed.
   //
   // Inherited from IntegratedEntityService:
-  //   findById, findByIds, list, count, exists, create, update, delete
+  //   findById, findByIds, list, count, exists
   //   findByExternalId, findManyByExternalIds
 
   // ═══════════════════════════════════════════════════════════════════════

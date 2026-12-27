@@ -1,16 +1,16 @@
 import type { Connection } from './connection.entity';
 
 /**
- * The connection rows the store reads and writes, structurally: the members of the generated `ConnectionService` (what
- * `ConnectionsAuthModule` passes under Nest) and of `ConnectionRepository` (what the pattern-stack `connections`
- * system passes, S-2) that the adapters, the facade and the use cases call. Both satisfy it as generated.
+ * The connection rows the store reads and writes, structurally: the members of the generated `ConnectionRepository` that
+ * the adapters, the facade and the use cases call. `ConnectionsAuthModule` passes it under Nest, and the `connections`
+ * system under pattern-stack (S-2). The generated `ConnectionService` doesn't fit: its writes are off (LAYER-3b).
  */
 export interface ConnectionRows {
   findById(id: string): Promise<Connection | null>;
   findByUserIdAndProvider(userId: string, provider: string): Promise<Connection | null>;
   findByUserId(userId: string): Promise<Connection[]>;
   create(input: Partial<Connection>): Promise<Connection>;
-  /** The updated row. For an id that is not there, the repository answers `null` and the service throws. */
+  /** The updated row, or `null` for an id that is not there. */
   update(id: string, input: Partial<Connection>): Promise<Connection | null>;
 }
 

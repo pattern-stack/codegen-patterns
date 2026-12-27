@@ -120,73 +120,73 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | Permission | What it means | Why it exists | Checked by |
 | --- | --- | --- | --- |
 | account.read | See it. | built-in action `read` | 7 generated operations |
-| account.create | Add one. | built-in action `create` | 1 generated operation |
-| account.update | Change one. | built-in action `update` | 1 generated operation |
-| account.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| account.create | Add one. | built-in action `create` | 2 generated operations |
+| account.update | Change one. | built-in action `update` | 2 generated operations |
+| account.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | catalog_entry.read | See it. | built-in action `read` | 7 generated operations |
-| catalog_entry.create | Add one. | built-in action `create` | 2 generated operations |
-| catalog_entry.update | Change one. | built-in action `update` | 2 generated operations |
-| catalog_entry.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| catalog_entry.create | Add one. | built-in action `create` | 3 generated operations |
+| catalog_entry.update | Change one. | built-in action `update` | 3 generated operations |
+| catalog_entry.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | communication.read | See it. | built-in action `read` | 12 generated operations |
-| communication.create | Add one. | built-in action `create` | 2 generated operations |
-| communication.update | Change one. | built-in action `update` | 2 generated operations |
-| communication.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| communication.create | Add one. | built-in action `create` | 3 generated operations |
+| communication.update | Change one. | built-in action `update` | 3 generated operations |
+| communication.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | contact.read | See it. | built-in action `read` | 19 generated operations |
-| contact.create | Add one. | built-in action `create` | 1 generated operation |
-| contact.update | Change one. | built-in action `update` | 1 generated operation |
-| contact.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| contact.create | Add one. | built-in action `create` | 2 generated operations |
+| contact.update | Change one. | built-in action `update` | 2 generated operations |
+| contact.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | deal.read | See it. | built-in action `read` | 17 generated operations |
-| deal.create | Add one. | built-in action `create` | 1 generated operation |
-| deal.update | Change one. | built-in action `update` | 1 generated operation |
-| deal.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| deal.create | Add one. | built-in action `create` | 2 generated operations |
+| deal.update | Change one. | built-in action `update` | 2 generated operations |
+| deal.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | deal_state.read | See it. | built-in action `read` | 7 generated operations |
-| deal_state.create | Add one. | built-in action `create` | 1 generated operation |
-| deal_state.update | Change one. | built-in action `update` | 1 generated operation |
-| deal_state.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| deal_state.create | Add one. | built-in action `create` | 2 generated operations |
+| deal_state.update | Change one. | built-in action `update` | 2 generated operations |
+| deal_state.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | email.read | See it. | built-in action `read` | 11 generated operations |
 | email.create | Add one. | built-in action `create` | 3 generated operations |
 | email.update | Change one. | built-in action `update` | 3 generated operations |
 | email.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | email_thread.read | See it. | built-in action `read` | 7 generated operations |
-| email_thread.create | Add one. | built-in action `create` | 1 generated operation |
-| email_thread.update | Change one. | built-in action `update` | 1 generated operation |
-| email_thread.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| email_thread.create | Add one. | built-in action `create` | 2 generated operations |
+| email_thread.update | Change one. | built-in action `update` | 2 generated operations |
+| email_thread.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | invoice.read | See it. | built-in action `read` | 7 generated operations |
-| invoice.create | Add one. | built-in action `create` | 1 generated operation |
-| invoice.update | Change one. | built-in action `update` | 1 generated operation |
-| invoice.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| invoice.create | Add one. | built-in action `create` | 2 generated operations |
+| invoice.update | Change one. | built-in action `update` | 2 generated operations |
+| invoice.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | meeting.read | See it. | built-in action `read` | 13 generated operations |
 | meeting.create | Add one. | built-in action `create` | 3 generated operations |
 | meeting.update | Change one. | built-in action `update` | 3 generated operations |
 | meeting.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | meeting_transcript.read | See it. | built-in action `read` | 7 generated operations |
-| meeting_transcript.create | Add one. | built-in action `create` | 1 generated operation |
-| meeting_transcript.update | Change one. | built-in action `update` | 1 generated operation |
-| meeting_transcript.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| meeting_transcript.create | Add one. | built-in action `create` | 2 generated operations |
+| meeting_transcript.update | Change one. | built-in action `update` | 2 generated operations |
+| meeting_transcript.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | opportunity.read | See it. | built-in action `read` | 14 generated operations |
-| opportunity.create | Add one. | built-in action `create` | 1 generated operation |
-| opportunity.update | Change one. | built-in action `update` | 4 generated operations |
-| opportunity.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| opportunity.create | Add one. | built-in action `create` | 2 generated operations |
+| opportunity.update | Change one. | built-in action `update` | 8 generated operations |
+| opportunity.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | organization.read | See it. | built-in action `read` | 7 generated operations |
-| organization.create | Add one. | built-in action `create` | 1 generated operation |
-| organization.update | Change one. | built-in action `update` | 1 generated operation |
-| organization.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| organization.create | Add one. | built-in action `create` | 2 generated operations |
+| organization.update | Change one. | built-in action `update` | 2 generated operations |
+| organization.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | person.read | See it. | built-in action `read` | 7 generated operations |
-| person.create | Add one. | built-in action `create` | 1 generated operation |
-| person.update | Change one. | built-in action `update` | 1 generated operation |
-| person.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| person.create | Add one. | built-in action `create` | 2 generated operations |
+| person.update | Change one. | built-in action `update` | 2 generated operations |
+| person.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | price_list.read | See it. | built-in action `read` | 30 generated operations |
-| price_list.create | Add one. | built-in action `create` | 1 generated operation |
-| price_list.update | Change one. | built-in action `update` | 17 generated operations |
-| price_list.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| price_list.create | Add one. | built-in action `create` | 2 generated operations |
+| price_list.update | Change one. | built-in action `update` | 25 generated operations |
+| price_list.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | tenant.read | See it. | built-in action `read` | 7 generated operations |
-| tenant.create | Add one. | built-in action `create` | 1 generated operation |
-| tenant.update | Change one. | built-in action `update` | 1 generated operation |
-| tenant.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| tenant.create | Add one. | built-in action `create` | 2 generated operations |
+| tenant.update | Change one. | built-in action `update` | 2 generated operations |
+| tenant.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | user.read | See it. | built-in action `read` | 7 generated operations |
-| user.create | Add one. | built-in action `create` | 1 generated operation |
-| user.update | Change one. | built-in action `update` | 1 generated operation |
-| user.delete | Remove one. | built-in action `delete` | 1 generated operation |
+| user.create | Add one. | built-in action `create` | 2 generated operations |
+| user.update | Change one. | built-in action `update` | 2 generated operations |
+| user.delete | Remove one. | built-in action `delete` | 2 generated operations |
 
 ## Actions
 
@@ -202,24 +202,24 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 Service methods no permission gates yet, by why:
 
 - a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2):
-  - `account`: `count`, `exists`, `create`, `update`, `delete`
-  - `catalog_entry`: `count`, `exists`, `create`, `update`, `delete`
-  - `communication`: `count`, `exists`, `create`, `update`, `delete`, `findByDateRange`, `findByUser`, `findBySubject`, `findRecent`
-  - `contact`: `count`, `exists`, `create`, `update`, `delete`, `findByExternalId`, `findManyByExternalIds`
-  - `deal`: `count`, `exists`, `create`, `update`, `delete`, `findByExternalId`, `findManyByExternalIds`
-  - `deal_state`: `count`, `exists`, `create`, `update`, `delete`
+  - `account`: `count`, `exists`
+  - `catalog_entry`: `count`, `exists`
+  - `communication`: `count`, `exists`, `findByDateRange`, `findByUser`, `findBySubject`, `findRecent`
+  - `contact`: `count`, `exists`, `findByExternalId`, `findManyByExternalIds`
+  - `deal`: `count`, `exists`, `findByExternalId`, `findManyByExternalIds`
+  - `deal_state`: `count`, `exists`
   - `email`: `count`, `exists`
-  - `email_thread`: `count`, `exists`, `create`, `update`, `delete`
-  - `invoice`: `count`, `exists`, `create`, `update`, `delete`
+  - `email_thread`: `count`, `exists`
+  - `invoice`: `count`, `exists`
   - `meeting`: `count`, `exists`
-  - `meeting_transcript`: `count`, `exists`, `create`, `update`, `delete`
-  - `opportunity`: `count`, `exists`, `create`, `update`, `delete`
-  - `opportunity_line_item`: `count`, `exists`, `create`, `update`, `delete`
-  - `organization`: `count`, `exists`, `create`, `update`, `delete`
-  - `person`: `count`, `exists`, `create`, `update`, `delete`
-  - `price_change`: `count`, `exists`, `create`, `update`, `delete`
-  - `price_list`: `count`, `exists`, `create`, `update`, `delete`
-  - `price_list_line`: `count`, `exists`, `create`, `update`, `delete`
-  - `price_list_version`: `count`, `exists`, `create`, `update`, `delete`
-  - `tenant`: `count`, `exists`, `create`, `update`, `delete`
-  - `user`: `count`, `exists`, `create`, `update`, `delete`
+  - `meeting_transcript`: `count`, `exists`
+  - `opportunity`: `count`, `exists`
+  - `opportunity_line_item`: `count`, `exists`
+  - `organization`: `count`, `exists`
+  - `person`: `count`, `exists`
+  - `price_change`: `count`, `exists`
+  - `price_list`: `count`, `exists`
+  - `price_list_line`: `count`, `exists`
+  - `price_list_version`: `count`, `exists`
+  - `tenant`: `count`, `exists`
+  - `user`: `count`, `exists`

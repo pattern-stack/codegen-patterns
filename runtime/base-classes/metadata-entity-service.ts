@@ -3,7 +3,7 @@
  *
  * Family-specific base service for metadata entities.
  * Delegates to a metadata repository that provides entity-scoped
- * lookups, history, and bulk upsert.
+ * lookups and history.
  */
 import { BaseService, type IBaseRepository } from './base-service';
 
@@ -11,7 +11,6 @@ export interface IMetadataEntityRepository<TEntity> extends IBaseRepository<TEnt
   findByEntityIdAndType(entityId: string, entityType: string): Promise<TEntity[]>;
   listByEntityId(entityId: string): Promise<TEntity[]>;
   listHistoryByEntityId(entityId: string): Promise<TEntity[]>;
-  upsertMany(inputs: Array<Partial<TEntity>>, conflictTarget: readonly string[], tx?: unknown): Promise<TEntity[]>;
 }
 
 export abstract class MetadataEntityService<
@@ -37,12 +36,5 @@ export abstract class MetadataEntityService<
    */
   listHistory(entityId: string): Promise<TEntity[]> {
     return this.repository.listHistoryByEntityId(entityId);
-  }
-
-  /**
-   * Batch upsert on the columns of one unique the table declares: the repository's `upsertMany`.
-   */
-  upsertValues(inputs: Array<Partial<TEntity>>, conflictTarget: readonly string[], tx?: unknown): Promise<TEntity[]> {
-    return this.repository.upsertMany(inputs, conflictTarget, tx);
   }
 }

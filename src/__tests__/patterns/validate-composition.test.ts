@@ -565,6 +565,37 @@ describe('ADR-041 composition rules', () => {
 		);
 	});
 
+	test("a pattern's service method named create is an error at validation too, whatever the entity generates (LAYER-3b)", () => {
+		registerLibraryPattern({
+			name: 'VcWriter',
+			extends: ['Base'],
+			repositoryClass: 'BaseRepository',
+			serviceClass: 'VcWriterService',
+			serviceInheritedMethods: ['count, create'],
+		});
+		const collisions = errors(validatePatternComposition(makeEntity({ name: 'letter', patterns: ['VcWriter'], writesOff: true })));
+		expect(collisions.map((i) => i.type)).toEqual(['pattern_method_collision']);
+		expect(collisions[0]?.message).toContain("Method 'create' is contributed by the spine 'VcWriter' (service) and the generated service's own writes.");
+	});
+
+	test("on a version, a pattern's service method named publish is an error at validation, its writes on or off; on another entity it is the app's (LAYER-3b)", () => {
+		registerLibraryPattern({
+			name: 'VcPublishing',
+			extends: ['Base'],
+			repositoryClass: 'BaseRepository',
+			serviceClass: 'VcPublishingService',
+			serviceInheritedMethods: ['count, publish'],
+		});
+		const letter = makeEntity({ name: 'letter', patterns: ['VcPublishing'] });
+		expect(errors(validatePatternComposition(letter))).toEqual([]);
+		const ofForm = new Map([['form', { name: 'form', type: 'version_of', target: 'form', foreignKey: 'form_id' }]]) as unknown as ParsedEntity['relationships'];
+		for (const writes of [{}, { writesOff: true as const }]) {
+			const collisions = errors(validatePatternComposition({ ...letter, relationships: ofForm, ...writes }));
+			expect(collisions.map((i) => i.type)).toEqual(['pattern_method_collision']);
+			expect(collisions[0]?.message).toContain("Method 'publish' is contributed by the spine 'VcPublishing' (service) and the generated service's operations on a version.");
+		}
+	});
+
 	test('a capability is never reported as an unknown pattern', () => {
 		const entity = makeEntity({ name: 'account', patterns: ['VcGroup'] });
 		const issues = errors(validatePatternComposition(entity));

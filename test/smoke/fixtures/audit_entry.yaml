@@ -3,12 +3,21 @@
 # Regression for #811: the module barrel exported a controller that was never
 # emitted, failing tsc with TS2307. The `search` query also emits the search use
 # case without a search controller, covering module.ejs.t's search-controller guard.
+# Its writes are off, a natural key included: the one Nest service compiled without them (LAYER-3b,
+# `writes-usage/writes-off.type-test.ts`).
 entity:
   name: audit_entry
   plural: audit_entries
   pattern: Base
 
 api: false
+
+generate:
+  writes: false
+
+unique_indexes:
+  - fields: [source]
+    natural_key: true
 
 fields:
   source:

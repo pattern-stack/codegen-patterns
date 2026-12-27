@@ -148,6 +148,17 @@ describe('validateEntityEmits — absent emits block', () => {
 		expect(issues[0]?.message).toContain('no emits: block, so its writes record lifecycle events only');
 	});
 
+	it('does NOT warn for an entity with its writes off: declaring `emits:` is no advice for it (LAYER-3b)', () => {
+		const entities = [makeEntity({ name: 'audit_entry', emits: undefined, writesOff: true }), makeEntity({ name: 'deal', emits: undefined })];
+		expect(validateEntityEmits(entities, []).map((i) => i.entity)).toEqual(['deal']);
+	});
+
+	it('still checks a write event such an entity does name', () => {
+		const entities = [makeEntity({ emits: ['contact_created'], writesOff: true })];
+		expect(validateEntityEmits(entities, [makeEvent({ type: 'contact_created' })])).toEqual([]);
+		expect(validateEntityEmits(entities, []).map((i) => i.type)).toEqual(['missing_event_declaration']);
+	});
+
 	it('does NOT warn for explicit empty array', () => {
 		const entities = [makeEntity({ emits: [] })];
 		const issues = validateEntityEmits(entities, []);

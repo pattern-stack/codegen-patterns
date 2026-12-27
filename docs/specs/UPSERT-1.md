@@ -169,7 +169,7 @@ Who calls them:
 
 - `MetadataEntityRepository.upsertMany(inputs, conflictTarget, tx?)` finds `conflictTarget` in its `uniqueKeys` and is `upsertRows` on it.
   `childKinds`, printed beside it on a family base, is what decision 4 refuses. `uniqueKeys: readonly ConflictKey[]` is `[]` in the base and printed into a repository whose pattern lists `upsertMany`, from the same facts the table's
-  constraints print from: each unique decision 6 allows, its columns without the tenant's. `MetadataEntityService.upsertValues` takes the same three.
+  constraints print from: each unique decision 6 allows, its columns without the tenant's.
 - `upsertCurrentValues` is `upsertRows` on the printed key. Its hand-listed `set` goes.
 - `upsertByNaturalKey` is `upsertRow` on the printed natural key: the same statement, `created` and guard as before, now in the runtime. The
   printed `<ENTITY>_UPSERT_NEVER`, `<ENTITY>_NATURAL_KEY` and the runtime's `upsertSet` are deleted. A child's keeps its second statement, on `id`, and takes
@@ -262,7 +262,7 @@ generate.
 - **A value table that is `user_tracking` is a validation error**: drop the behavior and keep the `user_id` field. Its reads are then not narrowed to the
   user who saved last, so an app that relied on that filters in its own read.
 - **`upsertMany(rows, tx, { conflictTarget: 'key' })` becomes `upsertMany(rows, ['key'], tx)`**, on Metadata entities only, and
-  `upsertValues(rows, 'key', tx)` becomes `upsertValues(rows, ['key'], tx)`. Both work on a tenant-scoped entity: leave the tenant column out. The columns must
+  on the repository only. It works on a tenant-scoped entity: leave the tenant column out. The columns must
   be a unique the entity declares.
 - `upsertMany` with no conflict target is gone. Call `create` for each row in a transaction, or declare a unique and upsert on it.
 - **`upsertByNaturalKey` on a part of another user's row throws** where it used to rewrite the part: `OutOfScopeWriteError`, or the 422 when the row names an

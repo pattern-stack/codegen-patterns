@@ -12,6 +12,8 @@
  *   | `roles:` without `Communication`, or the reverse           | error (CAP-2)          |
  *   | Method-name conflict between two capabilities              | error (ADR-041)        |
  *   | A pattern's service method named like an API read          | error (LAYER-2)        |
+ *   | A pattern's service method named like a generated write    | error (LAYER-3b)       |
+ *   | …or, on a version, like one of its operations              | error (LAYER-3b)       |
  *   | Method-name conflict against an opaque base                | (TS compile error)     |
  *   | Same implied behavior across patterns                      | silent dedup           |
  *   | Pattern referenced in YAML but not in the registry         | error                  |
@@ -37,9 +39,12 @@
 import type { AnalysisIssue, ParsedEntity } from '../analyzer/types.js';
 import { resolveBehaviorFields } from '../behaviors/index.js';
 import { ACTOR_CAPABILITY } from '../roles/derive.js';
+import { isVersionOf } from '../schema/relationship-kinds.js';
 import { validateRolesCommunicationPairing } from '../roles/validate-roles.js';
 import {
 	apiReadVocabulary,
+	versionOperationVocabulary,
+	writeVocabulary,
 	composePatterns,
 	declaredPatternNames,
 	detectMethodCollisions,
@@ -225,7 +230,8 @@ export function validatePatternComposition(
 			]
 		: [];
 	const apiReads = apiReadVocabulary((entity.searchQueries ?? []).length > 0);
-	for (const err of detectMethodCollisions([...capabilityVocabs, ...spineVocab, apiReads])) {
+	const operations = versionOperationVocabulary([...entity.relationships.values()].some(isVersionOf));
+	for (const err of detectMethodCollisions([...capabilityVocabs, ...spineVocab, apiReads, writeVocabulary(), operations])) {
 		issues.push({
 			severity: 'error',
 			type: err.code,

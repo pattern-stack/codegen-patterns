@@ -14,6 +14,7 @@ import type {
   CrateNoInclude,
   CrateResult,
 } from './crate.repository';
+import type { CreateCrateDto } from './dto/create-crate.dto';
 import { CRATE_BASE_KEYS } from './crate.repository';
 import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
@@ -105,27 +106,33 @@ export class CrateService extends WithAnalytics(
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // The pair write (RFC-0006 §4.1) — BaseService's, over the repository's
+  // The entity's writes (LAYER-3b)
   //
-  // The repository's `create` / `update` take the FLAT input (the base's columns and this table's) and return the
-  // FLAT row; `BaseService`'s are typed on the table row alone, so these narrow them to what actually flows.
+  // Each records its events in the write's own transaction (`createRow`,
+  // `updateRow`, `deleteRow`, in BaseService). With `generate: { writes: false }`
+  // this service has none of them.
+  // A crate is written flat (RFC-0006 §4.1): the base's columns and this table's, both rows at once.
   // ═══════════════════════════════════════════════════════════════════════
 
-  override create(input: CrateCreate, tx?: DrizzleTx): Promise<CrateFlat> {
-    return super.create(input as globalThis.Partial<Crate>, tx) as Promise<CrateFlat>;
+  /** Takes every field a create request must have, and any other column of the row. */
+  create(input: CreateCrateDto & CrateCreate, tx?: DrizzleTx): Promise<CrateFlat> {
+    return this.createRow(input, tx);
   }
 
-  override update(id: string, patch: CrateUpdate, tx?: DrizzleTx): Promise<CrateFlat> {
-    return super.update(id, patch as globalThis.Partial<Crate>, tx) as Promise<CrateFlat>;
+  update(id: string, patch: CrateUpdate, tx?: DrizzleTx): Promise<CrateFlat> {
+    return this.updateRow(id, patch, tx);
   }
 
+  delete(id: string, tx?: DrizzleTx): Promise<void> {
+    return this.deleteRow(id, tx);
+  }
 
   // BaseService records each write's lifecycle events (created/updated/deleted +
   // per-field changes) in the write's transaction, when the events subsystem is
   // installed.
   //
   // Inherited from BaseService:
-  //   findById, findByIds, list, count, exists, create, update, delete
+  //   findById, findByIds, list, count, exists
 
   // ═══════════════════════════════════════════════════════════════════════
   // The entity's API reads (LAYER-2, ADR-049)

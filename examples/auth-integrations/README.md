@@ -35,7 +35,7 @@ examples/auth-integrations/
         list-user-connections.use-case.ts
     connection-rows.ts                     # ConnectionRows: the rows the classes
                                             #   read and write (the generated
-                                            #   service or repository satisfies it)
+                                            #   repository satisfies it)
     connection-store.ts                    # createConnectionStore(rows, key):
                                             #   every class above, built once
     connections-auth.module.ts             # Nest only: @Global() — binds the three
@@ -43,9 +43,9 @@ examples/auth-integrations/
 ```
 
 The classes are plain (no decorators), and `createConnectionStore` is the one place they are constructed. Under Nest,
-`ConnectionsAuthModule` calls it with the generated `ConnectionService` and `ENCRYPTION_KEY`. Under
-`target.wiring: pattern-stack` (S-2) the module isn't vendored: the generated `connections` system calls it with the
-connection repository and the `auth` system's key, and each provider's factory receives the store (its `reader` and
+`ConnectionsAuthModule` calls it with the generated `ConnectionRepository` and `ENCRYPTION_KEY`. Under
+`target.wiring: pattern-stack` (S-2) the module isn't vendored: the generated `connections` system calls it with the same
+repository and the `auth` system's key, and each provider's factory receives the store (its `reader` and
 `tokenWriter` are what an `OAuth2RefreshStrategy` takes).
 
 ## How to install
@@ -120,7 +120,8 @@ Delete its `user_id` field and add `user_tracking`, `api: false`,
 `generate: { writes: false, commands: false, lifecycle_events: false }` and `sync: api`, as this copy has them, then run
 `entity new connection`. The table doesn't change; the `/connections` routes go. Delete what they leave on disk
 (`connection.controller.ts`, and the create, update and delete use cases), and take this copy's `connection-rows.ts`, its token
-writer and its three use cases. Once that is deployed, and only then, delete the tokens the event table was given:
+writer, its three use cases and, under Nest, its `connections-auth.module.ts`: with `writes: false` the generated service can't
+save a refreshed token, so the store takes the repository. Once that is deployed, and only then, delete the tokens the event table was given:
 `DELETE FROM domain_events WHERE type LIKE 'connection.%'`.
 
 `codegen subsystem install auth-integrations --force` makes all of those edits: it writes the YAML and the starter's files again,

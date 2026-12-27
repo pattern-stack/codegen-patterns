@@ -53,7 +53,6 @@ let scans: any;
 let connections: any;
 let crew: any;
 let shifts: any;
-let ConnectionService: any;
 let services: Record<'item' | 'photoCard' | 'scan', any>;
 let createConnectionStore: typeof import('../../../examples/auth-integrations/runtime/connections/connection-store').createConnectionStore;
 
@@ -91,7 +90,6 @@ beforeAll(async () => {
 	const { ConnectionRepository } = await import('@gen/modules/connections/connection.repository');
 	const { CrewMemberRepository } = await import('@gen/modules/crew-members/crew-member.repository');
 	const { ShiftRepository } = await import('@gen/modules/shifts/shift.repository');
-	({ ConnectionService } = await import('@gen/modules/connections/connection.service'));
 	({ createConnectionStore } = await import('../../../examples/auth-integrations/runtime/connections/connection-store'));
 	const { ChecklistItemService } = await import('@gen/modules/checklist-items/checklist-item.service');
 	const { PhotoCardService } = await import('@gen/modules/photo-cards/photo-card.service');
@@ -354,38 +352,30 @@ d('USER-1 — a user-tracked row is read as that user, or refused', () => {
 	});
 
 	test('U-10 — the sign-in starter: another user’s connection is an id that names no row', async () => {
-		const published: unknown[] = [];
-		const service = new ConnectionService(connections);
-		service.eventBus = { publish: async (e: unknown) => published.push(e), publishMany: async (e: unknown[]) => published.push(...e) };
 		const key = { encrypt: async (text: string) => `sealed:${text}`, decrypt: async (text: string) => text.slice('sealed:'.length) };
 		const stored = () => getTestDb().select().from(schema.connections).orderBy(schema.connections.provider);
 
-		// Pattern-stack hands the store the repository; Nest hands it the service, here with an event bus bound.
-		for (const [provider, rows] of [['repository', connections], ['service', service]] as const) {
-			const store = createConnectionStore(rows, key);
-			const grant = () =>
-				store.grantSink.createOrUpdateFromOAuthGrant({ userId: USER_A, provider, accessToken: 'a1', refreshToken: 'r1' });
-			expect(await as(USER_B, () => refusal(grant))).toContain('CrossUserWriteError');
-			await as(USER_A, grant);
-			const id = (await as(USER_A, () => store.connections.listByUser(USER_A))).find((c) => c.provider === provider)!.id;
+		// Both wirings hand the store the repository: the service's writes are off (LAYER-3b).
+		const store = createConnectionStore(connections, key);
+		const grant = () =>
+			store.grantSink.createOrUpdateFromOAuthGrant({ userId: USER_A, provider: 'crm', accessToken: 'a1', refreshToken: 'r1' });
+		expect(await as(USER_B, () => refusal(grant))).toContain('CrossUserWriteError');
+		await as(USER_A, grant);
+		const id = (await as(USER_A, () => store.connections.listByUser(USER_A)))[0]!.id;
 
-			const before = await stored();
-			published.length = 0;
-			for (const end of ['disconnect', 'markRequiresReauth'] as const) {
-				const answer = (target: string) => as(USER_B, () => refusal(() => store.connections[end](target)));
-				expect([provider, end, await answer(id), await answer(NO_ROW)]).toEqual([
-					provider,
-					end,
-					'returned undefined',
-					'returned undefined',
-				]);
-			}
-			expect(await stored()).toEqual(before);
-			expect(published).toEqual([]);
-
-			await as(USER_A, () => store.connections.disconnect(id));
-			expect((await stored()).find((c) => c.id === id)).toMatchObject({ status: 'revoked', accessTokenEncrypted: null });
+		const before = await stored();
+		for (const end of ['disconnect', 'markRequiresReauth'] as const) {
+			const answer = (target: string) => as(USER_B, () => refusal(() => store.connections[end](target)));
+			expect([end, await answer(id), await answer(NO_ROW)]).toEqual([end, 'returned undefined', 'returned undefined']);
 		}
+		const refresh = () => store.tokenWriter.persistRefresh({ connectionId: id, accessToken: 'a2', refreshToken: 'r2', expiresAt: null });
+		expect(await as(USER_B, () => refusal(refresh))).toContain(`Connection ${id} not found`);
+		expect(await stored()).toEqual(before);
+
+		await as(USER_A, refresh);
+		expect(await stored()).toMatchObject([{ id, accessTokenEncrypted: 'sealed:a2', refreshTokenEncrypted: 'sealed:r2' }]);
+		await as(USER_A, () => store.connections.disconnect(id));
+		expect(await stored()).toMatchObject([{ id, status: 'revoked', accessTokenEncrypted: null }]);
 	});
 
 	test('U-11 — a row synced before its owner gets that owner on a later run, and then keeps it', async () => {

@@ -78,25 +78,29 @@ Checked on the row's kind (a base that does not grant its kinds automatically)
     image.read on a row whose kind is image
   asset.countKind
     image.read on a row whose kind is image
+  asset.update
+    image.update on a row whose kind is image
+  asset.delete
+    image.delete on a row whose kind is image
   asset.UpdateAssetUseCase
     image.update on a row whose kind is image
   asset.DeleteAssetUseCase
     image.delete on a row whose kind is image
 
-Not gated yet (62 service methods)
+Not gated yet (32 service methods)
   a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2):
-    asset: count, exists, create, update, delete
-    audit_entry: count, exists, create, update, delete
-    contact: count, exists, create, update, delete
-    document: count, exists, create, update, delete
+    asset: count, exists
+    audit_entry: count, exists
+    contact: count, exists
+    document: count, exists
     image: count, exists
-    invoice: count, exists, create, update, delete
-    invoice_line: count, exists, create, update, delete
-    invoice_note: count, exists, create, update, delete
-    meeting: count, exists, create, update, delete, findByDateRange, findByUser, findBySubject, findRecent
+    invoice: count, exists
+    invoice_line: count, exists
+    invoice_note: count, exists
+    meeting: count, exists, findByDateRange, findByUser, findBySubject, findRecent
     memo: count, exists
-    project: count, exists, create, update, delete
+    project: count, exists
     report: count, exists
-    task: count, exists, create, update, delete
+    task: count, exists
   a capability's forwarder, declared by name with no read-or-write: it gains an action when the check lands (ACCESS-2):
     meeting: findByRole, participants
