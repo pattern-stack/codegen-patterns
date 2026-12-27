@@ -138,7 +138,7 @@ defaults to `entity.name` and must be one of the base's discriminator choices.
 | R7 | A child's `queries:` may name only its own columns. | A finder by a base column is a base read (§3). |
 | R8 | Base and children share one `entity.sync` mode. | An `electric` root reaching a non-`electric` target is already a generation error (FE-REL). |
 | R9 | `eav: true` and `pattern: Junction` are refused anywhere in a family in v1. | Their compound writes would need merging with the pair write. |
-| R10 | A `tenant_scoped` base declares its tenant column itself, NOT NULL: a `type: uuid, required: true` field, or a `belongs_to` whose FK is not `nullable`. | The column `tenant_scoped` emits on its own is nullable (`entity.ejs.t:51-57`), and a composite FK is not checked for a NULL. An adopted column keeps its own declaration (`src/schema/tenancy.ts:126-166`). |
+| R10 | A `tenant_scoped` base's tenant column is NOT NULL: the one `tenant_scoped` emits, a `type: uuid, required: true` field, or a `belongs_to` whose FK is not `nullable`. *(Until #868 the emitted column was nullable, so the base had to declare one.)* | The child carries a copy, and a composite FK is not checked for a NULL, so a base row with no tenant could have no child held to it. |
 | R11 | At most one `unique_indexes` entry per entity carries `natural_key: true`, and every column in it is NOT NULL, unless the entry says `nulls_not_distinct: true` (IDENT-1). A child declares none. | It is the `ON CONFLICT` target of the upsert, and a NULL in it never conflicts, except in a NULLS NOT DISTINCT constraint. |
 
 R1 to R3, R5, R9, R10 and R11 are schema or cross-entity checks. The single-file ones (R5, R9, R11, R1's and R3's
@@ -372,6 +372,15 @@ What it emits:
 | M4 | A matched column is immutable while the FK is unchanged. |
 | M5 | An enum target column needs one Postgres type on both sides. See `choices_of:` below. |
 
+> **Revision 2026-12-23 (KEY-1).** `match:` may also name a column the row **has**, and then the key *holds* it instead of
+> deriving it. So M1's "is NOT NULL" is for a derived column's target only; M2 now refuses only a column a behavior writes, a
+> column on a child's base, and a type that differs (the discriminator is no longer an exception, only the first case); M4
+> stays for a derived column, and its static corollary is gone: `on_delete: set_null` is allowed where every other column of the
+> key is required. A `match:` key's name says its columns, `<table>_<relationship>_<columns>_fk`, so one whose columns change is a new key; it carries the tenant when
+> both ends are tenant-scoped. The CHECK below is one per column, `<table>_<key column>_needs_<column>_match_check`. The subquery
+> above looks the parent up in the row's own tenant when the key carries one, and a write that names a parent it doesn't find fails
+> on the foreign key (23503, a 422), no longer on a NULL. `docs/specs/KEY-1.md`.
+
 **When every relationship matching a column is nullable**, the derived column is nullable too, and a set FK with a
 NULL derived column would skip its composite check. So the entity carries an internal CHECK per such relationship,
 `<table>_<key column>_match_check`: `<fk> IS NULL OR <derived> IS NOT NULL`, through the same internal check builder
@@ -440,12 +449,12 @@ relationships:
 communicationKind: communicationKindEnum('communication_kind').notNull(),
 // …
 foreignKey({
-  name: 'communication_participants_communication_match_fk',
-  columns: [tCols.communicationId, tCols.communicationKind],
-  foreignColumns: [communications.id, communications.kind],
+  name: 'communication_participants_communication_992f24cd_fk', // its columns, where the full name is too long
+  columns: [tCols.communicationId, tCols.communicationKind, tCols.tenantId],
+  foreignColumns: [communications.id, communications.kind, communications.tenantId],
 }).onDelete('cascade'),
 foreignKey({
-  name: 'communication_participants_role_match_fk',
+  name: 'communication_participants_role_communication_kind_kind_fk',
   columns: [tCols.roleId, tCols.communicationKind],
   foreignColumns: [communication_participant_roles.id, communication_participant_roles.kind],
 }).onDelete('restrict'),
@@ -1353,7 +1362,7 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
 - **S1's generation refusal is gone** (`unemittedInheritanceKeys`, `notGeneratedYetMessage`). A cross-entity rule
   violation (R1-R10, M1-M5) stays a run-level rejection.
 - **Names.** Constraint names: `<table>_<base>_<discriminator column>_fk`, `<table>_<base>_tenant_fk`,
-  `<table>_<discriminator column>_check`, `<table>_<relationship>_match_fk`, `<table>_<key column>_match_check` (an all-nullable `match:`), `<table>_id_<cols>_uniq`. All use the
+  `<table>_<discriminator column>_check`, `<table>_<relationship>_<columns>_fk` (a `match:` key, KEY-1), `<table>_<key column>_needs_<column>_match_check` (an all-nullable `match:`), `<table>_id_<cols>_uniq`. All use the
   SQL table name. A name over Postgres's 63 bytes is a generation error (Postgres would truncate it silently and
   two long names could collide).
 - **A child's columns** come right after `id`: the kind (the base's `pgEnum`, imported, `.$type<'<as>'>()`), then
@@ -1380,10 +1389,10 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
   message names `entity.table:` (TABLE-0) as the way out. Not covered: the names Drizzle derives for a single-column
   `.references()` FK, `pgEnum` type names, and junction / relationship tables. Closing that gap changes names or
   fails generation for existing long FK names, so it waits for a decision: #921 owns explicit FK names (D3, §11.3).
-- **`match:` shorthand and family discovery have one owner.** `matchPairsOf` and `inheritanceCounterpartNames` are in
-  `src/schema/inheritance.ts`, next to `inheritsOf`, `matchPairsOf` is read by the parsed model, the validator and the
-  templates (whose reverse walk, `matchReferrers`, is separate); `inheritanceCounterpartNames` only by the
-  validator. Both lookup constructors store a document for every block (`entityLookupFrom` wraps a bare block as
+- **`match:` shorthand has one owner.** `matchPairsOf` is in `src/schema/inheritance.ts`, next to `inheritsOf`, and is read by
+  the parsed model, the validator and the key derivation (`src/derived/constraints/keys.ts`, KEY-1), which the templates ask
+  (their reverse walk, `matchReferrers`, is separate). Which entities a render brings along is `inheritanceCounterparts`'
+  (`src/parser/validate-inheritance.ts`), from the same derivation. Both lookup constructors store a document for every block (`entityLookupFrom` wraps a bare block as
   `{ entity: block }`), and `matchReferrers` throws when no lookup is supplied instead of answering "no referrers".
 - **Imports.** A table is imported from its entity file and an enum from its owner's `.enums` leaf; the two are never
   one statement, and an enum is never imported from an entity file (§2.1).

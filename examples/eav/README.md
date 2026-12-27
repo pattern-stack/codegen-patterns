@@ -12,18 +12,19 @@ defines, attributes an organization adds to an entity you already have.
 ## How to use
 
 1. Copy both YAMLs into your project's entities directory. **If your app has no tenants, delete `tenant_scoped: true` from
-   `field_definition.yaml` now.** With it, creating or listing definitions is a 400 ("this needs a workspace"), and saving a custom
+   both files now.** With it, creating or listing definitions is a 400 ("this needs a workspace"), and saving a custom
    field fails. Without it, everybody who can reach the app reads, changes and deletes everybody's definitions: one set, shared by all.
 2. Change the `entity_type` choices in both to the entity types that take custom fields.
 3. Set `eav: true` on each of those entities. Each is `pattern: Integrated` and has a `user_id`, because a value records
    who saved it.
-4. Leave `field_value.yaml` closed (`api: false` and `generate: { commands: false }`). A value doesn't say whose it is, so its own
-   routes, commands or feed would give away everybody's. If your custom fields belong to a tenant and to no user,
-   `tenant_scoped: true` can take the place of the two. If they belong to nobody, neither is needed.
-5. With tenants, keep `tenant_scoped: true` on `field_definition.yaml`: each tenant defines its own fields, and sees and changes no other
-   tenant's. On a table that has rows already, uncomment its tenant column too: a migration that leaves a row without its tenant then
-   stops, where otherwise nobody finds that row again. If all of them are meant to share one set, write `generate: { writes: false }` in
-   place of `tenant_scoped`. Then no route, procedure, tool or command changes the definitions, and every tenant still reads all of them.
+4. Leave `field_value.yaml` closed (`api: false` and `generate: { commands: false }`). A value doesn't say which
+   user it belongs to, so its own routes, commands or feed would give a user's away to the whole tenant, and in an app without tenants
+   to everybody. If your custom fields belong to a tenant and to no user, `tenant_scoped: true` is enough and you can delete the two
+   lines. If they belong to nobody, you don't need them either.
+5. With tenants, keep `tenant_scoped: true` in both files: each tenant defines its own fields, and sees and changes no other
+   tenant's, and a value can only name a definition of its own tenant. On tables that have rows already, add the new columns without NOT NULL, fill
+   them, then migrate the rest: a migration that leaves a row without its tenant stops. If all tenants are meant to share one set, write
+   `generate: { writes: false }` in place of `tenant_scoped` in `field_definition.yaml`, and leave `field_value.yaml` as it is. Then no route, procedure, tool or command changes the definitions, and every tenant still reads all of them.
 6. Run `codegen entity new --all`, then make a migration.
 
 Generated for you:

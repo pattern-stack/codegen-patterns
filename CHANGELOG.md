@@ -4,6 +4,62 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A row can only point at a row in its own tenant (KEY-1)
+
+Spec: `docs/specs/KEY-1.md`; the author's view is "A reference stays inside its tenant", "What happens when the parent is
+deleted" and "`match:`" in `consumer-skills/entities/yaml-reference.md`.
+
+#### Added
+
+- **A reference between two `tenant_scoped` entities is held to the tenant** (#787): its foreign key is
+  `(author_id, tenant_id) → members(id, tenant_id)`, so Postgres refuses a row that points into another tenant, from the API, a
+  job, a sync or hand-written SQL. A `belongs_to`, a to-one role and a `part_of` follow one rule, and the author writes nothing.
+- **`cross_tenant: true`** on a `belongs_to` or a to-one role: this reference may point outside its tenant. Refused with `on_delete: cascade`:
+  one tenant's delete would take rows that aren't its own.
+- **`match:` can name a column the row already has:** "a note about a customer names only that customer's orders", one key two
+  references share, or the tenant column onto a target that holds the tenant without being `tenant_scoped` (a membership).
+- **`on_delete: set_null` with a `match:`,** which was refused. **On Postgres it doesn't work yet on a reference held to its tenant:** the
+  key would empty the tenant too, which can't be empty, so Postgres refuses to delete such a parent (a 500, nothing is lost). This
+  isn't released before the change that makes the key empty the reference alone.
+
+#### Changed
+
+- **The tenant column is NOT NULL** (#868) unless the entity says `tenant_scoped: { nullable: true }`. A declared tenant field must
+  say `required: true` or `nullable: true`. A write that names no tenant throws `TenantRequiredError`.
+- **Refused at generation:** an entity that is not `tenant_scoped` and refers to one that is, without `cross_tenant: true` (a
+  link is refused once, for both ends; it was a warning); a field's `foreign_key:` between two tenants with no `belongs_to` over it; a `has_many` / `has_one` over a column no reference holds.
+- **Answers.** A key of several columns names the reference alone, and says "does not name an orders row it may point to": another
+  tenant's id and one that names no row get the same 422. A 409 `still_referenced` has empty `fields`, and is also the answer to
+  Postgres 18's 23001 (a 500 before). A reference sent without its matched column is a 422, "orderId needs customerId". A
+  required `match:` reference that names no row is a 422; it was a 500.
+- **Names.** A composite key is `<table>_<relationship>_fk`, or `<table>_<relationship>_<its columns>_fk` with a `match:` or
+  a column other than `<relationship>_id`, as every role's is, so a key whose columns change later is a new key and the change goes through. A
+  `match:` key and a part's were `…_match_fk`; a plain reference had drizzle's own name, `notes_author_id_members_id_fkey`. The CHECK
+  behind an optional one is `<table>_<key column>_needs_<column>_match_check`.
+
+#### Upgrading
+
+- **First look for rows that already point across, and for rows with no tenant.** One of either makes the upgrade fail half way.
+  For each reference: `SELECT c.id FROM notes c JOIN members p ON p.id = c.author_id WHERE p.tenant_id <> c.tenant_id`; for each
+  table: `SELECT id FROM notes WHERE tenant_id IS NULL`. Give each a tenant, or a reference to a row of its own tenant, before anything
+  else.
+  An entity that says `tenant_scoped: { nullable: true }` may keep rows with no tenant, but not one that names a tenant's row:
+  `SELECT id FROM notes WHERE tenant_id IS NULL AND author_id IS NOT NULL`, for each reference.
+- **A link with no tenant onto a tenant's row stops generation.** Write `tenant_scoped: true` on it, and on what it is part of, or
+  `cross_tenant: true` on each such end if every tenant may see which rows belong together. Fill the new tenant column from an end
+  before you push: it is NOT NULL.
+- Then regenerate, and fix what generation refuses.
+- **Where you want to keep the rows, migrate; don't push.** `drizzle-kit generate` (answer "create" for constraints), then `drizzle-kit
+  migrate`. A migration that a row refuses is undone whole. A push isn't: a row that points across, a duplicate under a new unique, an
+  empty value in a field made required, or one value outside a `min:` / `max:` (a CHECK from this release on) stops it halfway, and
+  leaves the database without its old foreign keys. A database that has only ever been pushed to needs `drizzle-kit pull --init`
+  once, first.
+- **On large tables, plan it.** The migration adds a unique constraint to every table something points at, and checks every new
+  key, holding their locks while it does.
+- **A script that loads many rows** should run `ANALYZE` on the tables the rows point at, after the first few thousand and again at
+  the end, and always when the whole load is one transaction. See "Loading many rows" in the author guide.
+- An existing SQLite database gets none of the new keys: its file only creates tables that are missing.
+
 ### An app on Hono gets the generated frontend
 
 A pattern-stack app with `http: hono` and `generate.frontend: true` now gets the frontend a Nest app gets from the same
@@ -37,6 +93,7 @@ Four options are gone, and writing one is an error that says what is there inste
 A relation from an entity with `sync: electric` to one with `sync: api` stopped the whole frontend. It is now left out of
 the client graph with a warning naming the line that would bring it in, so one big table can be read over REST beside
 live ones.
+
 ### A Nest app on Bun reads every `Cookie` line
 
 A request's cookies can come on several lines: HTTP/2 splits them, and some proxies hand them on split. Bun's `node:http`
@@ -70,8 +127,8 @@ and how to move a file: the `entities` skill's new `links.md`.
   its canvas.
 - **`linkEnds`** on an entity in `project graph --json`: the two entities a link joins. Studio's filter still crosses a
   link in one hop, by this fact.
-- **A link is checked against its ends,** by `entity validate` and `entity new`. They warn, and refuse nothing: "Upgrading"
-  below has the three warnings and what to do about each. Only an entity whose natural key is a pair is looked at: exactly two
+- **A link is checked against its ends,** by `entity validate` and `entity new`. "Upgrading" below has the two warnings and what to
+  do about each; one with no tenant onto a tenant's row is refused (KEY-1). Only an entity whose natural key is a pair is looked at: exactly two
   references, and beside them only the tenant column, `date`s and fields with `choices:`. A message keyed by its `external_id` is none.
 - **A link that neither side owns, onto a version or a row under one, is refused,** as a junction is: it would neither freeze
   nor be copied. The message has both ways out. A link that is `part_of` anything passes.
@@ -105,7 +162,7 @@ and how to move a file: the `entities` skill's new `links.md`.
    under a `foreign_key:` field, duplicates under `unique: true`, and values outside `min:` / `max:`, which the old kind didn't
    enforce.
 4. Grant the link's permissions to your roles. An owned link has its owner's.
-5. **Read the new warnings.** `entity validate` and `entity new` can now print these three, about entities you already had
+5. **Read the new warnings.** `entity validate` and `entity new` can now print these two, about entities you already had
    too. **They stop nothing,** unless you run `entity validate --strict`, which fails on every warning.
 
    > 'memo_user' links 'memo', a row of one user's own, to 'user' by 'user_id', which its 'user_tracking' fills with whoever
@@ -116,13 +173,10 @@ and how to move a file: the `entities` skill's new `links.md`.
    Two ways out, and the entity says which. A memo shared with someone names another user: key that end `with_user_id`. A mark of
    how far you have read your own mailbox is its maker's: key it by `mailbox_id` alone.
 
-   > 'company_topic' links 'company', whose rows are a tenant's, and its own rows are not: every tenant that can list it sees
-   > which rows belong together. Write 'tenant_scoped: true' on 'company_topic'.
-
    > 'memo_topic' links 'memo', whose rows are each one user's, and its own rows are not: every user that can list it sees
    > which rows belong together. Write 'behaviors: [user_tracking]' on 'memo_topic'.
 
-   Write the line it names, and fill the new column from that end where there are rows. Leave it when you mean everyone to
+   Write the line it names, and fill the new column from that end where there are rows. Leave it when you mean every user to
    know which rows belong together.
 
 - A rewritten link's reads change too: its list is a page, not an array; an unknown id is a 404, not `null`; a date is a
@@ -1294,12 +1348,14 @@ network once the value table is closed.** The app's own route is the way until c
     tenant's or another person's row. A key with no definition is skipped in silence, no `updated` event is recorded, and the entity's
     `updated_at` doesn't move.
 - **They belong to a tenant: close it too, or add `tenant_scoped: true`,** which keeps the table's own ways in, each tenant with its own rows. That adds a column. **Fill it for the rows you have before the new
-  code runs**, each from the entity it belongs to, or from its definition when that entity has no tenant. A row left empty is read by no
-  tenant, and the next save adds a second one beside it.
+  code runs**, each from the entity it belongs to, or from its definition when that entity has no tenant. The column is NOT NULL (KEY-1), so
+  a table with rows refuses it as it is: add it without NOT NULL, fill it, then migrate the rest.
   - **Run the migration and the new code together, or stop saving custom fields meanwhile.** The table's unique goes from three columns to
     four, so in between the old code can't save a custom field, and the entity's own write goes back with it.
-  - **A script or a sync then has to run in a tenant.** With nobody set, a save is refused. With the tenant set to `null` it isn't: it
-    saves values that no tenant reads. Where custom fields are synced onto an entity every tenant shares, close the table instead.
+  - **A script or a sync then has to run in a tenant.** With nobody set, or with the tenant set to `null`, a save is refused. Where custom
+    fields are synced onto an entity every tenant shares, share the definitions too and close the table instead.
+- **Definitions with a tenant need `tenant_scoped: true` on the value table too, closed or not,** when it names them by a `belongs_to` or a `foreign_key:`, as the
+  starter's does (KEY-1).
 - They belong to nobody: nothing changes.
 - **A closed value table that is a family base, has parts or is itself a part is still reached through those** (EAV-2). `entity new` names them: close a kind
   or a part with the same two lines, and what the table is a part of with `generate: { writes: false }`.
@@ -1313,8 +1369,8 @@ deleted everybody's definitions. The `examples/eav` starter shipped it that way.
 `entity new` and `entity validate` now stop while a way in changes a tenant's definitions (or a user's, in an app with tenants), or deletes a row that a
 tenant's or a person's definitions are a part of. The message names each entity and the line it needs, one of:
 
-- `tenant_scoped: true`, when each tenant has its own definitions. Declare the tenant column as `required: true`, and give every row its tenant before the
-  new code runs. An app without tenants that copies the starter deletes this line.
+- `tenant_scoped: true` on the definitions and on their value table, when each tenant has its own definitions. Give every row its tenant before the
+  new code runs. The `examples/eav` starter has the line in both files, and an app without tenants that copies it deletes both.
 - `generate: { writes: false }`, when one set is shared, or on the row they are a part of. Your own code still changes them.
 
 An `on_delete: cascade` or `set_null` its author wrote on a reference is not refused.
@@ -1365,8 +1421,8 @@ Regenerate entities (`entity new --all`) and make a migration. Spec: `docs/specs
 - A value table whose SQL name has 47 bytes or more stops generating, because that name would pass Postgres's 63. Give it a shorter `table:`.
 - A value table that declares the same unique itself is refused: delete the entry. If it was marked `natural_key: true`, the entity's
   `upsertByNaturalKey` goes with it, on the repository and the service: call `upsertCurrentValues`, or the service's `upsertFieldsTransactional`.
-- **A value table may be `tenant_scoped`** (#703), which was a generation error. Each tenant has its own value for a field, and the rows with no tenant
-  share one.
+- **A value table may be `tenant_scoped`** (#703), which was a generation error. Each tenant has its own value for a field. With
+  `tenant_scoped: { nullable: true }` the rows with no tenant share one.
 - A value table whose `entity_type`, `entity_id` or `field_definition_id` is missing or can be empty is refused.
 - **A value table that is `user_tracking` is refused.** The second user to save a field would lose the whole save. Drop the behavior and keep the `user_id`
   field. Its reads are then not narrowed to whoever saved last, so filter in your own read if you relied on that.
@@ -1715,8 +1771,9 @@ tenant-scoped entity's do.
   under `unique_indexes:` with a `name:`.
 - **On SQLite the old index stays.** The `.sql` files say `CREATE … IF NOT EXISTS` and drop nothing, so until you drop it by
   hand two tenants still can't share a value. A unique with a `name:` isn't changed at all, for the same reason.
-- A child's field with both `unique: true` and `index: true` gains its plain index. A hand-written `ON CONFLICT (<column>)`, or
-  a foreign key to that column alone, loses the unique it relied on.
+- A child's field with both `unique: true` and `index: true` gains its plain index. A hand-written `ON CONFLICT (<column>)` loses the
+  unique it relied on. A foreign key to that column alone stops the migration, because Postgres won't drop a unique that a key needs:
+  drop such a foreign key first.
 
 ### Indexes, checks and ranges in the entity YAML (DDL-1)
 
@@ -1747,10 +1804,9 @@ Spec: `docs/specs/DDL-1.md`; the author's view is `indexes:`, `checks:` and "Raw
 #### Upgrading
 
 - **A field that already had `min` / `max` gets a constraint in your next migration.** It fails while a row is outside the
-  range, so fix those rows first. A synced row skips the DTO, so an out-of-range value from a provider now fails that record
+  range, so fix those rows first, and migrate where the rows matter: a push that fails there isn't undone (see
+  KEY-1's upgrade notes above). A synced row skips the DTO, so an out-of-range value from a provider now fails that record
   (the run goes on).
-- The CHECK behind an optional `match:` reference is renamed for its key column (`<table>_<key column>_match_check`), so the
-  next migration drops and adds it.
 ### A search filter is applied whenever it is given
 
 `GET /<plural>/search` and the search command. **Two filters answered with rows nobody asked for:**
@@ -1894,7 +1950,7 @@ Spec: `docs/specs/J-3.md`.
   Give that key `on_delete: set_null` (with `nullable: true`) or `cascade`. `cascade` costs more: deleting the other photo
   alone then deletes the link as well.
 - **A delete that would take another tenant's family child answers 409 `rows_out_of_reach`** (`CrossTenantDeleteError`), where
-  it used to succeed. Only a `belongs_to` with `on_delete: cascade` gets there. Those rows go first, each within its own
+  it used to succeed. Only a `belongs_to` with `on_delete: cascade` onto a row with no tenant gets there. Those rows go first, each within its own
   tenant. For an entity that is not `tenant_scoped` the delete can also run inside `withAllTenants()`, which takes every
   tenant's rows with it. If neither should happen, make the key `restrict`.
 - **A script that deletes with no requester** now throws "No requester context active" when the row it deletes has no scope of

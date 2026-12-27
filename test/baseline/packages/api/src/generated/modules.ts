@@ -18,8 +18,11 @@ import { FieldOptionsModule } from '../modules/field-options/field-options.modul
 import { InvoicesModule } from '../modules/invoices/invoices.module';
 import { MeetingsModule } from '../modules/meetings/meetings.module';
 import { MeetingTranscriptsModule } from '../modules/meeting-transcripts/meeting-transcripts.module';
+import { MembersModule } from '../modules/members/members.module';
+import { NotesModule } from '../modules/notes/notes.module';
 import { OpportunitiesModule } from '../modules/opportunities/opportunities.module';
 import { OpportunityLineItemsModule } from '../modules/opportunity-line-items/opportunity-line-items.module';
+import { OrdersModule } from '../modules/orders/orders.module';
 import { OrganizationsModule } from '../modules/organizations/organizations.module';
 import { PersonsModule } from '../modules/persons/persons.module';
 import { PriceChangesModule } from '../modules/price-changes/price-changes.module';
@@ -37,7 +40,7 @@ export const GENERATED_MODULES = [
 		grants: ROLE_GRANTS,
 		defaultRole: DEFAULT_ROLE,
 		tenants: true,
-		routed: ['account', 'catalog_entry', 'communication', 'contact', 'customer', 'deal', 'deal_state', 'email', 'email_thread', 'field_definition', 'field_option', 'invoice', 'meeting', 'meeting_transcript', 'opportunity', 'opportunity_line_item', 'organization', 'person', 'price_change', 'price_list', 'price_list_line', 'price_list_version', 'tenant', 'user', 'warehouse'],
+		routed: ['account', 'catalog_entry', 'communication', 'contact', 'customer', 'deal', 'deal_state', 'email', 'email_thread', 'field_definition', 'field_option', 'invoice', 'meeting', 'meeting_transcript', 'member', 'note', 'opportunity', 'opportunity_line_item', 'order', 'organization', 'person', 'price_change', 'price_list', 'price_list_line', 'price_list_version', 'tenant', 'user', 'warehouse'],
 	}),
 	AccountsModule,
 	CatalogEntriesModule,
@@ -53,8 +56,11 @@ export const GENERATED_MODULES = [
 	InvoicesModule,
 	MeetingsModule,
 	MeetingTranscriptsModule,
+	MembersModule,
+	NotesModule,
 	OpportunitiesModule,
 	OpportunityLineItemsModule,
+	OrdersModule,
 	OrganizationsModule,
 	PersonsModule,
 	PriceChangesModule,

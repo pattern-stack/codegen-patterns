@@ -85,7 +85,7 @@ async function open(lines: string): Promise<string[]> {
 
 /** What the refusal says is open, or null when it says nothing. */
 function told(): string[] | null {
-	const issues = validateCustomFields(loadEntitiesFromYaml(listEntityYamls(dirs.at(-1)!, [])).successes, { tenancyColumn: 'tenant_id' }).filter((i) => i.entity === 'field_value');
+	const issues = validateCustomFields(loadEntitiesFromYaml(listEntityYamls(dirs.at(-1)!, [])).successes, { tenancyColumn: 'tenant_id', tablePrefix: '' }).filter((i) => i.entity === 'field_value');
 	return issues.length === 0 ? null : /Its YAML leaves open: (.*?)\. /.exec(issues[0]!.message)![1]!.split(', ');
 }
 
@@ -128,7 +128,7 @@ function writtenBy(yamls: readonly string[]): Record<string, string[]> {
 
 /** What the refusal says is open for writing. */
 function toldWritten(): Record<string, string[]> {
-	const issue = validateCustomFields(loadEntitiesFromYaml(listEntityYamls(dirs.at(-1)!, [])).successes, { tenancyColumn: 'tenant_id' }).find((i) => i.entity === 'field_definition');
+	const issue = validateCustomFields(loadEntitiesFromYaml(listEntityYamls(dirs.at(-1)!, [])).successes, { tenancyColumn: 'tenant_id', tablePrefix: '' }).find((i) => i.entity === 'field_definition');
 	const lists = [/Open for writing: (.*?\))\. /, /Open, and deleting a row there deletes its definitions: (.*?\))\. /].map((list) => list.exec(issue?.message ?? '')?.[1] ?? '');
 	if (issue !== undefined && lists.every((list) => list === '')) throw new Error(`names nothing that is open: ${issue.message}`);
 	const open = lists.join(', ');
@@ -204,7 +204,7 @@ describe("definitions whose every row is one person's pass, open: nobody else re
 		it(whose, async () => {
 			generated([lead, value, ...yamls]);
 			const { successes } = loadEntitiesFromYaml(listEntityYamls(dirs.at(-1)!, []));
-			expect(validateCustomFields(successes, { tenancyColumn: 'tenant_id' })).toEqual([]);
+			expect(validateCustomFields(successes, { tenancyColumn: 'tenant_id', tablePrefix: '' })).toEqual([]);
 
 			const byName = new Map(successes.map(({ definition: d }) => [d.entity.name, d]));
 			const scope = scopeOfEntity('field_definition', {

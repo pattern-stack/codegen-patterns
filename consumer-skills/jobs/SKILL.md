@@ -52,7 +52,7 @@ covers the app side codegen generates.
   instances. Send a time as an ISO string.
 - **A step's code runs as the app itself**, the role `system`, in the run's tenant: every entity-repository read and
   write inside it is scoped to that tenant, over every user's rows. A run that names no tenant has none, and a
-  tenant-scoped read in it throws.
+  tenant-scoped read in it throws. So does a write in a run started with `tenantId: null`.
 - **A job with no `limits` needs a budget at the start** (`budget.maxItems`); give public or bridge-started jobs
   `limits`.
 - **Determinism:** a step reads its input and earlier outputs, never the clock or randomness to decide what work to

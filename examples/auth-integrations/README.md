@@ -98,6 +98,9 @@ provider is called, and so does somebody else who is signed in to that browser b
   the first inside the requester, because the tenant is read there, and save inside `access.runAs(storeAs, …)`.
 
 If you made `connection` `tenant_scoped`, an account is saved in the tenant its connect was started in. See `docs/specs/AUTH-1.md`.
+If some people sign in with no tenant (your sign-in says `tenantId: null` for them), write `tenant_scoped: { nullable: true }`:
+with `true` their callback ends in a `TenantRequiredError` and the account isn't saved. A sign-in that leaves `tenantId` out
+is refused with both, so say `null`.
 
 ## Whose connection it is
 

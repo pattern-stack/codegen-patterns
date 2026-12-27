@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'bun:test';
 import { deriveFieldFacts } from '../../../derived/columns/fields';
-import { deriveTableColumns, fieldColumn } from '../../../derived/tables/columns';
+import { deriveTableColumns, fieldColumn, outputColumns } from '../../../derived/tables/columns';
 
 const fields = deriveFieldFacts(
 	{
@@ -42,14 +42,14 @@ describe('deriveTableColumns', () => {
 			isChild: true,
 			inherited: {
 				kind: { column: 'kind', prop: 'kind', as: 'meeting' },
-				tenant: { column: 'tenant_id', prop: 'tenantId' },
+				tenant: { column: 'tenant_id', prop: 'tenantId', emitted: false },
 			},
 			matched: [{ column: 'owner_kind', prop: 'ownerKind', nullable: true, kind: 'field', field: { type: 'string' } }],
 			belongsTo: [{ field: 'account_id', camelField: 'accountId', nullable: false }],
 			fields: fields.slice(0, 1),
 			version: null,
 			externalIdTracking: true,
-			tenant: { column: 'org_id', prop: 'orgId' },
+			tenant: { column: 'org_id', prop: 'orgId', nullable: false },
 			timestamps: { withTimezone: true },
 			softDelete: { withTimezone: true },
 		});
@@ -72,6 +72,14 @@ describe('deriveTableColumns', () => {
 		expect(cols[0]!.generatedId).toBe(false);
 		expect(cols[1]).toMatchObject({ kind: 'enum', choices: ['meeting'], default: { value: 'meeting' }, nullable: false });
 		expect(cols.find((c) => c.name === 'created_at')).toMatchObject({ kind: 'instant', default: { now: true }, nullable: false });
+	});
+
+	it('a child’s copy of its base’s tenant column leaves the server exactly when the base declares it', () => {
+		const child = (emitted: boolean) =>
+			deriveTableColumns({ ...base, isChild: true, inherited: { kind: { column: 'kind', prop: 'kind', as: 'meeting' }, tenant: { column: 'tenant_id', prop: 'tenantId', emitted } } });
+		expect(child(true).map((c) => `${c.origin}:${c.name}`)).toEqual(['id:id', 'inherited:kind', 'tenant:tenant_id']);
+		expect(outputColumns(child(true)).map((c) => c.name)).toEqual(['id', 'kind']);
+		expect(outputColumns(child(false)).map((c) => c.name)).toEqual(['id', 'kind', 'tenant_id']);
 	});
 
 	it('a plain entity’s id is made by the application', () => {

@@ -18,7 +18,7 @@ export const notices = pgTable(
     body: text('body').notNull(),
   },
   (tCols) => [
-    // inherits / match: the target of a composite FK (id, kind)
+    // the target of a key in another table: (id, kind)
     unique('notices_id_kind_uniq').on(tCols.id, tCols.kind),
   ],
 );

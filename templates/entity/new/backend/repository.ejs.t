@@ -417,9 +417,13 @@ const <%= _C('DERIVED') %>: readonly DerivedColumn[] = [
 <%_ matchFills.forEach((f) => { _%>
   {
     key: '<%= f.key %>',
+<%_ if (f.anyValue !== undefined) { _%>
+    // A CHECK holds this column: what it allows where the parent isn't there, so the foreign key refuses the row.
+    anyValue: '<%= f.anyValue %>',
+<%_ } _%>
     sources: [
 <%_ f.sources.forEach((src) => { _%>
-      { fkKey: '<%= src.fkKey %>', fkColumn: <%= entityNamePlural %>.<%= src.fkKey %>, parentTable: <%= src.parentTable %>, parentId: <%= src.parentTable %>.id, parentValue: <%= src.parentTable %>.<%= src.parentProp %> },
+      { fkKey: '<%= src.fkKey %>', fkColumn: <%= entityNamePlural %>.<%= src.fkKey %>, parentTable: <%= src.parentTable %>, parentId: <%= src.parentTable %>.id, parentValue: <%= src.parentTable %>.<%= src.parentProp %><% if (src.tenant) { %>, tenant: { key: '<%= src.tenant.prop %>', column: <%= entityNamePlural %>.<%= src.tenant.prop %>, parentColumn: <%= src.parentTable %>.<%= src.tenant.parentProp %> }<% } %> },
 <%_ }) _%>
     ],
   },
@@ -453,6 +457,9 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     tenantScoped: <%= !!scopeTenantScoped %>,
 <% if (scopeTenantScoped) { -%>
     tenantColumn: '<%= scopeTenantColumn %>',
+<% } -%>
+<% if (tenantColumnNullable) { -%>
+    tenantNullable: true, // some rows belong to no tenant
 <% } -%>
 <% if (followedScopes?.baseScope) { -%>
     baseScope: <%= followedScopes.scopeConst %>.baseScope,
@@ -1248,8 +1255,8 @@ _%>
   // Derived `match:` columns (RFC-0006 §2.4)
   //
   // <%- matchFills.map((f) => `\`${f.key}\``).join(', ') %> <%= matchFills.length > 1 ? 'are' : 'is' %> a copy of a column of a parent row, never client input: every insert and update
-  // fills it with a scalar subquery on the parent's primary key, in the same statement. A missing parent
-  // derives NULL, which the column's NOT NULL (or the match CHECK) refuses (SQLSTATE 23502).
+  // fills it with a scalar subquery on the parent, in the same statement. A parent that is not there, or is another
+  // tenant's, is refused by the foreign key (SQLSTATE 23503), and the two get one answer.
   // ═══════════════════════════════════════════════════════════════════════
 
   protected override deriveColumns(

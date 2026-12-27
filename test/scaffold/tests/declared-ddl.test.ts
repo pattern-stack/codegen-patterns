@@ -293,9 +293,11 @@ d('over HTTP', () => {
     await request.post('/invoices').send(await body({ discountPercent: '12.50' })).expect(201);
   });
 
-  test("an optional reference that names no row is the foreign key's 422, though its match: rule refuses it first", async () => {
+  test("an optional reference that names no row is the foreign key's own 422, though its derived column has no parent to copy from", async () => {
     const res = await request.post('/communication_notes').send({ body: 'x', communicationId: NO_SUCH_ID }).expect(422);
     expect(res.body).toMatchObject({ code: 'foreign_key_violation', fields: 'communicationId' });
-    expect(res.body.message).toContain('communicationId does not name an existing row');
+    expect(res.body.message).toBe(
+      'communicationId does not name a communications row it may point to (constraint communication_notes_communication_992f24cd_fk).',
+    );
   });
 });

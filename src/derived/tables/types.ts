@@ -19,7 +19,7 @@
 /** What made a column. */
 export type ColumnOrigin =
 	| 'id'
-	| 'inherited' // a child's copy of its base's kind / tenant column (RFC-0006)
+	| 'inherited' // a child's copy of its base's kind, or of the tenant column its base declares (RFC-0006)
 	| 'match' // a `match:`-derived local column (RFC-0006 §2.4)
 	| 'belongs_to'
 	| 'field'
@@ -28,7 +28,7 @@ export type ColumnOrigin =
 	| 'behavior:soft_delete'
 	| 'custom_fields' // the two value tables of `custom_fields:` (FIELDS-1)
 	| 'version' // `version_of`: number, label, frozen_at, live_from, live_until (VERSION-1)
-	| 'tenant';
+	| 'tenant'; // the tenant column codegen adds, or a child's copy of it
 
 /**
  * What a column stores, independent of any database: `instant` is a point in time (a YAML `datetime`), `json` any JSON

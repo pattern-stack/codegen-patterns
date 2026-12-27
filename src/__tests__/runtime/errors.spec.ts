@@ -7,7 +7,7 @@ import { describe, expect, it } from 'bun:test';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 
 import { MissingGrantsError } from '../../../runtime/access/index';
-import { MissingTenantIdError, MissingUserIdError } from '../../../runtime/base-classes/tenant-context';
+import { MissingTenantIdError, MissingUserIdError, TenantRequiredError } from '../../../runtime/base-classes/tenant-context';
 import { MissingTenantIdError as MissingEventTenantError } from '../../../runtime/subsystems/events/events-errors';
 import {
   AppError,
@@ -82,7 +82,7 @@ describe('details', () => {
 
 describe('an error about who is asking (CURSOR-1)', () => {
   it('says it is not worth another try; one about the request does not', () => {
-    for (const err of [new UnauthorizedError('m'), new ForbiddenError('m'), new MissingGrantsError('task.read'), new MissingTenantIdError('TaskRepository'), new MissingEventTenantError('task_created')]) {
+    for (const err of [new UnauthorizedError('m'), new ForbiddenError('m'), new MissingGrantsError('task.read'), new MissingTenantIdError('TaskRepository'), new TenantRequiredError('TaskRepository', 'tenant_id'), new MissingEventTenantError('task_created')]) {
       expect([err.name, saysNonRetryable(err)]).toEqual([err.name, true]);
     }
     // A record that names no owner is that record's fault, so the next one may be fine.

@@ -1,5 +1,5 @@
 /**
- * PART-1 (ADR-048 §2) — `part_of`: the single-file refusals (the schema), the cross-file rules P1–P8
+ * PART-1 (ADR-048 §2) — `part_of`: the single-file refusals (the schema), the cross-file rules P1–P7
  * (`validateParts`), the relationship-kinds table, and the whole-set readers (`partsOf`, `keyPairsOf`).
  *
  * Every negative case is a clean owner + part with one line changed, asserting the message names the part, the owner
@@ -156,7 +156,7 @@ describe('the schema: what a part_of may not write', () => {
 	});
 });
 
-describe('validateParts (P1–P8)', () => {
+describe('validateParts (P1–P7)', () => {
 	it('a clean owner and part validate clean', () => {
 		expect(errors(order(), line())).toBe('');
 	});
@@ -359,29 +359,6 @@ describe('validateParts (P1–P8)', () => {
 		);
 	});
 
-	it("P8 — the part's own tenant column would be nullable", () => {
-		expect(
-			errors(
-				order(),
-				line((r) => {
-					delete r.fields.tenant_id;
-				}),
-			),
-		).toContain("P8 — 'order_line' is tenant_scoped but does not declare its tenant column 'tenant_id'");
-	});
-
-	it('P8 — a tenant column adopted from a nullable belongs_to', () => {
-		expect(
-			errors(
-				order(),
-				line((r) => {
-					delete r.fields.tenant_id;
-					r.relationships.tenant = { type: 'belongs_to', target: 'tenant', foreign_key: 'tenant_id', nullable: true };
-				}),
-			),
-		).toContain("P8 — 'order_line' adopts 'tenant_id' from its belongs_to 'tenant', which is nullable");
-	});
-
 	it('a family-child part of a family-child owner validates clean', () => {
 		const memoItem: RawYaml = {
 			entity: { name: 'memo_item', plural: 'memo_items' },
@@ -395,17 +372,6 @@ describe('validateParts (P1–P8)', () => {
 		});
 		expect(errors(doc(), memo(), docItem, memoItem)).toBe('');
 	});
-
-	it('P8 — a tenant-scoped part or owner whose tenant column would be nullable', () => {
-		const out = errors(
-			order((r) => {
-				delete r.fields.tenant_id;
-			}),
-			line(),
-		);
-		expect(out).toContain("P8 — 'order' is tenant_scoped but does not declare its tenant column 'tenant_id'");
-		expect(out).toContain("its key pins its tenant to its owner's, so both need it NOT NULL (P8)");
-	});
 });
 
 describe('the whole-set readers', () => {
@@ -416,15 +382,18 @@ describe('the whole-set readers', () => {
 		expect(partsOf('order_line', [order(), line()] as never)).toEqual([]);
 	});
 
-	it("keyPairsOf: a tenant-scoped part's key carries its tenant; a belongs_to's does not", () => {
-		expect(keyPairsOf({ type: 'part_of' }, 'tenant_id')).toEqual([['tenant_id', 'tenant_id']]);
-		expect(keyPairsOf({ type: 'part_of' }, null)).toEqual([]);
-		expect(keyPairsOf({ type: 'belongs_to' }, 'tenant_id')).toEqual([]);
-		expect(keyPairsOf({ type: 'part_of', match: { kind: 'kind' } }, 'tenant_id')).toEqual([
+	it('keyPairsOf: a key between two tenant-scoped entities carries the tenant, after its match: columns', () => {
+		const both = { own: 'tenant_id', target: 'tenant_id' };
+		expect(keyPairsOf({ type: 'part_of' }, both)).toEqual([['tenant_id', 'tenant_id']]);
+		expect(keyPairsOf({ type: 'part_of' }, { own: null, target: null })).toEqual([]);
+		expect(keyPairsOf({ type: 'belongs_to' }, both)).toEqual([['tenant_id', 'tenant_id']]);
+		expect(keyPairsOf({ type: 'belongs_to', cross_tenant: true }, both)).toEqual([]);
+		expect(keyPairsOf({ type: 'belongs_to', foreign_key: 'tenant_id' }, both)).toEqual([]);
+		expect(keyPairsOf({ type: 'part_of', match: { kind: 'kind' } }, both)).toEqual([
 			['kind', 'kind'],
 			['tenant_id', 'tenant_id'],
 		]);
 		// A `match:` that already pins the tenant is not doubled.
-		expect(keyPairsOf({ type: 'part_of', match: ['tenant_id'] }, 'tenant_id')).toEqual([['tenant_id', 'tenant_id']]);
+		expect(keyPairsOf({ type: 'part_of', match: ['tenant_id'] }, both)).toEqual([['tenant_id', 'tenant_id']]);
 	});
 });

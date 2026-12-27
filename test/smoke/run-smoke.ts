@@ -1113,6 +1113,14 @@ async function main(): Promise<number> {
 			);
 		}
 
+		// KEY-1: tables whose composite keys form a cycle keep their row types (tsc, step 6).
+		if (SCENARIO === 'default') {
+			fs.copyFileSync(
+				path.join(FIXTURES_DIR, 'key-usage', 'key-cycles.type-test.ts'),
+				path.join(tmpDir, 'src', 'key-cycles.type-test.ts'),
+			);
+		}
+
 		// 5.6b. Copy the auth-probe module into src/ so step 7.5 can boot it
 		// over HTTP against the vendored auth runtime (ADR-043 both-direction
 		// assertion). Lives in src/ so tsc (step 6) validates it too.

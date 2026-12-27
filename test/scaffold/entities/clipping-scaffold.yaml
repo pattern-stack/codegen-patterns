@@ -1,0 +1,24 @@
+# KEY-1: two references that share one derived column, which the row doesn't have itself (a `paper_line` does). The key the
+# database checks first must not decide whose reference is blamed.
+entity:
+  name: clipping
+  plural: clippings
+
+tenant_scoped: true
+
+fields:
+  text:
+    type: string
+    required: true
+
+relationships:
+  section:
+    type: belongs_to
+    target: paper_section
+    foreign_key: section_id
+    match: { source_paper_id: paper_id }
+  quote:
+    type: belongs_to
+    target: paper_quote
+    foreign_key: quote_id
+    match: { source_paper_id: paper_id }

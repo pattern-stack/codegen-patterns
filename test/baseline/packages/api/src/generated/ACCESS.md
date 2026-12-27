@@ -76,10 +76,22 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 | meeting_transcript.create |  | yes | yes |  |
 | meeting_transcript.update |  | yes | yes |  |
 | meeting_transcript.delete |  | yes | yes |  |
+| member.read | yes | yes | yes |  |
+| member.create |  |  | yes |  |
+| member.update |  |  | yes |  |
+| member.delete |  |  | yes |  |
+| note.read | yes | yes | yes |  |
+| note.create |  | yes | yes |  |
+| note.update |  | yes | yes |  |
+| note.delete |  | yes | yes |  |
 | opportunity.read | yes | yes | yes |  |
 | opportunity.create |  | yes | yes |  |
 | opportunity.update |  | yes | yes |  |
 | opportunity.delete |  |  | yes |  |
+| order.read | yes | yes | yes |  |
+| order.create |  | yes | yes |  |
+| order.update |  | yes | yes |  |
+| order.delete |  |  | yes |  |
 | organization.read | yes | yes | yes |  |
 | organization.create |  |  | yes |  |
 | organization.update |  |  | yes |  |
@@ -109,21 +121,21 @@ blocks of `codegen.config.yaml` (the roles and their grants). `codegen project a
 
 ### viewer
 
-- `viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
+- `viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, member.read, note.read, opportunity.read, order.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
 - `viewer ← see_everything ← base communication`: email.read, meeting.read
 
 ### member
 
-- `member ← viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
-- `member ← work_the_pipeline`: account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, customer.create, customer.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, invoice.create, invoice.update, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, opportunity.create, opportunity.update, person.create, person.update
+- `member ← viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, member.read, note.read, opportunity.read, order.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
+- `member ← work_the_pipeline`: account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, customer.create, customer.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, invoice.create, invoice.update, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, note.create, note.update, note.delete, opportunity.create, opportunity.update, order.create, order.update, person.create, person.update
 - `member ← viewer ← see_everything ← base communication`: email.read, meeting.read
 - `member ← work_the_pipeline ← base communication`: email.create, email.update, email.delete, meeting.create, meeting.update, meeting.delete
 
 ### admin
 
-- `admin ← member ← viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
-- `admin ← member ← work_the_pipeline`: account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, customer.create, customer.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, invoice.create, invoice.update, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, opportunity.create, opportunity.update, person.create, person.update
-- `admin`: account.delete, catalog_entry.create, catalog_entry.update, catalog_entry.delete, contact.delete, customer.delete, deal.delete, deal_state.create, deal_state.update, deal_state.delete, field_definition.create, field_definition.update, field_definition.delete, invoice.delete, opportunity.delete, organization.create, organization.update, organization.delete, person.delete, price_list.create, price_list.update, price_list.delete, user.create, user.update, user.delete, warehouse.create, warehouse.update, warehouse.delete
+- `admin ← member ← viewer ← see_everything`: account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, member.read, note.read, opportunity.read, order.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
+- `admin ← member ← work_the_pipeline`: account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, customer.create, customer.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, invoice.create, invoice.update, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, note.create, note.update, note.delete, opportunity.create, opportunity.update, order.create, order.update, person.create, person.update
+- `admin`: account.delete, catalog_entry.create, catalog_entry.update, catalog_entry.delete, contact.delete, customer.delete, deal.delete, deal_state.create, deal_state.update, deal_state.delete, field_definition.create, field_definition.update, field_definition.delete, invoice.delete, member.create, member.update, member.delete, opportunity.delete, order.delete, organization.create, organization.update, organization.delete, person.delete, price_list.create, price_list.update, price_list.delete, user.create, user.update, user.delete, warehouse.create, warehouse.update, warehouse.delete
 - `admin ← member ← viewer ← see_everything ← base communication`: email.read, meeting.read
 - `admin ← member ← work_the_pipeline ← base communication`: email.create, email.update, email.delete, meeting.create, meeting.update, meeting.delete
 
@@ -143,9 +155,13 @@ The check is on the entity that is asked for. These come with it, through its ow
 | meeting.read | communication | its base's columns |  |
 | meeting.read | meeting_transcript | ?include=transcripts |  |
 | meeting_transcript.read | meeting | the meeting, as a reference |  |
+| note.read | customer | the customer, as a reference |  |
+| note.read | member | the author, as a reference |  |
+| note.read | order | the order, as a reference |  |
 | opportunity.read | deal_state | the state, as a reference |  |
 | opportunity.read | organization | the organization, as a reference |  |
 | opportunity.read | user | the owner, as a reference |  |
+| order.read | customer | the customer, as a reference |  |
 | user.read | person | the person, as a reference |  |
 
 ## Permissions
@@ -204,10 +220,22 @@ The check is on the entity that is asked for. These come with it, through its ow
 | meeting_transcript.create | Add one. | built-in action `create` | 2 generated operations |
 | meeting_transcript.update | Change one. | built-in action `update` | 2 generated operations |
 | meeting_transcript.delete | Remove one. | built-in action `delete` | 2 generated operations |
+| member.read | See it. | built-in action `read` | 9 generated operations |
+| member.create | Add one. | built-in action `create` | 2 generated operations |
+| member.update | Change one. | built-in action `update` | 2 generated operations |
+| member.delete | Remove one. | built-in action `delete` | 2 generated operations |
+| note.read | See it. | built-in action `read` | 9 generated operations |
+| note.create | Add one. | built-in action `create` | 2 generated operations |
+| note.update | Change one. | built-in action `update` | 2 generated operations |
+| note.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | opportunity.read | See it. | built-in action `read` | 18 generated operations |
 | opportunity.create | Add one. | built-in action `create` | 2 generated operations |
 | opportunity.update | Change one. | built-in action `update` | 8 generated operations |
 | opportunity.delete | Remove one. | built-in action `delete` | 2 generated operations |
+| order.read | See it. | built-in action `read` | 9 generated operations |
+| order.create | Add one. | built-in action `create` | 2 generated operations |
+| order.update | Change one. | built-in action `update` | 2 generated operations |
+| order.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | organization.read | See it. | built-in action `read` | 9 generated operations |
 | organization.create | Add one. | built-in action `create` | 2 generated operations |
 | organization.update | Change one. | built-in action `update` | 2 generated operations |

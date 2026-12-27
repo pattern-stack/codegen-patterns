@@ -36,12 +36,10 @@ export const invoices = pgTable(
     issuedAt: timestamp('issued_at', { withTimezone: true, mode: 'date' }).notNull(),
     dueAt: timestamp('due_at', { withTimezone: true, mode: 'date' }),
     paidAt: timestamp('paid_at', { withTimezone: true, mode: 'date' }),
-    // tenant_scoped (ADR-042). NULLABLE on purpose: flipping the flag on an
-    // existing table is then an additive ADD COLUMN, and the host tightens it
-    // to NOT NULL after backfilling. No .references() — the tenants table is
-    // host-owned, and codegen emits a DB-level FK only for tables it generates
-    // (#636).
-    tenantId: uuid('tenant_id'),
+    // tenant_scoped (ADR-042): every row belongs to a tenant.
+    // No .references() — the tenants table is host-owned, and codegen emits a DB-level FK only for tables it
+    // generates (#636).
+    tenantId: uuid('tenant_id').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
@@ -55,8 +53,6 @@ export const invoices = pgTable(
     index('invoices_contact_email_lower_idx').on(tCols.tenantId, sql`(lower(${tCols.contactEmail}))`),
     // tenant_scoped — unique per tenant; this index does not cover rows with no tenant
     uniqueIndex('invoices_number_lower_uniq').on(tCols.tenantId, sql`(lower(${tCols.number}))`),
-    // tenant_scoped — the same rule for the rows with no tenant
-    uniqueIndex('invoices_number_lower_uniq_no_tenant').on(sql`(lower(${tCols.number}))`).where(sql`${tCols.tenantId} IS NULL`),
     // tenant: false — unique across every tenant: a value another tenant holds is refused, which tells the caller it exists (ADR-042)
     uniqueIndex('invoices_share_slug_uniq').on(tCols.shareSlug),
     check('invoices_line_count_range_check', sql`${tCols.lineCount} >= 1`),

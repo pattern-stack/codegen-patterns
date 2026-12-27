@@ -8,10 +8,15 @@
  * names. What an upsert sets is `upsert.spec.ts`.
  */
 import { describe, expect, it, mock } from 'bun:test';
-import { PgDialect, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import {
+	boolean, date, integer, jsonb, line, numeric, PgDialect, pgEnum, pgTable, text, timestamp, uuid, varchar,
+} from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
+import { DRIZZLE_IMPORT_MAP } from '../../../targets/drizzle/postgres/columns';
 import { BaseService, type IBaseRepository } from '../../../../runtime/base-classes/base-service';
 import {
+	anyValueOf,
 	assertBaseOnlyKind,
 	fillDerivedColumns,
 	holdsInserted,
@@ -154,21 +159,88 @@ describe('fillDerivedColumns — the match: subquery', () => {
 		);
 		const q = render(out.communicationKind);
 		expect(q.sql).toBe(
-			'(select "communications"."kind" from "communications" where "communications"."id" = $1)',
+			`coalesce((select "_parent"."kind" from "communications" as "_parent" where "_parent"."id" = $1), 'meeting')`,
 		);
 		expect(q.params).toEqual(['c1']);
 		// The other columns are untouched.
 		expect(out.communicationId).toBe('c1');
 	});
 
+	it("a column a CHECK holds falls back to a value the check allows, not to its type's", () => {
+		const held: DerivedColumn[] = [{ key: 'communicationKind', anyValue: "it's", sources: [fromCommunication] }];
+		expect(render(fillDerivedColumns('participant', { communicationId: 'c1' }, 'create', held).communicationKind).sql).toEndWith(", 'it''s')");
+		const excluded = { communicationId: sql`excluded.communication_id` };
+		expect(render(fillDerivedColumns('participant', excluded, 'update', held).communicationKind).sql).toContain("is not null then 'it''s' else (select");
+	});
+
 	it('several relationships matching one column are tried in declaration order', () => {
 		const out = fillDerivedColumns('participant', { communicationId: 'c1', roleId: 'r1' }, 'create', derived);
 		const q = render(out.communicationKind);
 		expect(q.sql).toBe(
-			'coalesce((select "communications"."kind" from "communications" where "communications"."id" = $1), ' +
-				'(select "participant_roles"."kind" from "participant_roles" where "participant_roles"."id" = $2))',
+			'coalesce((select "_parent"."kind" from "communications" as "_parent" where "_parent"."id" = $1), ' +
+				`(select "_parent"."kind" from "participant_roles" as "_parent" where "_parent"."id" = $2), 'meeting')`,
 		);
 		expect(q.params).toEqual(['c1', 'r1']);
+	});
+
+	describe('a key that carries the tenant looks its parent up in it (KEY-1)', () => {
+		// A tree: the parent is a row of the same table, so the subquery must not read the parent's columns as the row's.
+		const nodes = pgTable('nodes', { id: uuid('id').primaryKey(), kind: kindEnum('kind').notNull(), parentId: uuid('parent_id'), parentKind: kindEnum('parent_kind'), tenantId: uuid('tenant_id').notNull() });
+		const inTenant: DerivedColumn[] = [
+			{
+				key: 'parentKind',
+				sources: [
+					{
+						fkKey: 'parentId', fkColumn: nodes.parentId, parentTable: nodes, parentId: nodes.id, parentValue: nodes.kind,
+						tenant: { key: 'tenantId', column: nodes.tenantId, parentColumn: nodes.tenantId },
+					},
+				],
+			},
+		];
+		const parent = 'coalesce((select "_parent"."kind" from "nodes" as "_parent" where "_parent"."id" = $1 and "_parent"."tenant_id" = ';
+
+		it('create: the tenant the row was stamped with; one with none finds no parent', () => {
+			const q = render(fillDerivedColumns('node', { parentId: 'n1', tenantId: 't1' }, 'create', inTenant).parentKind);
+			expect(q.sql).toBe(`${parent}$2), 'meeting')`);
+			expect(q.params).toEqual(['n1', 't1']);
+			expect(render(fillDerivedColumns('node', { parentId: 'n1' }, 'create', inTenant).parentKind).params).toEqual(['n1', null]);
+		});
+
+		it("update: the row's own tenant, whatever the payload says", () => {
+			const q = render(fillDerivedColumns('node', { parentId: 'n1', tenantId: 't2' }, 'update', inTenant).parentKind);
+			expect(q.sql).toBe(`${parent}"nodes"."tenant_id"), 'meeting')`);
+			expect(q.params).toEqual(['n1']);
+		});
+	});
+
+	it('no foreign key named: nothing to fall back for, so an optional reference left empty leaves its column empty', () => {
+		const out = fillDerivedColumns('participant', { communicationId: null }, 'create', derived);
+		expect(render(out.communicationKind).sql).not.toContain("'meeting'");
+	});
+
+	it('an upsert names a parent as `excluded.<column>`: the value for a missing one only where that is set', () => {
+		const excluded = { communicationId: sql`excluded.communication_id`, roleId: sql`excluded.role_id` };
+		const communication = '(select "_parent"."kind" from "communications" as "_parent" where "_parent"."id" = excluded.communication_id)';
+		const role = '(select "_parent"."kind" from "participant_roles" as "_parent" where "_parent"."id" = excluded.role_id)';
+		// The lookup in each ELSE gives the CASE its type: of literals alone it is a text, which Postgres refuses beside an enum.
+		expect(render(fillDerivedColumns('participant', excluded, 'update', derived).communicationKind).sql).toBe(
+			`coalesce(${communication}, ${role}, ` +
+				`case when excluded.communication_id is not null then 'meeting' else ${communication} end, ` +
+				`case when excluded.role_id is not null then 'meeting' else ${role} end)`,
+		);
+	});
+
+	it('anyValueOf has a value for every column type the generator emits, and says so for one it does not know', () => {
+		const columns: Record<string, ReturnType<typeof uuid>> = {
+			uuid: uuid('a'), text: text('a'), varchar: varchar('a', { length: 3 }), integer: integer('a'), numeric: numeric('a'),
+			boolean: boolean('a'), timestamp: timestamp('a', { withTimezone: true }), date: date('a', { mode: 'date' }), jsonb: jsonb('a'),
+		} as never;
+		const table = pgTable('every_type', columns);
+		// The builders `src/targets/drizzle/postgres/columns.ts` prints; an enum is the case above.
+		expect(Object.keys(columns).sort()).toEqual([...new Set(Object.values(DRIZZLE_IMPORT_MAP))].sort());
+		for (const name of Object.keys(columns)) expect(render(anyValueOf(table[name]!)).sql).not.toBe('');
+		const point = pgTable('t', { at: line('at') });
+		expect(() => anyValueOf(point.at as never)).toThrow('no value is known for a column of type PgLine');
 	});
 
 	it('a missing foreign key derives from NULL, which the column\'s NOT NULL refuses', () => {
@@ -185,8 +257,8 @@ describe('fillDerivedColumns — the match: subquery', () => {
 		const out = fillDerivedColumns('participant', { communicationId: 'c2' }, 'update', derived);
 		const q = render(out.communicationKind);
 		expect(q.sql).toBe(
-			'coalesce((select "communications"."kind" from "communications" where "communications"."id" = $1), ' +
-				'(select "participant_roles"."kind" from "participant_roles" where "participant_roles"."id" = "participants"."role_id"))',
+			'coalesce((select "_parent"."kind" from "communications" as "_parent" where "_parent"."id" = $1), ' +
+				`(select "_parent"."kind" from "participant_roles" as "_parent" where "_parent"."id" = "participants"."role_id"), 'meeting')`,
 		);
 		expect(q.params).toEqual(['c2']);
 	});

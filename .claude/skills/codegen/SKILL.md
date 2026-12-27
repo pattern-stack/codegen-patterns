@@ -140,8 +140,8 @@ error until #800 designs filtered entities. Enum type names (`pgEnum`) do not ta
 **Tenant scoping column** (ADR-042, #791). `tenant_scoped: true` scopes on `tenancy.column` from `codegen.config.yaml`
 (default `tenant_id`); `tenant_scoped: { column: organization_id }` overrides it per entity. A field or `belongs_to`
 FK already named that column is **adopted** (one column, its own nullability/FK, removed from the create/update DTOs),
-otherwise a nullable `uuid` is emitted. One rule: `resolveTenancy` in `src/schema/tenancy.ts` — never re-derive the
-column name in a template or emitter. Runtime reads `BehaviorConfig.tenantColumn` / `ScopeConfig.tenantColumn`
+otherwise a NOT NULL `uuid` is emitted. One rule: `resolveTenancy` in `src/schema/tenancy.ts` — never re-derive the
+column name, or whether it can be NULL (`.nullable`), in a template or emitter. Runtime reads `BehaviorConfig.tenantColumn` / `ScopeConfig.tenantColumn`
 (camelCase; **required** when `tenantScoped: true` and always emitted, `tenantId` included — there is no default key);
 never write the literal `'tenantId'` against a table. The ambient context field stays `tenantId` — it names the value,
 not a column. A wrong `tenantColumn` throws on writes (`stampTenant` / `guardTenantOnUpdate` resolve it on the table)
@@ -149,10 +149,11 @@ as well as reads. **The user column** (`user_tracking`, USER-1) is `src/schema/u
 `fieldsWithUserColumn` puts `user_id` among the entity's fields (declared or not), so a reader starts from it and
 needs no rule of its own; `userColumnOf` is for what must not write it (the request bodies, the columns a sync
 copies through). `stampScope` stamps both columns; `USERS_IN_SCOPE` (`scope-filters.ts`) is the one table of whose rows each
-requester scope reads and writes. **An adopted `required: true` column takes the entity out of the null-tenant partition:** a requester
-with no tenant makes `create()` stamp `null` into a NOT NULL column, and Postgres raises 23502 (a 500). So does an
-adopted `belongs_to` FK without `nullable: true` (#850). Declare the adopted column nullable if null-tenant writes
-must work.
+requester scope reads and writes.
+**Every row belongs to a tenant unless the entity says `tenant_scoped: { nullable: true }`** (or its
+declared tenant column says `nullable: true`; a declared field that says neither is an error, #868). The repository is
+told by `tenantNullable: true` in its `behaviors`; without it `stampTenant` throws `TenantRequiredError` for a write that
+names no tenant, instead of a 23502.
 
 **A `belongs_to` FK is NOT NULL unless it says `nullable: true`** (#850; Rails 5's `belongs_to`) — on the
 relationship / `cardinality: one` role (outranks) or on the FK's `fields:` entry. `required:` does not decide it, and

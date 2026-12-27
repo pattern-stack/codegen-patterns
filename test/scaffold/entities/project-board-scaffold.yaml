@@ -1,0 +1,19 @@
+# KEY-1: goes with its project.
+entity:
+  name: project_board
+  plural: project_boards
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  project:
+    type: belongs_to
+    target: project
+    foreign_key: project_id
+    on_delete: cascade

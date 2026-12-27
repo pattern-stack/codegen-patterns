@@ -46,7 +46,7 @@ function ctxFor(tenancyColumn: string): FrontendEmitContext {
 			definition(
 				'account',
 				'accounts',
-				{ tenant_id: { type: 'string' }, organization_id: { type: 'uuid' } },
+				{ tenant_id: { type: 'string' }, organization_id: { type: 'uuid', required: true } },
 				{ contacts: { type: 'has_many', target: 'contact', foreign_key: 'account_id' } },
 				{ tenant_scoped: true },
 			),

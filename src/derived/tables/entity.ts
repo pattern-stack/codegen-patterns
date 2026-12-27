@@ -15,14 +15,14 @@ import { resolvedBehaviorNames } from '../../patterns/implied-behaviors.js';
 import { deriveRoleRelationships, type RoleDefinition } from '../../roles/derive.js';
 import { foreignKeyColumnNullable, type FieldNullabilityDeclaration } from '../../schema/field-nullability.js';
 import { behaviorWithTimezone } from '../../schema/field-timestamp.js';
-import { enumChoices, inheritsOf } from '../../schema/inheritance.js';
-import { keyPairsOf } from '../../schema/parts.js';
+import { enumChoices, inheritsOf, matchPairsOf } from '../../schema/inheritance.js';
 import { holdsKey } from '../../schema/relationship-kinds.js';
-import { memberTenantColumn, resolveChildTenancy, resolveTenancy, type TenantScopedDeclaration } from '../../schema/tenancy.js';
+import { resolveChildTenancy, resolveTenancy, type TenantScopedDeclaration } from '../../schema/tenancy.js';
 import { fieldsWithUserColumn, userColumnOf } from '../../schema/user-column.js';
 import { versionRelationshipOf } from '../../schema/versions.js';
 import { deriveFieldFacts } from '../columns/fields.js';
 import type { FieldFacts } from '../columns/types.js';
+import { declaredColumnNullable, keyColumnNullable, keyRelationships, tenantColumnIn, type KeyContext } from '../constraints/keys.js';
 import { deriveTableColumns, inputColumns, type MatchedColumnInput, type TableColumnsInput } from './columns.js';
 import type { ColumnFact } from './types.js';
 
@@ -78,17 +78,18 @@ export function inheritedColumns(input: EntityTableInput): TableColumnsInput['in
 	const tenancy = resolveChildTenancy(declaration.base, base, tenancyColumn);
 	return {
 		kind: { column: base.discriminator, prop: camelCase(base.discriminator), as: declaration.as },
-		tenant: tenancy === null ? null : { column: tenancy.column, prop: tenancy.prop },
+		tenant: tenancy === null ? null : { column: tenancy.column, prop: tenancy.prop, emitted: tenancy.emitted },
 	};
 }
 
+/** The set as the key derivation reads it. Of this entity's own table it only ever asks for the base. */
+const keyContext = ({ definition, definitionOf, tenancyColumn }: EntityTableInput): KeyContext => ({
+	definition: (name) => definitionOf(name, `'${definition.entity.name}' inherits '${name}'`),
+	tenancyColumn,
+});
+
 /** The column that carries an entity's tenant: its own, or its base's for a child; `null` when neither is tenant-scoped. */
-export function ownTenantColumn(input: EntityTableInput): string | null {
-	const { definition, definitionOf, tenancyColumn } = input;
-	const declaration = inheritsOf(definition);
-	const base = declaration === null ? undefined : definitionOf(declaration.base, `'${definition.entity.name}' inherits '${declaration.base}'`);
-	return memberTenantColumn(definition.tenant_scoped, base?.tenant_scoped, tenancyColumn);
-}
+export const ownTenantColumn = (input: EntityTableInput): string | null => tenantColumnIn(input.definition, keyContext(input));
 
 /** A `match:`-derived column, with the target it is read from. */
 export interface MatchedColumn {
@@ -105,60 +106,31 @@ export interface MatchedColumn {
 function targetColumn(target: EntityTableDefinition, column: string, why: string): Pick<MatchedColumn, 'kind' | 'field'> {
 	const field = fieldsOf(target)[column];
 	if (field) return { kind: 'field', field };
-	for (const rel of Object.values(target.relationships ?? {})) {
-		if (holdsKey(rel) && rel.foreign_key === column) return { kind: 'fk' };
-	}
+	if (keyRelationships(target).some(([, rel]) => rel.foreign_key === column)) return { kind: 'fk' };
 	throw new Error(
 		`[codegen] ${why}: match target column '${target.entity.name}.${column}' is not a declared field or foreign key column of '${target.entity.name}'.`,
 	);
 }
 
 /**
- * The local columns this entity's composite keys derive (RFC-0006 §2.4), and those keys.
- *
- * A pair whose local column the table already has (its own discriminator or field, M2's exception; its tenant column,
- * which a part's tenant pin matches; a child's carried kind) derives nothing: the key uses the column that is there.
- * Two relationships matching one local column share ONE derived column (M3), NOT NULL as soon as any of them is: a NULL
- * in a composite key's columns skips its check (MATCH SIMPLE), so a nullable column shared with a NOT NULL key would
- * silently switch that key's rule off.
+ * The local columns this entity's keys derive from their targets (RFC-0006 §2.4): a `match:` names a column the table doesn't
+ * have, so it carries a copy of the target's. One the table has (a field, another reference, its tenant, a child's kind) is used as
+ * it is (KEY-1). Two relationships matching one local column share ONE derived column (M3), NOT NULL as soon as any of them is
+ * required. Both rules are the key derivation's (`../constraints/keys.ts`).
  */
-export function matchedColumns(input: EntityTableInput): {
-	derived: MatchedColumn[];
-	fks: { relName: string; rel: KeyRelationship; pairs: [string, string][] }[];
-} {
+export function matchedColumns(input: EntityTableInput): MatchedColumn[] {
 	const { definition, definitionOf } = input;
-	const name = definition.entity.name;
-	const fields = fieldsOf(definition);
-	const tenant = ownTenantColumn(input);
-	const inherited = inheritedColumns(input);
-	const existing = new Set<string>([
-		...Object.keys(fields),
-		...(typeof definition.discriminator === 'string' ? [definition.discriminator] : []),
-		...(tenant === null ? [] : [tenant]),
-		...(inherited === null ? [] : [inherited.kind.column]),
-	]);
-
-	const byLocal = new Map<string, MatchedColumn>();
-	const fks: ReturnType<typeof matchedColumns>['fks'] = [];
-	for (const [relName, rel] of Object.entries(relationshipsOf(definition))) {
-		if (!holdsKey(rel)) continue;
-		const pairs = keyPairsOf(rel, tenant);
-		if (pairs.length === 0) continue;
-		fks.push({ relName, rel, pairs });
-		const why = `'${name}' relationship '${relName}' (match:)`;
-		const target = definitionOf(rel.target, why);
-		const nullable = foreignKeyColumnNullable(rel.nullable, fields[rel.foreign_key]);
-		for (const [local, column] of pairs) {
-			if (existing.has(local)) continue;
-			const prior = byLocal.get(local);
-			if (prior !== undefined) {
-				prior.nullable = prior.nullable && nullable;
-				continue;
-			}
-			byLocal.set(local, { column: local, targetEntity: rel.target, targetColumn: column, nullable, ...targetColumn(target, column, why) });
+	const context = keyContext(input);
+	const derived = new Map<string, MatchedColumn>();
+	for (const [relName, rel] of keyRelationships(definition)) {
+		for (const [local, column] of matchPairsOf(rel)) {
+			if (derived.has(local) || declaredColumnNullable(definition, local, context) !== null) continue;
+			const why = `'${definition.entity.name}' relationship '${relName}' (match:)`;
+			const target = definitionOf(rel.target, why);
+			derived.set(local, { column: local, targetEntity: rel.target, targetColumn: column, nullable: keyColumnNullable(definition, local, context), ...targetColumn(target, column, why) });
 		}
 	}
-	return { derived: [...byLocal.values()], fks };
+	return [...derived.values()];
 }
 
 /** An enum's values where they are declared: the field's own, or its `choices_of:` owner's. `null` when it is not an enum. */
@@ -210,7 +182,7 @@ export function entityTableColumns(input: EntityTableColumnsInput): ColumnFact[]
 	return deriveTableColumns({
 		isChild: inherited !== null,
 		inherited,
-		matched: matchedColumns(input).derived.map((m): MatchedColumnInput => {
+		matched: matchedColumns(input).map((m): MatchedColumnInput => {
 			const choices = m.field === undefined ? null : choicesOf(m.targetEntity, m.targetColumn, m.field, definitionOf);
 			return {
 				column: m.column,
@@ -229,7 +201,7 @@ export function entityTableColumns(input: EntityTableColumnsInput): ColumnFact[]
 		fields: fieldFacts(definition, definitionOf).filter((f) => !keyColumns.has(f.name)),
 		version: versionRelationshipOf(definition) === null ? null : { withTimezone: behaviorsTimezone },
 		externalIdTracking: behaviors.includes('external_id_tracking'),
-		tenant: tenancy !== null && tenancy.adopted === null ? { column: tenancy.column, prop: tenancy.prop } : null,
+		tenant: tenancy !== null && tenancy.adopted === null ? { column: tenancy.column, prop: tenancy.prop, nullable: tenancy.nullable } : null,
 		timestamps: at('timestamps'),
 		softDelete: at('soft_delete'),
 	});

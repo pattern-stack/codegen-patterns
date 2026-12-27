@@ -1,0 +1,9 @@
+# KEY-1: a target that holds the tenant (its workspace) without being tenant_scoped, so nobody reads it by tenant.
+entity:
+  name: membership
+  plural: memberships
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true

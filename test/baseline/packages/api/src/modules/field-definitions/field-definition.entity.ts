@@ -36,9 +36,9 @@ export const field_definitions = pgTable(
     check('field_definitions_type_check', sql`${tCols.type} in ('text', 'number', 'boolean', 'date', 'moment', 'option', 'options') or (${tCols.entityType} = 'customer' and ${tCols.type} in ('warehouse'))`),
     // defines_custom_fields: a field's key is a name
     check('field_definitions_key_check', sql`${tCols.key} ~ '^[A-Za-z][A-Za-z0-9_]*$'`),
-    // inherits / match: the target of a composite FK (id, entity_type, type, tenant_id)
+    // the target of a key in another table: (id, entity_type, type, tenant_id)
     unique('field_definitions_id_entity_type_type_tenant_id_uniq').on(tCols.id, tCols.entityType, tCols.type, tCols.tenantId),
-    // inherits / match: the target of a composite FK (id, type, tenant_id)
+    // the target of a key in another table: (id, type, tenant_id)
     unique('field_definitions_id_type_tenant_id_uniq').on(tCols.id, tCols.type, tCols.tenantId),
   ],
 );

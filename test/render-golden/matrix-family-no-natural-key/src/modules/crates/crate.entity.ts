@@ -5,6 +5,7 @@ import {
   pgTable,
   text,
   uuid,
+  type PgTableExtraConfigValue,
 } from 'drizzle-orm/pg-core';
 import { sql, type InferSelectModel } from 'drizzle-orm';
 import { parcels } from '../parcels/parcel.entity';
@@ -17,7 +18,7 @@ export const crates = pgTable(
     kind: parcelKindEnum('kind').$type<'crate'>().notNull().default('crate'),
     label: text('label').notNull(),
   },
-  (tCols) => [
+  (tCols): PgTableExtraConfigValue[] => [
     // inherits parcel: this row sits only under a parcel row whose kind is crate
     foreignKey({
       name: 'crates_parcel_kind_fk',

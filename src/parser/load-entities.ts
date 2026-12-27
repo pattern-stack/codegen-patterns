@@ -152,6 +152,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 			type: fieldDef.type,
 			required: fieldDef.required ?? false,
 			nullable: fieldColumnNullable(fieldDef),
+			...(fieldDef.required !== true && fieldDef.nullable === undefined ? { nullabilityUndeclared: true as const } : {}),
 			unique: fieldDef.unique ?? false,
 			index: fieldDef.index ?? false,
 			...(fieldDef.index === false ? { noIndex: true as const } : {}),
@@ -188,6 +189,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 				onDelete: onDeleteOf(relDef) ?? undefined,
 				...(holdsKey(relDef) && relDef.on_delete !== undefined ? { onDeleteWritten: true as const } : {}),
 				...(relDef.match !== undefined ? { match: Object.fromEntries(matchPairsOf(relDef)) } : {}),
+				...(relDef.cross_tenant !== undefined ? { crossTenant: relDef.cross_tenant } : {}),
 			};
 			entity.relationships.set(name, relationship);
 		}
@@ -240,6 +242,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 				nullable: derived.nullable,
 				onDelete: derived.on_delete,
 				...(definition.roles[name]?.on_delete !== undefined ? { onDeleteWritten: true as const } : {}),
+				...(derived.cross_tenant !== undefined ? { crossTenant: derived.cross_tenant } : {}),
 				role: name,
 			});
 		}

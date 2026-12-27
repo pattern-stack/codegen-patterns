@@ -20,6 +20,7 @@ import { analyzeDomain } from '../../index';
 import { serializeDomainGraph } from '../../analyzer/serialize-graph';
 import { transformToEntity } from '../../parser/load-entities';
 import { validateLinks } from '../../parser/validate-links';
+import { validateReferences } from '../../parser/validate-references';
 import { EntityDefinitionSchema } from '../../schema/entity-definition.schema';
 import { deriveProjectFromSet } from '../derived/_project';
 
@@ -202,7 +203,7 @@ it('the `table:` row keeps the old table under `tables.prefix`, which the old ki
 	}
 });
 
-it('the warnings it shows are the generator’s own, word for word, and all of them', () => {
+it('the refusal and the warnings it shows are the generator’s own, word for word, and all of them', () => {
 	const own = { behaviors: ['user_tracking'] };
 	const pair = (a: string, b: string, extra: Doc = {}): Doc => ({
 		entity: { name: `${a}_${b}`, plural: `${a}_${b}s` },
@@ -212,12 +213,15 @@ it('the warnings it shows are the generator’s own, word for word, and all of t
 		...extra,
 	});
 	const set = [plain('memo', own), plain('user'), plain('topic'), plain('company', { tenant_scoped: true })];
-	const links = [pair('memo', 'user', own), pair('company', 'topic'), pair('memo', 'topic')];
+	const links = [pair('company', 'topic'), pair('memo', 'user', own), pair('memo', 'topic')];
 	const parsed = [...set, ...links].map((doc) =>
 		transformToEntity({ success: true, definition: EntityDefinitionSchema.parse(doc), filePath: `${doc.entity.name}.yaml` }, ''),
 	);
+	const tenancy = { tenancyColumn: 'tenant_id' };
+	const said = [...validateReferences(parsed, tenancy), ...validateLinks(parsed, tenancy)];
 	const shown = [...PAGE.matchAll(/(?:^> .*\n)+/gm)].map((m) => m[0].replace(/^> /gm, '').trim().replace(/\s+/g, ' '));
-	expect(shown).toEqual(validateLinks(parsed, { tenancyColumn: 'tenant_id' }).map((i) => i.message));
+	expect(shown).toEqual(said.map((i) => i.message));
+	expect(said.map((i) => i.severity)).toEqual(['error', 'warning', 'warning']);
 });
 
 it('says what becomes of an `order:` on one end’s finder: it is lost, and kept on a finder by two columns', () => {

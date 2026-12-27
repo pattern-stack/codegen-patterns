@@ -22,7 +22,11 @@ export const EMAILS_SCOPE = tableScope(schema.emails, { tenantScoped: true, tena
 export const FIELD_DEFINITIONS_SCOPE = tableScope(schema.field_definitions, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: false });
 export const FIELD_OPTIONS_SCOPE = tableScope(schema.field_options, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false, ownerScope: { table: schema.field_definitions, key: 'fieldId', scope: { tenantScoped: false, softDelete: true, userTracking: false } } });
 export const INVOICES_SCOPE = tableScope(schema.invoices, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: false });
+export const MEETING_TRANSCRIPTS_SCOPE = tableScope(schema.meeting_transcripts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
 export const MEETINGS_SCOPE = tableScope(schema.meetings, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
+export const MEMBERS_SCOPE = tableScope(schema.members, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
+export const NOTES_SCOPE = tableScope(schema.notes, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
+export const ORDERS_SCOPE = tableScope(schema.orders, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
 export const WAREHOUSES_SCOPE = tableScope(schema.warehouses, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
 
 /** price_list_version is a version of price_list: what freezes with it, and what a new draft copies. */
@@ -54,10 +58,13 @@ export const SCOPES = {
 	field_definitions: FIELD_DEFINITIONS_SCOPE,
 	field_options: FIELD_OPTIONS_SCOPE,
 	invoices: INVOICES_SCOPE,
-	meeting_transcripts: tableScope(schema.meeting_transcripts, UNSCOPED),
+	meeting_transcripts: MEETING_TRANSCRIPTS_SCOPE,
 	meetings: MEETINGS_SCOPE,
+	members: MEMBERS_SCOPE,
+	notes: NOTES_SCOPE,
 	opportunities: tableScope(schema.opportunities, UNSCOPED),
 	opportunity_line_items: tableScope(schema.opportunity_line_items, UNSCOPED),
+	orders: ORDERS_SCOPE,
 	organizations: tableScope(schema.organizations, UNSCOPED),
 	persons: tableScope(schema.persons, UNSCOPED),
 	price_changes: tableScope(schema.price_changes, UNSCOPED),
@@ -89,8 +96,11 @@ export const inScope = {
 	invoices: scopeSql(SCOPES.invoices),
 	meeting_transcripts: scopeSql(SCOPES.meeting_transcripts),
 	meetings: scopeSql(SCOPES.meetings),
+	members: scopeSql(SCOPES.members),
+	notes: scopeSql(SCOPES.notes),
 	opportunities: scopeSql(SCOPES.opportunities),
 	opportunity_line_items: scopeSql(SCOPES.opportunity_line_items),
+	orders: scopeSql(SCOPES.orders),
 	organizations: scopeSql(SCOPES.organizations),
 	persons: scopeSql(SCOPES.persons),
 	price_changes: scopeSql(SCOPES.price_changes),
@@ -140,11 +150,17 @@ export const relations = defineRelations(schema, (r) => ({
 		customer: r.one.accounts({ from: r.invoices.customerId, to: r.accounts.id, optional: false }),
 	},
 	meeting_transcripts: {
-		meeting: r.one.meetings({ from: r.meeting_transcripts.meetingId, to: r.meetings.id, optional: true, where: { RAW: (t) => hopScope(t, MEETINGS_SCOPE, 'meeting_transcripts.meeting') } }),
+		meeting: r.one.meetings({ from: r.meeting_transcripts.meetingId, to: r.meetings.id, optional: false, where: { RAW: (t) => hopScope(t, MEETINGS_SCOPE, 'meeting_transcripts.meeting') } }),
 	},
 	meetings: {
 		communication: r.one.communications({ from: r.meetings.id, to: r.communications.id, optional: false, where: { RAW: (t) => hopScope(t, COMMUNICATIONS_SCOPE, 'meetings.communication') } }),
-		transcripts: r.many.meeting_transcripts({ from: r.meetings.id, to: r.meeting_transcripts.meetingId }),
+		transcripts: r.many.meeting_transcripts({ from: r.meetings.id, to: r.meeting_transcripts.meetingId, where: { RAW: (t) => hopScope(t, MEETING_TRANSCRIPTS_SCOPE, 'meetings.transcripts') } }),
+	},
+	notes: {
+		author: r.one.members({ from: r.notes.authorId, to: r.members.id, optional: false, where: { RAW: (t) => hopScope(t, MEMBERS_SCOPE, 'notes.author') } }),
+		customer: r.one.customers({ from: r.notes.customerId, to: r.customers.id, optional: false, where: { RAW: (t) => hopScope(t, CUSTOMERS_SCOPE, 'notes.customer') } }),
+		order: r.one.orders({ from: r.notes.orderId, to: r.orders.id, optional: true, where: { RAW: (t) => hopScope(t, ORDERS_SCOPE, 'notes.order') } }),
+		source: r.one.notes({ from: r.notes.sourceId, to: r.notes.id, optional: true, where: { RAW: (t) => hopScope(t, NOTES_SCOPE, 'notes.source') } }),
 	},
 	opportunities: {
 		lineItems: r.many.opportunity_line_items({ from: r.opportunities.id, to: r.opportunity_line_items.opportunityId }),
@@ -154,6 +170,9 @@ export const relations = defineRelations(schema, (r) => ({
 	},
 	opportunity_line_items: {
 		opportunity: r.one.opportunities({ from: r.opportunity_line_items.opportunityId, to: r.opportunities.id, optional: false }),
+	},
+	orders: {
+		customer: r.one.customers({ from: r.orders.customerId, to: r.customers.id, optional: false, where: { RAW: (t) => hopScope(t, CUSTOMERS_SCOPE, 'orders.customer') } }),
 	},
 	organizations: {
 		children: r.many.organizations({ from: r.organizations.id, to: r.organizations.parentId }),

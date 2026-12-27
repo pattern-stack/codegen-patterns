@@ -6,10 +6,11 @@
  * | Postgres | When | Status | `code` |
  * |---|---|---|---|
  * | 23503 on insert / update | a foreign key names no row (`projectId` = an id that isn't a project) | 422 | `foreign_key_violation` |
+ * | 23503 on insert / update, a key of several columns | the reference names no row it may point to (another tenant's, or none) | 422 | `foreign_key_violation` |
  * | 23503 or 23001 | the row is still referenced: a delete, or an update that moves a value a reference holds | 409 | `still_referenced` |
  * | 23505 | a unique constraint already has the value | 409 | `unique_violation` |
  * | 23514 | a row would break a `checks:` entry or a field's `min` / `max` (on a delete, a row whose key it clears) | 422 | `check_violation` |
- * | 23514 on a `match:` rule | an optional reference names no row (see `referenceViolation`) | 422 | `foreign_key_violation` |
+ * | 23514 on a reference's rule | a reference without the column its key is held with (see `neededColumnViolation`) | 422 | `foreign_key_violation` |
  *
  * The body has the shape of every error body the generated code sends — `{ statusCode, error, code, ...details,
  * message }`, Nest's key order (PW-0's `errorBody`) — with two details: `fields`, the request's property names (the
@@ -18,6 +19,9 @@
  * constraint's name. No text here repeats a value the database names: the caller knows what it sent. A `check_violation` has no `fields`: Postgres names no column for a CHECK, and its detail is the
  * whole row, which is never repeated to the caller. Nor has a `still_referenced`: Postgres lists the whole key and never
  * says which part moved.
+ *
+ * A key of several columns (KEY-1) names only its first, which is always the reference itself: the rest (the tenant, a
+ * `match:` column) may never have been sent. Another tenant's id and one that names no row get the same answer.
  *
  * A CHECK that is not the caller's to keep is no violation here, so it stays a crash: one with no name (no partition
  * takes the row), or one on a table the runtime itself writes (`RUNTIME_TABLES`).
@@ -34,11 +38,12 @@ export type ConstraintViolationStatus = Extract<ErrorBodyStatus, 409 | 422>;
 export type ConstraintViolationCode = 'foreign_key_violation' | 'still_referenced' | 'unique_violation' | 'check_violation';
 
 /**
- * The ending of the CHECK that keeps an optional reference with a `match:` whole: `<table>_<key column>_match_check`,
- * `<key> IS NULL OR <derived column> IS NOT NULL`. The generator names it, the YAML refuses the ending for a `checks:`
- * entry, and `constraintViolationOf` reads the key column back out of it.
+ * The CHECK that keeps an optional reference from skipping its key: `<table>_<reference>_needs_<column>_match_check`,
+ * `<reference> IS NULL OR <column> IS NOT NULL` (the column as eight hex characters when the name wouldn't fit). The
+ * generator names it, the YAML refuses the ending for a `checks:` entry, and `constraintViolationOf` reads both back.
  */
 export const MATCH_CHECK_SUFFIX = '_match_check';
+export const MATCH_CHECK_NEEDS = '_needs_';
 
 /**
  * The runtime's own tables that have a CHECK: the event outbox and the jobs engine. The caller's values never reach
@@ -122,6 +127,9 @@ export function driverErrorOf(err: unknown, codes: readonly string[]): PgErrorSh
   return null;
 }
 
+/** `an orders`, `a projects`; `a` when the table isn't known. */
+const article = (table: string | null): string => (table === null ? 'a' : `${/^[aeiou]/i.test(table) ? 'an' : 'a'} ${table}`);
+
 /** The parts of a key's list, cut at its top-level commas: `tenant_id, COALESCE(a, 'x, y'::text)` has two. */
 function keyParts(list: string): string[] {
   const parts = [''];
@@ -146,11 +154,11 @@ function columnOf(part: string): string | null {
  * `Key (tenant_id, lower(name::text))=(t1, apollo) …` → its columns, or null when the detail names no key. All or nothing: with
  * one part that names no column, naming the rest would blame them, and for a unique per tenant the rest is the tenant.
  */
-function parseKey(detail: string | undefined): string[] | null {
+function parseKey(detail: string | undefined): { columns: string[]; first: string | null; parts: number } | null {
   const m = /^Key \((.+?)\)=\(.*\) /.exec(detail ?? '');
   if (!m) return null;
   const columns = keyParts(m[1]!).map(columnOf);
-  return columns.every((column) => column !== null) ? columns : [];
+  return { columns: columns.every((column) => column !== null) ? columns : [], first: columns[0] ?? null, parts: columns.length };
 }
 
 /** The referenced table a 23503 detail names: `… is not present in table "projects".` / `… from table "tasks".` */
@@ -160,20 +168,26 @@ function tableIn(detail: string | undefined): string | null {
 }
 
 /**
- * A broken `match:` rule is an optional reference that names no row. The insert reads the derived column from the
- * parent row by the key (`runtime/base-classes/inheritance.ts`), so an unknown key derives NULL. Postgres does not check
- * a composite foreign key with a NULL in it, so the CHECK refuses the row instead. Answered as the 23503 it stands for.
+ * A reference sent without a column its key is held with. Postgres doesn't check a foreign key with a NULL in it, so a CHECK
+ * refuses the row instead: "orderId needs customerId".
  */
-function referenceViolation(constraint: string, table: string): ConstraintViolation {
-  const field = camelCase(constraint.slice(table.length + 1, -MATCH_CHECK_SUFFIX.length));
+function neededColumnViolation(constraint: string, table: string): ConstraintViolation {
+  const [reference, needed] = splitAtLast(constraint.slice(table.length + 1, -MATCH_CHECK_SUFFIX.length), MATCH_CHECK_NEEDS);
+  const field = camelCase(reference);
+  const what = needed === '' || /^[0-9a-f]{8}$/.test(needed) ? 'the value it is held with' : camelCase(needed);
   return {
     status: 422,
     code: 'foreign_key_violation',
     fields: [field],
     constraint,
-    message: `${field} does not name an existing row (constraint ${constraint}).`,
-    detail: `${field} names no record that exists.`,
+    message: `${field} needs ${what} (constraint ${constraint}).`,
+    detail: `${field} needs ${what}.`,
   };
+}
+
+function splitAtLast(text: string, separator: string): [string, string] {
+  const at = text.lastIndexOf(separator);
+  return at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at + separator.length)];
 }
 
 /** The violation `err` reports, or `null` when it is not a constraint the caller's values broke. */
@@ -182,14 +196,14 @@ export function constraintViolationOf(err: unknown): ConstraintViolation | null 
   if (pg === null) return null;
   const constraint = pg.constraint ?? pg.constraint_name ?? null;
   const key = parseKey(pg.detail);
-  const fields = (key ?? []).map(camelCase);
+  const fields = (key?.columns ?? []).map(camelCase);
   const named = fields.length > 0 ? fields.join(', ') : 'a field';
   const suffix = constraint ? ` (constraint ${constraint})` : '';
 
   if (pg.code === '23514') {
     const table = pg.table ?? pg.table_name ?? null;
     if (constraint === null || table === null || RUNTIME_TABLES.has(table)) return null;
-    if (constraint.startsWith(`${table}_`) && constraint.endsWith(MATCH_CHECK_SUFFIX)) return referenceViolation(constraint, table);
+    if (constraint.startsWith(`${table}_`) && constraint.endsWith(MATCH_CHECK_SUFFIX)) return neededColumnViolation(constraint, table);
     return {
       status: 422,
       code: 'check_violation',
@@ -227,6 +241,19 @@ export function constraintViolationOf(err: unknown): ConstraintViolation | null 
         `This row is still referenced from ${otherTable ?? 'another table'}${suffix}: ` +
         `delete or reassign those rows first.`,
       detail: 'Other records still refer to this one.',
+    };
+  }
+  if (key !== null && key.parts > 1) {
+    // By the number of parts, not of names: one that can't be read (`"Tenant-Id"`) must not turn this into a key of one column.
+    const reference = key.first === null ? null : camelCase(key.first);
+    return {
+      status: 422,
+      code: 'foreign_key_violation',
+      fields: reference === null ? [] : [reference],
+      constraint,
+      message: `${reference ?? 'The reference'} does not name ${article(otherTable)} row it may point to${suffix}.`,
+      // Not "that exists": a `match:` refuses a row the caller may know well, only not beside this one.
+      detail: `${reference ?? 'The reference'} names no record it may point to.`,
     };
   }
   return {

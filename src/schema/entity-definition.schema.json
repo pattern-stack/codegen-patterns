@@ -400,7 +400,7 @@
             ]
           },
           "match": {
-            "description": "belongs_to only: composite FK. { <local column>: <target column> }, or a list of names as shorthand for same-name pairs (RFC-0006)",
+            "description": "The key also matches these columns: { <local column>: <target column> }, or a list of names as shorthand for same-name pairs. A local column the entity declares is held to the target's; one it doesn't is derived from it",
             "anyOf": [
               {
                 "minItems": 1,
@@ -422,6 +422,11 @@
                 }
               }
             ]
+          },
+          "cross_tenant": {
+            "description": "true: this reference may point outside its row's tenant (or, on an entity that is not tenant_scoped, into one). Default: the database refuses it",
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -468,6 +473,10 @@
               "set_null",
               "no_action"
             ]
+          },
+          "cross_tenant": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -1335,13 +1344,16 @@
           "type": "object",
           "properties": {
             "column": {
+              "description": "Scope on this column instead of the project's tenancy.column",
               "type": "string",
               "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            "nullable": {
+              "description": "Some rows belong to no tenant, so the emitted column can be NULL. Default: NOT NULL",
+              "type": "boolean",
+              "const": true
             }
           },
-          "required": [
-            "column"
-          ],
           "additionalProperties": false
         }
       ]

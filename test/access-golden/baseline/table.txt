@@ -3,7 +3,7 @@ Roles
   member            Does the selling. Cannot remove a customer record or change how the app is set up. (includes viewer)
   admin             Runs the app. Removes records, and manages the catalog, the price lists, the deal states, the custom fields, the warehouses, people and organizations. (includes member)
 
-Who can do what (3 roles, 80 permissions)
+Who can do what (3 roles, 92 permissions)
   permission                 viewer  member  admin
   account.read               yes     yes     yes
   account.create                     yes     yes
@@ -57,10 +57,22 @@ Who can do what (3 roles, 80 permissions)
   meeting_transcript.create          yes     yes
   meeting_transcript.update          yes     yes
   meeting_transcript.delete          yes     yes
+  member.read                yes     yes     yes
+  member.create                              yes
+  member.update                              yes
+  member.delete                              yes
+  note.read                  yes     yes     yes
+  note.create                        yes     yes
+  note.update                        yes     yes
+  note.delete                        yes     yes
   opportunity.read           yes     yes     yes
   opportunity.create                 yes     yes
   opportunity.update                 yes     yes
   opportunity.delete                         yes
+  order.read                 yes     yes     yes
+  order.create                       yes     yes
+  order.update                       yes     yes
+  order.delete                               yes
   organization.read          yes     yes     yes
   organization.create                        yes
   organization.update                        yes
@@ -88,23 +100,23 @@ Who can do what (3 roles, 80 permissions)
 
 Where each grant comes from
   viewer ← see_everything
-    account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
+    account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, member.read, note.read, opportunity.read, order.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
   viewer ← see_everything ← base communication
     email.read, meeting.read
   member ← viewer ← see_everything
-    account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
+    account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, member.read, note.read, opportunity.read, order.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
   member ← work_the_pipeline
-    account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, customer.create, customer.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, invoice.create, invoice.update, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, opportunity.create, opportunity.update, person.create, person.update
+    account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, customer.create, customer.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, invoice.create, invoice.update, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, note.create, note.update, note.delete, opportunity.create, opportunity.update, order.create, order.update, person.create, person.update
   member ← viewer ← see_everything ← base communication
     email.read, meeting.read
   member ← work_the_pipeline ← base communication
     email.create, email.update, email.delete, meeting.create, meeting.update, meeting.delete
   admin ← member ← viewer ← see_everything
-    account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, opportunity.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
+    account.read, catalog_entry.read, communication.read, contact.read, customer.read, deal.read, deal_state.read, email_thread.read, field_definition.read, invoice.read, meeting_transcript.read, member.read, note.read, opportunity.read, order.read, organization.read, person.read, price_list.read, tenant.read, user.read, warehouse.read
   admin ← member ← work_the_pipeline
-    account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, customer.create, customer.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, invoice.create, invoice.update, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, opportunity.create, opportunity.update, person.create, person.update
+    account.create, account.update, communication.create, communication.update, communication.delete, contact.create, contact.update, customer.create, customer.update, deal.create, deal.update, email_thread.create, email_thread.update, email_thread.delete, invoice.create, invoice.update, meeting_transcript.create, meeting_transcript.update, meeting_transcript.delete, note.create, note.update, note.delete, opportunity.create, opportunity.update, order.create, order.update, person.create, person.update
   admin
-    account.delete, catalog_entry.create, catalog_entry.update, catalog_entry.delete, contact.delete, customer.delete, deal.delete, deal_state.create, deal_state.update, deal_state.delete, field_definition.create, field_definition.update, field_definition.delete, invoice.delete, opportunity.delete, organization.create, organization.update, organization.delete, person.delete, price_list.create, price_list.update, price_list.delete, user.create, user.update, user.delete, warehouse.create, warehouse.update, warehouse.delete
+    account.delete, catalog_entry.create, catalog_entry.update, catalog_entry.delete, contact.delete, customer.delete, deal.delete, deal_state.create, deal_state.update, deal_state.delete, field_definition.create, field_definition.update, field_definition.delete, invoice.delete, member.create, member.update, member.delete, opportunity.delete, order.delete, organization.create, organization.update, organization.delete, person.delete, price_list.create, price_list.update, price_list.delete, user.create, user.update, user.delete, warehouse.create, warehouse.update, warehouse.delete
   admin ← member ← viewer ← see_everything ← base communication
     email.read, meeting.read
   admin ← member ← work_the_pipeline ← base communication
@@ -127,9 +139,15 @@ What a read also shows (the check is on the entity asked for)
     meeting_transcript: ?include=transcripts
   meeting_transcript.read
     meeting: the meeting, as a reference
+  note.read
+    customer: the customer, as a reference
+    member: the author, as a reference
+    order: the order, as a reference
   opportunity.read
     deal_state: the state, as a reference
     organization: the organization, as a reference
     user: the owner, as a reference
+  order.read
+    customer: the customer, as a reference
   user.read
     person: the person, as a reference

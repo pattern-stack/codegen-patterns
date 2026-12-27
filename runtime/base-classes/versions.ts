@@ -336,7 +336,7 @@ async function assertOwnerSeen(tx: DrizzleTx, tree: VersionTree, owner: unknown,
 
 /**
  * Refuse a reference to a row of another version. The row it names is read without a lock (no row changes version) and
- * without the caller's scope, because the plain key would accept a row out of it. So what the refusal says depends on
+ * without the caller's scope, because the key holds the tenant (KEY-1) and nothing else of it. So what the refusal says depends on
  * whose the row is: one of the same owner, which the caller can see, is named as such; any other answers exactly as an
  * id that names no row.
  */

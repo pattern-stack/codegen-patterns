@@ -529,6 +529,122 @@
 			]
 		},
 		{
+			"id": "note.relationships.author",
+			"from": "note",
+			"to": "member",
+			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "note"
+				},
+				"path": [
+					"relationships",
+					"author"
+				]
+			},
+			"generates": [
+				{
+					"entity": "note",
+					"layer": "repository",
+					"method": "findByAuthorId"
+				}
+			],
+			"includeKeys": [
+				{
+					"table": "notes",
+					"key": "author"
+				}
+			]
+		},
+		{
+			"id": "note.relationships.customer",
+			"from": "note",
+			"to": "customer",
+			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "note"
+				},
+				"path": [
+					"relationships",
+					"customer"
+				]
+			},
+			"generates": [
+				{
+					"entity": "note",
+					"layer": "repository",
+					"method": "findByCustomerId"
+				}
+			],
+			"includeKeys": [
+				{
+					"table": "notes",
+					"key": "customer"
+				}
+			]
+		},
+		{
+			"id": "note.relationships.order",
+			"from": "note",
+			"to": "order",
+			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "note"
+				},
+				"path": [
+					"relationships",
+					"order"
+				]
+			},
+			"generates": [
+				{
+					"entity": "note",
+					"layer": "repository",
+					"method": "findByOrderId"
+				}
+			],
+			"includeKeys": [
+				{
+					"table": "notes",
+					"key": "order"
+				}
+			]
+		},
+		{
+			"id": "note.relationships.source",
+			"from": "note",
+			"to": "note",
+			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "note"
+				},
+				"path": [
+					"relationships",
+					"source"
+				]
+			},
+			"generates": [
+				{
+					"entity": "note",
+					"layer": "repository",
+					"method": "findBySourceId"
+				}
+			],
+			"includeKeys": [
+				{
+					"table": "notes",
+					"key": "source"
+				}
+			]
+		},
+		{
 			"id": "opportunity_line_item.relationships.opportunity",
 			"from": "opportunity_line_item",
 			"to": "opportunity",
@@ -648,6 +764,35 @@
 				{
 					"table": "opportunities",
 					"key": "state"
+				}
+			]
+		},
+		{
+			"id": "order.relationships.customer",
+			"from": "order",
+			"to": "customer",
+			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "order"
+				},
+				"path": [
+					"relationships",
+					"customer"
+				]
+			},
+			"generates": [
+				{
+					"entity": "order",
+					"layer": "repository",
+					"method": "findByCustomerId"
+				}
+			],
+			"includeKeys": [
+				{
+					"table": "orders",
+					"key": "customer"
 				}
 			]
 		},

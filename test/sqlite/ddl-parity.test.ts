@@ -22,7 +22,7 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { baselineSet } from '../../src/__tests__/derived/_inputs';
+import { sqliteBaselineSet } from '../../src/__tests__/derived/_inputs';
 import { backendLocalsFor } from '../../src/__tests__/derived/_render';
 import { renderSqliteTable } from '../../src/targets/drizzle/sqlite/table';
 import { renderSqliteDdl, type SqliteTableFacts } from '../../src/targets/sqlite/ddl';
@@ -32,11 +32,7 @@ const REPO = resolve(import.meta.dir, '../..');
 const WORK = join(REPO, 'node_modules/.cache', `sqlite-parity-${process.pid}`);
 afterAll(() => rmSync(WORK, { recursive: true, force: true }));
 
-/** Custom fields need Postgres, so a SQLite project can't have these (`custom-field-tables-refusal.test.ts`). */
-const NEEDS_POSTGRES = ['customer', 'field_definition', 'field_option'];
-
-const all = baselineSet();
-const set = { ...all, entities: all.entities.filter((d) => !NEEDS_POSTGRES.includes(d.entity.name)) };
+const set = sqliteBaselineSet();
 const tables: SqliteTableFacts[] = set.entities.map((d) => backendLocalsFor(set, d.entity.name, { target: { database: 'sqlite', orm: 'drizzle' } }).tableFacts as SqliteTableFacts);
 
 /** One table as a `sqlite-core` declaration: `renderSqliteTable`, the function the sqlite entity template prints. */

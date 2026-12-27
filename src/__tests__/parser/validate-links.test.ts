@@ -4,8 +4,8 @@
  *
  *   - a link between a user's own row and a user, keyed by the very column its `user_tracking` fills. Every link then names
  *     whoever made it, so it can never say whom the row is shared with;
- *   - a link whose end is a tenant's or one user's, and which isn't scoped so itself. Whoever lists it learns which rows
- *     belong together.
+ *   - a link whose end is one user's, and which isn't so itself. Whoever lists it learns which rows belong together. The same
+ *     for a tenant is refused (`link-tenant.test.ts`).
  *
  * Only what `linkEdgesOf` calls a link is looked at: a message keyed by its user, its mailbox and its id is none.
  */
@@ -77,12 +77,6 @@ describe('a link on the column its own user_tracking stamps', () => {
 	it('is what a bookmark means: a shared row, and whoever made the link', () => {
 		expect(check(TOPIC, USER, link('bookmark', { user: to('user'), topic: to('topic') }, OWN))).toEqual([]);
 	});
-	it('says so beside a tenant scope the link leaves out', () => {
-		const note = entity('note', { ...OWN, tenant_scoped: true });
-		const issues = check(note, USER, link('note_user', { note: to('note'), user: to('user') }, OWN));
-		expect(issues.map((i) => i.message.includes(WAYS_OUT))).toEqual([true, false]);
-		expect(issues[1]!.message).toContain("Write 'tenant_scoped: true'");
-	});
 });
 
 /** What an app keeps of its users' mailboxes. All of it generated before there was such a check, so nothing here may be refused. */
@@ -142,18 +136,6 @@ describe('the advice, on a link that is part of something', () => {
 		const followed = [entity('form', OWN), VERSION, QUESTION, PERSON, onto()];
 		expect([...refused(...followed), ...check(...followed)]).toEqual([]);
 	});
-	it('a tenant’s end is said of the link and its owner, which share one tenant', () => {
-		const owned = (extra: Doc = {}) => link('topic_company', { topic: part('topic', 'companies'), company: to('company') }, extra);
-		const [issue, ...rest] = check(COMPANY, TOPIC, owned());
-		expect(rest).toEqual([]);
-		expect(issue!.message).toContain(
-			"write 'tenant_scoped: true' on 'topic_company' and 'topic', with 'tenant_id: { type: uuid, required: true }' in the fields of each",
-		);
-		expect(refused(COMPANY, TOPIC, owned({ tenant_scoped: true })).join()).toContain("a part shares its owner's tenant");
-		const scoped = { tenant_scoped: true, fields: { tenant_id: { type: 'uuid', required: true } } };
-		const followed = [COMPANY, entity('topic', scoped), owned(scoped)];
-		expect([...refused(...followed), ...check(...followed)]).toEqual([]);
-	});
 });
 
 describe('an end whose scope can’t be read', () => {
@@ -179,19 +161,6 @@ describe('an end whose scope can’t be read', () => {
 });
 
 describe('a link that says less of who may read it than its ends do', () => {
-	it('is warned of a tenant’s end, with the line to add', () => {
-		const [issue, ...rest] = check(COMPANY, TOPIC, link('company_topic', { company: to('company'), topic: to('topic') }));
-		expect(rest).toEqual([]);
-		expect(issue).toMatchObject({ severity: 'warning', entity: 'company_topic' });
-		expect(issue!.message).toContain("'company'");
-		expect(issue!.message).toContain("'tenant_scoped: true'");
-	});
-	it('names an end’s own tenant column', () => {
-		const depot = entity('depot', { tenant_scoped: { column: 'operator_id' } });
-		expect(check(depot, TOPIC, link('depot_topic', { depot: to('depot'), topic: to('topic') }))[0]!.message).toContain(
-			"'tenant_scoped: { column: operator_id }'",
-		);
-	});
 	it('is warned of one user’s end, by itself, its base or its owner', () => {
 		const page = entity('page', { relationships: { memo: { ...to('memo', 'memo_id', 'part_of'), inverse: 'pages' } } });
 		for (const end of ['memo', 'page']) {
@@ -218,10 +187,14 @@ describe('a link that says less of who may read it than its ends do', () => {
 		const scan = entity('scan', { inherits: 'file', relationships: { memo: { ...to('memo', 'memo_id', 'part_of'), inverse: 'scans' } } });
 		expect(check(MEMO, file, scan, TOPIC, link('tagging', { file: to('file'), topic: to('topic') })).map((i) => i.severity)).toEqual(['warning']);
 	});
-	it('one warning per scope it lacks, naming every end that has it', () => {
-		const issues = check(COMPANY, entity('note', { ...OWN, tenant_scoped: true }), link('company_note', { company: to('company'), note: to('note') }));
-		expect(issues).toHaveLength(2);
-		expect(issues[0]!.message).toContain("'company' and 'note'");
+	it('names every end that has it', () => {
+		const issues = check(MEMO, entity('note', OWN), link('memo_note', { memo: to('memo'), note: to('note') }));
+		expect(issues).toHaveLength(1);
+		expect(issues[0]!.message).toContain("'memo' and 'note'");
+	});
+	it('says nothing of a tenant’s end, which is refused before, or lets every tenant see it on purpose', () => {
+		const crossing = { ...to('company'), cross_tenant: true, on_delete: 'restrict' };
+		expect(check(COMPANY, TOPIC, link('company_topic', { company: crossing, topic: to('topic') }))).toEqual([]);
 	});
 	it('says nothing of a link scoped as its ends are, one that follows such an owner, or one between two shared rows', () => {
 		expect(check(COMPANY, MEMO, link('a', { company: to('company'), memo: to('memo') }, { ...OWN, tenant_scoped: true }))).toEqual([]);

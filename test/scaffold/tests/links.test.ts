@@ -16,11 +16,12 @@
  *         by its repository, by a read written by hand and as an include; with nobody asking, it refuses
  *   LK-6  a declared `is_active` is stored as sent, `true` when it isn't, and changes with an update
  *   LK-7  a link outlives a soft-deleted end, which reads back `null`
- *   LK-8  the pair is unique per tenant and the other end has its index, read back from Postgres
+ *   LK-8  the pair is unique per tenant and each end has an index that serves it, read back from Postgres
  *   LK-9  the SQL `links.md` gives an upgrading app, run as written over the old kind's own table: the generated table then
  *         takes every row, an ended link is still an ended one, before its planned end too, and the old unique index is gone
  *   LK-10 its lines for a memo shared with a user: whom it is for moves to `with_user_id`, and `user_id` says whose it is
- *   LK-11 an end its reader may not see reads back `null`, by name or by hand, and the link is its maker's alone
+ *   LK-11 an end its reader may not see reads back `null`, by name or by hand, and the link is its maker's alone; the database
+ *         refuses a link to an end of another tenant (KEY-1)
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
  */
@@ -249,27 +250,31 @@ d('a link between a user’s own row and a tenant’s (PART-3)', () => {
 
 	test('LK-11: a link says nothing of an end its reader may not see, and is not read by whose end it is', async () => {
 		const ends = { columns: { type: true }, with: { person: { columns: { name: true } }, organization: { columns: { name: true } } } } as const;
+		const minesAlone = [{ type: 'employed_by', person: { name: 'Ada' }, organization: { name: 'Acme' } }];
+		const advises = () => links.create(CreatePersonOrganizationSchema.parse({ ...input(), type: 'advises' }));
 		// Ada is user A's own, and Acme is tenant A's.
-		for (const [userId, tenantId, seen] of [
-			[USER_B, TENANT_A, { type: 'advises', person: null, organization: { name: 'Acme' } }],
-			[USER_A, TENANT_B, { type: 'advises', person: null, organization: null }],
-		] as const) {
-			await as(userId, tenantId, async () => {
-				const made = await links.create(CreatePersonOrganizationSchema.parse({ ...input(), type: 'advises' }));
-				expect(await links.findById(made.id, ends)).toEqual(seen);
-				expect(await links.list(ends)).toEqual([seen]);
-				expect(await (getTestDb() as any).query.person_organizations.findMany(ends)).toEqual([seen]);
-			});
-			expect(await mine(() => links.list(ends))).toEqual([{ type: 'employed_by', person: { name: 'Ada' }, organization: { name: 'Acme' } }]);
-		}
+		const seen = { type: 'advises', person: null, organization: { name: 'Acme' } };
+		await as(USER_B, TENANT_A, async () => {
+			const made = await advises();
+			expect(await links.findById(made.id, ends)).toEqual(seen);
+			expect(await links.list(ends)).toEqual([seen]);
+			expect(await (getTestDb() as any).query.person_organizations.findMany(ends)).toEqual([seen]);
+		});
+		expect(await mine(() => links.list(ends))).toEqual(minesAlone);
+
+		// From another tenant there is no such link, not even their own user's: both ends are tenant A's.
+		await as(USER_A, TENANT_B, async () => {
+			const refused = await advises().then(() => null, (e: { cause?: unknown }) => e.cause);
+			expect(refused).toMatchObject({ code: '23503', constraint: 'person_organizations_person_fk' });
+			expect(await links.list(ends)).toEqual([]);
+		});
+		expect(await mine(() => links.list(ends))).toEqual(minesAlone);
 	});
 
-	test('LK-8: unique per tenant, and an index for the other end', async () => {
+	test('LK-8: unique per tenant, and an index that serves each end behind the tenant', async () => {
 		const indexes = await rowsOf(sql`select indexname, indexdef from pg_indexes where tablename = 'person_organizations' order by 1`);
 		const columns = Object.fromEntries(indexes.map((i) => [i.indexname, /\((.*)\)/.exec(String(i.indexdef))?.[1]]));
 		expect(columns).toEqual({
-			person_organizations_organization_id_idx: 'organization_id',
-			person_organizations_person_id_idx: 'person_id',
 			person_organizations_pkey: 'id',
 			person_organizations_tenant_id_idx: 'tenant_id, created_at, id',
 			person_organizations_tenant_id_organization_id_idx: 'tenant_id, organization_id',

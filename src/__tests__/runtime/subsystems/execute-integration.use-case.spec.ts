@@ -744,7 +744,7 @@ describe('ExecuteIntegrationUseCase', () => {
               expect(refused).toBeInstanceOf(StartedByNobodyError);
               const { message } = refused as Error;
               expect(message).toContain("the integration run of subscription 'sub-1' was started with nobody signed in");
-              expect(message).toContain(tenants ? 'execute({ …, tenantId }), or execute({ …, tenantId: null }) for rows that belong to none' : 'execute({ …, tenantId: null })');
+              expect(message).toContain(tenants ? 'execute({ …, tenantId }), or execute({ …, tenantId: null }) for rows that belong to none (only an entity with \'tenant_scoped: { nullable: true }\' has any).' : 'execute({ …, tenantId: null })');
               expect(recorder.starts).toEqual([]);
             }
           });

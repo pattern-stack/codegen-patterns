@@ -16,7 +16,7 @@ import { camelCase } from '../../config/file-naming.js';
 import type { RelationsEmitContext } from '../../emitters/relations/types.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import type { WayIn } from '../../schema/expose.js';
-import { keyPairsOf } from '../../schema/parts.js';
+import { matchPairsOf } from '../../schema/inheritance.js';
 import { holdsKey } from '../../schema/relationship-kinds.js';
 import { nearestName } from '../../utils/edit-distance.js';
 import { outputColumns, whyHidden } from '../tables/columns.js';
@@ -63,7 +63,7 @@ const KEYS = {
 /** The parent's column a `match:` keeps a copy of, or null when the column is no copy. */
 function copiedFrom(definition: EntityDefinition, column: string): { readonly parent: string; readonly column: string } | null {
 	for (const rel of Object.values(relationshipsOf(definition)).filter((r) => holdsKey(r))) {
-		const pair = keyPairsOf(rel, null).find(([local]) => local === column);
+		const pair = matchPairsOf(rel).find(([local]) => local === column);
 		if (pair) return { parent: rel.target, column: pair[1] };
 	}
 	return null;

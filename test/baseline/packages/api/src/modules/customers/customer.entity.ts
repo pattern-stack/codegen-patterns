@@ -2,9 +2,9 @@
 import {
   index,
   pgTable,
-  text,
   unique,
   uuid,
+  varchar,
 } from 'drizzle-orm/pg-core';
 import { type InferSelectModel } from 'drizzle-orm';
 import { customerStatusEnum } from './customer.enums';
@@ -16,14 +16,14 @@ export const customers = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     tenantId: uuid('tenant_id').notNull(),
-    name: text('name').notNull(),
+    name: varchar('name', { length: 255 }).notNull(),
     status: customerStatusEnum('status').notNull(),
   },
   (tCols) => [
     // tenant_scoped behavior (ADR-042) — every scoped read filters on tenant_id
     index('customers_tenant_id_idx').on(tCols.tenantId),
     index('customers_status_idx').on(tCols.status),
-    // inherits / match: the target of a composite FK (id, tenant_id)
+    // the target of a key in another table: (id, tenant_id)
     unique('customers_id_tenant_id_uniq').on(tCols.id, tCols.tenantId),
   ],
 );

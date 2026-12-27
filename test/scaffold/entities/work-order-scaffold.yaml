@@ -1,6 +1,6 @@
 # PART-1 (ADR-048 §2): a tenant-scoped owner. Its parts (work-order-line-scaffold.yaml) are read back with it, deleted
 # with it, and pinned to its tenant by a composite key: (work_order_id, tenant_id) → work_orders(id, tenant_id).
-# P8: the tenant column is declared NOT NULL, on both sides, or the composite key would skip a NULL.
+# Its parts need a tenant column that is NOT NULL, or the composite key would skip a NULL.
 entity:
   name: work_order
   plural: work_orders
@@ -30,6 +30,7 @@ relationships:
     type: belongs_to
     target: work_site
     foreign_key: work_site_id
+    cross_tenant: true # SH-3 points one across tenants to prove a read still leaves it out
     nullable: true
   vendor:
     type: belongs_to

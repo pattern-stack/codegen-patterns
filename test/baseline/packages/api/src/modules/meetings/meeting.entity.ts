@@ -6,7 +6,9 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uuid,
+  type PgTableExtraConfigValue,
 } from 'drizzle-orm/pg-core';
 import { sql, type InferSelectModel } from 'drizzle-orm';
 import { communications } from '../communications/communication.entity';
@@ -23,9 +25,11 @@ export const meetings = pgTable(
     endsAt: timestamp('ends_at', { withTimezone: true, mode: 'date' }),
     link: text('link'),
   },
-  (tCols) => [
+  (tCols): PgTableExtraConfigValue[] => [
     // inherits: the tenant column comes from the base (communication), indexed like any tenant-scoped table
     index('meetings_tenant_id_idx').on(tCols.tenantId),
+    // the target of a key in another table: (id, tenant_id)
+    unique('meetings_id_tenant_id_uniq').on(tCols.id, tCols.tenantId),
     // inherits communication: this row sits only under a communication row whose kind is meeting
     foreignKey({
       name: 'meetings_communication_kind_fk',

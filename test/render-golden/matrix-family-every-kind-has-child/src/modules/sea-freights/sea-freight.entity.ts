@@ -5,6 +5,7 @@ import {
   pgTable,
   text,
   uuid,
+  type PgTableExtraConfigValue,
 } from 'drizzle-orm/pg-core';
 import { sql, type InferSelectModel } from 'drizzle-orm';
 import { shipments } from '../shipments/shipment.entity';
@@ -17,7 +18,7 @@ export const sea_freights = pgTable(
     kind: shipmentKindEnum('kind').$type<'sea'>().notNull().default('sea'),
     vessel: text('vessel').notNull(),
   },
-  (tCols) => [
+  (tCols): PgTableExtraConfigValue[] => [
     // inherits shipment: this row sits only under a shipment row whose kind is sea
     foreignKey({
       name: 'sea_freights_shipment_kind_fk',

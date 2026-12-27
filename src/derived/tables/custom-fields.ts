@@ -277,6 +277,7 @@ export function customFieldTablesOf(owner: string, input: CustomFieldTablesInput
 			targetProps: targetColumns.map(camelCase),
 			targetColumns,
 			onDelete,
+			clears: null,
 		};
 	};
 	const ownerKey = (t: TableName) => key(t, record, ownerEnd, [], 'cascade');
@@ -374,7 +375,15 @@ export function customFieldKeyTargets(name: string, input: CustomFieldTablesInpu
 export interface CustomFieldRules {
 	readonly uniques: ReadonlyArray<{ readonly fact: UniqueFact; readonly columns: readonly string[]; readonly comment: string }>;
 	readonly checks: ReadonlyArray<{ readonly fact: CheckFact; readonly comment: string }>;
+	/**
+	 * For a column a `match:` derives and a check here holds: a value the check allows. A write whose parent isn't there stores
+	 * it, so that the foreign key refuses the row and not the check, which the database asks first.
+	 */
+	readonly anyValues: Readonly<Record<string, string>>;
 }
+
+/** The types of a field that has options: a choice of one, or of several. */
+const OPTION_TYPES = ['option', 'options'] as const;
 
 /**
  * One key a tenant (when there is one) keeps once: a field's within its entity's live fields, an option's within its field.
@@ -394,7 +403,7 @@ export function customFieldKeyUniques(table: string, tenant: string | null, of: 
 /** The uniques and checks of the entity that defines the custom fields, and of the one that holds their options. */
 export function customFieldRules(name: string, input: CustomFieldTablesInput): CustomFieldRules {
 	const context = contextOf(input);
-	const none: CustomFieldRules = { uniques: [], checks: [] };
+	const none: CustomFieldRules = { uniques: [], checks: [], anyValues: {} };
 	if (!context) return none;
 	const { set, endOf } = context;
 	const defines = name === set.definitions.entity.name;
@@ -413,9 +422,10 @@ export function customFieldRules(name: string, input: CustomFieldTablesInput): C
 		return {
 			uniques: unique('options', 'field_id', "defines_custom_fields: an option's key, once per field"),
 			checks: [
-				check('type', about('type', ` in (${list(['option', 'options'])})`), 'defines_custom_fields: only a choice has options'),
+				check('type', about('type', ` in (${list(OPTION_TYPES)})`), 'defines_custom_fields: only a choice has options'),
 				check('key', about('key', " <> ''"), "defines_custom_fields: an option's key is not empty"),
 			],
+			anyValues: { type: OPTION_TYPES[0] },
 		};
 	}
 
@@ -437,5 +447,6 @@ export function customFieldRules(name: string, input: CustomFieldTablesInput): C
 			check('type', types, 'defines_custom_fields: a type, or what that entity may point at'),
 			check('key', about('key', " ~ '^[A-Za-z][A-Za-z0-9_]*$'"), "defines_custom_fields: a field's key is a name"),
 		],
+		anyValues: {},
 	};
 }

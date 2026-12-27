@@ -3,6 +3,8 @@ entity:
   name: meeting_transcript
   plural: meeting_transcripts
 
+tenant_scoped: true
+
 fields:
   language:
     type: string

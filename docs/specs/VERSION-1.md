@@ -306,8 +306,8 @@ refused as `insert_only` in every state, and once the version is frozen so is an
 - **An `emits:` entry for a write no way in has** (`generate: { writes: false }`) is accepted without a word. The service still publishes it for whoever calls the
   write there (LAYER-3). `insert_only` refuses its own two, because that write is refused itself.
 - **One route to a shared owner is not checked:** a field's own `foreign_key:` to something that goes with the owner is not asked for an `on_delete`.
-- **The same-version rule in the database.** A composite key, `(section_id, version_id)` to the section's own pair, would hold it against hand-written SQL too.
-  It needs `match:` on a column the row already has (KEY-1), so until then the repository holds it.
+- **The same-version rule in the database, by itself.** A composite key, `(section_id, version_id)` to the section's own pair, holds it against hand-written SQL too.
+  An author can write it since KEY-1, with `match: [price_list_version_id]` on the reference. Codegen doesn't add it; the repository holds the rule either way.
 
 ## Calls taken, with the alternative
 

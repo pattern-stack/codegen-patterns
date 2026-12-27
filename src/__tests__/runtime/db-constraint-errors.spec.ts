@@ -93,6 +93,47 @@ describe('constraintViolationOf', () => {
 		});
 	});
 
+	it('a key of several columns names the reference alone, and never the tenant beside it', () => {
+		const err = new DatabaseError(
+			'insert or update on table "notes" violates foreign key constraint "notes_order_fk"',
+			'23503',
+			'Key (order_id, customer_id, tenant_id)=(515a30d2-0000-4000-8000-000000000001, c0000000-0000-4000-8000-000000000001, 11111111-1111-4111-8111-111111111111) is not present in table "orders".',
+			'notes_order_fk',
+			'notes',
+		);
+		expect(constraintViolationBody(constraintViolationOf(drizzle(err))!)).toEqual({
+			statusCode: 422,
+			error: 'Unprocessable Entity',
+			code: 'foreign_key_violation',
+			fields: 'orderId',
+			constraint: 'notes_order_fk',
+			message: 'orderId does not name an orders row it may point to (constraint notes_order_fk).',
+		});
+	});
+
+	it('... also when a column beside it has a name that can`t be read: no other value comes out', () => {
+		const tenant = '11111111-1111-4111-8111-111111111111';
+		const of = (columns: string) =>
+			constraintViolationOf(
+				drizzle(
+					new DatabaseError(
+						'insert or update on table "notes" violates foreign key constraint "notes_order_fk"',
+						'23503',
+						`Key (${columns})=(515a30d2-0000-4000-8000-000000000001, ${tenant}) is not present in table "orders".`,
+						'notes_order_fk',
+						'notes',
+					),
+				),
+			)!;
+		expect(of('order_id, Tenant-Id')).toMatchObject({
+			status: 422,
+			fields: ['orderId'],
+			message: 'orderId does not name an orders row it may point to (constraint notes_order_fk).',
+		});
+		expect(of('Order-Id, tenant_id')).toMatchObject({ status: 422, fields: [] });
+		expect(of('Order-Id, tenant_id').message).not.toContain(tenant);
+	});
+
 	it('a taken unique value: 409, one field', () => {
 		const err = new DatabaseError(
 			'duplicate key value violates unique constraint "account_profiles_handle_uniq"',
@@ -123,12 +164,14 @@ describe('constraintViolationOf', () => {
 		const taken = Object.assign(new Error('x'), { code: '23505', detail: 'Key (tenant_id, code)=(t, c) already exists.', constraint: 'tags_tenant_id_code_uniq' });
 		const held = Object.assign(new Error('x'), { code: '23503', detail: 'Key (id)=(1) is still referenced from table "secrets".', constraint: 'secrets_project_id_projects_id_fk' });
 		const missing = Object.assign(new Error('x'), { code: '23503', detail: 'Key (vault_id)=(1) is not present in table "secrets".', constraint: 'projects_vault_id_secrets_id_fk' });
+		const crossed = Object.assign(new Error('x'), { code: '23503', detail: 'Key (order_id, tenant_id)=(1, t) is not present in table "orders".', constraint: 'notes_order_fk' });
 		const bare = [Object.assign(new Error('x'), { code: '23505', constraint: 'secrets_uniq' }), Object.assign(new Error('x'), { code: '23503', constraint: 'secrets_fk' })];
-		const said = [taken, held, missing, ...bare].map((err) => constraintViolationOf(err)!.detail);
+		const said = [taken, held, missing, crossed, ...bare].map((err) => constraintViolationOf(err)!.detail);
 		expect(said).toEqual([
 			'tenantId, code are already taken.',
 			'Other records still refer to this one.',
 			'vaultId names no record that exists.',
+			'orderId names no record it may point to.',
 			'A value that must be unique is already taken.',
 			'A key names no record that exists.',
 		]);
@@ -181,11 +224,15 @@ describe('constraintViolationOf', () => {
 			expect(JSON.stringify(body)).not.toContain('secret@example.com');
 		});
 
-		it("a match: rule is an optional reference that names no row: the foreign key's own answer, naming its field", () => {
-			const v = constraintViolationOf(check('notes_communication_id_match_check', 'notes'))!;
-			expect(v).toMatchObject({ status: 422, code: 'foreign_key_violation', fields: ['communicationId'] });
-			expect(v.message).toBe('communicationId does not name an existing row (constraint notes_communication_id_match_check).');
-			expect(v.detail).toBe('communicationId names no record that exists.');
+		it('a reference without the column its key is held with: a 422 that says which', () => {
+			const v = constraintViolationOf(check('notes_order_id_needs_customer_id_match_check', 'notes'))!;
+			expect(v).toMatchObject({ status: 422, code: 'foreign_key_violation', fields: ['orderId'] });
+			expect(v.message).toBe('orderId needs customerId (constraint notes_order_id_needs_customer_id_match_check).');
+			expect(v.detail).toBe('orderId needs customerId.');
+			// The column is eight hex characters when its name didn't fit.
+			expect(constraintViolationOf(check('notes_order_id_needs_0a1b2c3d_match_check', 'notes'))!.message).toBe(
+				'orderId needs the value it is held with (constraint notes_order_id_needs_0a1b2c3d_match_check).',
+			);
 		});
 
 		it('is a crash when no constraint is named, or the table is one the runtime writes', () => {

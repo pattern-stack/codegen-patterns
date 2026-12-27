@@ -180,7 +180,7 @@ d('a child over HTTP is flat (A10)', () => {
   test('GET /meetings?include=transcripts: the allowlisted include rides the page, flat, with no base key', async () => {
     const m = await createMeeting({ title: 'with-transcript' });
     await createMeeting({ title: 'without' });
-    await rows(sql`INSERT INTO meeting_transcripts (id, meeting_id) VALUES (${'b0000000-0000-4000-8000-000000000001'}, ${m.id})`);
+    await rows(sql`INSERT INTO meeting_transcripts (id, meeting_id, tenant_id) VALUES (${'b0000000-0000-4000-8000-000000000001'}, ${m.id}, ${TENANT_A})`);
     const res = await request.get('/meetings?include=transcripts').set('x-tenant-id', TENANT_A).expect(200);
     const item = res.body.items.find((i: any) => i.id === m.id);
     expect(item.kind).toBe('meeting');

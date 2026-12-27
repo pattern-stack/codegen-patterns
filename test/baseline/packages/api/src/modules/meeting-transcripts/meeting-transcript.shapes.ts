@@ -13,7 +13,8 @@ import type { MeetingTranscriptColumns, MeetingTranscriptInclude, MeetingTranscr
  *  - `reference`: how it looks when something refers to it.
  *  - `summary`: a list row (none declared: every column), with each entity it refers to as its reference.
  *  - `detailed`: every column, each referred entity as its reference, and the parts in full.
- *  - `http`: the same, minus any hop to an entity with no HTTP data plane (`api: false`), for the HTTP defaults.
+ *  - `http`: the same, minus any hop to an entity with no HTTP data plane (`api: false`) and the columns the output
+ *    schema leaves out, for the HTTP defaults.
  *
  * A repository read with no options is still the plain row; the service's `get` and `page` default to these.
  */
@@ -22,8 +23,8 @@ export const MeetingTranscriptShapes = {
   summary: { with: { meeting: MeetingReference } },
   detailed: { with: { meeting: MeetingReference } },
   http: {
-    summary: { with: { meeting: MeetingReference } },
-    detailed: { with: { meeting: MeetingReference } },
+    summary: { columns: { id: true, meetingId: true, language: true }, with: { meeting: MeetingReference } },
+    detailed: { columns: { id: true, meetingId: true, language: true }, with: { meeting: MeetingReference } },
   },
 } as const;
 
@@ -44,7 +45,7 @@ export type MeetingTranscriptSummary = MeetingTranscriptResultOfRead<typeof Meet
 export type MeetingTranscriptDetailed = MeetingTranscriptResultOfRead<typeof MeetingTranscriptShapes.detailed>;
 
 // The HTTP bodies (OpenAPI components): the `http` shapes, as Zod.
-export const MeetingTranscriptSummarySchema = MeetingTranscriptOutputSchema.extend({ meeting: MeetingReferenceSchema.nullable() }).meta({ example: { ...exampleOf(MeetingTranscriptOutputSchema), meeting: exampleOf(MeetingReferenceSchema) } });
-export const MeetingTranscriptDetailedSchema = MeetingTranscriptOutputSchema.extend({ meeting: MeetingReferenceSchema.nullable() }).meta({ example: { ...exampleOf(MeetingTranscriptOutputSchema), meeting: exampleOf(MeetingReferenceSchema) } });
+export const MeetingTranscriptSummarySchema = MeetingTranscriptOutputSchema.extend({ meeting: MeetingReferenceSchema }).meta({ example: { ...exampleOf(MeetingTranscriptOutputSchema), meeting: exampleOf(MeetingReferenceSchema) } });
+export const MeetingTranscriptDetailedSchema = MeetingTranscriptOutputSchema.extend({ meeting: MeetingReferenceSchema }).meta({ example: { ...exampleOf(MeetingTranscriptOutputSchema), meeting: exampleOf(MeetingReferenceSchema) } });
 export type MeetingTranscriptSummaryDto = z.infer<typeof MeetingTranscriptSummarySchema>;
 export type MeetingTranscriptDetailedDto = z.infer<typeof MeetingTranscriptDetailedSchema>;

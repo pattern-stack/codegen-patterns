@@ -164,6 +164,37 @@
 > column (#792), NOT NULL by default for a new project, a non-uuid tenant `type:`, and whether the events
 > subsystem's `multi_tenant` `tenant_id` follows this config.
 
+> **Revision note — 2026-12-23 (#868, KEY-1): the tenant column is NOT NULL by default.** §7 emits it nullable so that
+> flipping `tenant_scoped: true` on a full table is an additive `ADD COLUMN`. That is a reason about upgrades, and it cost
+> the constraint its meaning: a composite foreign key is not checked when one of its columns is NULL, so nothing could hold a
+> reference to its tenant. What changed:
+>
+> 1. **An emitted tenant column is NOT NULL.** `tenant_scoped: { nullable: true }` is for an entity some of whose rows belong
+>    to no tenant. A declared column keeps its own declaration (point 2 of the 2026-11-11 note), and a declared FIELD must
+>    now say `required: true` or `nullable: true`: "neither" meant nullable, by accident.
+> 2. **The null partition (§3) stays, where an entity asks for it.** Its rows are read only by a requester whose tenant is
+>    `null`. Everywhere else a write that names no tenant throws `TenantRequiredError` at the repository, naming it and the
+>    column. This replaces the 23502 of the 2026-11-11 note's point 5. Reads are unchanged: they match no row.
+> 3. **Rollout (§7).** On a table that already has rows: write `nullable: true`, backfill, then remove it.
+>
+> One owner: `resolveTenancy(…).nullable` (`src/schema/tenancy.ts`). The repository is told by `tenantNullable` in its
+> `behaviors`, never by looking at the column (charter I1).
+
+> **Revision note — 2026-12-23 (#787, KEY-1): the database holds a reference to its row's tenant.** §3 scopes what a
+> repository reads and stamps what it creates; nothing checked what a row *pointed at*, so a write could name another tenant's
+> parent. The foreign key of every reference between two `tenant_scoped` entities now carries the tenant:
+> `(author_id, tenant_id) → members(id, tenant_id)`.
+>
+> 1. **The database is the one judge,** for the repository, jobs, upserts and hand-written SQL alike. There is no check before the
+>    write, and the answer (422) is the same for another tenant's id and for one that names no row.
+> 2. **`cross_tenant: true` is the only way out**, and the only way a shared row (an entity that is not `tenant_scoped`) may point
+>    into a tenant. Reads still filter, so such an include can be `null`.
+> 3. **A row with no tenant can't use a held reference** (§3's null partition): a key with a NULL in it is not checked, so a CHECK
+>    refuses the row. This replaces a part's own rule (PART-1's P8).
+> 4. **Junctions are not covered:** a link has no tenant column (#704).
+>
+> One owner: `keyPairsOf` (`src/schema/parts.ts`) and `deriveEntityKeys` (`src/derived/constraints/keys.ts`). `docs/specs/KEY-1.md`.
+
 > **Revision note — 2026-12-23 (USER-1, `docs/specs/USER-1.md`): there is no enforcement mode.** §4 reused the
 > `'lenient' | 'strict'` knob, and note 6 made a tenant-scoped entity strict. A `user_tracking` entity with no tenant
 > stayed lenient, so a caller with no requester read every user's rows. The knob is deleted from the repository, the

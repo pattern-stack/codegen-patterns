@@ -10,6 +10,9 @@ import {
 <%_ if (hasFk) { _%>
   type AnyPgColumn,
 <%_ } _%>
+<%_ if (hasCompositeFk) { _%>
+  type PgTableExtraConfigValue,
+<%_ } _%>
 } from 'drizzle-orm/pg-core';
 import { <%- drizzleOrmImports.map(i => i + ', ').join('') %>type InferSelectModel } from 'drizzle-orm';
 <%_ belongsToTableImports.forEach(imp => { _%>
@@ -48,8 +51,7 @@ export const <%= entityNamePlural %> = pgTable(
     // cascade rules never fire for a soft-deleted parent. This FK constraint only applies on
     // hard-delete (e.g. admin purge). See ADR-021: docs/adrs/ADR-021-on-delete-semantics.md
 <%_ } _%>
-<%_ if (rel.match) { _%>
-    // match: this column is half of a composite FK (see the constraints below), not a single-column reference.
+<%_ if (!rel.hasOwnReference) { _%>
     <%= rel.camelField %>: uuid('<%= rel.field %>')<%= rel.nullable ? '' : '.notNull()' %>,
 <%_ } else { _%>
     <%= rel.camelField %>: uuid('<%= rel.field %>')<%= rel.nullable ? '' : '.notNull()' %><%- belongsToReference(rel.field) %>,
@@ -76,12 +78,14 @@ export const <%= entityNamePlural %> = pgTable(
     providerMetadata: jsonb('provider_metadata'),
 <%_ } _%>
 <%_ if (tenantColumnEmitted) { _%>
-    // tenant_scoped (ADR-042). NULLABLE on purpose: flipping the flag on an
-    // existing table is then an additive ADD COLUMN, and the host tightens it
-    // to NOT NULL after backfilling. No .references() — the tenants table is
-    // host-owned, and codegen emits a DB-level FK only for tables it generates
-    // (#636).
-    <%= tenantColumnProp %>: uuid('<%= tenantColumnName %>'),
+<%_ if (tenantColumnNullable) { _%>
+    // tenant_scoped: { nullable: true } (ADR-042): some rows belong to no tenant.
+<%_ } else { _%>
+    // tenant_scoped (ADR-042): every row belongs to a tenant.
+<%_ } _%>
+    // No .references() — the tenants table is host-owned, and codegen emits a DB-level FK only for tables it
+    // generates (#636).
+    <%= tenantColumnProp %>: uuid('<%= tenantColumnName %>')<%= tenantColumnNullable ? '' : '.notNull()' %>,
 <%_ } _%>
 <%_ if (hasTimestamps) { _%>
     createdAt: <%- timestampColumn('created_at', timestampsWithTimezone) %>.notNull().defaultNow(),
@@ -93,7 +97,7 @@ export const <%= entityNamePlural %> = pgTable(
   },
 <%_ /* #355/#356/#511/#784: pgTable extra-config — indexes + unique constraints (uniqueIndex / unique().nullsNotDistinct(), one or two per rule: IDENT-1), the external_id identity last */ _%>
 <%_ if (tableConstraints.length > 0) { _%>
-  (<%= tableCallbackParam %>) => [
+  (<%= tableCallbackParam %>)<%= hasCompositeFk ? ': PgTableExtraConfigValue[]' : '' %> => [
 <%_ tableConstraints.forEach(c => { _%>
 <%_ if (c.comment) { _%>
     // <%- c.comment %>

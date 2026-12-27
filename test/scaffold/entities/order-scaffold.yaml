@@ -1,0 +1,18 @@
+# KEY-1: an order belongs to a customer, and a note about that customer may name only its orders.
+entity:
+  name: order
+  plural: orders
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  customer:
+    type: belongs_to
+    target: customer
+    foreign_key: customer_id

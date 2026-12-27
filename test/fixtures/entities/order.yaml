@@ -1,0 +1,18 @@
+# KEY-1: a reference to a customer, held to this row's tenant by a key over both columns.
+entity:
+  name: order
+  plural: orders
+
+tenant_scoped: true
+
+fields:
+  status:
+    type: enum
+    choices: [open, shipped]
+    required: true
+
+relationships:
+  customer:
+    type: belongs_to
+    target: customer
+    foreign_key: customer_id

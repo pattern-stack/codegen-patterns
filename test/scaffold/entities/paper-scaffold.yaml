@@ -1,0 +1,12 @@
+# KEY-1: the paper its sections, its quotes and their lines all belong to.
+entity:
+  name: paper
+  plural: papers
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255

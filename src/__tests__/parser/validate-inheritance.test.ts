@@ -180,6 +180,7 @@ describe('R3 — one level', () => {
 		const msg = errorMessages({
 			meeting_transcript: (r) => {
 				r.inherits = 'meeting';
+				delete r.tenant_scoped; // a child's is its base's (R5)
 			},
 		});
 		expect(msg).toContain('R3');
@@ -264,8 +265,7 @@ describe('R4 — match-derived and role-derived columns', () => {
 				r.relationships.thread.match = { thread_topic: 'topic' };
 			},
 		});
-		expect(msg).toContain("R4 — 'email' declares column 'thread_topic' derived by the match: of relationship 'thread'");
-		expect(msg).toContain("'communication' declares field 'thread_topic'");
+		expect(msg).toContain("'email' relationship 'thread': match on a base's column is not built: 'thread_topic' is on the base 'communication'");
 	});
 
 	it('R4: a child role whose derived FK column the base declares', () => {
@@ -511,16 +511,26 @@ describe('R8 — one RESOLVED sync mode per family', () => {
 	});
 });
 
-describe('R10 — a tenant_scoped base declares its tenant column NOT NULL', () => {
-	it('R10: the tenant column is not declared (it would be emitted nullable)', () => {
-		const msg = errorMessages({ communication: (r) => delete r.fields.tenant_id });
-		expect(msg).toContain('R10');
-		expect(msg).toContain("'communication' is tenant_scoped but does not declare its tenant column 'tenant_id'");
+describe("R10 — a tenant_scoped base's tenant column is NOT NULL", () => {
+	it('R10: a base that lets tenant_scoped emit the column is fine: it is NOT NULL (#868)', () => {
+		expect(errorsFor({ communication: (r) => delete r.fields.tenant_id })).toEqual([]);
+	});
+
+	it('R10: a base with rows that belong to no tenant', () => {
+		const msg = errorMessages({
+			communication: (r) => {
+				delete r.fields.tenant_id;
+				r.tenant_scoped = { nullable: true };
+			},
+		});
+		expect(msg).toContain("the tenant column 'tenant_id' of 'communication' can be NULL");
+		expect(msg).toContain("remove 'nullable: true' from tenant_scoped");
 	});
 
 	it('R10: the tenant column is declared nullable', () => {
 		const msg = errorMessages({ communication: (r) => (r.fields.tenant_id = { type: 'uuid', nullable: true }) });
-		expect(msg).toContain("'communication' declares its tenant column 'tenant_id' as nullable");
+		expect(msg).toContain("the tenant column 'tenant_id' of 'communication' can be NULL");
+		expect(msg).toContain("remove 'nullable: true' from the field 'tenant_id'");
 	});
 
 	it('R10: the tenant column is adopted from a nullable belongs_to', () => {
@@ -530,8 +540,7 @@ describe('R10 — a tenant_scoped base declares its tenant column NOT NULL', () 
 				r.relationships = { tenant: { type: 'belongs_to', target: 'party', foreign_key: 'tenant_id', nullable: true } };
 			},
 		});
-		expect(msg).toContain("adopts 'tenant_id' from its belongs_to 'tenant'");
-		expect(msg).toContain('nullable');
+		expect(msg).toContain("remove 'nullable: true' from the relationship 'tenant'");
 	});
 
 	it('R10: a NOT NULL belongs_to is accepted', () => {
@@ -557,246 +566,203 @@ describe('R10 — a tenant_scoped base declares its tenant column NOT NULL', () 
 	});
 });
 
-describe('M1 — match: targets', () => {
-	it('M1: a target column the target does not declare', () => {
-		const msg = errorMessages({
-			communication_part: (r) => (r.relationships.communication.match = { kind: 'category' }),
-		});
-		expect(msg).toContain('M1');
-		expect(msg).toContain("'communication_part.communication' (match → 'communication')");
-		expect(msg).toContain("'communication' declares no field or foreign key column 'category'");
+/** A reference with a `match:` onto the participant roles, whose `kind` is the communication's enum and `role` a string. */
+const roleRef = (match: unknown, more: object = {}) => ({
+	type: 'belongs_to',
+	target: 'communication_participant_role',
+	foreign_key: 'role_id',
+	match,
+	...more,
+});
+
+describe('match: the target column', () => {
+	it('one the target does not have is refused, in either spelling', () => {
+		for (const match of [{ kind: 'category' }, ['category']]) {
+			expect(errorMessages({ communication_part: (r) => (r.relationships.communication.match = match) })).toContain(
+				"'communication_part' relationship 'communication': match: 'communication' has no column 'category'. The right side of a match is a field or a foreign key of 'communication'.",
+			);
+		}
+		expect(errorsFor({ communication_part: (r) => (r.relationships.communication.match = ['kind']) })).toEqual([]);
 	});
 
-	it('M1: a nullable target column', () => {
-		const msg = errorMessages({
-			communication_participant_role: (r) => (r.fields.kind.required = false),
-		});
-		// the lookup's kind is now nullable: the role FK's target column must be NOT NULL.
-		expect(msg).toContain('M1');
-		expect(msg).toContain("'communication_participant_role.kind' is nullable");
+	it('a nullable one is refused when the local column is derived from it', () => {
+		const msg = errorMessages({ communication_participant_role: (r) => (r.fields.kind.required = false) });
+		expect(msg).toContain(
+			"'communication_participant' relationship 'role': match: 'communication_participant' has no column 'communication_kind', so it would be derived from " +
+				"'communication_participant_role.kind', which can be NULL, and a key with a NULL in it is not checked. Declare 'communication_kind' under fields: and send it with the row.",
+		);
 	});
 
-	it('M1: the shorthand list matches same-name columns', () => {
-		const errors = errorsFor({
-			communication_part: (r) => (r.relationships.communication.match = ['kind']),
-		});
-		expect(errors).toEqual([]);
-	});
-
-	it('M1: the shorthand list names a column the target lacks', () => {
-		const msg = errorMessages({ communication_part: (r) => (r.relationships.communication.match = ['revision']) });
-		expect(msg).toContain("declares no field or foreign key column 'revision'");
+	it('... and is fine when the row has the column itself', () => {
+		expect(
+			errorsFor({
+				communication_participant_role: (r) => (r.fields.kind.required = false),
+				communication_part: (r) => (r.relationships.role = roleRef(['kind'])),
+				// The others that derive from it are not this test's subject.
+				communication_participant: (r) => delete r.relationships.role,
+				communication_note: (r) => delete r.relationships.role,
+			}),
+		).toEqual([]);
 	});
 });
 
-describe('M2 — the local column is derived, except the discriminator', () => {
-	it('M2: the local column is already a declared field', () => {
-		const msg = errorMessages({
-			communication_participant: (r) => (r.fields.communication_kind = { type: 'string', required: true }),
-		});
-		expect(msg).toContain('M2');
-		expect(msg).toContain("'communication_participant.communication'");
-		expect(msg).toContain("local column 'communication_kind'");
-	});
-	// (the same field is matched by both relationships, so both report it)
-	it('M2: the local column is a foreign key column', () => {
-		const messages = errorsFor({
-			communication_participant: (r) => (r.relationships.communication.match = { party_id: 'kind' }),
-		}).map((e) => e.message);
-		expect(messages.join('\n')).toContain("local column 'party_id'");
+describe('match: a shape no foreign key can have', () => {
+	it('two columns matched to one of the target`s', () => {
+		const errors = errorsFor({ communication_part: (r) => (r.relationships.communication.match = { kind: 'kind', other_kind: 'kind' }) });
+		expect(errors.map((e) => e.message)).toEqual([
+			"'communication_part' relationship 'communication': match: 'kind' and 'other_kind' are both matched to 'communication.kind'. A key names each column of its target once: remove one of them.",
+		]);
 	});
 
-	it('M2: the local column collides with a behavior column', () => {
-		const messages = errorsFor({
-			communication_participant: (r) => {
-				r.behaviors = ['timestamps'];
-				r.relationships.communication.match = { created_at: 'kind' };
-			},
-		}).map((e) => e.message);
-		expect(messages.join('\n')).toContain("local column 'created_at'");
-		expect(messages.join('\n')).toContain("'timestamps' behavior");
-	});
-
-	it('M2 exception, allowed: the entity discriminator whose enum is the target column (choices_of)', () => {
-		// communication_part.kind is the discriminator, choices_of: communication.kind, matched on `kind`.
-		expect(validateInheritance(loadFamily(), OPTS)).toEqual([]);
-	});
-
-	it('M2 exception, refused: the discriminator without the target column\'s enum', () => {
-		const msg = errorMessages({
-			communication_part: (r) => {
-				r.fields.kind = { type: 'enum', choices: ['meeting', 'email', 'message'], required: true };
-			},
-		});
-		expect(msg).toContain('M2');
-		expect(msg).toContain("'communication_part.kind' is the discriminator, but its enum is not 'communication.kind'");
-		expect(msg).toContain("'choices_of: communication.kind'");
-	});
-
-	it('M2 exception, refused: a field that is not the discriminator', () => {
-		const msg = errorMessages({
-			communication_part: (r) => {
-				r.fields.revision = { type: 'enum', choices_of: 'communication.kind', required: true };
-				r.relationships.communication.match = { revision: 'kind' };
-			},
-		});
-		expect(msg).toContain('M2');
-		expect(msg).toContain("local column 'revision'");
-		expect(msg).toContain('own discriminator');
+	it('the reference matched to anything: it is the id already', () => {
+		const errors = errorsFor({ communication_part: (r) => (r.relationships.communication.match = { kind: 'kind', communication_id: 'tenant_id' }) });
+		expect(errors.map((e) => e.message)).toEqual([
+			"'communication_part' relationship 'communication': match: 'communication_id' is the reference itself, which already names the communication by its id: remove it from 'match'.",
+		]);
 	});
 });
 
-describe('M2 — the discriminator exception compares SQL types, not strings', () => {
-	it('allowed: a discriminator (choices_of communication.kind) matched against a lookup column that is also choices_of communication.kind', () => {
-		const errors = errorsFor({
-			communication_part: (r) => {
-				r.relationships.role = {
-					type: 'belongs_to',
-					target: 'communication_participant_role',
-					foreign_key: 'role_id',
-					match: { kind: 'kind' },
-				};
-			},
-		});
-		expect(errors).toEqual([]);
-	});
-
-	it('allowed: communication.kind (literal) matched against a lookup column that is choices_of communication.kind', () => {
-		const errors = errorsFor({
-			communication: (r) => {
-				r.relationships = {
-					role: {
-						type: 'belongs_to',
-						target: 'communication_participant_role',
-						foreign_key: 'role_id',
-						match: { kind: 'kind' },
+describe("match: a copy of the target's tenant, on a reference that may cross", () => {
+	const copy = (tenant_scoped: unknown, fields: object = {}) =>
+		validateInheritance(
+			[
+				{ entity: { name: 'order', plural: 'orders' }, tenant_scoped, fields: { title: { type: 'string', required: true }, ...fields } },
+				{
+					entity: { name: 'note', plural: 'notes' },
+					tenant_scoped: true,
+					fields: { title: { type: 'string', required: true } },
+					relationships: {
+						order: { type: 'belongs_to', target: 'order', foreign_key: 'order_id', cross_tenant: true, match: { order_tenant_id: 'tenant_id' } },
 					},
-				};
-			},
-		});
-		expect(errors).toEqual([]);
+				},
+			].map((raw) => parseRaw(raw)),
+			OPTS,
+		).map((i) => i.message);
+	const nullable =
+		"'note' relationship 'order': match: 'note' has no column 'order_tenant_id', so it would be derived from 'order.tenant_id', which can be NULL, and a key with a NULL in it is not checked. " +
+		"Declare 'order_tenant_id' under fields: and send it with the row.";
+
+	it('needs the target to declare the column, and prints it', () => {
+		expect(copy(true)).toEqual([
+			"'note' relationship 'order': match: 'order_tenant_id' would be derived from 'order.tenant_id', the tenant column that tenant_scoped makes, which 'order' doesn't declare. " +
+				"Declare it under fields: of 'order': 'tenant_id: { type: uuid, required: true }'.",
+		]);
+		expect(copy(true, { tenant_id: { type: 'uuid', required: true } })).toEqual([]);
 	});
 
-	it('refused: the discriminator against a non-enum target column names the types, with no choices_of advice', () => {
-		const msg = errorMessages({
-			communication_part: (r) => {
-				r.relationships.role = {
-					type: 'belongs_to',
-					target: 'communication_participant_role',
-					foreign_key: 'role_id',
-					match: { kind: 'role' },
-				};
-			},
-		});
-		expect(msg).toContain("'communication_part.kind' is the discriminator (enum:communication.kind)");
-		expect(msg).toContain("'communication_participant_role.role' is string");
-		expect(msg).not.toContain('declare it');
-	});
-});
-
-describe('M2 — a child\'s derived columns are not available to a match', () => {
-	it("a child matching the base's tenant column", () => {
-		const msg = errorMessages({
-			meeting: (r) => {
-				r.relationships.origin = {
-					type: 'belongs_to',
-					target: 'communication',
-					foreign_key: 'origin_id',
-					match: { tenant_id: 'tenant_id' },
-				};
-			},
-		});
-		expect(msg).toContain('M2');
-		expect(msg).toContain("'meeting.origin'");
-		expect(msg).toContain("local column 'tenant_id' is already the tenant column 'tenant_id' the child carries from its base 'communication'");
-	});
-
-	it("a child matching the base's discriminator", () => {
-		const msg = errorMessages({
-			transcript_communication_part: (r) => {
-				r.relationships.origin = {
-					type: 'belongs_to',
-					target: 'communication',
-					foreign_key: 'origin_id',
-					match: { kind: 'kind' },
-				};
-			},
-		});
-		expect(msg).toContain("'transcript_communication_part.origin'");
-		expect(msg).toContain("local column 'kind' is already the 'kind' column the child carries from its base 'communication_part'");
-	});
-
-	it('a role-derived FK column is not available either', () => {
-		const msg = errorMessages({
-			communication_participant: (r) => {
-				r.roles = { attendee: { target: 'party', cardinality: 'one' } };
-				r.relationships.communication.match = { attendee_party_id: 'kind' };
-			},
-		});
-		expect(msg).toContain("local column 'attendee_party_id' is already a declared foreign key column");
+	it('is refused as any copy of a column that can be NULL, declared or not', () => {
+		expect(copy({ nullable: true })).toEqual([nullable]);
+		expect(copy(true, { tenant_id: { type: 'uuid', nullable: true } })).toEqual([nullable]);
 	});
 });
 
-describe('M3 — two relationships may match one column when the types agree', () => {
-	it('M3: the same local column matched against columns of different types', () => {
-		const msg = errorMessages({
-			communication_participant: (r) => {
-				// role.role is a string; communications.kind is an enum.
-				r.relationships.role.match = { communication_kind: 'role' };
-			},
-		});
-		expect(msg).toContain('M3');
-		expect(msg).toContain("'communication_participant' matches the local column 'communication_kind'");
-		expect(msg).toContain("'communication' → 'communication.kind'");
-		expect(msg).toContain("'role' → 'communication_participant_role.role'");
+describe('match: a local column the row has is held to the target`s', () => {
+	it('the user column that user_tracking adds, on either side; it is a uuid unless it is declared as something else', () => {
+		const matched = (note: object = {}, order: object = {}) =>
+			validateInheritance(
+				[
+					{ entity: { name: 'order', plural: 'orders' }, tenant_scoped: true, behaviors: ['user_tracking'], fields: { title: { type: 'string', required: true } }, ...order },
+					{
+						entity: { name: 'note', plural: 'notes' }, tenant_scoped: true, behaviors: ['user_tracking'], fields: { title: { type: 'string', required: true } },
+						relationships: { order: { type: 'belongs_to', target: 'order', foreign_key: 'order_id', match: ['user_id'] } }, ...note,
+					},
+				].map((raw) => parseRaw(raw)),
+				OPTS,
+			).map((i) => i.message);
+		expect(matched()).toEqual([]);
+		expect(matched({ fields: { user_id: { type: 'uuid', required: true } } })).toEqual([]);
+		expect(matched({ fields: { user_id: { type: 'string', required: true } } })).toEqual([
+			"'note' relationship 'order': match: 'note.user_id' is type string and 'order.user_id' is type uuid. The two columns of a key have one type.",
+		]);
+		expect(matched({}, { behaviors: [] })).toEqual([
+			"'note' relationship 'order': match: 'order' has no column 'user_id'. The right side of a match is a field or a foreign key of 'order'.",
+		]);
 	});
 
-	it('M3: two relationships on one column with equal types is the §2.4 case 2 (clean)', () => {
+	it('a field, another relationship`s key, a role`s key, the discriminator, the tenant column', () => {
+		expect(
+			errorsFor({
+				communication_part: (r) => {
+					r.fields.revision = { type: 'enum', choices_of: 'communication.kind', required: true };
+					r.relationships.role = roleRef({ revision: 'kind' });
+				},
+				communication: (r) => (r.relationships = { role: roleRef({ kind: 'kind' }) }),
+				party: (r) => (r.fields.home_id = { type: 'uuid', required: true }),
+				communication_participant: (r) => {
+					r.roles = { attendee: { target: 'party', cardinality: 'one' } };
+					r.relationships.house = { type: 'belongs_to', target: 'party', foreign_key: 'house_id', match: { party_id: 'home_id' } };
+					r.relationships.flat = { type: 'belongs_to', target: 'party', foreign_key: 'flat_id', match: { attendee_party_id: 'home_id' } };
+					r.relationships.shed = { type: 'belongs_to', target: 'party', foreign_key: 'shed_id', match: { tenant_id: 'home_id' } };
+				},
+			}),
+		).toEqual([]);
+	});
+
+	it('refused when the two columns have different types, each named as an author reads it', () => {
+		expect(errorMessages({ communication_participant: (r) => (r.fields.communication_kind = { type: 'string', required: true }) })).toContain(
+			"'communication_participant' relationship 'communication': match: 'communication_participant.communication_kind' is type string and 'communication.kind' is the enum of " +
+				"'communication.kind'. The two columns of a key have one type.",
+		);
+		const role = errorMessages({ communication_part: (r) => (r.relationships.role = roleRef({ kind: 'role' })) });
+		expect(role).toContain("'communication_part.kind' is the enum of 'communication.kind' and 'communication_participant_role.role' is type string");
+		expect(role).not.toContain('choices_of:');
+	});
+
+	it('two enums with the same words are two Postgres types: say choices_of', () => {
+		const msg = errorMessages({
+			communication_part: (r) => (r.fields.kind = { type: 'enum', choices: ['meeting', 'email', 'message'], required: true }),
+		});
+		expect(msg).toContain("The two columns of a key have one type: declare 'kind' as 'choices_of: communication.kind'.");
+	});
+
+	it('a column a behavior writes is refused', () => {
+		expect(
+			errorMessages({
+				communication_participant: (r) => {
+					r.behaviors = ['timestamps'];
+					r.relationships.communication.match = { created_at: 'kind' };
+				},
+			}),
+		).toContain("match: 'created_at' is the 'created_at' column of the 'timestamps' behavior, which nobody writes to match a communication.");
+	});
+});
+
+describe("match: a column on a family child's base", () => {
+	const origin = (match: object) => ({ type: 'belongs_to', target: 'communication', foreign_key: 'origin_id', match });
+	it('is not built, and says so once', () => {
+		const errors = errorsFor({ transcript_communication_part: (r) => (r.relationships.origin = origin({ kind: 'kind' })) });
+		expect(errors.map((e) => e.message)).toEqual([
+			"'transcript_communication_part' relationship 'origin': match on a base's column is not built: 'kind' is on the base 'communication_part', and the key would need it on " +
+				"'transcript_communication_part' too. Put the relationship on 'communication_part', or check it where the row is written.",
+		]);
+	});
+
+	it('except its tenant column, which the child carries', () => {
+		const party = { type: 'belongs_to', target: 'party', foreign_key: 'host_id', match: { tenant_id: 'home_id' } };
+		expect(
+			errorsFor({ party: (r) => (r.fields.home_id = { type: 'uuid', required: true }), meeting: (r) => (r.relationships.host = party) }),
+		).toEqual([]);
+	});
+});
+
+describe('match: two relationships that derive one column', () => {
+	it('is clean when the types agree (the family itself)', () => {
 		expect(validateInheritance(loadFamily(), OPTS)).toEqual([]);
 	});
-});
 
-describe('M4 — a matched column is immutable', () => {
-	it('M4: on_delete set_null would rewrite the matched column', () => {
-		const msg = errorMessages({
-			communication_participant: (r) => {
-				r.relationships.role.on_delete = 'set_null';
-				r.relationships.role.nullable = true;
-			},
-		});
-		expect(msg).toContain('M4');
-		expect(msg).toContain("'communication_participant.role' (match → 'communication_participant_role')");
-		expect(msg).toContain('set_null');
-	});
-});
-
-describe('M5 — one Postgres enum type on both sides', () => {
-	it('M5: a lookup enum that is its own type, matched against the communication enum', () => {
-		const msg = errorMessages({
-			communication_participant_role: (r) => {
-				r.fields.kind = { type: 'enum', choices: ['meeting', 'email', 'message'], required: true };
-			},
-		});
-		expect(msg).toContain('M5');
-		expect(msg).toContain("'communication_participant'");
-		expect(msg).toContain("'communication.kind'");
-		expect(msg).toContain("'communication_participant_role.kind'");
-		expect(msg).toContain('one Postgres type');
+	it('refused when they differ', () => {
+		expect(errorMessages({ communication_participant: (r) => (r.relationships.role.match = { communication_kind: 'role' }) })).toContain(
+			"'communication_participant' relationship 'role': match: 'communication_kind' would be derived from two columns of different types, 'communication.kind' " +
+				"(relationship 'communication', the enum of 'communication.kind') and 'communication_participant_role.role' (type string). Give them different local columns.",
+		);
 	});
 
-	it('M5: a discriminator whose choices_of names a different enum than the match target', () => {
-		const msg = errorMessages({
-			communication_part: (r) => {
-				r.fields.kind = { type: 'enum', choices_of: 'communication_participant_role.kind', required: true };
-			},
-			communication_participant_role: (r) => {
-				r.fields.kind = { type: 'enum', choices: ['meeting', 'email', 'message'], required: true };
-			},
-		});
-		expect(msg).toContain('M5');
-		expect(msg).toContain("'communication_part.kind'");
-		expect(msg).toContain("'communication_participant_role.kind'");
-		expect(msg).toContain("'communication.kind'");
+	it('two enums with the same words are two types here too', () => {
+		expect(
+			errorMessages({
+				communication_participant_role: (r) => (r.fields.kind = { type: 'enum', choices: ['meeting', 'email', 'message'], required: true }),
+			}),
+		).toContain("An enum is one Postgres type: declare one of them as 'choices_of:' the other.");
 	});
 });
 
@@ -805,24 +771,25 @@ describe('inheritanceCounterparts — what a render must also re-render', () => 
 	// SHAPES-1: an entity's referrers come too (their shapes print its `api:` and scope); each case lists them apart.
 	it('a child brings its base; a match: referrer brings its targets', () => {
 		// meeting_transcript refers to meeting.
-		expect(inheritanceCounterparts(entities(), new Set(['meeting'])).sort()).toEqual(['communication', 'meeting_transcript']);
+		expect(inheritanceCounterparts(entities(), new Set(['meeting']), 'tenant_id').sort()).toEqual(['communication', 'meeting_transcript']);
 		// transcript_communication_part refers to communication_participant.
-		expect(inheritanceCounterparts(entities(), new Set(['communication_participant'])).sort()).toEqual([
+		expect(inheritanceCounterparts(entities(), new Set(['communication_participant']), 'tenant_id').sort()).toEqual([
 			'communication',
 			'communication_participant_role',
 			'transcript_communication_part',
 		]);
 	});
-	it("a key that cascades brings its target, whose delete walks what hangs under it (FAM-1); one that does not, does not", () => {
-		// transcript → meeting_transcript cascades; participant → communication_participant is `restrict`, the default.
-		expect(inheritanceCounterparts(entities(), new Set(['transcript_communication_part'])).sort()).toEqual([
+	it("a key that cascades brings its target, whose delete walks what hangs under it (FAM-1), and so does one held to the tenant (KEY-1)", () => {
+		// transcript → meeting_transcript cascades; participant → communication_participant is `restrict`, and held.
+		expect(inheritanceCounterparts(entities(), new Set(['transcript_communication_part']), 'tenant_id').sort()).toEqual([
 			'communication_part',
+			'communication_participant',
 			'meeting_transcript',
 		]);
 	});
 	it("a base brings its children (FAM-2) and its referrers; a plain entity brings its referrers; nothing already rendered repeats", () => {
 		// email and meeting read its scope; meeting_transcript refers to meeting, email_communication_part to email.
-		expect(inheritanceCounterparts(entities(), new Set(['communication'])).sort()).toEqual([
+		expect(inheritanceCounterparts(entities(), new Set(['communication']), 'tenant_id').sort()).toEqual([
 			'communication_note',
 			'communication_part',
 			'communication_participant',
@@ -831,8 +798,8 @@ describe('inheritanceCounterparts — what a render must also re-render', () => 
 			'meeting',
 			'meeting_transcript',
 		]);
-		expect(inheritanceCounterparts(entities(), new Set(['email_thread']))).toEqual(['email']);
-		expect(inheritanceCounterparts(entities(), new Set(['meeting', 'communication'])).sort()).toEqual([
+		expect(inheritanceCounterparts(entities(), new Set(['email_thread']), 'tenant_id')).toEqual(['email']);
+		expect(inheritanceCounterparts(entities(), new Set(['meeting', 'communication']), 'tenant_id').sort()).toEqual([
 			'communication_note',
 			'communication_part',
 			'communication_participant',
@@ -858,7 +825,7 @@ describe("inheritanceCounterparts — what reads the rendered entity's scope (FA
 		raw('order', refers('belongs_to', 'item')),
 		raw('receipt', refers('belongs_to', 'order')),
 	].map((r, i) => parseRaw(r, `e${i}.yaml`));
-	const with_ = (name: string) => inheritanceCounterparts(entities, new Set([name])).sort();
+	const with_ = (name: string) => inheritanceCounterparts(entities, new Set([name]), 'tenant_id').sort();
 
 	it("an owner brings its part, the part's base, that base's children, parts and referrers; not a referrer's referrer", () => {
 		expect(with_('reel')).toEqual(['clip', 'item', 'order', 'photo', 'tag', 'tag_note']);

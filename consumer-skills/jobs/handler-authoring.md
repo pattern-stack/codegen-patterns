@@ -94,6 +94,8 @@ export class ContactsService extends ContactService {
   tenant with no plumbing.
 - A run that names no tenant (a schedule's, or an event's that names none) has none: a read of a `tenant_scoped` entity
   throws. Read across tenants with `withAllTenants`, then act in each with `withTenantScope(tenantId, fn)`.
+- A run started with `tenantId: null` is for the rows that belong to no tenant: it reads those, and a write into a
+  `tenant_scoped` entity throws `TenantRequiredError`, unless the entity says `tenant_scoped: { nullable: true }`.
 - **It acts for no user**, so when it creates a row of a `user_tracking` entity it names the owner
   (`create({ userId, … })`), or the create throws `MissingUserIdError`.
 - To do part of a step as a person, run that part as them: `app.system('requester').runAs({ principalId, workspaceId },

@@ -132,6 +132,14 @@ describe('a feed’s facts', () => {
 		expect(sync.feeds.find((f) => f.id === 'images')!.columns).toEqual(['id', 'kind', 'organization_id', 'name']);
 	});
 
+	it('leave out the tenant column codegen adds, on a child as on its base, though the rule reads it', async () => {
+		const sync = await syncOf([baseOf('file', ['image'], E, { tenant_scoped: true }), kindOf('image', 'file', E)]);
+		expect(Object.fromEntries(sync.feeds.map((f) => [f.id, [f.tenantColumn, f.columns]]))).toEqual({
+			files: ['tenant_id', ['id', 'kind']],
+			images: ['tenant_id', ['id', 'kind', 'name']],
+		});
+	});
+
 	it('carry the permission its service asks for reading it: a part’s is its owner’s, unless the owner’s read leaves it out and it names its own', async () => {
 		const sync = await syncOf([entity('a', E), partOf('b', 'a', E), partOf('c', 'b', E), partOf('d', 'a', E, { insert_only: true, permissions: ['read'] })]);
 		expect(Object.fromEntries(sync.feeds.map((f) => [f.id, f.readPermissions]))).toEqual({ as: ['a.read'], bs: ['a.read'], cs: ['a.read'], ds: ['d.read'] });

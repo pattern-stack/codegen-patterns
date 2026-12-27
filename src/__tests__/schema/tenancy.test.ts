@@ -19,6 +19,7 @@ describe('resolveTenancy (#791)', () => {
 			column: 'tenant_id',
 			prop: 'tenantId',
 			adopted: null,
+			nullable: false,
 		});
 	});
 
@@ -27,20 +28,21 @@ describe('resolveTenancy (#791)', () => {
 			column: 'workspace_id',
 			prop: 'workspaceId',
 			adopted: null,
+			nullable: false,
 		});
 		expect(
 			resolveTenancy('note', { tenant_scoped: { column: 'team_id' } }, 'workspace_id'),
-		).toEqual({ column: 'team_id', prop: 'teamId', adopted: null });
+		).toEqual({ column: 'team_id', prop: 'teamId', adopted: null, nullable: false });
 	});
 
 	it('adopts a declared uuid field of that name', () => {
 		expect(
 			resolveTenancy(
 				'deal',
-				{ tenant_scoped: true, fields: { organization_id: { type: 'uuid' } } },
+				{ tenant_scoped: true, fields: { organization_id: { type: 'uuid', required: true } } },
 				'organization_id',
 			),
-		).toEqual({ column: 'organization_id', prop: 'organizationId', adopted: { kind: 'field' } });
+		).toEqual({ column: 'organization_id', prop: 'organizationId', adopted: { kind: 'field' }, nullable: false });
 	});
 
 	it('adopts a belongs_to whose foreign key is the column (ahead of a field of that name)', () => {
@@ -60,6 +62,7 @@ describe('resolveTenancy (#791)', () => {
 			column: 'organization_id',
 			prop: 'organizationId',
 			adopted: { kind: 'belongs_to', relationship: 'organization' },
+			nullable: false,
 		});
 	});
 
@@ -74,6 +77,43 @@ describe('resolveTenancy (#791)', () => {
 				'tenant_id',
 			),
 		).toThrow(/'deal': tenant_scoped adopts the field 'org_slug', but it is type: string/);
+	});
+});
+
+describe('the tenant column is NOT NULL unless the entity says some rows belong to no tenant (#868)', () => {
+	const of = (def: Parameters<typeof resolveTenancy>[1]) => resolveTenancy('note', def, 'tenant_id')!.nullable;
+
+	it('an emitted column: only `nullable: true` makes it nullable', () => {
+		expect(of({ tenant_scoped: true })).toBe(false);
+		expect(of({ tenant_scoped: { column: 'team_id' } })).toBe(false);
+		expect(of({ tenant_scoped: { nullable: true } })).toBe(true);
+		expect(of({ tenant_scoped: { column: 'team_id', nullable: true } })).toBe(true);
+	});
+
+	it('a declared field follows its own declaration', () => {
+		expect(of({ tenant_scoped: true, fields: { tenant_id: { type: 'uuid', required: true } } })).toBe(false);
+		expect(of({ tenant_scoped: true, fields: { tenant_id: { type: 'uuid', nullable: true } } })).toBe(true);
+	});
+
+	it('a belongs_to follows the foreign-key rule: NOT NULL unless it says nullable', () => {
+		const tenant = { type: 'belongs_to', foreign_key: 'tenant_id' };
+		expect(of({ tenant_scoped: true, relationships: { tenant } })).toBe(false);
+		expect(of({ tenant_scoped: true, relationships: { tenant: { ...tenant, nullable: true } } })).toBe(true);
+	});
+
+	it('refuses a declared field that says neither, and says what to write', () => {
+		expect(() => of({ tenant_scoped: true, fields: { tenant_id: { type: 'uuid' } } })).toThrow(
+			"'note': the tenant column 'tenant_id' says neither 'required: true' nor 'nullable: true'. Write 'required: true', unless some rows belong to no tenant.",
+		);
+	});
+
+	it('refuses `tenant_scoped: { nullable: true }` beside a declared column: the declaration decides', () => {
+		expect(() => of({ tenant_scoped: { nullable: true }, fields: { tenant_id: { type: 'uuid', required: true } } })).toThrow(
+			"'tenant_id' is declared under fields:, which decides whether it can be NULL. Write 'nullable: true' there and drop it here.",
+		);
+		expect(() =>
+			of({ tenant_scoped: { nullable: true }, relationships: { tenant: { type: 'belongs_to', foreign_key: 'tenant_id' } } }),
+		).toThrow("'tenant_id' is declared by its relationship 'tenant'");
 	});
 });
 

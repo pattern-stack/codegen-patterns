@@ -1,0 +1,21 @@
+# KEY-1: `match:` on the user column that `user_tracking` adds: a wish is on a list of its own user.
+entity:
+  name: wish
+  plural: wishes
+
+tenant_scoped: true
+
+behaviors: [user_tracking]
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  list:
+    type: belongs_to
+    target: wish_list
+    foreign_key: list_id
+    match: [user_id]

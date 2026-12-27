@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { buildBackendLocals } from '../../../templates/entity/new/backend/entity-locals.js';
 import { withEntities } from '../backend/_entity-lookup';
-import { REPO_ROOT, baselineSet } from '../derived/_inputs';
+import { REPO_ROOT, baselineSet, sqliteBaselineSet } from '../derived/_inputs';
 import { backendLocalsFor } from '../derived/_render';
 import { uniqueFactsOf, uniqueNames } from '../../derived/constraints/uniques';
 import type { ColumnFact } from '../../derived/tables/types';
@@ -21,12 +21,8 @@ import { renderSqliteDdl, type SqliteTableFacts } from '../../targets/sqlite/ddl
 
 const GOLDEN = join(REPO_ROOT, 'test/sqlite-ddl-golden/baseline.sql');
 
-/** Custom fields need Postgres, so a SQLite project can't have these (`custom-field-tables-refusal.test.ts`). */
-const NEEDS_POSTGRES = ['customer', 'field_definition', 'field_option'];
-
 export function baselineTables(): SqliteTableFacts[] {
-	const all = baselineSet();
-	const set = { ...all, entities: all.entities.filter((d) => !NEEDS_POSTGRES.includes(d.entity.name)) };
+	const set = sqliteBaselineSet();
 	// Its indexes are not Postgres's (REF-1, LIST-1), so the facts are asked for this target.
 	return set.entities.map((d) => backendLocalsFor(set, d.entity.name, { target: { database: 'sqlite', orm: 'drizzle' } }).tableFacts as SqliteTableFacts);
 }
@@ -70,6 +66,33 @@ describe('the table facts agree with the YAML they came from (a check independen
 			expect(`${fieldName}:${col.isArray}`).toBe(`${fieldName}:${raw.type === 'string_array'}`);
 			if (raw.default !== undefined) expect(col.default).toEqual(raw.default === 'now' ? { now: true } : { value: raw.default });
 		}
+	});
+});
+
+describe('a key over several columns, on rows (KEY-1)', () => {
+	const seeded = () => {
+		const db = new Database(':memory:');
+		db.exec('PRAGMA foreign_keys = ON');
+		db.exec(ddl);
+		for (const t of ['a', 'b']) {
+			db.exec(`INSERT INTO customers (id, name, status, tenant_id) VALUES ('customer-${t}', 'c', 'open', '${t}')`);
+			db.exec(`INSERT INTO members (id, name, tenant_id) VALUES ('member-${t}', 'm', '${t}')`);
+			db.exec(`INSERT INTO orders (id, status, customer_id, tenant_id) VALUES ('order-${t}', 'open', 'customer-${t}', '${t}')`);
+		}
+		return db;
+	};
+	const note = (db: Database, order: string, tenant = 'a') =>
+		db.exec(`INSERT INTO notes (id, body, author_id, customer_id, order_id, tenant_id) VALUES ('n', 'b', 'member-${tenant}', 'customer-${tenant}', '${order}', '${tenant}')`);
+
+	it("another tenant's row is refused", () => {
+		expect(() => note(seeded(), 'order-b')).toThrow(/FOREIGN KEY constraint failed/);
+	});
+
+	it('set_null empties the reference and nothing else: the reference has a key of its own beside the composite one', () => {
+		const db = seeded();
+		note(db, 'order-a');
+		db.exec("DELETE FROM orders WHERE id = 'order-a'");
+		expect(db.query('SELECT order_id, customer_id, tenant_id FROM notes').values()).toEqual([[null, 'customer-a', 'a']]);
 	});
 });
 
@@ -301,10 +324,12 @@ describe('the unique a custom-field value table gets (UPSERT-1), on rows', () =>
 	});
 
 	it('one per tenant on a tenant-scoped table, the rows with no tenant being one', () => {
-		const add = database({ tenant_scoped: true });
+		const add = database({ tenant_scoped: { nullable: true } });
 		for (const tenant of ['t1', 't2', null]) {
 			add('o1', 'f1', tenant);
 			expect(() => add('o1', 'f1', tenant)).toThrow(/UNIQUE/);
 		}
+		// By default every row has a tenant (KEY-1).
+		expect(() => database({ tenant_scoped: true })('o1', 'f1', null)).toThrow(/NOT NULL constraint failed: field_values.tenant_id/);
 	});
 });

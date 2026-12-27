@@ -96,12 +96,13 @@ describe('inherits — two edges per child (RFC-0006 §3.1)', () => {
 		expect(e.inherits).toBeUndefined();
 	});
 
-	it('a NOT NULL `belongs_to` INTO a child is optional when its source is unscoped: the child is now tenant-scoped', () => {
-		// Before S3 a child declared no scope, so this hop was unscoped (a cross-tenant read, charter I3) and
-		// non-optional. The child's scope is its base's tenant column, so the hop carries it and can drop the row.
+	it('a NOT NULL `belongs_to` INTO a child reads the child in its base`s tenant, and is not optional: the key holds it there', () => {
+		// The child's scope is its base's tenant column, so the hop carries it. Both ends are tenant-scoped, so the key does
+		// too (KEY-1) and the row is always there; from a source with no tenant the same hop could drop it.
 		const e = edge(ctx, 'meeting_transcripts', 'meeting');
 		expect(e.targetScope?.tenantScoped).toBe(true);
-		expect(e.optional).toBe(true);
+		expect(e.optional).toBe(false);
+		expect(hopCanDropTarget(null, e.targetScope)).toBe(true);
 	});
 
 	it('a `belongs_to` into a child whose base is soft-deleted can drop the row for any source', () => {

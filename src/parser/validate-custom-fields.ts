@@ -26,6 +26,7 @@
 
 import type { AnalysisIssue } from '../analyzer/types.js';
 import { camelCase } from '../config/file-naming.js';
+import { sqlTableName } from '../config/table-naming.js';
 import { changesDisabledBy, writesDisabledBy } from '../derived/api/entity.js';
 import { commandsDisabledBy, exposure, waysInOf } from '../derived/api/exposure.js';
 import { pascalCase } from '../derived/api/names.js';
@@ -36,8 +37,8 @@ import { deriveRoleRelationships } from '../roles/derive.js';
 import { customFieldSetOf, namedKeyColumns } from '../schema/custom-fields.js';
 import type { EntityDefinition } from '../schema/entity-definition.schema.js';
 import { inheritanceChildrenOf, inheritsOf, matchPairsOf } from '../schema/inheritance.js';
-import { partsOf } from '../schema/parts.js';
-import { onDeleteOf, ownsTarget, type RelationshipOnDelete } from '../schema/relationship-kinds.js';
+import { partsOf, tenantSayersOf } from '../schema/parts.js';
+import { holdsKey, onDeleteOf, ownsTarget, type RelationshipOnDelete } from '../schema/relationship-kinds.js';
 import { isTenantScoped, memberTenantColumn, tenantColumnNotNullIssue } from '../schema/tenancy.js';
 import { wayInRow } from '../targets/ways-in.js';
 
@@ -49,6 +50,8 @@ export interface CustomFieldsSource {
 export interface ValidateCustomFieldsOptions {
 	/** The project's `tenancy.column`, resolved by the caller through `TenancyConfigSchema`. */
 	tenancyColumn: string;
+	/** The project's `tables.prefix`, resolved by the caller through `TablesConfigSchema`: a field's `foreign_key:` names a SQL table. */
+	tablePrefix: string;
 }
 
 /** Who one entity's rows belong to, or why that can't be worked out. */
@@ -102,20 +105,21 @@ export function validateCustomFields(sources: readonly CustomFieldsSource[], opt
 		return !('unknown' in of) && of.onlyUsers;
 	};
 	/** What is wrong with a value table (EAV-1). The definitions first, and with no owner in the set too: an app can save values from its own code. */
-	const valueProblems = (value: EntityDefinition, of = whose): string[] => {
+	const valueProblems = (value: EntityDefinition): string[] => {
 		const { name } = value.entity;
-		const holds = [...new Set([...(value.eav_definition_table ? [value.eav_definition_table] : []), ...ownersIn(value)])].map(of);
+		const holds = [...new Set([...(value.eav_definition_table ? [value.eav_definition_table] : []), ...ownersIn(value)])].map(whose);
+		const why = cantTellWhose(name, holds, () => whose(name));
+		// One mistake, one message: the key it holds is refused already, and closing the table wouldn't mend that.
+		if (why.reasons.length === 0 || (why.onlyTheTenant && lacksTheTenantOfAKey(value, byName, options))) return [];
+		const tenantOn = lackingTheTenantOf(name, byName);
 		const { written, removed } = waysTo(name, byName);
 		return [
-			openTable(value, holds, () => of(name)),
+			openTable(value, why, tenantOn),
 			openBesideTable({
-				name,
-				holds,
-				own: () => of(name),
+				why,
 				written: written.filter((d) => d !== value && waysOpen(d).length > 0),
 				removed: removed.filter((d) => aWayInRemoves(d) && !aPersonsOwn(d)),
-				tenantOn: sharingATenantWith(name, byName),
-				tenancyColumn: options.tenancyColumn,
+				tenantOn,
 			}),
 		].filter((message) => message !== null);
 	};
@@ -130,7 +134,8 @@ export function validateCustomFields(sources: readonly CustomFieldsSource[], opt
 		const openOf = (set: readonly EntityDefinition[], open: (d: EntityDefinition) => boolean) => set.filter((d) => open(d) && !aPersonsOwn(d));
 		const [writing, removing] = [openOf(written, aWayInWrites), openOf(removed, aWayInRemoves)];
 		if (writing.length + removing.length === 0) return null;
-		const withTenant = (n: string): Whose => (n === name ? { name, tenant: true, user: false, onlyUsers: false } : whose(n));
+		// A value is in its definition's tenant, so a table of theirs with no tenant needs one with them.
+		const needing = [name, ...tables.filter((value) => tenantColumnOf(value, byName, options.tenancyColumn) === null).map((value) => value.entity.name)];
 		return openDefinitions({
 			own: whose(name),
 			serves: [...new Set(tables.flatMap((value) => [...ownersIn(value), value.entity.name]))].map(whose),
@@ -138,9 +143,7 @@ export function validateCustomFields(sources: readonly CustomFieldsSource[], opt
 			writing,
 			removing,
 			dragging: dragged.filter(aWayInRemoves).map((d) => d.entity.name),
-			tenantOn: sharingATenantWith(name, byName),
-			tenancyColumn: options.tenancyColumn,
-			stoppedNext: tables.filter((value) => valueProblems(value).length === 0 && valueProblems(value, withTenant).length > 0).map((value) => value.entity.name),
+			tenantOn: [...new Set(needing.flatMap((n) => lackingTheTenantOf(n, byName)))].sort(),
 		});
 	};
 
@@ -235,14 +238,37 @@ function waysTo(name: string, byName: ByName): { written: EntityDefinition[]; re
 	return { written, removed, dragged };
 }
 
-/** The entities that have to say `tenant_scoped` for `name` to have a tenant: a family keeps it on the base (R5), a row and its parts share one (P5). */
-function sharingATenantWith(name: string, byName: ByName): string[] {
-	const edges = edgesOf(byName);
-	const whole = (at: readonly Reached[]) => at.map(({ definition }) => ({ definition, asBase: false }));
-	return reached([{ definition: byName.get(name)!, asBase: false }], (at) => [...edges.kinds(at), ...edges.parts(at), ...edges.owner(at), ...whole(edges.base(at))])
-		.filter((d) => inheritsOf(d) === null)
-		.map((d) => d.entity.name)
-		.sort();
+/** An entity's tenant column: its own, or its base's. `null` when it has no tenant. */
+function tenantColumnOf(definition: EntityDefinition, byName: ByName, projectColumn: string): string | null {
+	return memberTenantColumn(definition.tenant_scoped, byName.get(inheritsOf(definition)?.base ?? '')?.tenant_scoped, projectColumn);
+}
+
+/**
+ * Whether an entity has no tenant and holds a key onto a tenant's row. `validateReferences` refuses that, or `validateParts` when
+ * the row is its owner, open or closed, and the tenant is the way out that both name.
+ */
+function lacksTheTenantOfAKey(definition: EntityDefinition, byName: ByName, { tenancyColumn, tablePrefix }: ValidateCustomFieldsOptions): boolean {
+	if (tenantColumnOf(definition, byName, tenancyColumn) !== null) return false;
+	const isATenants = (target: EntityDefinition | undefined) => target !== undefined && tenantColumnOf(target, byName, tenancyColumn) !== null;
+	const holding = [...Object.values(definition.relationships ?? {}), ...Object.values(deriveRoleRelationships(definition.roles))].filter((rel) => holdsKey(rel));
+	if (holding.some((rel) => rel.cross_tenant !== true && isATenants(byName.get(rel.target)))) return true;
+	return Object.entries(definition.fields ?? {}).some(([column, field]) => {
+		if (!field.foreign_key || holding.some((rel) => rel.foreign_key === column)) return false;
+		const table = field.foreign_key.split('.')[0];
+		return isATenants([...byName.values()].find((d) => sqlTableName(d.entity, tablePrefix) === table));
+	});
+}
+
+/** The entities that have to say `tenant_scoped` for `name` to have a tenant, and don't. */
+function lackingTheTenantOf(name: string, byName: ByName): string[] {
+	return tenantSayersOf(
+		name,
+		[...byName.values()].map((d) => ({
+			name: d.entity.name,
+			base: inheritsOf(d)?.base ?? null,
+			owners: Object.values(d.relationships ?? {}).flatMap((rel) => (ownsTarget(rel) ? [rel.target] : [])),
+		})),
+	).filter((n) => !isTenantScoped(byName.get(n)?.tenant_scoped));
 }
 
 /** What an entity's YAML leaves open: the ways in, its feed, the commands table. */
@@ -254,9 +280,8 @@ const waysOpen = (d: EntityDefinition): string[] => [
 /** The ones that write it: a feed only reads. */
 const writeWays = (d: EntityDefinition): string => `'${d.entity.name}' (${waysOpen(d).filter((way) => way !== 'a feed').join(', ')})`;
 const namesOf = (definitions: readonly EntityDefinition[]): string => quoted(definitions.map((d) => d.entity.name));
-/** The line that gives rows a tenant. Required, so that a migration that leaves one empty stops: nobody would find that row. */
-const giveTenant = (tenantOn: readonly string[], column: string): string =>
-	`dd 'tenant_scoped: true' to ${quoted(tenantOn)}, with '${column}' declared under 'fields:' as 'required: true' (a migration that leaves a row without its tenant then stops)`;
+/** The line that gives rows a tenant, on every entity that needs it. Codegen's column is NOT NULL, so it asks for no field beside it. */
+const giveTenant = (tenantOn: readonly string[]): string => `dd 'tenant_scoped: true' to ${quoted(tenantOn)}`;
 
 /** What is wrong with definitions that a way in writes or deletes, or null: they are a tenant's or a person's, or what they serve doesn't need that. */
 function openDefinitions(input: {
@@ -270,12 +295,10 @@ function openDefinitions(input: {
 	readonly removing: readonly EntityDefinition[];
 	/** The open entities whose delete reaches them by an `on_delete:` on a reference. */
 	readonly dragging: readonly string[];
+	/** Who has to say `tenant_scoped` for the definitions to have a tenant: they, and each table of their values that has none. */
 	readonly tenantOn: readonly string[];
-	readonly tenancyColumn: string;
-	/** The value tables that pass now, and won't once the definitions have a tenant. */
-	readonly stoppedNext: readonly string[];
 }): string | null {
-	const { own, serves, ofATenant, writing, removing, dragging, stoppedNext } = input;
+	const { own, serves, ofATenant, writing, removing, dragging } = input;
 	const { name } = own;
 	const deletes = `Open, and deleting a row there deletes its definitions: ${removing.map(writeWays).join(', ')}.`;
 	// A person's are written by nobody else, and still go with a row that isn't that person's: a colleague's delete too, so no tenant and no owner of theirs settles it.
@@ -315,19 +338,25 @@ function openDefinitions(input: {
 		...(removing.length > 0 ? [deletes] : []),
 		...(lacksTenant
 			? [
-					`A${giveTenant(input.tenantOn, input.tenancyColumn)}. Give every row it has its tenant before the new code runs: ` +
-						'one that several tenants use becomes a copy for each, with their values pointed at it.',
+					`A${giveTenant(input.tenantOn)}. Give every row there its tenant before the new code runs: ` +
+						'a definition that several tenants use becomes a copy for each, with their values pointed at it.',
 				]
-			: []),
-		...(lacksTenant && stoppedNext.length > 0
-			? [`Then ${quoted(stoppedNext)} ${stoppedNext.length === 1 ? 'is' : 'are each'} stopped too, until it is 'tenant_scoped: true' as well, or closed (${API} and ${COMMANDS}).`]
 			: []),
 		lacksTenant ? `Or, if every tenant is meant to share one set, a${share}` : `A${share}`,
 	].join(' ');
 }
 
-/** Why a value entity can't be open: what it holds is somebody's, and it can't tell whose. Empty when it can, or it is nobody's. */
-function cantTellWhose(name: string, holds: readonly Whose[], own: () => Whose): { reasons: string[]; tenantIsEnough: boolean } {
+/** Why a value entity can't be open: what it holds is somebody's, and it can't tell whose. */
+interface CantTellWhose {
+	/** Empty when it can tell, or what it holds is nobody's. */
+	readonly reasons: readonly string[];
+	/** A tenant on it is a way out: no user is among them. */
+	readonly tenantIsEnough: boolean;
+	/** …and the one thing wrong. */
+	readonly onlyTheTenant: boolean;
+}
+
+function cantTellWhose(name: string, holds: readonly Whose[], own: () => Whose): CantTellWhose {
 	const known = holds.flatMap((w) => ('unknown' in w ? [] : [w]));
 	const ofUsers = known.filter((w) => w.user).map((w) => w.name);
 	const ofTenants = known.filter((w) => w.tenant && !w.user).map((w) => w.name);
@@ -342,16 +371,15 @@ function cantTellWhose(name: string, holds: readonly Whose[], own: () => Whose):
 	for (const w of [...holds, ...(table === null ? [] : [table])]) {
 		if ('unknown' in w) reasons.push(`Whose the rows of '${w.name}' are can't be worked out, so neither can whose custom fields '${name}' holds (${w.unknown}).`);
 	}
-	return { reasons, tenantIsEnough: needsTenant && ofUsers.length === 0 };
+	const tenantIsEnough = needsTenant && ofUsers.length === 0;
+	return { reasons, tenantIsEnough, onlyTheTenant: tenantIsEnough && reasons.length === 1 };
 }
 
 /** What is wrong with leaving a value entity open, or null: it is closed, or it can tell whose each of its rows is. */
-function openTable(value: EntityDefinition, holds: readonly Whose[], own: () => Whose): string | null {
+function openTable(value: EntityDefinition, { reasons, tenantIsEnough }: CantTellWhose, tenantOn: readonly string[]): string | null {
 	const { name } = value.entity;
 	const open = waysOpen(value);
 	if (open.length === 0) return null;
-	const { reasons, tenantIsEnough } = cantTellWhose(name, holds, own);
-	if (reasons.length === 0) return null;
 
 	const missing = [...(exposure(value, 'sync').exposed ? [API] : []), ...(commandsDisabledBy(value) === null ? [COMMANDS] : [])];
 	const close = `lose it: add ${missing.join(' and ')}. Whatever calls '${name}' itself then stops working.`;
@@ -359,34 +387,30 @@ function openTable(value: EntityDefinition, holds: readonly Whose[], own: () => 
 		...reasons,
 		`Its YAML leaves open: ${open.join(', ')}.`,
 		tenantIsEnough
-			? `Add 'tenant_scoped: true' to it, and fill the new column for the rows it has before the new code runs. Or c${close}`
+			? `A${giveTenant(tenantOn)}, and fill the new column for the rows there are before the new code runs. Or c${close}`
 			: `C${close}`,
 	].join(' ');
 }
 
 /** What is wrong with leaving the entities beside a value entity open, or null: closing it doesn't close its kinds, its parts or what it is a part of. */
 function openBesideTable(input: {
-	readonly name: string;
-	readonly holds: readonly Whose[];
-	readonly own: () => Whose;
+	readonly why: CantTellWhose;
 	/** Its open kinds and parts: a kind's row is its row. */
 	readonly written: readonly EntityDefinition[];
 	/** The open entities where deleting a row deletes its rows. */
 	readonly removed: readonly EntityDefinition[];
 	readonly tenantOn: readonly string[];
-	readonly tenancyColumn: string;
 }): string | null {
-	const { name, written, removed } = input;
+	const { written, removed } = input;
+	const { reasons, tenantIsEnough } = input.why;
 	if (written.length + removed.length === 0) return null;
-	const { reasons, tenantIsEnough } = cantTellWhose(name, input.holds, input.own);
-	if (reasons.length === 0) return null;
 	return [
 		...reasons,
 		...(written.length > 0
 			? [`Its rows, or their parts, are reached through ${written.map((d) => `'${d.entity.name}' (${waysOpen(d).join(', ')})`).join(', ')} too: close ${written.length === 1 ? 'it' : 'each'} with ${API} and ${COMMANDS}.`]
 			: []),
 		...(removed.length > 0 ? [`Deleting a row of ${removed.map(writeWays).join(', ')} deletes its rows: add 'generate: { writes: false }' to ${namesOf(removed)}.`] : []),
-		...(tenantIsEnough ? [`Or a${giveTenant(input.tenantOn, input.tenancyColumn)}.`] : []),
+		...(tenantIsEnough ? [`Or a${giveTenant(input.tenantOn)}.`] : []),
 	].join(' ');
 }
 
@@ -459,11 +483,9 @@ function customFieldSetIssues(sources: readonly CustomFieldsSource[], options: V
 		refuse(optionName, `${optionAdds}remove '${key}: ${column}' under '${path.join('.')}'.`);
 	}
 
-	const baseOf = (def: EntityDefinition): EntityDefinition | undefined => {
-		const base = typeof def.inherits === 'string' ? def.inherits : def.inherits?.base;
-		return base === undefined ? undefined : byName.get(base)?.definition;
-	};
-	const tenantOf = (def: EntityDefinition) => memberTenantColumn(def.tenant_scoped, baseOf(def)?.tenant_scoped, options.tenancyColumn);
+	const definitionOf: ByName = new Map(all.map((d) => [d.entity.name, d]));
+	const baseOf = (def: EntityDefinition): EntityDefinition | undefined => definitionOf.get(inheritsOf(def)?.base ?? '');
+	const tenantOf = (def: EntityDefinition) => tenantColumnOf(def, definitionOf, options.tenancyColumn);
 	const definitionsAreTenanted = tenantOf(set.definitions) !== null;
 	/** Each entity a key carries the tenant of, with the first entity whose custom fields do. */
 	const keyed = new Map<string, string>();
@@ -518,7 +540,7 @@ function customFieldSetIssues(sources: readonly CustomFieldsSource[], options: V
 		const base = baseOf(def);
 		// A family child's tenant column is its base's.
 		const holder = base ?? def;
-		const message = tenantColumnNotNullIssue(holder.entity.name, holder, options.tenancyColumn, `The custom fields of '${owner}' carry the tenant in their keys`);
+		const message = tenantColumnNotNullIssue(holder.entity.name, holder, options.tenancyColumn, `The custom fields of '${owner}' carry the tenant in their keys, so a row with none could have no value`);
 		if (message !== null) refuse(name, message);
 	}
 	return issues;

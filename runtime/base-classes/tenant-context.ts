@@ -541,7 +541,7 @@ export function tenantOfStart({ asked, what, write, tenants }: OwnWorkStart): st
   throw new StartedByNobodyError(
     `${what} was started with nobody signed in. It runs as the app itself, with what the role 'system' may do, so a start that ` +
       'nobody signed in for has to say that it means to, by naming the tenant it works in: ' +
-      (tenants ? `${write('tenantId')}, or ${write('tenantId: null')} for rows that belong to none.` : `${write('tenantId: null')}.`),
+      (tenants ? `${write('tenantId')}, or ${write('tenantId: null')} for rows that belong to none (only an entity with 'tenant_scoped: { nullable: true }' has any).` : `${write('tenantId: null')}.`),
   );
 }
 
@@ -576,6 +576,30 @@ export class MissingTenantIdError extends Error implements NonRetryable {
         'deliberate cross-tenant work, withAllTenants(fn) / ' +
         'withTenantScope(tenantId, fn). A sign-in that looks somebody up across tenants reads inside withAllTenants, and ' +
         'says who signed in after it. See tenant-context.ts.',
+    );
+  }
+}
+
+/**
+ * Raised when a write would store a row that belongs to no tenant in a table whose rows all belong to one (#868): the
+ * context says `tenantId: null` (a job run under `SYSTEM_TENANT`, `withTenantScope(null, …)`), or the payload does. The
+ * column is NOT NULL, so the database would refuse it anyway, as a 23502 that names no cause.
+ *
+ * Distinct from {@link MissingTenantIdError}: there no tenant was established; here "none" was, and this table has no
+ * place for it.
+ */
+export class TenantRequiredError extends Error implements NonRetryable {
+  override readonly name = 'TenantRequiredError';
+  readonly nonRetryable = true as const;
+
+  constructor(
+    public readonly owner: string,
+    public readonly column: string,
+  ) {
+    super(
+      `${owner}: this write names no tenant, and ${column} is required. Run it inside ` +
+        'withTenantScope(tenantId, fn), or declare `tenant_scoped: { nullable: true }` on the entity if some of its ' +
+        'rows belong to no tenant. See tenant-context.ts.',
     );
   }
 }

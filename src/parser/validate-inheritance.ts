@@ -16,7 +16,7 @@
  *   R7  a child's `queries:` name only its own columns
  *   R8  base and children share one RESOLVED sync mode (not `load`: each feed is loaded its own way)
  *   R10 a `tenant_scoped` base declares its tenant column NOT NULL
- *   M1–M5  `match:` (composite FK) targets, local columns and types
+ *   M1–M5  `match:`: the target columns, which local columns are held and which derived, and their types
  *
  * Pure and framework-agnostic, like `validate-emits.ts` and
  * `validate-semantic.ts`: it never throws and returns issues; the CLI surfaces
@@ -29,15 +29,17 @@ import { declaredPatternNames } from '../patterns/compose.js';
 import { getPattern } from '../patterns/registry.js';
 import { resolveImpliedBehaviors } from '../patterns/implied-behaviors.js';
 import { foreignKeyColumnNullable } from '../schema/field-nullability.js';
-import { enumChoices, inheritanceCounterpartNames, matchPairsOf } from '../schema/inheritance.js';
-import { versionTreesOf, versionTreeWith, type VersionTreeFacts } from '../schema/versions.js';
+import { keyPairsIn, keyRelationships, type KeyContext, type KeyDefinition } from '../derived/constraints/keys.js';
+import { enumChoices, inheritsOf, matchPairsOf } from '../schema/inheritance.js';
+import { VERSION_COLUMNS, versionTreesOf, versionTreeWith, type VersionTreeFacts } from '../schema/versions.js';
 import { versionDefinitionOf } from './validate-versions.js';
 import {
 	baseTenantColumnIssue,
 	tenantColumnName,
 	type TenancyEntityInput,
 } from '../schema/tenancy.js';
-import { holdsKey } from '../schema/relationship-kinds.js';
+import { userColumnOf } from '../schema/user-column.js';
+import { holdsKey, isVersionOf, onDeleteOf } from '../schema/relationship-kinds.js';
 import { resolveSync } from '../derived/sync/mode.js';
 import type { SyncMode } from '../schema/sync.js';
 import { scopeFollowers } from './scope-steps.js';
@@ -56,12 +58,34 @@ export function tenancyInput(e: ParsedEntity): TenancyEntityInput {
 		behaviors: e.behaviors,
 		tenant_scoped: e.tenantScoped,
 		fields: Object.fromEntries(
-			[...e.fields].map(([n, f]) => [n, { type: f.type, required: f.required, nullable: f.nullable }]),
+			[...e.fields].map(([n, f]) => [n, { type: f.type, required: f.required, nullable: f.nullabilityUndeclared ? undefined : f.nullable }]),
 		),
 		relationships: Object.fromEntries(
 			[...e.relationships].map(([n, r]) => [n, { type: r.type, foreign_key: r.foreignKey, nullable: r.nullable }]),
 		),
 	};
+}
+
+/** The parsed model as the key derivation reads it. Its to-one roles are already relationships. */
+export function keyDefinition(e: ParsedEntity): KeyDefinition {
+	return {
+		...tenancyInput(e),
+		entity: { name: e.name, pattern: e.pattern, patterns: e.patterns },
+		...(e.inherits ? { inherits: e.inherits } : {}),
+		...(e.discriminator !== undefined ? { discriminator: e.discriminator } : {}),
+		relationships: Object.fromEntries(
+			[...e.relationships].map(([name, r]) => [
+				name,
+				{ type: r.type, target: r.target, foreign_key: r.foreignKey, nullable: r.nullable, on_delete: r.onDelete, match: r.match, cross_tenant: r.crossTenant },
+			]),
+		),
+	};
+}
+
+/** The whole parsed set as the key derivation reads it. */
+export function keySetOf(entities: readonly ParsedEntity[], tenancyColumn: string): KeyContext {
+	const definitions = new Map(entities.map((e) => [e.name, keyDefinition(e)]));
+	return { definition: (name) => definitions.get(name), tenancyColumn };
 }
 
 /** The names a table declares on its own: fields, FK columns, relation and role keys, and the columns a `match:` derives. */
@@ -108,6 +132,9 @@ function implicitColumns(
 			cols.set(c.name, `the '${c.name}' column of the '${patternName}' pattern`);
 		}
 	}
+	if ([...e.relationships.values()].some((r) => isVersionOf(r))) {
+		for (const c of VERSION_COLUMNS) cols.set(c.name, `the '${c.name}' column that version_of brings`);
+	}
 	const tenant = tenantColumnName(e.tenantScoped, tenancyColumn);
 	if (tenant !== null) cols.set(tenant, `the tenant column '${tenant}'`);
 	if (base !== undefined) {
@@ -150,12 +177,16 @@ function resolveChoices(
  */
 function sqlTypeKey(e: ParsedEntity, column: string): string | undefined {
 	const f = e.fields.get(column);
-	if (f === undefined) {
-		const isFk = [...e.relationships.values()].some((r) => holdsKey(r) && r.foreignKey === column);
-		return isFk ? 'uuid' : undefined;
-	}
+	// A key's column with no field of its own is a uuid, and so is the user column that `user_tracking` adds (USER-1).
+	if (f === undefined) return declaresColumn(e, column) === undefined ? undefined : 'uuid';
 	if (f.type === 'enum') return f.choicesOf !== undefined ? `enum:${f.choicesOf}` : `enum:${e.name}.${column}`;
 	return f.type;
+}
+
+/** A type as an author reads it: `enum:doc.kind` is the enum of `doc.kind`. */
+function sayType(type: string | undefined): string {
+	if (type === undefined) return 'unknown';
+	return type.startsWith('enum:') ? `the enum of '${type.slice('enum:'.length)}'` : `type ${type}`;
 }
 
 /** Whether a declared column is NOT NULL; `undefined` when the entity does not declare it. */
@@ -171,9 +202,9 @@ function columnNotNull(e: ParsedEntity, column: string): boolean | undefined {
 	return f === undefined ? undefined : !f.nullable;
 }
 
-/** Whether the entity declares the column itself (a field or an FK column). */
+/** Whether the entity has the column of its own: a field, the user column `user_tracking` adds as one, or an FK column. */
 function declaresColumn(e: ParsedEntity, column: string): 'field' | 'foreign key column' | undefined {
-	if (e.fields.has(column)) return 'field';
+	if (e.fields.has(column) || userColumnOf(tenancyInput(e))?.column === column) return 'field';
 	for (const rel of e.relationships.values()) {
 		if (holdsKey(rel) && rel.foreignKey === column) return 'foreign key column';
 	}
@@ -290,6 +321,19 @@ export function validateInheritance(
 		const childOwn = ownNames(e);
 		for (const [n, what] of childOwn) {
 			const baseHas = baseOwn.get(n) ?? baseImplicit.get(n);
+			// A `match:` on the base's column. On its tenant column, the child has a copy, and the key uses it.
+			const matching = [...e.relationships.values()].find((r) => holdsKey(r) && r.foreignKey !== n && matchPairsOf(r).some(([local]) => local === n));
+			if (matching && !e.fields.has(n) && baseHas !== undefined) {
+				if (n === tenantColumnName(base.tenantScoped, tenancyColumn)) continue;
+				error(
+					e,
+					'match_invalid',
+					`'${name}' relationship '${matching.name}': match on a base's column is not built: '${n}' is on the base '${child.base}', and the key would need it on '${name}' too. ` +
+						`Put the relationship on '${child.base}', or check it where the row is written.`,
+					matching.name,
+				);
+				continue;
+			}
 			if (baseHas !== undefined) {
 				error(
 					e,
@@ -426,136 +470,110 @@ export function validateInheritance(
 		if (e.discriminator === undefined) continue;
 		try {
 			const issue = baseTenantColumnIssue(e.name, tenancyInput(e), tenancyColumn);
-			if (issue !== null) error(e, 'inherits_tenancy', `R10 — ${issue}`);
-		} catch (err) {
-			// Not necessarily R10: a tenant column that collides with a behavior column or adopts a non-uuid
-			// field is the tenancy resolver's own refusal, so it is reported as the resolver words it.
-			error(e, 'inherits_tenancy', err instanceof Error ? err.message : String(err));
+			if (issue !== null) error(e, 'inherits_tenancy', issue);
+		} catch {
+			// The tenancy resolver's own refusal (a colliding column, a field that isn't a uuid): `validateTenancy` reports it.
 		}
 	}
 
-	// ---- match: (M1–M5), on every belongs_to in the set.
+	// ---- match: the columns beside a reference (RFC-0006 §2.4, KEY-1), on every key-holding relationship in the set.
+	// A local column the entity has is HELD to the target's: the caller writes it and the database compares. One it doesn't
+	// have is DERIVED from the target's, and filled on every write. What a NULL in either means is `validateReferences`'s.
 	for (const e of entities) {
 		const name = e.name;
 		const base = e.inherits !== undefined ? byName.get(e.inherits.base) : undefined;
 		const implicit = implicitColumns(e, tenancyColumn, base);
-		// local column -> the first relationship that matched it (M3).
+		const tenant = tenantColumnName(e.tenantScoped, tenancyColumn) ?? (base ? tenantColumnName(base.tenantScoped, tenancyColumn) : null);
+		// derived column -> the first relationship that matched it (M3).
 		const claimed = new Map<string, { rel: string; target: string; col: string; type: string | undefined }>();
 
 		for (const [relName, rel] of e.relationships) {
-			if (rel.match === undefined || !holdsKey(rel)) continue; // M1 (single-file half) is the schema's.
+			if (rel.match === undefined || !holdsKey(rel)) continue; // the single-file half is the schema's.
 			const target = byName.get(rel.target);
 			if (target === undefined) continue; // an unknown target is reported by reference resolution.
-			const where = `'${name}.${relName}' (match → '${rel.target}')`;
+			const where = `'${name}' relationship '${relName}': match`;
 
-			// M4 (static corollary): a SET NULL action would rewrite the matched columns.
-			if (rel.onDelete === 'set_null') {
-				error(
-					e,
-					'match_invalid',
-					`M4 — ${where} uses 'on_delete: set_null'. Postgres would null every column of the composite key, ` +
-						`so the matched column would change while the foreign key is not being changed by the author. ` +
-						`Use 'restrict', 'cascade' or 'no_action'.`,
-					relName,
-				);
-			}
-
+			const matchedTo = new Map<string, string>();
 			for (const [local, targetCol] of matchPairsOf(rel)) {
-				// M1: the target column exists and is NOT NULL.
-				const notNull = columnNotNull(target, targetCol);
-				if (notNull === undefined) {
+				const theirs = `'${rel.target}.${targetCol}'`;
+				if (local === rel.foreignKey) {
+					error(e, 'match_invalid', `${where}: '${local}' is the reference itself, which already names the ${rel.target} by its id: remove it from 'match'.`, relName);
+					continue;
+				}
+				// A foreign key names each column of its target once.
+				const twice = matchedTo.get(targetCol);
+				if (twice !== undefined) {
+					error(e, 'match_invalid', `${where}: '${twice}' and '${local}' are both matched to ${theirs}. A key names each column of its target once: remove one of them.`, relName);
+					continue;
+				}
+				matchedTo.set(targetCol, local);
+				const type = sqlTypeKey(target, targetCol) ?? (targetCol === tenantColumnName(target.tenantScoped, tenancyColumn) ? 'uuid' : undefined);
+				if (type === undefined) {
+					error(e, 'match_invalid', `${where}: '${rel.target}' has no column '${targetCol}'. The right side of a match is a field or a foreign key of '${rel.target}'.`, relName);
+					continue;
+				}
+
+				// Held: a field, another relationship's key, or the tenant column. Nothing fills it.
+				if (declaresColumn(e, local) !== undefined || local === tenant) {
+					const ours = sqlTypeKey(e, local) ?? 'uuid';
+					if (ours === type) continue;
+					const enumOf = type.startsWith('enum:') ? type.slice('enum:'.length) : null;
 					error(
 						e,
 						'match_invalid',
-						`M1 — ${where}: '${rel.target}' declares no field or foreign key column '${targetCol}'. ` +
-							`The target side of a match is a column of '${rel.target}'.`,
+						`${where}: '${name}.${local}' is ${sayType(ours)} and ${theirs} is ${sayType(type)}. The two columns of a key have one type` +
+							(enumOf !== null && ours.startsWith('enum:') ? `: declare '${local}' as 'choices_of: ${enumOf}'.` : '.'),
 						relName,
 					);
 					continue;
 				}
-				if (!notNull) {
-					error(
-						e,
-						'match_invalid',
-						`M1 — ${where}: '${rel.target}.${targetCol}' is nullable. A composite foreign key is not checked ` +
-							`for a NULL, so the target column must be 'required: true'.`,
-						relName,
-					);
-				}
-
-				// M2: the local column is derived — it may not already exist on the table — except the entity's own discriminator.
-				const declared = declaresColumn(e, local);
-				const taken = declared !== undefined ? `a declared ${declared}` : implicit.get(local);
-				const type = sqlTypeKey(target, targetCol);
+				const taken = implicit.get(local);
 				if (taken !== undefined) {
-					if (e.discriminator !== local || declared !== 'field') {
-						error(
-							e,
-							'match_invalid',
-							`M2 — ${where}: the local column '${local}' is already ${taken} on '${name}'. ` +
-								`A match column is derived from the target, so it must not exist already. The one exception is the ` +
-								`entity's own discriminator, when its enum is the target column's.`,
-							relName,
-						);
-						continue;
-					}
-					// The exception: the discriminator's SQL type must BE the target column's.
-					const localType = sqlTypeKey(e, local);
-					if (localType !== type) {
-						const targetIsEnum = type?.startsWith('enum:') === true;
-						const localField = e.fields.get(local)!;
-						if (targetIsEnum && localField.choicesOf !== undefined) {
-							error(
-								e,
-								'match_invalid',
-								`M5 — ${where}: '${name}.${local}' takes its enum from '${localField.choicesOf}', but the match is ` +
-									`against '${rel.target}.${targetCol}'. A composite foreign key needs one Postgres enum type on both ` +
-									`sides: declare it 'choices_of: ${rel.target}.${targetCol}'.`,
-								relName,
-							);
-						} else if (targetIsEnum) {
-							error(
-								e,
-								'match_invalid',
-								`M2 — ${where}: '${name}.${local}' is the discriminator, but its enum is not '${rel.target}.${targetCol}'. ` +
-									`A match may name the entity's own discriminator only when it shares the target column's enum: ` +
-									`declare it 'choices_of: ${rel.target}.${targetCol}'.`,
-								relName,
-							);
-						} else {
-							error(
-								e,
-								'match_invalid',
-								`M2 — ${where}: '${name}.${local}' is the discriminator (${localType}), but '${rel.target}.${targetCol}' ` +
-									`is ${type}. The two columns of a composite foreign key must have one type.`,
-								relName,
-							);
-						}
-						continue;
-					}
-				}
-
-				// M3: one local column may be matched by two relationships only if the target columns share a SQL type.
-				const prior = claimed.get(local);
-				if (prior !== undefined) {
-					if (prior.type !== type) {
-						const bothEnum = prior.type?.startsWith('enum:') && type?.startsWith('enum:');
-						error(
-							e,
-							'match_invalid',
-							`${bothEnum ? 'M5' : 'M3'} — '${name}' matches the local column '${local}' from two relationships whose ` +
-								`target columns differ in type: '${prior.rel}' → '${prior.target}.${prior.col}' (${prior.type}) and ` +
-								`'${relName}' → '${rel.target}.${targetCol}' (${type}).` +
-								(bothEnum
-									? ` An enum needs one Postgres type on both sides: declare '${rel.target}.${targetCol}' ` +
-										`(or '${prior.target}.${prior.col}') as 'choices_of:' the other.`
-									: ''),
-							relName,
-						);
-					}
+					if (local === base?.discriminator) continue; // on the base: refused above, with its other columns.
+					error(e, 'match_invalid', `${where}: '${local}' is ${taken}, which nobody writes to match a ${rel.target}. Match on a field or a foreign key of '${name}'.`, relName);
 					continue;
 				}
-				claimed.set(local, { rel: relName, target: rel.target, col: targetCol, type });
+
+				// Derived. A copy of a column that can be NULL could be NULL while the reference is set. The tenant column that
+				// `tenant_scoped` makes is nobody's declaration: whether it can be NULL is the target's `tenant_scoped` to say.
+				const undeclared = declaresColumn(target, targetCol) === undefined;
+				const canBeNull = undeclared ? typeof target.tenantScoped === 'object' && target.tenantScoped?.nullable === true : columnNotNull(target, targetCol) === false;
+				if (canBeNull) {
+					error(
+						e,
+						'match_invalid',
+						`${where}: '${name}' has no column '${local}', so it would be derived from ${theirs}, which can be NULL, and a key with a NULL in it is not checked. ` +
+							`Declare '${local}' under fields: and send it with the row.`,
+						relName,
+					);
+					continue;
+				}
+				// Without `cross_tenant` the key holds that column already, and `validateReferences` says so.
+				if (undeclared && rel.crossTenant) {
+					error(
+						e,
+						'match_invalid',
+						`${where}: '${local}' would be derived from ${theirs}, the tenant column that tenant_scoped makes, which '${rel.target}' doesn't declare. ` +
+							`Declare it under fields: of '${rel.target}': '${targetCol}: { type: uuid, required: true }'.`,
+						relName,
+					);
+					continue;
+				}
+				// One derived column may be matched by two relationships only if the target columns share a SQL type.
+				const prior = claimed.get(local);
+				if (prior === undefined) {
+					claimed.set(local, { rel: relName, target: rel.target, col: targetCol, type });
+				} else if (prior.type !== type) {
+					const bothEnum = prior.type?.startsWith('enum:') && type.startsWith('enum:');
+					error(
+						e,
+						'match_invalid',
+						`${where}: '${local}' would be derived from two columns of different types, '${prior.target}.${prior.col}' (relationship '${prior.rel}', ${sayType(prior.type)}) ` +
+							`and ${theirs} (${sayType(type)}).` +
+							(bothEnum ? ` An enum is one Postgres type: declare one of them as 'choices_of:' the other.` : ` Give them different local columns.`),
+						relName,
+					);
+				}
 			}
 		}
 	}
@@ -564,21 +582,18 @@ export function validateInheritance(
 }
 
 /**
- * The entities a rendered one's generated files read, and so must be rendered
- * with it (RFC-0006 §2): a child's BASE (its file imports the base's table and
- * `.enums` module, so the base must exist and validate) and every `match:`
- * relationship's TARGET (whose table carries the unique the composite FK points
- * at; its pgEnum is imported), and the target of every key that cascades, whose
- * repository's `delete` walks what hangs under it (FAM-1)
- * (`inheritanceCounterpartNames`, the one reader). Names only; ones already in
- * `rendered`, and the entity itself, are left out.
+ * The entities a rendered one's generated files read, and so must be rendered with it: a child's BASE (its file imports
+ * the base's table and `.enums` module, so the base must exist and validate); every entity a composite key of it points at
+ * (that table carries the `unique(id, …)` the key needs, and its pgEnum is imported) — a `match:`, a reference held to the
+ * tenant (KEY-1); and the target of every key that cascades, a part's owner first of all, whose repository's `delete` walks
+ * what hangs under it (FAM-1). Names only; ones already in `rendered`, and the entity itself, are left out.
  *
  * Rendering a child re-renders its base, so a stale base becomes current and a rejected base rejects the child.
  *
  * SHAPES-1: an entity's REFERRERS too (every entity with a `belongs_to` / `part_of` / to-one role onto it). A
  * referrer's shapes print what they read of it: whether its HTTP default keeps the hop (`api:`) and whether the
  * reference can read back null (its scope: soft delete, user tracking, tenancy). So rendering an entity alone re-renders
- * them, and flipping it to `api: false` cannot leave a referrer exposing it.
+ * them, and flipping it to `api: false` cannot leave a referrer exposing it. Its tenancy decides their keys, too.
  *
  * FAM-2: and what reads its SCOPE, however far down (`scopeFollowers`), with the referrers of each: `soft_delete` on an
  * owner changes the repository of a part of its part, of a base's children, and of the base of a part that is a child.
@@ -590,8 +605,8 @@ export function validateInheritance(
  * FIELDS-1: the entities with custom fields, the definitions, the option and what a custom field may point at, all
  * together: each prints keys, uniques or checks read from the others.
  */
-export function inheritanceCounterparts(entities: ParsedEntity[], rendered: ReadonlySet<string>): string[] {
-	const byName = new Map(entities.map((e) => [e.name, e]));
+export function inheritanceCounterparts(entities: ParsedEntity[], rendered: ReadonlySet<string>, tenancyColumn: string): string[] {
+	const context = keySetOf(entities, tenancyColumn);
 	const followersOf = scopeFollowers(entities);
 	const trees = versionTreesOf(entities.map(versionDefinitionOf));
 	const customFields = new Set(
@@ -602,22 +617,22 @@ export function inheritanceCounterparts(entities: ParsedEntity[], rendered: Read
 	);
 	const out: string[] = [];
 	for (const name of rendered) {
-		const e = byName.get(name);
-		if (e === undefined) continue;
+		const def = context.definition(name);
+		if (!def) continue;
+		const base = inheritsOf(def as never)?.base;
+		const keyed = keyRelationships(def)
+			.filter(([, rel]) => onDeleteOf(rel) === 'cascade' || keyPairsIn(def, rel, context).length > 0)
+			.map(([, rel]) => rel.target);
 		const tree = versionTreeWith(name, trees);
 		const below = tree === null ? [] : tree.parts.map((p) => p.entity).filter((part) => isBelow(tree, part, name));
-		const counterparts = inheritanceCounterpartNames({
-			base: e.inherits?.base ?? null,
-			relationships: e.relationships.values(),
-		});
 		const followers = followersOf(name);
 		const followed = new Set([name, ...followers]);
 		const referrers = entities
 			.filter((other) => [...other.relationships.values()].some((r) => holdsKey(r) && followed.has(r.target)))
 			.map((other) => other.name);
 		const together = customFields.has(name) ? customFields : [];
-		for (const c of [...counterparts, ...followers, ...referrers, ...below, ...together]) {
-			if (c === name || rendered.has(c) || out.includes(c) || !byName.has(c)) continue;
+		for (const c of [...(base === undefined ? [] : [base]), ...keyed, ...followers, ...referrers, ...below, ...together]) {
+			if (c === name || rendered.has(c) || out.includes(c) || !context.definition(c)) continue;
 			out.push(c);
 		}
 	}

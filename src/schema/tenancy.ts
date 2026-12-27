@@ -13,7 +13,11 @@
  *     emits the column (with its FK and its own nullability);
  *   - else a field declared under `fields:` with that name → ADOPTED; the field
  *     loop emits it with its own type and nullability;
- *   - else → EMITTED by the tenant block as a nullable `uuid` (ADR-042).
+ *   - else → EMITTED by the tenant block as a `uuid`.
+ *
+ * Whether the column can be NULL has one owner too, {@link tenantColumnNullable} (#868, KEY-1): NOT NULL, unless the
+ * entity says some of its rows belong to no tenant. A composite foreign key is not checked for a NULL, so a nullable
+ * tenant column would hold nothing to its tenant.
  *
  * The column may not be `id`, nor any column a behavior the entity carries (its
  * `behaviors:` plus the ones its pattern implies — `Integrated` implies
@@ -50,8 +54,11 @@ export const TENANT_COLUMN_PATTERN = /^[a-z][a-z0-9_]*$/;
 /** The column `tenant_scoped` uses when neither the entity nor the project names one. */
 export const DEFAULT_TENANT_COLUMN = 'tenant_id';
 
-/** The YAML shape of `tenant_scoped:` — the boolean, or the object form naming a column. */
-export type TenantScopedDeclaration = boolean | { column?: string } | null | undefined;
+/**
+ * The YAML shape of `tenant_scoped:` — the boolean, or the object form: another column, and / or `nullable: true` for an
+ * entity with rows that belong to no tenant (only when codegen emits the column; a declared one says it itself).
+ */
+export type TenantScopedDeclaration = boolean | { column?: string; nullable?: true } | null | undefined;
 
 /** The parts of an entity declaration this module reads. Raw YAML or the parsed model. */
 export interface TenancyEntityInput {
@@ -77,6 +84,13 @@ export interface ResolvedTenancy {
 	 * the declaration that already does (`field`, or the `belongs_to` named).
 	 */
 	adopted: null | { kind: 'field' } | { kind: 'belongs_to'; relationship: string };
+	/** Whether the column can be NULL, so whether the table can hold rows that belong to no tenant. */
+	nullable: boolean;
+}
+
+/** The line that scopes an entity to `column`, as a message prints it, quotes and all. */
+export function tenantLine(column: string, projectTenantColumn: string): string {
+	return `'tenant_scoped: ${column === projectTenantColumn ? 'true' : `{ column: ${column} }`}'`;
 }
 
 /** Whether `tenant_scoped:` turns scoping on (`true` or the object form). */
@@ -109,8 +123,8 @@ export function tenantColumnName(
 /**
  * An entity's resolved tenant column NAME: its own `tenant_scoped`, else its base's for a family child (RFC-0006 R5,
  * the child declares none of its own); `null` when neither is tenant-scoped. THE rule for "which column carries this
- * entity's tenant", read by P5/P8 (`validateParts`, from parsed entities) and the part's tenant pin
- * (`ownTenantColumnOf`, from raw YAML). `baseDeclaration` is the base's `tenant_scoped`, `undefined` for a non-child.
+ * entity's tenant", read by P5 (`validateParts`, from parsed entities) and every key's tenant
+ * (`tenantColumnIn`, from raw YAML). `baseDeclaration` is the base's `tenant_scoped`, `undefined` for a non-child.
  */
 export function memberTenantColumn(
 	declaration: TenantScopedDeclaration,
@@ -139,6 +153,36 @@ function reservedColumnOwner(def: TenancyEntityInput, column: string): string | 
 		}
 	}
 	return null;
+}
+
+/**
+ * Whether the tenant column can be NULL — THE rule (#868, KEY-1). A column codegen emits is NOT NULL unless the entity
+ * says `tenant_scoped: { nullable: true }`. A declared one follows its own declaration, by the rules every field and
+ * foreign key has (`field-nullability.ts`), except that a tenant FIELD must say which it is: "neither" means nullable for
+ * a field, and a tenant column that is nullable by accident holds nothing to its tenant.
+ *
+ * Throws, naming the entity, when the two places disagree about who decides, or when nobody does.
+ */
+function tenantColumnNullable(entityName: string, def: TenancyEntityInput, column: string, adopted: ResolvedTenancy['adopted']): boolean {
+	const declaration = def.tenant_scoped;
+	const says = typeof declaration === 'object' && declaration !== null && declaration.nullable === true;
+	if (adopted === null) return says;
+	const where = adopted.kind === 'field' ? `under fields:` : `by its relationship '${adopted.relationship}'`;
+	if (says) {
+		throw new Error(
+			`[codegen] '${entityName}': tenant_scoped says 'nullable: true', but '${column}' is declared ${where}, which ` +
+				`decides whether it can be NULL. Write 'nullable: true' there and drop it here.`,
+		);
+	}
+	const field = def.fields?.[column] ?? undefined;
+	if (adopted.kind === 'belongs_to') return foreignKeyColumnNullable(def.relationships?.[adopted.relationship]?.nullable, field);
+	if (field?.required !== true && (field?.nullable === undefined || field.nullable === null)) {
+		throw new Error(
+			`[codegen] '${entityName}': the tenant column '${column}' says neither 'required: true' nor 'nullable: true'. ` +
+				`Write 'required: true', unless some rows belong to no tenant. (Or drop the field: tenant_scoped emits the column.)`,
+		);
+	}
+	return fieldColumnNullable(field);
 }
 
 /**
@@ -172,7 +216,8 @@ export function resolveTenancy(
 
 	for (const [name, rel] of Object.entries(def.relationships ?? {})) {
 		if (rel && holdsKey(rel) && rel.foreign_key === column) {
-			return { column, prop, adopted: { kind: 'belongs_to', relationship: name } };
+			const adopted = { kind: 'belongs_to', relationship: name } as const;
+			return { column, prop, adopted, nullable: tenantColumnNullable(entityName, def, column, adopted) };
 		}
 	}
 
@@ -186,10 +231,11 @@ export function resolveTenancy(
 					`'type: uuid', or name another column with tenant_scoped: { column: … }.`,
 			);
 		}
-		return { column, prop, adopted: { kind: 'field' } };
+		const adopted = { kind: 'field' } as const;
+		return { column, prop, adopted, nullable: tenantColumnNullable(entityName, def, column, adopted) };
 	}
 
-	return { column, prop, adopted: null };
+	return { column, prop, adopted: null, nullable: tenantColumnNullable(entityName, def, column, null) };
 }
 
 // ---------------------------------------------------------------------------
@@ -226,6 +272,8 @@ export interface ChildTenancy {
 	tenantScoped: true;
 	/** The base the column and the scoping are read from. */
 	base: string;
+	/** Codegen adds the column to the base, whose YAML doesn't declare it. So it never leaves the server, nor does the child's copy. */
+	emitted: boolean;
 }
 
 /**
@@ -247,61 +295,44 @@ export function resolveChildTenancy(
 		prop: base.prop,
 		tenantScoped: true,
 		base: baseName,
+		emitted: base.adopted === null,
 	};
 }
 
 /**
- * R10: a `tenant_scoped` base declares its tenant column itself, NOT NULL.
- * Returns the message, or `null` when the rule holds (or the base is not
- * tenant-scoped). The column `tenant_scoped` emits on its own is nullable, and
- * a composite FK is not checked for a NULL, so the child's tenant FK would pin
- * nothing.
+ * R10: a `tenant_scoped` base's tenant column is NOT NULL. Returns the message,
+ * or `null` when the rule holds (or the base is not tenant-scoped). A child
+ * carries a copy of the column, so a base row with no tenant could have no child.
  */
 export function baseTenantColumnIssue(
 	baseName: string,
 	baseDef: TenancyEntityInput,
 	projectColumn: string,
 ): string | null {
-	return tenantColumnNotNullIssue(baseName, baseDef, projectColumn, 'A family base needs it NOT NULL (R10)');
+	return tenantColumnNotNullIssue(baseName, baseDef, projectColumn, "A child carries its base's tenant, so a family base needs it NOT NULL");
 }
 
 /**
- * The one "a composite FK pins this tenant column, so it must be NOT NULL" rule: a family base's (R10) and a part's
- * and its owner's (P8, ADR-048 / PART-1 — the part's `(owner_id, tenant)` key is not checked for a NULL). `why` is
- * the sentence that names whose rule it is. `null` when the rule holds, or the entity is not tenant-scoped.
+ * Another table keeps a copy of this entity's tenant, NOT NULL, so a row with no tenant could have no row there: a family's
+ * children (R10), a record's custom field values (FIELDS-1). `why` says whose rule it is. `null` when the column is NOT NULL,
+ * or the entity is not tenant-scoped.
  */
 export function tenantColumnNotNullIssue(
-	baseName: string,
-	baseDef: TenancyEntityInput,
+	name: string,
+	def: TenancyEntityInput,
 	projectColumn: string,
 	why: string,
 ): string | null {
-	const tenancy = resolveTenancy(baseName, baseDef, projectColumn);
-	if (tenancy === null) return null;
-	const how =
-		`declare '${tenancy.column}' under fields: as 'type: uuid, required: true' ` +
-		`(or as a belongs_to whose foreign key is not nullable)`;
-	if (tenancy.adopted === null) {
-		return (
-			`'${baseName}' is tenant_scoped but does not declare its tenant column '${tenancy.column}', ` +
-			`so it would be emitted nullable. ${why}: ${how}.`
-		);
-	}
-	if (tenancy.adopted.kind === 'field') {
-		if (fieldColumnNullable(baseDef.fields?.[tenancy.column] ?? {})) {
-			return (
-				`'${baseName}' declares its tenant column '${tenancy.column}' as nullable. ` +
-				`${why}: ${how}.`
-			);
-		}
-		return null;
-	}
-	const rel = baseDef.relationships?.[tenancy.adopted.relationship];
-	if (foreignKeyColumnNullable(rel?.nullable, baseDef.fields?.[tenancy.column] ?? undefined)) {
-		return (
-			`'${baseName}' adopts '${tenancy.column}' from its belongs_to '${tenancy.adopted.relationship}', ` +
-			`which is nullable. ${why}: ${how}.`
-		);
-	}
-	return null;
+	const tenancy = resolveTenancy(name, def, projectColumn);
+	if (tenancy === null || !tenancy.nullable) return null;
+	const where =
+		tenancy.adopted === null
+			? `from tenant_scoped`
+			: tenancy.adopted.kind === 'field'
+				? `from the field '${tenancy.column}'`
+				: `from the relationship '${tenancy.adopted.relationship}'`;
+	return (
+		`the tenant column '${tenancy.column}' of '${name}' can be NULL. ` +
+		`${why}: remove 'nullable: true' ${where}.`
+	);
 }

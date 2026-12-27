@@ -78,10 +78,25 @@ beforeAll(() => {
 			'tenant_scoped: true',
 			'fields:',
 			'  label: { type: string }',
-			'  derived_from_id: { type: uuid, foreign_key: issues.id }',
+			'  severity_id: { type: uuid, foreign_key: levels.id }',
 			'relationships:',
 			'  ticket: { type: belongs_to, target: ticket, foreign_key: ticket_id, nullable: false }',
 			'behaviors: [timestamps]',
+			'',
+		].join('\n'),
+	);
+	// Renamed over a legacy table too, and shared: a field's own `foreign_key:` may point at a table with no tenant.
+	write(
+		'entities/severity.yaml',
+		[
+			'entity:',
+			'  name: severity',
+			'  plural: severities',
+			'  table: levels',
+			'  pattern: Base',
+			'api: false',
+			'fields:',
+			'  label: { type: string, required: true }',
 			'',
 		].join('\n'),
 	);
@@ -130,8 +145,8 @@ describe('TABLE-0 — generated tables', () => {
 
 	it("a field foreign_key: names the SQL table and references the owner's export", () => {
 		const out = read('src/modules/ticket-revisions/ticket-revision.entity.ts');
-		expect(out).toContain("import { tickets } from '../tickets/ticket.entity';");
-		expect(out).toContain("derivedFromId: uuid('derived_from_id').references((): AnyPgColumn => tickets.id)");
+		expect(out).toContain("import { severities } from '../severities/severity.entity';");
+		expect(out).toContain("severityId: uuid('severity_id').references((): AnyPgColumn => severities.id)");
 	});
 
 	it("table_prefix: '' opts out", () => {

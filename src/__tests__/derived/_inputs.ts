@@ -96,3 +96,15 @@ export function baselineSet(): DefinitionSet {
 		junctions: [],
 	};
 }
+
+/**
+ * The baseline set as a SQLite project can have it: custom fields need Postgres (`custom-field-tables-refusal.test.ts`),
+ * so the two entities that hold their definitions are left out, and `customer`, which others refer to, is plain.
+ */
+export function sqliteBaselineSet(): ReturnType<typeof baselineSet> {
+	const all = baselineSet();
+	const entities = all.entities
+		.filter((d) => !['field_definition', 'field_option'].includes(d.entity.name))
+		.map((d) => ({ ...d, custom_fields: undefined }));
+	return { ...all, entities };
+}

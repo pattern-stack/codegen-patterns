@@ -1,0 +1,23 @@
+# KEY-1: a rule over a derived column. The database checks it before the foreign key.
+entity:
+  name: sticker
+  plural: stickers
+
+tenant_scoped: true
+
+fields:
+  label:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  asset:
+    type: belongs_to
+    target: asset
+    foreign_key: asset_id
+    match: { asset_kind: kind }
+
+checks:
+  - name: stickers_tool_label_is_long
+    sql: "asset_kind <> 'tool' OR length(label) > 5"

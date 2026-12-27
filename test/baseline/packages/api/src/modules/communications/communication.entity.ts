@@ -30,9 +30,9 @@ export const communications = pgTable(
     index('communications_tenant_id_idx').on(tCols.tenantId, tCols.createdAt, tCols.id),
     // tenant_scoped — unique per tenant; NULLS NOT DISTINCT, so the NULL tenant is one partition (ADR-042)
     unique('communications_tenant_id_source_external_id_uniq').on(tCols.tenantId, tCols.source, tCols.externalId).nullsNotDistinct(),
-    // inherits / match: the target of a composite FK (id, kind)
+    // the target of a key in another table: (id, kind)
     unique('communications_id_kind_uniq').on(tCols.id, tCols.kind),
-    // inherits / match: the target of a composite FK (id, tenant_id)
+    // the target of a key in another table: (id, tenant_id)
     unique('communications_id_tenant_id_uniq').on(tCols.id, tCols.tenantId),
   ],
 );

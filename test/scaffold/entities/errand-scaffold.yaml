@@ -1,0 +1,17 @@
+# KEY-1 with LAYER-3: a reference held to the tenant and one with a derived column, on a row an upsert can find by neither: what a
+# service writes with its events (`tests/service-events.test.ts`).
+entity:
+  name: errand
+  plural: errands
+
+tenant_scoped: true
+
+fields:
+  code: { type: string, required: true, max_length: 32 }
+
+relationships:
+  runner: { type: belongs_to, target: member, foreign_key: runner_id }
+  asset: { type: belongs_to, target: asset, foreign_key: asset_id, match: { asset_kind: kind } }
+
+unique_indexes:
+  - { fields: [code], natural_key: true }

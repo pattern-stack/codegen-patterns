@@ -53,8 +53,8 @@ const TASK = {
 	b1: 'b0000000-0000-4000-8000-000000000001',
 	bDeleted: 'b0000000-0000-4000-8000-000000000002',
 };
-/** A task needs a project. Tasks refer to one and don't follow it, so which project says nothing about who reads a task. */
-const PROJECT = 'd0000000-0000-4000-8000-000000000001';
+/** A task needs a project of its own tenant: the key holds the two together. Tasks don't follow it, so it says nothing about who reads one. */
+const PROJECT = { a: 'd0000000-0000-4000-8000-000000000001', b: 'd0000000-0000-4000-8000-000000000002' };
 const LABEL = {
 	one: 'c0000000-0000-4000-8000-000000000001',
 	added: 'c0000000-0000-4000-8000-000000000002',
@@ -67,11 +67,12 @@ const CASES: SameRowsCase[] = [
 		list: () => project.repository('TaskRepository', world.db).list(),
 		callers: { [A]: { userId: 'user-a', tenantId: TENANT_A }, [B]: { userId: 'user-b', tenantId: TENANT_B } },
 		seed: write(
-			`WITH project AS (INSERT INTO work_projects (id, name, workspace_id) VALUES ('${PROJECT}', 'any', $1) RETURNING id)
+			`WITH project AS (INSERT INTO work_projects (id, name, workspace_id) VALUES ('${PROJECT.a}', 'any', $1), ('${PROJECT.b}', 'any', $2) RETURNING id, workspace_id)
 			INSERT INTO app_tasks (id, title, workspace_id, deleted_at, project_id)
-			SELECT task.*, project.id FROM project, (VALUES
+			SELECT task.*, project.id FROM (VALUES
 				('${TASK.a1}'::uuid, 'one', $1::uuid, NULL::timestamptz), ('${TASK.a2}', 'two', $1, NULL), ('${TASK.aDeleted}', 'gone', $1, now()),
-				('${TASK.b1}', 'one', $2, NULL), ('${TASK.bDeleted}', 'gone', $2, now())) AS task`,
+				('${TASK.b1}', 'one', $2, NULL), ('${TASK.bDeleted}', 'gone', $2, now())) AS task (id, title, workspace_id, deleted_at)
+			JOIN project ON project.workspace_id = task.workspace_id`,
 			TENANT_A,
 			TENANT_B,
 		),
@@ -94,13 +95,13 @@ const CASES: SameRowsCase[] = [
 				visible: { [A]: [TASK.a1, TASK.a2], [B]: [TASK.b1] },
 			},
 			{
-				name: 'it moves to tenant B',
-				apply: write('UPDATE app_tasks SET workspace_id = $2 WHERE id = $1', TASK.a1, TENANT_B),
+				name: 'it moves to tenant B, and to a project there',
+				apply: write('UPDATE app_tasks SET workspace_id = $2, project_id = $3 WHERE id = $1', TASK.a1, TENANT_B, PROJECT.b),
 				visible: { [A]: [TASK.a2], [B]: [TASK.a1, TASK.b1] },
 			},
 			{
 				name: 'it moves back',
-				apply: write('UPDATE app_tasks SET workspace_id = $2 WHERE id = $1', TASK.a1, TENANT_A),
+				apply: write('UPDATE app_tasks SET workspace_id = $2, project_id = $3 WHERE id = $1', TASK.a1, TENANT_A, PROJECT.a),
 				visible: { [A]: [TASK.a1, TASK.a2], [B]: [TASK.b1] },
 			},
 		],

@@ -1,0 +1,14 @@
+# KEY-1: a user's own row that others of theirs refer to.
+entity:
+  name: wish_list
+  plural: wish_lists
+
+tenant_scoped: true
+
+behaviors: [user_tracking]
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255

@@ -13,7 +13,7 @@ an index already serves it. One serves it when all three hold:
 
 - **Its first columns.** It starts with the reference; or it starts with the tenant column and then the reference, **and
   the key itself carries the tenant**. That is read from the key's own columns (its column, then `keyPairsOf`: the
-  `match:` columns and, on a part, the tenant), never from whether the entity is tenant-scoped.
+  `match:` columns and, on every held reference, the tenant), never from whether the entity is tenant-scoped.
 - **Its method** keeps its keys in order (`INDEX_METHODS`): a `gin` index is not counted. Postgres can use one; counting
   it is not worth a rule, and the cost is one index more.
 - **Its rows.** The whole table, or exactly `WHERE <reference> IS NOT NULL` (spelling, case, quotes and outer brackets

@@ -142,19 +142,24 @@ depends on it, and its other keys (an `introducer`) are never crossed.
 **A link against its ends** (`src/parser/validate-links.ts`), for one written by hand. It reads what `linkEndsOf` calls
 a link and nothing else, in `entity validate` and `entity new` alike, last, over a set that passed every other check.
 
-It **warns, and refuses nothing:** what it finds an app may mean, and an entity that generated before the check has to go on
-generating. `entity validate --strict` fails on it, as on any warning. `links.md` shows each warning word for word, with what to do.
+It **warns, and refuses nothing** but an end it can't read: what it finds an app may mean. `entity validate --strict` fails on it, as on any warning. `links.md` shows each warning word for word, with what to do.
 
 - **A link between a user's own row and a user, on the column its own `user_tracking` fills** (above). Two ways out, and the
   warning names both: for another user, that end is `with_user_id`; for its maker (how far they have read their own mailbox),
   `user_id` leaves the natural key. A shared row and that same key is a bookmark, whose user is meant to be its maker: no word.
-- **A link that leaves out a scope one of its ends has,** naming the link, the ends and the line to write. When that line is
-  `user_tracking` and an end is a user on `user_id`, it names the two ways out at once, not on the next run.
+- **A link that isn't one user's when an end is,** naming the link, the ends and the line to write. When an end is a user on
+  `user_id`, it names the two ways out at once, not on the next run.
 - **An end whose own scope can't be read** (a tenant column that is no uuid, a pattern nothing registered) is an error on that
   end. It never generated; the check only has to say so in a sentence, and leave `project graph --json` its graph.
 
 What a warning says to write passes the other rules: under a version nothing is one user's by itself, so `user_tracking` goes
-on the version's owner; and an owned link shares its owner's tenant (P5), so both are named, with the column P8 wants.
+on the version's owner.
+
+**A link with no tenant onto a tenant's row is refused** (KEY-1, `src/parser/validate-references.ts`; a warning until then), once
+for all its ends, by `entity validate`, a dry run and `entity new` in the same words. It says to write `tenant_scoped: true`, on
+everything that shares its tenant when the link is a part (`tenantSayersOf`), or `cross_tenant: true` on each reference into a
+tenant when every tenant is meant to see which rows belong together. A part of a tenant's row that has no tenant itself gets P5's
+message alone. `link-tenant.test.ts` writes what each message says and validates again.
 
 **A link that neither side owns, onto a row under a version, is refused** (`version_link`, `validateVersions`), as a junction is
 and in the same words: it would neither freeze nor be copied. Two ways out: it is content of the version, then it is `part_of`
@@ -203,7 +208,7 @@ once, and `links.md` tells them how.
 | What | Today | After |
 |---|---|---|
 | Module folder | flat, whatever the ends' `context:` | the link's own `context:`; for a part, its owner's (P4) |
-| Tenant | no column, so its rows aren't scoped | `tenant_scoped: true`, as any entity; an owned link's key is pinned to its owner's tenant (PART-1) |
+| Tenant | no column, so its rows aren't scoped | `tenant_scoped: true`, as any entity; the key to each end is held to the link's tenant (KEY-1) |
 | Pattern-stack wiring | refused | works; the pattern-stack smoke compiles and runs a self-link |
 | `inverse`, `bidirectional`, `directed` | validated, read by nothing | gone: the keys' names say it (`from_person`, `to_person`), and a `has_many` on the end reads each way |
 
@@ -232,7 +237,7 @@ smoke's own set gains `tag_link`, a self-link.
 |---|---|---|
 | `cli/removed-relationship-kind.test.ts` | `entity new`, `junction new`, `entity validate`, `project graph`, `surface`, `access`, `sync`, `settings` and `inspect` each exit 1, name two leftover files (one nested, one unparseable) and write nothing; the graph still has the rest; it is said once, beside another fault; a YAML there without the key stops none of them | they generate, or pass |
 | same file | the same for a quoted key, a flow mapping (whole, or a brace short), an indented root, a second document and a byte order mark; what is no file is passed over, and a file or a folder that can't be read is a sentence, not a stack | passed over, or a stack |
-| `parser/validate-links.test.ts`, `cli/link-warnings.test.ts` | the three warnings, on a link and on nothing else, from `entity validate` and `entity new`, in its JSON too; a message, a folder and a part of a mailbox generate without a word, a read marker and a shared memo with a warning, which `--strict` fails on; an end whose scope can't be read is one error in a sentence, and the graph still loads | nothing said |
+| `parser/validate-links.test.ts`, `cli/link-warnings.test.ts` | the two warnings, on a link and on nothing else, from `entity validate` and `entity new`; the refusal of an unscoped link, once and in the same words from both and from a dry run, and that either thing it says to write generates; a message, a folder and a part of a mailbox generate without a word, a read marker and a shared memo with a warning, which `--strict` fails on; an end whose scope can't be read is one error in a sentence, and the graph still loads | nothing said |
 | `cli/entity-validate-verdict.test.ts` | one verdict from `validate`, `--dry-run` and the real run, in text and in JSON: a leftover, one that doesn't parse beside a broken entity, and an end whose tenant column is no uuid are refused; a link on the maker's column is one warning that `--strict` alone fails on | CLI-2's own table |
 | `studio/cli-answer.test.ts` | a leftover is in the strip, with what to write | the page stopped |
 | `cli/removed-relationship-kind.test.ts` | the root key in `entities/` is refused with the text | `Unrecognized key` |
@@ -241,7 +246,7 @@ smoke's own set gains `tag_link`, a self-link.
 | `cli/link-beside-custom-fields.test.ts` | an owned link and one nobody owns, beside an entity with `custom_fields:`, generate and compile; a definition's option is no link | not covered |
 | `backend/declared-validity-fields.test.ts` | the create and update DTOs carry a declared `valid_from`, `valid_to`, `is_active`; `required: true` with a `default:` must be sent, `nullable: false` with one may be omitted | dropped |
 | `studio/link-form.test.ts` | the file the form previews **generates** (`entity new --all`, exit 0): plain, a tenant-scoped pair with `types`, a self-link on a long name; the link is scoped for a scoped `from`, a scoped `to` and a family child; it is one user's when either end is, through a base and an owner too; it says `sync: api` beside an end that isn't live, and `expose:` beside one hidden from a way in, and those sets generate; a name an entity or junction holds is refused | writes `relationships/…`; before the merge's fix, a link to a user's rows was everyone's, and one beside a `sync: api` end or an `expose:` one didn't generate |
-| `docs/links-page.test.ts` | the files `links.md` shows, generated together: scope, requester list, indexes, feeds, permissions, tRPC, MCP, bodies, `linkEnds`; the warnings it shows are the generator's own, word for word; an `order:` on one end's finder is lost, as it says; and `person_organization` is the copy the smoke and the scaffold have | no such page |
+| `docs/links-page.test.ts` | the files `links.md` shows, generated together: scope, requester list, indexes, feeds, permissions, tRPC, MCP, bodies, `linkEnds`; the refusal and the warnings it shows are the generator's own, word for word; an `order:` on one end's finder is lost, as it says; and `person_organization` is the copy the smoke and the scaffold have | no such page |
 | `schema/link-ends.test.ts` | which entities are links, and their two ends; `project graph --json` carries them | no such fact |
 | `tools/studio` `selector.test.ts` | crossing a link entity is one hop, either way; a third key isn't crossed; a walk down reaches what depends on the link | the far end is unreachable for an entity |
 | `crm-usage/links.type-test.ts` (smoke) | each link's output DTO is its row; `CreateEmploymentDto` has `validFrom: Date`; both `status` enums come from the schema barrel; the owner's `with` reaches the link and its far end | no `validFrom` |
@@ -296,7 +301,7 @@ none of the deleted names.
 
 | In the database | Before you push |
 |---|---|
-| The tenant column, when an end is scoped. It is nullable, and a row where it is NULL is read by nobody | add it, and fill it from that end |
+| The tenant column, `NOT NULL`, when an end is scoped | add it, and fill it from that end |
 | `user_id`, `NOT NULL`, when an end's rows are one user's | add it, and fill it from that end. Where the other end is a user, the old `user_id` is that end's: rename it to `with_user_id` first |
 | `valid_from` is `NOT NULL` when it is in the natural key (R11) | backfill its NULLs. Two undated rows of one pair may become one |
 | `is_current` goes (below) | set `valid_to` on an ended row that has none, or one still to come (it ended early), or it reads as current. A current row that has one, a planned end, reads as ended: read `valid_to IS NULL OR valid_to > now()` |
@@ -308,7 +313,7 @@ none of the deleted names.
 | With `tables.prefix`, the entity's table has it and the kind's didn't | write `table:` with the old name |
 | `unique: true` and `index: true` build their indexes | find duplicates |
 | An owned link's owner key is `ON DELETE CASCADE` and indexed; it was `RESTRICT` unless you wrote otherwise | decide that deleting the owner should delete its links |
-| An owned link's tenant column is `NOT NULL`, its owner's too (P8), and the owner's table gains a unique on `(id, tenant_id)` | fill the NULLs in both |
+| Each end's key holds the tenant too, onto a unique on `(id, tenant_id)` that the end's table gains (KEY-1) | give up a link between two tenants' rows, and fill the ends' empty tenants |
 | `confidence` is `numeric`, not `numeric(3,2)`, with a CHECK from 0 to 1, the range the kind's create DTO had | fix rows outside it |
 
   `is_current` can stay as a boolean; better, drop it and read `valid_to IS NULL`.
@@ -338,8 +343,6 @@ none of the deleted names.
 
 - The `Link` capability with its shared columns, and deleting `pattern: Junction` (ADR-048 step 5).
 - The rest of #958, and #739 and #831.
-- Refusing a link to another tenant's row. Only an owned link's key to its owner is held to the tenant. #787 holds every
-  reference with a composite key; it is not on this line yet, and until then `links.md` says to check the end.
 - A row that follows an end it doesn't belong to, for its soft delete (`visibility:`, SYNC-4 "Left").
 - `entity validate` finding an over-long index name, as `entity new` does (#925).
 - An `order:` on a `queries:` entry that a `belongs_to`'s own finder replaces: carried onto that finder, or refused.

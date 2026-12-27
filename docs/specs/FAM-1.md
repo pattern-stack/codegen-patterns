@@ -64,7 +64,7 @@ export const CASCADES = {
 
 **The repository** prints `cascades: { from, steps: CASCADES, tables: SCOPES }` when a cascading key names the entity and it is neither `soft_delete` nor a
 child (`isCascadeTarget`). That is decided by its own YAML and its direct referrers', whether or not a family child is down there today: what lies further is
-read from the manifest at run time, so rendering one entity can't leave a delete two levels up stale. For the same reason `inheritanceCounterpartNames` now
+read from the manifest at run time, so rendering one entity can't leave a delete two levels up stale. For the same reason `inheritanceCounterparts` now
 re-renders the target of any cascading key, not only a part's owner.
 
 ## What each delete does
@@ -79,8 +79,8 @@ re-renders the target of any cascading key, not only a part's owner.
 
 **Guards.** The first row is found under its whole scope, so another tenant's or user's owner deletes nothing. Below it, a child row of another **tenant**
 throws `CrossTenantDeleteError` before anything is deleted, so a caller that catches it inside its own transaction has lost nothing. It is asked on the child, whose
-tenant is its base's by the composite key, and only once a row is there, so a row with no tenant that nothing hangs on needs no requester. A part's key pins its
-tenant, so only a `belongs_to` can get there. Over HTTP and from a command it is a 409, `rows_out_of_reach`, that says rows outside the caller's reach still hang on
+tenant is its base's by the composite key, and only once a row is there, so a row with no tenant that nothing hangs on needs no requester. A key between two tenants is held to the
+tenant (KEY-1), and one that may cross can't cascade, so only a `belongs_to` onto a row with no tenant can get there. Over HTTP and from a command it is a 409, `rows_out_of_reach`, that says rows outside the caller's reach still hang on
 this one and nothing about whose; the log names the repository and the way out (`runtime/known-errors.ts`). The **user** is not asked again: filtering would leave
 the orphan, and refusing would let one user's photo block a shared roll, whose plain parts the database deletes whoever they belong to. To refuse there too, ask
 the base's whole scope instead of the tenant axis: one call.
@@ -93,8 +93,8 @@ the base's whole scope instead of the tenant axis: one call.
 left and the read across kinds answering.
 - **FD-1** the roll's delete takes the photo's base row and tag, and leaves the album's other kinds. **FD-2** the shelf's, two levels up. **FD-3** the scanner's.
 - **FD-4** a base that is an owner: a `communication`'s delete takes the base row of a transcript part filed under another communication, a soft-deleted one too.
-- **FD-5** tenant B's delete, and another user's, takes nothing; the owner's own then leaves no orphan. **FD-6** B's scan on A's scanner: A's delete throws,
-  every row stays, also for a caller that catches it in its own transaction and goes on. On an entity with no tenant, `withAllTenants()` takes both.
+- **FD-5** tenant B's delete, and another user's, takes nothing; the owner's own then leaves no orphan. **FD-6** a photo of each tenant on one film stock,
+  which has no tenant: A's delete of it throws, every row stays, also for a caller that catches it in its own transaction and goes on; `withAllTenants()` takes both. B's scan can't name A's scanner (KEY-1).
 - **FD-7** a `restrict` reference to the roll refuses its delete, and **FD-8** so does one to the base row (`still_referenced`): photo, base row and tag all stay.
 - **FD-9** a photo added just before the delete goes with it; one added during it fails its key; one moved away keeps its base row; a caller's rollback
   restores everything.
@@ -115,11 +115,11 @@ command), the manifest's text, the re-rendered target.
   `album_item`, with `related: belongs_to album_item`. With two photos on one roll and a link between them, the roll's delete can be refused although the link is
   leaving too, depending on which photo's row Postgres takes first. Give that key `on_delete: set_null` (with `nullable: true`) or `cascade`, which costs more:
   deleting the other photo alone then deletes the link as well.
-- **A delete that would take another tenant's family child is refused** (409, `rows_out_of_reach`; it used to succeed). Only a cascading `belongs_to` gets there. Those
+- **A delete that would take another tenant's family child is refused** (409, `rows_out_of_reach`; it used to succeed). Only a cascading `belongs_to` onto a row with no tenant gets there (KEY-1). Those
   rows go first, each within its own tenant. For an entity that is not `tenant_scoped` the delete can also run inside `withAllTenants()`, which takes every tenant's
   rows with it. If neither should happen, make the key `restrict`.
 - **A script that deletes with no requester** now throws "No requester context active" when the row it deletes has no scope of its own and a tenant-scoped family
   child hangs under it. Run it inside `withRequester(...)`.
 
 ## Not in this
-Events for the rows a cascade removes (a part sends none today). A cross-tenant `belongs_to` itself, and the plain rows a cascade takes across tenants (#787).
+Events for the rows a cascade removes (a part sends none today). The plain rows of every tenant that a cascade from a row with no tenant takes: only a family child stops such a delete.

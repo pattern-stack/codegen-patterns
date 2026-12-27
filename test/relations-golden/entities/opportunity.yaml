@@ -26,6 +26,7 @@ relationships:
     type: belongs_to
     target: account
     foreign_key: account_id
+    cross_tenant: true # an unscoped source of a tenant-scoped target
   primary_note:
     type: has_one
     target: note

@@ -136,11 +136,12 @@ in the same file, and the name check reads it too.
 - The owner's edge to its parts (`r.many`, keyed by `inverse`) is read from the part's YAML: `partsOf` (`src/schema/
   parts.ts`) is the one whole-set reader, and `hasTypedInclude` counts it, so an owner has a typed `with`. Both edges
   share the part's origin, as `inherits:` does. The owner is a render counterpart of its parts.
-- Cross-file rules P1–P8 (`src/parser/validate-parts.ts`, run beside inheritance's): one owner, it exists and is not
+- Cross-file rules P1–P7 (`src/parser/validate-parts.ts`, run beside inheritance's): one owner, it exists and is not
   the part, no cycle, the owner's context (an agreement check; deriving it is a follow-up), the owner's tenancy, no
-  `has_many` repeating the inverse, no key collision, and a NOT NULL tenant column on both sides.
-- **The tenant pin.** A tenant-scoped part's key is composite, `(owner_id, tenant) → owner(id, tenant)`:
-  `keyPairsOf(rel, tenantColumn)` adds the pair to the `match:` pairs, so the part's composite FK, the owner's
+  `has_many` repeating the inverse, and no key collision.
+- **The tenant pin.** A held reference between two tenant-scoped entities, a part's key included, is composite,
+  `(owner_id, tenant) → owner(id, tenant)`: `keyPairsOf(rel, { own, target })` adds the pair to the `match:` pairs unless
+  the reference says `cross_tenant: true` or is the tenant column itself, so the composite FK, the target's
   `unique(id, tenant)` (`matchReferrers`) and the derived-column skip all read one list.
 - A part keeps its own module, service and routes, and reads back as a list (the single-part read is a follow-up).
 - **A part is in scope exactly when its owner is** (PART-2, `docs/specs/PART-2.md`). A part of an owner that can drop
@@ -301,7 +302,8 @@ is the design and, in its "as built" notes, the truth; `consumer-skills/entities
   tenant. A base or `match:` target carries the `unique(id, …)` sets its referrers point at, rendered by **its own template from
   its referrers' YAML** (`templates/_shared/inheritance.mjs`), so `entity new` in any order gives the same bytes.
 - **`match: { local: target_col }`** on a `belongs_to` emits a composite FK to the target's `(id, <col>)`; the local column is
-  derived from the target and filled by a scalar subquery in the insert, immutable while the FK is. The part-kind rule
+  derived from the target and filled by a scalar subquery in the insert, immutable while the FK is, unless the entity has that
+  column itself: then the key holds what the row says (KEY-1). The part-kind rule
   ("a transcript part sits only under a meeting communication") is `choices_of: communication.kind` plus
   `match: { kind: kind }`, one composite FK, not a `checks:` entry (`checks:` is DDL-1's, over one table's own columns).
 - **`natural_key: true`** on one `unique_indexes` entry (every column NOT NULL, or the entry says `nulls_not_distinct: true`, R11) makes **`upsertByNaturalKey` exist on

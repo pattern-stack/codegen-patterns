@@ -1,0 +1,23 @@
+# KEY-1: a piece of one paper.
+entity:
+  name: paper_section
+  plural: paper_sections
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  paper:
+    type: belongs_to
+    target: paper
+    foreign_key: paper_id
+    on_delete: cascade
+
+# An index of the author's on the column a line's `match:` names (`tests/key-check-load.test.ts`).
+indexes:
+  - fields: [paper_id]

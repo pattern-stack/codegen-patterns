@@ -4,6 +4,8 @@ entity:
   plural: meeting_transcripts
   sync: electric
 
+tenant_scoped: true
+
 fields:
   language:
     type: string

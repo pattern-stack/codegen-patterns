@@ -11,6 +11,7 @@ import type { ConstraintFact } from '../../../derived/constraints/types.js';
 import type { ColumnFact } from '../../../derived/tables/types.js';
 import { unknownConstraint } from '../../constraints.js';
 import { sqliteStorageChecks } from '../../sqlite/checks.js';
+import { sqliteConstraints } from '../../sqlite/keys.js';
 import { renderSqliteColumn } from './columns.js';
 import { drizzleSqliteConstraints as render } from './constraints.js';
 
@@ -32,14 +33,17 @@ export interface RenderedSqliteTable {
 	readonly usesSql: boolean;
 	/** A column references another table, so the callback is annotated `AnySQLiteColumn`. */
 	readonly usesAnyColumn: boolean;
+	/** The table has a composite foreign key, so its callback's return type is written down (KEY-1: a cycle is `any` without it). */
+	readonly hasCompositeFk: boolean;
 	/** The other tables' exports this module references (its imports come from the composer). */
 	readonly referencedExports: readonly string[];
 }
 
 export function renderSqliteTable(t: SqliteTableInput, tableParam: string): RenderedSqliteTable {
+	const constraints = sqliteConstraints(t.constraints);
 	const refs = new Map<string, string>();
 	const referenced = new Set<string>();
-	for (const c of t.constraints) {
+	for (const c of constraints) {
 		if (c.kind === 'reference') {
 			refs.set(c.fact.column, render.columnReference(c.fact));
 			if (c.fact.targetExport !== t.export) referenced.add(c.fact.targetExport);
@@ -58,7 +62,7 @@ export function renderSqliteTable(t: SqliteTableInput, tableParam: string): Rend
 		builders.add(builder);
 		extra.push({ comment, expr });
 	};
-	for (const c of t.constraints) {
+	for (const c of constraints) {
 		switch (c.kind) {
 			case 'reference':
 				// The column's own suffix, printed with the column above.
@@ -92,6 +96,7 @@ export function renderSqliteTable(t: SqliteTableInput, tableParam: string): Rend
 		coreImports: [...builders].sort(),
 		usesSql: text.includes('sql`'),
 		usesAnyColumn: refs.size > 0,
+		hasCompositeFk: constraints.some((c) => c.kind === 'foreignKey'),
 		referencedExports: [...referenced].sort(),
 	};
 }

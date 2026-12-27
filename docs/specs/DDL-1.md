@@ -184,6 +184,8 @@ it (`declared.ts`, `uniques.ts`), and a test holds its lists to the names the ta
 - **Codegen's own `match:` CHECK is not a rule the caller broke.** A nullable `match:` key naming a row that doesn't exist
   derives NULL, and Postgres raises 23514 there. It answers as what it is, `foreign_key_violation` with the reference's
   field. To name the field the constraint is renamed `<table>_<key column>_match_check` (it held the relationship's name).
+  *(KEY-1, 2026-12-23: such a key no longer derives NULL, so the foreign key itself refuses it. The CHECK is now one per column,
+  `<table>_<key column>_needs_<column>_match_check`, and answers a reference sent without the column it is held with.)*
 - **Ours, not theirs, so still a crash:** a 23514 with no constraint name, or on a runtime table (events, jobs).
 - `runtime/commands.ts` gains the refusal `check-violation` ("change the request so that no row breaks the rule it names"),
   so Nest, Hono and commands answer the same. An out-of-range value in a request is still a 400: the DTO checks it first.

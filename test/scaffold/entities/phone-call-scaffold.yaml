@@ -1,0 +1,18 @@
+# KEY-1: a to-one role is a reference like any other, so it is held to the tenant too.
+entity:
+  name: phone_call
+  plural: phone_calls
+  patterns: [Communication]
+
+tenant_scoped: true
+
+fields:
+  topic:
+    type: string
+    required: true
+    max_length: 255
+
+roles:
+  host:
+    target: member
+    cardinality: one

@@ -1,0 +1,36 @@
+# KEY-1: the four references of `docs/specs/KEY-1.md`. Held to the tenant: a required one, one that goes with its parent, and
+# an optional one a delete empties, held to the note's customer too. `source` may name another tenant's note.
+entity:
+  name: note
+  plural: notes
+
+tenant_scoped: true
+
+fields:
+  body:
+    type: string
+    required: true
+
+relationships:
+  author:
+    type: belongs_to
+    target: member
+    foreign_key: author_id
+  customer:
+    type: belongs_to
+    target: customer
+    foreign_key: customer_id
+    on_delete: cascade
+  order:
+    type: belongs_to
+    target: order
+    foreign_key: order_id
+    nullable: true
+    on_delete: set_null
+    match: [customer_id]
+  source:
+    type: belongs_to
+    target: note
+    foreign_key: source_id
+    nullable: true
+    cross_tenant: true

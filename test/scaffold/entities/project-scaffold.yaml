@@ -1,0 +1,12 @@
+# KEY-1: deleting one deletes its people and its boards, and a card is on both.
+entity:
+  name: project
+  plural: projects
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255

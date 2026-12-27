@@ -1,0 +1,19 @@
+# KEY-1: a piece of one paper.
+entity:
+  name: paper_quote
+  plural: paper_quotes
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  paper:
+    type: belongs_to
+    target: paper
+    foreign_key: paper_id
+    on_delete: cascade

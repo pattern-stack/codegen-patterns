@@ -15,7 +15,7 @@ import type { FieldFacts } from '../columns/types.js';
 import type { ColumnDefault, ColumnFact, ColumnKind, ColumnOrigin } from './types.js';
 import { VERSION_COLUMNS } from '../../schema/versions.js';
 
-/** A `match:`-derived column, as `matchColumns` (`templates/_shared/inheritance.mjs`) resolves it. */
+/** A `match:`-derived column, as `matchedColumns` (`./entity.ts`) resolves it. */
 export interface MatchedColumnInput {
 	readonly column: string;
 	readonly prop: string;
@@ -31,10 +31,13 @@ export interface MatchedColumnInput {
 export interface TableColumnsInput {
 	/** A joined-table child: its `id` is the base row's, so the application does not make one. */
 	readonly isChild: boolean;
-	/** A child's copies of its base's kind (fixed to `as`) and tenant columns; `null` for any other entity. */
+	/**
+	 * A child's copies of its base's kind (fixed to `as`) and tenant columns; `null` for any other entity. `emitted`: codegen adds the
+	 * tenant column to the base, whose YAML doesn't declare it.
+	 */
 	readonly inherited: {
 		readonly kind: { readonly column: string; readonly prop: string; readonly as: string };
-		readonly tenant: { readonly column: string; readonly prop: string } | null;
+		readonly tenant: { readonly column: string; readonly prop: string; readonly emitted: boolean } | null;
 	} | null;
 	readonly matched: readonly MatchedColumnInput[];
 	readonly belongsTo: readonly { readonly field: string; readonly camelField: string; readonly nullable: boolean }[];
@@ -44,7 +47,7 @@ export interface TableColumnsInput {
 	readonly version: { readonly withTimezone: boolean } | null;
 	readonly externalIdTracking: boolean;
 	/** The tenant column this entity emits itself; `null` when it is not tenant-scoped or adopts a declared column. */
-	readonly tenant: { readonly column: string; readonly prop: string } | null;
+	readonly tenant: { readonly column: string; readonly prop: string; readonly nullable: boolean } | null;
 	readonly timestamps: { readonly withTimezone: boolean } | null;
 	readonly softDelete: { readonly withTimezone: boolean } | null;
 }
@@ -120,7 +123,7 @@ export function deriveTableColumns(input: TableColumnsInput): ColumnFact[] {
 			choices: [kind.as],
 		});
 		if (tenant) {
-			cols.push({ ...plain, name: tenant.column, prop: tenant.prop, path: [tenant.column], origin: 'inherited', kind: 'uuid', nullable: false });
+			cols.push({ ...plain, name: tenant.column, prop: tenant.prop, path: [tenant.column], origin: tenant.emitted ? 'tenant' : 'inherited', kind: 'uuid', nullable: false });
 		}
 	}
 	for (const rel of input.belongsTo) {
@@ -168,7 +171,7 @@ export function deriveTableColumns(input: TableColumnsInput): ColumnFact[] {
 	}
 	if (input.tenant) {
 		const t = input.tenant;
-		cols.push({ ...plain, name: t.column, prop: t.prop, path: [t.column], origin: 'tenant', kind: 'uuid', nullable: true });
+		cols.push({ ...plain, name: t.column, prop: t.prop, path: [t.column], origin: 'tenant', kind: 'uuid', nullable: t.nullable });
 	}
 	if (input.timestamps) {
 		const at = (name: string, prop: string): ColumnFact => ({
@@ -205,7 +208,7 @@ const stays = (why: string) => () => why;
 /** `null` where a column leaves the server, else why it stays, by what made it: one row per origin, so a new kind of column doesn't compile until it says. */
 const IN_OUTPUT: Readonly<Record<ColumnOrigin, (name: string) => string | null>> = {
 	id: shown,
-	// A child's kind and tenant: its base's own fields, which the flat output takes from the base's.
+	// A child's kind, and the tenant where its base declares it: its base's own fields, which the flat output takes from the base's.
 	inherited: shown,
 	// The value tables are not an entity's: no answer and no request is made from their columns.
 	custom_fields: shown,
@@ -219,7 +222,7 @@ const IN_OUTPUT: Readonly<Record<ColumnOrigin, (name: string) => string | null>>
 	'behavior:external_id_tracking': (name) => (name === 'external_id' ? null : "'external_id_tracking' keeps it on the server"),
 	'behavior:timestamps': shown,
 	'behavior:soft_delete': shown,
-	// The tenant column codegen adds. One the YAML declares is a field, and shown.
+	// The tenant column codegen adds, and a child's copy of it. One the YAML declares is a field, and shown.
 	tenant: stays('it is the tenant column codegen adds'),
 };
 

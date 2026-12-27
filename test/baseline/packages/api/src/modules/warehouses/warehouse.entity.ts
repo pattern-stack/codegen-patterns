@@ -18,7 +18,7 @@ export const warehouses = pgTable(
   (tCols) => [
     // tenant_scoped behavior (ADR-042) — every scoped read filters on tenant_id
     index('warehouses_tenant_id_idx').on(tCols.tenantId),
-    // inherits / match: the target of a composite FK (id, tenant_id)
+    // the target of a key in another table: (id, tenant_id)
     unique('warehouses_id_tenant_id_uniq').on(tCols.id, tCols.tenantId),
   ],
 );

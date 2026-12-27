@@ -83,6 +83,7 @@ export {
   withAllTenants,
   MissingTenantIdError,
   MissingUserIdError,
+  TenantRequiredError,
   CrossTenantDeleteError,
   CrossTenantWriteError,
   CrossUserWriteError,

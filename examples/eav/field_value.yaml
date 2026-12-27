@@ -13,8 +13,12 @@ entity:
 eav_value_table: true
 eav_definition_table: field_definition
 
-# Closed: no routes, no feed, no commands of its own. A value doesn't say whose it is, so any of them would give away
-# everybody's. The README says how the app then writes one.
+# A value is in the tenant of the definition it names, and the database holds the two together. An app without tenants
+# removes this line here and in field_definition.yaml.
+tenant_scoped: true
+
+# Closed: no routes, no feed, no commands of its own. A value says whose tenant it is and not which user's, so any of them
+# would give a user's away to the whole tenant. The README says how the app then writes one.
 api: false
 generate:
   commands: false

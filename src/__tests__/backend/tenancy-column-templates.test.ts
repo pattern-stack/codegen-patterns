@@ -58,7 +58,7 @@ describe('#791 — a custom emitted tenant column', () => {
 
 	it('the project default names the column, index and unique prefix', () => {
 		const out = renderEntity(projectDefault());
-		expect(out).toContain("workspaceId: uuid('workspace_id'),");
+		expect(out).toContain("workspaceId: uuid('workspace_id').notNull(),");
 		expect(out).not.toContain('tenant_id');
 		expect(out).not.toContain('tenantId');
 		expect(out).toContain("index('deals_workspace_id_idx').on(tCols.workspaceId, tCols.createdAt, tCols.id)");
@@ -71,7 +71,7 @@ describe('#791 — a custom emitted tenant column', () => {
 		const out = renderEntity(
 			localsFor(deal({ tenant_scoped: { column: 'team_id' } }), { tenancyColumn: 'workspace_id' }),
 		);
-		expect(out).toContain("teamId: uuid('team_id'),");
+		expect(out).toContain("teamId: uuid('team_id').notNull(),");
 		expect(out).not.toContain('workspace');
 	});
 
@@ -94,6 +94,7 @@ describe('#791 — a custom emitted tenant column', () => {
 	it('external_id_tracking: both unique indexes and the conflict target use the column', () => {
 		const def = deal({
 			entity: { name: 'lead', plural: 'leads', pattern: 'Integrated' },
+			tenant_scoped: { nullable: true },
 			fields: { name: { type: 'string', required: true } },
 			behaviors: ['timestamps', 'external_id_tracking'],
 		});
@@ -158,7 +159,7 @@ describe('#791 — adopting a declared field', () => {
 		);
 		expect(out.match(/tenantId:/g)).toHaveLength(1);
 		expect(out).toContain("tenantId: uuid('tenant_id').notNull(),");
-		expect(renderRepository(localsFor(deal({ fields: { tenant_id: { type: 'uuid' } } })))).toContain(
+		expect(renderRepository(localsFor(deal({ fields: { tenant_id: { type: 'uuid', required: true } } })))).toContain(
 			"tenantColumn: 'tenantId',",
 		);
 	});

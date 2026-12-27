@@ -22,6 +22,6 @@ type RouteIncludes<TTable extends keyof Relations> = Readonly<
 export const MEETINGS_API_INCLUDES = {
 	// list — max_depth 1
 	list: {
-		transcripts: { transcripts: true },
+		transcripts: { transcripts: { columns: { id: true, meetingId: true, language: true } } },
 	},
 } as const satisfies Readonly<Record<string, RouteIncludes<'meetings'>>>;

@@ -8,6 +8,8 @@ entity:
   plural: communication_notes
   sync: electric
 
+tenant_scoped: true
+
 fields:
   body:
     type: string

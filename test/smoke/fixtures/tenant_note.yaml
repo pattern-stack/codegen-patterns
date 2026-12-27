@@ -9,7 +9,7 @@
 # and `run-smoke-subsystems.ts` (vendored + package legs) read this directory.
 #
 # Exercises, together:
-#   - the nullable `tenant_id uuid` column + its index,
+#   - the `tenant_id uuid` column + its index,
 #   - `tenantScoped: true` in the generated BehaviorConfig (a REQUIRED field —
 #     an entity that stopped emitting it would not compile),
 #   - the tenant prefix on a composite `unique_indexes:` entry, NULLS NOT DISTINCT
@@ -39,8 +39,11 @@ entity:
 # `tenant_id`, so every assertion on it is unchanged and the per-entity override
 # is exercised through the CLI. Without that project block (the subsystems
 # smoke) the override is simply the default.
+# `nullable: true` (#868): some notes belong to no tenant, so this is also the entity that compiles the nullable
+# column and the repository's `tenantNullable`.
 tenant_scoped:
   column: tenant_id
+  nullable: true
 
 fields:
   title:

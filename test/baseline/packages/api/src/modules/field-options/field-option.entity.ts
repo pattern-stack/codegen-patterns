@@ -8,6 +8,7 @@ import {
   text,
   unique,
   uuid,
+  type PgTableExtraConfigValue,
 } from 'drizzle-orm/pg-core';
 import { sql, type InferSelectModel } from 'drizzle-orm';
 import { field_definitions } from '../field-definitions/field-definition.entity';
@@ -16,7 +17,6 @@ export const field_options = pgTable(
   'field_options',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    // match: this column is half of a composite FK (see the constraints below), not a single-column reference.
     fieldId: uuid('field_id').notNull(),
     // match: derived from the target column; never client input, filled by the insert (RFC-0006 §2.4)
     type: text('type', { enum: ['text', 'number', 'boolean', 'date', 'moment', 'option', 'options', 'warehouse'] }).notNull(),
@@ -25,7 +25,7 @@ export const field_options = pgTable(
     key: text('key').notNull(),
     position: integer('position').notNull(),
   },
-  (tCols) => [
+  (tCols): PgTableExtraConfigValue[] => [
     // tenant_scoped behavior (ADR-042) — every scoped read filters on tenant_id
     index('field_options_tenant_id_idx').on(tCols.tenantId),
     // defines_custom_fields: an option's key, once per field
@@ -34,11 +34,10 @@ export const field_options = pgTable(
     check('field_options_type_check', sql`${tCols.type} in ('option', 'options')`),
     // defines_custom_fields: an option's key is not empty
     check('field_options_key_check', sql`${tCols.key} <> ''`),
-    // inherits / match: the target of a composite FK (id, field_id, tenant_id)
+    // the target of a key in another table: (id, field_id, tenant_id)
     unique('field_options_id_field_id_tenant_id_uniq').on(tCols.id, tCols.fieldId, tCols.tenantId),
-    // composite key: (field_id, type, tenant_id) → field_definition(id, type, tenant_id)
     foreignKey({
-      name: 'field_options_field_match_fk',
+      name: 'field_options_field_type_tenant_id_fk',
       columns: [tCols.fieldId, tCols.type, tCols.tenantId],
       foreignColumns: [field_definitions.id, field_definitions.type, field_definitions.tenantId],
     }).onDelete('cascade'),

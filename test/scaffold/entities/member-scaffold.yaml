@@ -1,0 +1,16 @@
+# KEY-1: a tenant-scoped entity others refer to.
+entity:
+  name: member
+  plural: members
+  patterns: [Actor]
+  config:
+    Actor:
+      kind: individual
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255

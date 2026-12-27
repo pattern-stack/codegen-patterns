@@ -190,7 +190,7 @@ export class MeetingTranscriptService extends WithAnalytics(
     );
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
-    const isKnownColumn = !!listQuery?.sort_by && hasColumn(meeting_transcripts, sortColumn);
+    const isKnownColumn = !!listQuery?.sort_by && hasColumn(meeting_transcripts, sortColumn) && !['tenantId'].includes(sortColumn);
     if (listQuery?.sort_by && !isKnownColumn) throw unknownSortColumn(listQuery.sort_by, 'meeting_transcript');
     const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [

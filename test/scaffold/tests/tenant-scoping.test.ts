@@ -88,6 +88,7 @@ beforeAll(async () => {
       userTracking: false,
       tenantScoped: true,
       tenantColumn: 'tenantId',
+      tenantNullable: true as const,
     };
     // Exactly what the template emits for `tenant_scoped: true`.
   }
@@ -102,6 +103,7 @@ beforeAll(async () => {
       userTracking: true,
       tenantScoped: true,
       tenantColumn: 'tenantId',
+      tenantNullable: true as const,
     };
   }
   userRepo = new TenantAndUserScopedRepository(getTestDb() as any);
@@ -115,6 +117,7 @@ beforeAll(async () => {
       userTracking: false,
       tenantScoped: true,
       tenantColumn: 'tenantId',
+      tenantNullable: true as const,
     };
     protected readonly integrationConfig = {
       // What the generator emits for a tenant-scoped Integrated entity.
