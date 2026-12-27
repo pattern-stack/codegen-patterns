@@ -1,14 +1,16 @@
 /**
  * The requester port (ID-1): who a request is, and in which workspace. Framework-free, so every way in shares it.
  *
- * HTTP (H-2's middleware) builds `RequestFacts` from its request, calls `resolve`, turns a refusal into its own status
- * (a table there, not here) and runs the rest of the request inside `withRequester(requester, …)`. A job or an agent,
- * which has no request, asks the identity `requester` system's `requesterFor({ principalId, workspaceId })` instead.
- * Public routes never reach the port: that list is the HTTP layer's.
+ * A way in that has a request (HTTP, `runtime/http/hono.ts`; tRPC, MCP and a sync token route the same way, WAYS-1)
+ * reads its facts (`factsOf`), calls `resolveRequester(port, facts)`, and runs the rest of the request inside
+ * `withRequester(requester, …)`. A refusal is thrown as the application error every way in already knows how to answer
+ * (`requesterError`, one table). A job or an agent, which has no request, asks the identity `requester` system's
+ * `requesterFor({ principalId, workspaceId })` instead.
  */
 import type { RequesterContext } from './base-classes/tenant-context';
+import { BadRequestError, ForbiddenError, UnauthorizedError, type AppError, type AppErrorOptions } from './errors';
 
-/** What a way in knows about a request. Hono builds it from `c.req`; a CLI or MCP from its own boundary. */
+/** What a way in knows about a request: `factsOf` a web `Request`, `requestFacts` of a plain header map. */
 export interface RequestFacts {
   /** A request header, by case-insensitive name. */
   header(name: string): string | undefined;
@@ -42,4 +44,66 @@ export interface PrincipalSource {
 export function requestFacts(path: string, headers: Readonly<Record<string, string | undefined>> = {}): RequestFacts {
   const lower = new Map(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
   return { path, header: (name) => lower.get(name.toLowerCase()) };
+}
+
+/**
+ * The facts of a web `Request`. The path is decoded as the router decodes it, a broken escape included, so a path that
+ * reaches a workspace's route is read here as naming that workspace, however its characters were sent.
+ */
+export function factsOf(request: Pick<Request, 'url' | 'headers'>): RequestFacts {
+  return { path: decodedPath(new URL(request.url).pathname), header: (name) => request.headers.get(name) ?? undefined };
+}
+
+/** Each run of escapes that decodes, decoded; one that doesn't stays as sent, and `%25` stays an escape. */
+function decodedPath(path: string): string {
+  return path.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+    try {
+      return decodeURI(escapes.replaceAll('%25', '%2525'));
+    } catch {
+      return escapes;
+    }
+  });
+}
+
+/** Each refusal's error, so its status: a reason added to `RequesterRefusal` doesn't compile until it is here. */
+const REQUESTER_ERRORS: Readonly<Record<RequesterRefusal['reason'], new (message: string, options: AppErrorOptions) => AppError>> = {
+  unauthenticated: UnauthorizedError,
+  'not-a-member': ForbiddenError,
+  'bad-workspace': BadRequestError,
+};
+
+/** A refusal as the application error every way in answers: its reason is the body's `code`, its `instead` in the message. */
+export function requesterError({ reason, detail, instead }: RequesterRefusal): AppError {
+  return new REQUESTER_ERRORS[reason](`${detail}: ${instead}`, { code: reason });
+}
+
+/**
+ * What a resolved requester may do, added to it: the one place grants go on (ACCESS-2). Awaited once per request, after
+ * the port has answered and before anything runs as the requester. Today it returns the requester unchanged.
+ */
+export async function withGrants(requester: RequesterContext): Promise<RequesterContext> {
+  return requester;
+}
+
+/**
+ * Who a request is, or the error to answer it with, thrown: the one call every way in makes before it runs anything.
+ * What it returns goes to `withRequester(…)`. A port that answers with neither is a bug and throws, so a request never
+ * runs with no requester by accident.
+ */
+export async function resolveRequester(port: RequesterPort, facts: RequestFacts): Promise<RequesterContext> {
+  const outcome = await port.resolve(facts);
+  if ('refusal' in outcome) throw requesterError(outcome.refusal);
+  if (!outcome.requester) throw new Error('The requester port resolved a request to neither a requester nor a refusal.');
+  return await withGrants(outcome.requester);
+}
+
+/** The code of the 400 a request gets when it names no workspace and asks for what is in one. */
+export const WORKSPACE_REQUIRED = 'workspace_required';
+
+/**
+ * That 400: the one place it is built, for identity's own operations and for every command (`refusalOf`). `instead` is
+ * how this app's requests name a workspace, when the caller knows (identity's workspace source does).
+ */
+export function workspaceRequired(instead = 'name the workspace this request acts in'): BadRequestError {
+  return new BadRequestError(`this needs a workspace: ${instead}`, { code: WORKSPACE_REQUIRED });
 }

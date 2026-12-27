@@ -1,0 +1,161 @@
+/**
+ * Who is asking (WAYS-1), as a client sees it: the Hono app with identity installed, served on a real port over
+ * Postgres, answering requests from people in two workspaces. Copied into the smoke project's `src/`; the compile half
+ * type-checks it, `--postgres <url>` runs it. The principal is the `X-Smoke-Principal` header (`principal-source.ts`).
+ */
+import type { AddressInfo } from 'node:net';
+import { serve, type ServerType } from '@hono/node-server';
+import { composeApp } from './compose';
+import { createApp } from './generated/http';
+
+const assert = (ok: unknown, what: string): void => {
+  if (!ok) throw new Error(`requester-check: ${what}`);
+};
+const same = (actual: unknown, expected: unknown, what: string): void =>
+  assert(JSON.stringify(actual) === JSON.stringify(expected), `${what}: got ${JSON.stringify(actual)}`);
+
+interface Answer {
+  status: number;
+  body: Record<string, unknown> | null;
+}
+
+/** Who asks, in which workspace, and what they send. */
+interface Asking {
+  who?: string;
+  workspace?: string;
+  body?: unknown;
+}
+
+export async function requesterCheck(url: string): Promise<void> {
+  const app = composeApp({ databaseUrl: url });
+  await app.start();
+  const server = await new Promise<ServerType>((resolve) => {
+    const s: ServerType = serve({ fetch: createApp(app, { openApi: { enabled: true } }).fetch, port: 0 }, () => resolve(s));
+  });
+  try {
+    const base = `http://localhost:${(server.address() as AddressInfo).port}`;
+    const call = async (method: string, path: string, { who, workspace, body }: Asking = {}): Promise<Answer> => {
+      const res = await fetch(`${base}${path}`, {
+        method,
+        headers: {
+          ...(who === undefined ? {} : { 'X-Smoke-Principal': who }),
+          ...(workspace === undefined ? {} : { 'X-Workspace': workspace }),
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const text = await res.text();
+      return { status: res.status, body: text === '' ? null : (JSON.parse(text) as Record<string, unknown>) };
+    };
+    const refused = (answer: Answer, status: number, code: string, what: string): void => {
+      assert(answer.status === status, `${what} is ${status}: ${JSON.stringify(answer)}`);
+      assert(answer.body!.code === code && answer.body!.statusCode === status, `${what} is '${code}': ${JSON.stringify(answer.body)}`);
+    };
+    const titles = async (asking: Asking, path = '/projects'): Promise<string[]> => {
+      const listed = await call('GET', path, asking);
+      assert(listed.status === 200, `GET ${path} lists: ${JSON.stringify(listed)}`);
+      return (listed.body!.items as Array<{ title: string }>).map((p) => p.title).sort();
+    };
+
+    const users = app.module('identity').user.useCases;
+    const person = async (name: string) => (await users.create.execute({ email: `${name}@requester.test`, displayName: name })).id;
+    const [ada, ben, cleo] = [await person('ada'), await person('ben'), await person('cleo')];
+
+    // A workspace, over HTTP: created, listed, and a member added.
+    const createWorkspace = async (who: string, slug: string): Promise<string> => {
+      const created = await call('POST', '/workspaces', { who, body: { name: slug, slug } });
+      assert(created.status === 201 && created.body!.role === 'owner', `POST /workspaces makes its creator the owner: ${JSON.stringify(created)}`);
+      return (created.body!.workspace as { id: string }).id;
+    };
+    const north = await createWorkspace(ada, 'north');
+    const south = await createWorkspace(ben, 'south');
+    const mine = await call('GET', '/workspaces/mine', { who: ada });
+    same((mine.body as unknown as Array<{ workspace: { id: string } }>).map((m) => m.workspace.id), [north], "Ada's workspaces are the one she created");
+    const added = await call('POST', '/memberships', { who: ada, workspace: north, body: { userId: cleo, role: 'member' } });
+    assert(added.status === 201, `POST /memberships adds a member: ${JSON.stringify(added)}`);
+    const notAllowed = await call('POST', '/memberships', { who: cleo, workspace: north, body: { userId: ben, role: 'member' } });
+    assert(notAllowed.status === 403 && String(notAllowed.body!.message).includes("can't add members"), `a member adding a member is 403: ${JSON.stringify(notAllowed)}`);
+
+    // Who is asking, refused: on every route that runs a command, before it runs.
+    for (const [method, path, body] of [
+      ['GET', '/projects', undefined],
+      ['GET', '/projects/search?search=a', undefined],
+      ['POST', '/projects', { title: 'nobody' }],
+      ['GET', '/accounts', undefined],
+      ['POST', '/workspaces', { name: 'nobody', slug: 'nobody' }],
+      ['POST', '/memberships', { userId: ada, role: 'owner' }],
+    ] as const) {
+      refused(await call(method, path, { workspace: north, body }), 401, 'unauthenticated', `${method} ${path} with nobody signed in`);
+      refused(await call(method, path, { who: ada, workspace: 'north', body }), 400, 'bad-workspace', `${method} ${path} in a malformed workspace`);
+      refused(await call(method, path, { who: ben, workspace: north, body }), 403, 'not-a-member', `${method} ${path} in another's workspace`);
+    }
+    // Signed in, naming no workspace: what is in one is refused, what isn't is answered.
+    refused(await call('GET', '/projects', { who: ada }), 400, 'workspace_required', 'a list of projects in no workspace');
+    refused(await call('GET', `/projects/${north}`, { who: ada }), 400, 'workspace_required', 'a project in no workspace');
+    refused(await call('POST', '/projects', { who: ada, body: { title: 'nowhere' } }), 400, 'workspace_required', 'a new project in no workspace');
+    refused(await call('POST', '/memberships', { who: ada, body: { userId: ben, role: 'member' } }), 400, 'workspace_required', 'a membership in no workspace');
+    assert((await call('GET', '/accounts', { who: ada })).status === 200, "GET /accounts, which is no workspace's, answers");
+
+    // Each workspace's rows are its own.
+    const create = async (who: string, workspace: string, title: string): Promise<string> => {
+      const created = await call('POST', '/projects', { who, workspace, body: { title } });
+      assert(created.status === 201, `POST /projects: ${JSON.stringify(created)}`);
+      return created.body!.id as string;
+    };
+    const roof = await create(ada, north, 'roof');
+    await create(cleo, north, 'floor');
+    const garden = await create(ben, south, 'garden');
+    same(await titles({ who: ada, workspace: north }), ['floor', 'roof'], "north's list is north's");
+    same(await titles({ who: ben, workspace: south }), ['garden'], "south's list is south's");
+    same(await titles({ who: ada, workspace: north }, '/projects/search?search=garden'), [], "a search in north finds nothing of south's");
+    assert((await call('GET', `/projects/${roof}`, { who: cleo, workspace: north })).status === 200, "a member reads the workspace's project");
+    // Another workspace's row answers as one that isn't there, whatever is asked of it: 404, and a delete (which says
+    // nothing about whether there was a row) 200, deleting nothing.
+    const nothing = '00000000-0000-4000-8000-000000000000';
+    for (const [method, status, body] of [['GET', 404, undefined], ['PATCH', 404, { title: 'taken' }], ['DELETE', 200, undefined]] as const) {
+      const ask = async (id: string) => JSON.stringify(await call(method, `/projects/${id}`, { who: ada, workspace: north, body })).replaceAll(id, '<id>');
+      const theirs = await ask(garden);
+      assert(theirs.startsWith(`{"status":${status}`), `${method} another workspace's project is ${status}: ${theirs}`);
+      assert(theirs === (await ask(nothing)), `${method} another workspace's project answers as one that isn't there: ${theirs}`);
+    }
+    same(await titles({ who: ben, workspace: south }), ['garden'], "south's project is untouched");
+
+    // At once, one per workspace, over and over: no request sees another's requester.
+    const interleaved = await Promise.all(
+      Array.from({ length: 60 }, (_, i) =>
+        i % 2 === 0 ? titles({ who: ada, workspace: north }) : titles({ who: ben, workspace: south }),
+      ),
+    );
+    interleaved.forEach((got, i) => same(got, i % 2 === 0 ? ['floor', 'roof'] : ['garden'], `request ${i} of 60 at once`));
+
+    // A removed member is refused on the next request.
+    assert((await call('DELETE', `/memberships/${cleo}`, { who: ada, workspace: north })).status === 200, 'DELETE /memberships/:userId removes Cleo');
+    refused(await call('GET', '/projects', { who: cleo, workspace: north }), 403, 'not-a-member', 'a removed member');
+
+    // Nobody signed in: an unknown route is still a 404, and the document is public.
+    for (const [method, path] of [['GET', '/nope'], ['GET', '/contacts/a/b'], ['PUT', '/contacts']] as const) {
+      const unknown = await call(method, path);
+      same(unknown, { status: 404, body: { message: `Cannot ${method} ${path}`, error: 'Not Found', statusCode: 404 } }, `${method} ${path}, no route`);
+    }
+    const docs = await call('GET', '/docs-json');
+    assert(docs.status === 200, `GET /docs-json with nobody signed in: ${docs.status}`);
+    const paths = docs.body!.paths as Record<string, Record<string, { operationId?: string }>>;
+    assert(paths['/workspaces']?.post?.operationId === 'workspaceCreate', `the document has the workspace commands: ${Object.keys(paths).join(', ')}`);
+    assert(paths['/projects']?.get?.operationId === 'listProjects', "the document has the entities' operations");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await app.stop();
+  }
+}
+
+/** With identity composed there is one answer to who is asking, so there is no port to pass (`tsc` holds it; never called). */
+export const noSecondPort = (app: Parameters<typeof createApp>[0]) =>
+  // @ts-expect-error: `requester` is not an option of this app's createApp.
+  createApp(app, { requester: { resolve: async () => ({ requester: { userId: 'anyone' } }) } });
+
+if (import.meta.main) {
+  const url = process.argv[2];
+  if (!url) throw new Error('usage: bun src/requester-check.ts <postgres url>');
+  await requesterCheck(url);
+  console.log('requester-check: OK');
+}

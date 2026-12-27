@@ -139,6 +139,7 @@ function compose(entitiesDir: string, principalSourceFile = path.join(REPO, 'tes
 			generatedEventsDir: `${ROOT}/shared/subsystems/events/generated`,
 		},
 		identity,
+		http: { name: 'hono', runtimeImport: '@shared/http/hono', requesterImport: '@shared/requester' },
 		dryRun: true,
 	});
 	return (suffix: string) => files.find((f) => f.path.endsWith(suffix))?.content ?? null;
@@ -213,6 +214,16 @@ describe('the requester system and the workspaces module', () => {
 		expect(commands).toContain('export type AppCommand = Command<App> & { readonly http?: CommandHttp };');
 		expect(commands).toContain('export const COMMANDS: readonly AppCommand[] = [');
 		expect(commands).toContain('export function commandNamed(name: string): AppCommand | undefined {');
+	});
+
+	it("the HTTP layer asks the requester system who is asking, and mounts the entities under its source's prefix (WAYS-1)", () => {
+		const http = file('/generated/http.ts')!;
+		expect(http).toContain("const step = requesterStep(app.system('requester'));");
+		expect(http).toContain("const prefix = app.system('requester').workspaces.routePrefix;");
+		expect(http).toContain("http.route(prefix, accountRoutes(app.module('crm').account.useCases, step));");
+		expect(http).toContain("http.route('/', commandRoutes(COMMANDS, app, step));");
+		// Identity's own entities have no generated route: only the workspace commands reach them.
+		expect(http).not.toMatch(/(user|workspace|membership)Routes\(/);
 	});
 
 	it("the limits follow the project's own workspace.yaml: an edited max_length is the one checked", () => {

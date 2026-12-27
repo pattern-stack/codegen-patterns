@@ -1,0 +1,53 @@
+/**
+ * `runtime/requester.ts` (WAYS-1): what every way in calls before it runs anything. A refusal is one error by one
+ * table, and a request never gets past it without a requester.
+ */
+import { describe, expect, it } from 'bun:test';
+import { errorBody } from '../../../runtime/errors';
+import { factsOf, requesterError, resolveRequester, type RequesterOutcome, type RequesterRefusal } from '../../../runtime/requester';
+
+const facts = factsOf(new Request('http://localhost/'));
+const port = (outcome: unknown) => ({ resolve: async () => outcome as RequesterOutcome });
+
+describe('requesterError', () => {
+	it.each([
+		['unauthenticated', 401, 'Unauthorized'],
+		['not-a-member', 403, 'Forbidden'],
+		['bad-workspace', 400, 'Bad Request'],
+	] as const)('%s is %i, its reason the code and what to do in the message', (reason, statusCode, error) => {
+		const refusal: RequesterRefusal = { reason, detail: 'what happened', instead: 'what to do' };
+		expect(errorBody(requesterError(refusal))).toEqual({ statusCode, error, code: reason, message: 'what happened: what to do' });
+	});
+});
+
+describe('factsOf', () => {
+	it("reads a request's headers by any case, a missing one as undefined, and its path without the query", () => {
+		const f = factsOf(new Request('http://localhost/tasks/1?page=2', { headers: { 'X-Workspace': 'w' } }));
+		expect(f.header('x-workspace')).toBe('w');
+		expect(f.header('X-Other')).toBeUndefined();
+		expect(f.path).toBe('/tasks/1');
+	});
+
+	it('decodes the path as a router does, so an escaped /w/ still names its workspace; a malformed one is as sent', () => {
+		expect(factsOf(new Request('http://localhost/%77/abc/tasks')).path).toBe('/w/abc/tasks');
+		expect(factsOf(new Request('http://localhost/x/%FF')).path).toBe('/x/%FF');
+	});
+});
+
+describe('resolveRequester', () => {
+	it('gives the requester as the port gave it, its role included', async () => {
+		const requester = { userId: 'u', tenantId: 'w', role: 'member' };
+		expect(await resolveRequester(port({ requester }), facts)).toEqual(requester);
+	});
+
+	it('throws a refusal as its error', async () => {
+		const refusal = { reason: 'not-a-member', detail: 'no', instead: 'ask' };
+		await expect(resolveRequester(port({ refusal }), facts)).rejects.toMatchObject({ status: 403, code: 'not-a-member' });
+	});
+
+	it('throws, never goes on, when the port answers with neither', async () => {
+		for (const outcome of [{}, { requester: undefined }, { requester: null }]) {
+			await expect(resolveRequester(port(outcome), facts)).rejects.toThrow('neither a requester nor a refusal');
+		}
+	});
+});

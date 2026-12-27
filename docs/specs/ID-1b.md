@@ -56,7 +56,7 @@ Five hand-written commands in the identity runtime (`runtime/subsystems/identity
 ## Not in this step
 
 - Commands for users: today the app creates users through the generated `user` use cases.
-- Mounting the routes: H-2's (the Hono lane's).
+- Mounting the routes: WAYS-1 (`docs/specs/WAYS-1.md`, `commandRoutes`), which this spec calls H-2.
 - Idempotency keys: no command reads `ctx.idempotencyKey` yet (H-1d).
 
 ## The gate

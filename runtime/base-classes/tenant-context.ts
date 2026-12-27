@@ -266,6 +266,12 @@ export const SYSTEM_ACTOR_ID = '__system__';
 export class MissingTenantIdError extends Error {
   override readonly name = 'MissingTenantIdError';
 
+  /**
+   * The tenant axis where this was thrown: `'all'` for a write inside `withAllTenants(…)` that named no owner, which is
+   * the code's mistake, never the caller's. Kept here because whoever catches it is outside that call.
+   */
+  readonly tenantScope: 'tenant' | 'all' = tryGetRequester()?.tenantScope ?? 'tenant';
+
   constructor(public readonly owner: string) {
     super(
       `${owner}: no tenant in the ambient requester context. This repository ` +

@@ -871,11 +871,13 @@ describe('vendoredRuntimeFiles', () => {
 	test('pattern-stack drops the Nest files; nest keeps the whole closure', () => {
 		// SET-1: the settings loader is pattern-stack's only.
 		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime)).not.toContain('settings.ts');
-		expect(otherWiringVendoredFiles('nest').map((v) => v.runtime)).toEqual(['settings.ts', 'commands.ts', 'http/hono.ts']);
+		expect(otherWiringVendoredFiles('nest').map((v) => v.runtime)).toEqual(['settings.ts', 'commands.ts', 'requester.ts', 'http/hono.ts']);
 		expect(vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime)).toContain('settings.ts');
 		const plain = vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime);
 		expect(plain).not.toContain('nest-logger.ts');
 		expect(plain).toContain('logger.ts');
+		// WAYS-1: the requester port, identity installed or not (the commands' refusals read it).
+		expect(plain).toContain('requester.ts');
 		// H-1b: and the Hono runtime, which comes only with its layer.
 		expect(plain).not.toContain('http/hono.ts');
 		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 4);

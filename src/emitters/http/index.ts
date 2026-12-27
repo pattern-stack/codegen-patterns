@@ -23,7 +23,17 @@ export interface HttpAppInput {
 	/** The layer's runtime import (`answer`, `useNestFallbacks`, …). */
 	runtimeImport: string;
 	openApiImport: string;
+	requester: HttpAppRequester;
 }
+
+/**
+ * Who each request is from (WAYS-1): with identity installed, the composition's `requester` system; without, the port the
+ * app passes to `createApp`. `scoped` names the entities a request can reach whose rows depend on who is asking: with one of them and
+ * no port, `createApp` refuses to start.
+ */
+export type HttpAppRequester =
+	| { from: 'system' }
+	| { from: 'option'; /** The import specifier of `RequesterPort`. */ portImport: string; scoped: readonly string[] };
 
 export interface HttpMainInput {
 	/** The import specifiers of the app's `compose.ts` and `<generated>/http.ts`, from `main.ts`. */
@@ -38,23 +48,66 @@ export interface HttpRenderers {
 	mainContent(input: HttpMainInput): string;
 }
 
+/** The parts of the Hono app that follow from where the requester comes from (WAYS-1). */
+function honoRequester(requester: HttpAppRequester): {
+	runtimeNames: string[];
+	imports: string;
+	option: string;
+	/** The expressions `createApp` reads the step and the entity routes' prefix from. */
+	step: string;
+	prefix: string;
+} {
+	if (requester.from === 'system') {
+		return {
+			runtimeNames: ['requesterStep'],
+			imports: '',
+			option: '',
+			step: "requesterStep(app.system('requester'))",
+			prefix: "app.system('requester').workspaces.routePrefix",
+		};
+	}
+	return {
+		runtimeNames: ['noRequesterStep', 'requesterStep'],
+		imports: `import type { RequesterPort } from '${requester.portImport}';\n`,
+		option: `  /**
+   * Who each request is from, and in which workspace: your sign-in. Without one, commands run with no requester, and an
+   * app whose rows depend on who is asking doesn't start. (\`codegen subsystem install identity\` composes one.)
+   */
+  requester?: RequesterPort;
+`,
+		step: `options.requester ? requesterStep(options.requester) : noRequesterStep([${requester.scoped.map((e) => `'${e}'`).join(', ')}])`,
+		prefix: "''",
+	};
+}
+
 const hono: HttpRenderers = {
-	appFile: (input) => `${input.banner}
+	appFile: (input) => {
+		const requester = honoRequester(input.requester);
+		const mounts = input.entities.length > 0;
+		const runtimeNames = [
+			...['commandRoutes', 'nestJson', 'nestOpenApiDocument', 'registerCommandPaths', 'useNestBodyLimit', 'useNestFallbacks'],
+			...requester.runtimeNames,
+			...(mounts ? ['pathsUnder'] : []),
+		].sort();
+		return `${input.banner}
 /**
- * The app's HTTP layer (H-1b): every entity's routes, as views of its commands, and \`/docs-json\` with every
- * entity's schemas and operations (H-1b2, the ones the Nest target documents). Unknown routes and
+ * The app's HTTP layer (H-1b): every entity's routes, as views of its commands, the commands that carry their own
+ * binding (the workspace commands), and \`/docs-json\` with every entity's schemas and operations (H-1b2, the ones the
+ * Nest target documents). Who is asking is resolved before every route that runs a command (WAYS-1). Unknown routes and
  * crashes answer as the Nest target does. Runs on Bun and Node.
  */
 import { Hono } from 'hono';
 import { OpenApiRegistry } from '${input.openApiImport}';
-import { nestJson, nestOpenApiDocument, useNestBodyLimit, useNestFallbacks } from '${input.runtimeImport}';
-import type { App } from './commands';
+import {
+${runtimeNames.map((n) => `  ${n},`).join('\n')}
+} from '${input.runtimeImport}';
+${requester.imports}import { COMMANDS, type App } from './commands';
 import { openapiConfig } from './app-config';
 import { registerOpenApiSchemas } from './openapi';
 ${input.entities.map((e) => `import { ${e.registerPathsFunction}, ${e.routesFunction} } from '${e.routesImport}';`).join('\n')}
 
 export interface CreateAppOptions {
-  /** Overrides of \`openapi:\` (codegen.config.yaml, emitted as \`openapiConfig\`): the document is served when enabled. */
+${requester.option}  /** Overrides of \`openapi:\` (codegen.config.yaml, emitted as \`openapiConfig\`): the document is served when enabled. */
   openApi?: { enabled?: boolean; path?: string; title?: string; version?: string; description?: string; auth?: 'bearer' | 'none' };
 }
 
@@ -62,7 +115,9 @@ export function createApp(app: App, options: CreateAppOptions = {}): Hono {
   // Express's router (under Nest) ignores a trailing slash; Hono's must be told (case still matters: a known difference).
   const http = new Hono({ strict: false });
   useNestBodyLimit(http);
-  // The document, as the Nest target's main.ts serves it: at \`<path>-json\` when \`openapi.enabled\`, with the bearer
+  // Who is asking, before every route that runs a command.
+  const step = ${requester.step};
+${mounts ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}  // The document, as the Nest target's main.ts serves it: at \`<path>-json\` when \`openapi.enabled\`, with the bearer
   // scheme \`DocumentBuilder.addBearerAuth()\` adds when \`openapi.auth\` is bearer.
   const docs: { enabled: boolean; path: string; title: string; version: string; description?: string; auth: string } = {
     ...openapiConfig,
@@ -71,7 +126,8 @@ export function createApp(app: App, options: CreateAppOptions = {}): Hono {
   if (docs.enabled) {
     const openApi = new OpenApiRegistry();
     registerOpenApiSchemas(openApi);
-${input.entities.map((e) => `    ${e.registerPathsFunction}(openApi);`).join('\n')}
+${mounts ? '    const paths = pathsUnder(prefix, openApi);\n' : ''}${input.entities.map((e) => `    ${e.registerPathsFunction}(paths);`).join('\n')}
+    registerCommandPaths(openApi, COMMANDS);
     if (docs.auth === 'bearer') openApi.registerSecurityScheme('bearer', { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' });
     http.get(\`\${docs.path}-json\`, async (c) =>
       nestJson(
@@ -87,11 +143,13 @@ ${input.entities.map((e) => `    ${e.registerPathsFunction}(openApi);`).join('\n
       ),
     );
   }
-${input.entities.map((e) => `  http.route('/', ${e.routesFunction}(app.module('${e.module}').${e.key}.useCases));`).join('\n')}
+${input.entities.map((e) => `  http.route(prefix, ${e.routesFunction}(app.module('${e.module}').${e.key}.useCases, step));`).join('\n')}
+  http.route('/', commandRoutes(COMMANDS, app, step));
   useNestFallbacks(http);
   return http;
 }
-`,
+`;
+	},
 	mainContent: (input) => `import { serve, type ServerType } from '@hono/node-server';
 import { composeApp } from '${input.composeImport}';
 import { createApp } from '${input.httpImport}';

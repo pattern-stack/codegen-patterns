@@ -28,6 +28,7 @@ import {
 	type CompositionIdentityInput,
 	type CompositionJobsInput,
 	type CompositionFile,
+	type CompositionHttpInput,
 	type CompositionInput,
 } from '../../emitters/composition/emit-composition.js';
 import { configOrDefaults } from '../../config/project-config.js';
@@ -36,9 +37,11 @@ import { CONNECTION_STORE_FILE, eventsGeneratedDir } from './pattern-stack-subsy
 import { removeOtherWiringFiles } from '../../emitters/composition/stale-files.js';
 import { HTTP_LAYERS, patternStackHttpLayer, patternStackHttpName, type PatternStackHttp } from '../../targets/http.js';
 
-/** The target's HTTP layer for the composition (H-1b): its name and runtime import, or null for none. */
-function httpInput(name: PatternStackHttp | null, mode: RuntimeMode): { name: PatternStackHttp; runtimeImport: string } | null {
-	return name ? { name, runtimeImport: runtimeImport(mode, HTTP_LAYERS[name].runtimeModule) } : null;
+/** The target's HTTP layer for the composition (H-1b): its name and runtime imports, or null for none. */
+function httpInput(name: PatternStackHttp | null, mode: RuntimeMode): CompositionHttpInput | null {
+	return name
+		? { name, runtimeImport: runtimeImport(mode, HTTP_LAYERS[name].runtimeModule), requesterImport: runtimeImport(mode, 'requester') }
+		: null;
 }
 import { openApiImport, resolveRuntimeMode, runtimeImport, subsystemCoreImport, type RuntimeMode } from './runtime-import.js';
 import { printInfo, printWarning } from '../ui/output.js';
