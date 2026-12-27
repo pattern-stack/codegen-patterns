@@ -259,7 +259,7 @@ until LAYER-5 rebinds. A pattern's service method with one of those names is ref
 ### Electric feeds (SYNC-0, `docs/specs/SYNC-0.md`)
 
 `feedRule(SCOPES.<table>, requester, owner)` (`runtime/sync/feed-rule.ts`) prints the scope the generated manifest carries as
-Electric's `table`, `where` and `params`: which rows this caller's feed holds. The mint signs it (SYNC-2). The generated
+Electric's `table`, `where` and `params`: which rows this caller's feed holds. `openFeed` asks for it on every request (SYNC-2). The generated
 repository prints its own tenant, soft-delete and user flags from the same YAML, so the two agreeing is tested, not given.
 The printer has a row per key of `ScopeConfig`, so a new axis does not compile until Electric's side is printed or refused; a
 scope it can't print throws (`FeedRefusedError`), never a wider rule. Refused: a user-tracked table, or one that follows a
@@ -322,10 +322,10 @@ is the design and, in its "as built" notes, the truth; `consumer-skills/entities
   update). **HTTP is flat** (`<Child>` DTOs extend the base's; an unknown key such as `kind` is refused, HTTP-1); the base's `POST`
   accepts base-only kinds, and a base whose *every* kind has a child has **no create route**: `createDisabledBy`
   (`src/derived/api/entity.ts`) is the one owner, and the derived use-case / route lists carry it. The backend's templates print
-  those lists and the frontend reads them too (`projectSurface` / `writeRoutes` in `emit-utils.ts` run `deriveProjectApiSurface` once per
+  those lists and the frontend reads them too (`projectSurface` / `entityRoutes` in `emit-utils.ts` run `deriveProjectApiSurface` once per
   emit — this also covers `generate: { writes: false }`, which removes all three mutations). The frontend types a missing mutation away
   (`createEntityHooks<Base, never>`, `create: (_data: never)`, `capabilities.create: false`; no `useCreate` / `useUpdate` / `useDelete`
-  re-export): typed `never`, so it cannot be called. The api client still carries a body for each such key (`EntityApi` requires it), which only rejects, with the derivation's own reason. `writeRoutes` reads the derived **HTTP routes** (`apiSurface.http.routes`); an `api: false` entity is not in the frontend at all (SYNC-1).
+  re-export): typed `never`, so it cannot be called. The api client still carries a body for each such key (`EntityApi` requires it), which only rejects, with the derivation's own reason. `entityRoutes` reads the derived **HTTP routes** (`apiSurface.http.routes`); an `api: false` entity is not in the frontend at all (SYNC-1).
   `createEntityHooks` has no type parameter for delete, so `<e>Hooks.useDelete().mutate(…)` **still compiles** (frontend-patterns' own type); what goes is the
   `useDelete<Class>` re-export and `capabilities.delete`, and `<e>Api.delete` is typed `(_id: never)`, so `<e>Api.delete('a')` is a compile error. A child's REST client is typed flat (`<Child>WithBase`, `<Child>FlatInput`, in `api/<child>.ts`).
 - **Frontend.** A child's hop to its base is **inner-joined and typed without `| undefined`**; every `electric` child gets
@@ -354,8 +354,8 @@ edges (`<Entity>Include`, `<Entity>Graph<I>`, `use<Entity>Graph(id, include)`), 
 Four rules, each with a test that names it:
 - **one live query per to-many relation of the root**, never one per row; a branch that was not included returns
   `undefined` from its query function and does not run (charter I4);
-- an **`electric` root reaching a non-`electric` target is a generation error** that fails the command, naming both
-  entities and the relation;
+- a **relation from an `electric` root to a target that isn't live is left out with a warning** naming the `sync: electric`
+  line that would bring it in (`docs/specs/FE-REL.md` §4.4);
 - an **`api` root is a deferral, not an error** — its edges stay in the descriptor, its accessors wait for REL-2's
   include allowlist, and the deferral is printed by the CLI *and* written into the descriptor;
 - **junction rows are not traversal roots** (no store entry); they are reached as a to-many hop from either parent,
@@ -372,7 +372,9 @@ frontend tree — per-entity AND cross-entity files (`store/`, barrels, `config.
 `query-client.ts`) — from the full entity set in one pass, idempotently
 (complete-file writes, `@generated` banner, no inject/anchor machinery). Hook /
 mutation / store logic is consumed from `@pattern-stack/frontend-patterns`
-(`createEntityHooks` / `createStore`); generated files are thin wiring. FK target
+(`createEntityHooks` / `createStore`); generated files are thin wiring, but for
+`sync/live.ts`, emitted when a collection is live: the only code in the browser that talks to a feed, and the one owner of
+what is wrong with one (`docs/specs/SYNC-3.md`). FK target
 names resolve against the cross-entity registry (the target's own YAML), never
 re-pluralized at emit time. Which mode an entity's
 collection is written for is `resolveSync` (`src/derived/sync/`, SYNC-1), never an inline `entity.sync ?? …`.
@@ -407,7 +409,7 @@ src/                    # Generator source code
 runtime/                # Code shipped into user's generated project
   base-classes/         # BaseRepository, BaseService, family repos/services, WithAnalytics
   subsystems/           # Infrastructure: events, jobs, cache, storage, auth
-  sync/                 # A caller's rule for an Electric feed (SYNC-0), its token and the gateway (SYNC-2)
+  sync/                 # A caller's rule for an Electric feed (SYNC-0), what one person reads of it, and the gateway (SYNC-2)
   constants/            # Injection tokens
   types/                # DrizzleClient type
 templates/              # Hygen EJS templates (backend pipelines)
@@ -780,23 +782,29 @@ and `databaseIssues`.
 - **An entity that cannot have a feed is refused** in the pre-flight: `user_tracking` on it or on a row it follows
   (declared or by the project's default), `api: false` with its own `sync: electric`, a database Electric cannot follow
   (`electric` on its `TARGET_PAIRS` row). The message names **every** entity to write `sync: api` on (`changedTogether`:
-  the family, and what reaches it in REL-1's graph), so doing what it says never lands in R8 or `CrossSyncModeHopError`;
+  the entity and its family), so doing what it says never lands in R8;
   a test does it for each refusal.
 - **An entity whose rows can't reach the browser is not in the frontend set** (`inBrowser`: `api: false`, or no REST for one
   that loads over it): nothing is emitted
   for it and an edge to it is dropped with a warning. `ctx.project` keeps the whole registry for REL-1 and the surface.
-- **A junction has no `sync:` key** (SYNC-4): it follows the project's mode, and has a feed when both its ends have a way in
-  over the network and neither is, or follows, one person's rows. One that can't is a warning with the reason
-  (`junction_rows`), and its collection stays empty. Its columns and composite key are `junctionTable`
-  (`src/derived/tables/junction.ts`), which the semantic model reads too and a test holds the template to. A `load: on_demand`
-  is a warning while the browser does not read it (SYNC-3).
+- **A junction has no `sync:` key: it has a feed exactly when both the entities it joins have one**, whatever the project's
+  mode and with a frontend or without (`linkFeed`, `src/derived/sync/link.ts`, SYNC-4; the feeds, the junction's
+  repository and the browser's graph all ask it). So `sync: api` on an entity keeps its links out with it. When only one of
+  the two has a feed, that is a warning with the reason (`junction_rows`). An entity whose feed would have the junction's
+  name is an error (`feed_name`). Its columns and composite key are `junctionTable` (`src/derived/tables/junction.ts`),
+  which the semantic model reads too and a test holds the template to. A `load: on_demand` is a warning while the browser
+  does not read it (SYNC-3).
 - **`<generated>/sync/electric.sql`** (`src/emitters/sync/`) is what Electric needs from the database, one block per
   table, safe to run again; `entity new` / `junction new` write it, remove it when nothing syncs (only a file with
-  codegen's banner), and carry the step as `sync: { feeds, files, removed, packages, warnings, error }` in every `--json` payload.
+  codegen's banner), and carry the step as `sync: { feeds, files, removed, warnings, error }` in every `--json` payload.
 - **`codegen project sync [--check] [--database-url]`** prints the feeds. A problem's rule has one row in `SYNC_RULES`
   (its severity and what it is about); `--check` fails on errors, warnings are printed. With no `--database-url` it says
   the database was not checked, in text and as `database: 'not_checked'`.
   `just test-project-sync` holds the file and the check to each other on a real Postgres.
+- **The file takes back only the project's own tables that no feed reads** (its last statements): `unreadTables`, a printed
+  list, never "everything but the feeds'". Another app in the same database shares the role and the publication, so anything
+  outside the list, a deleted entity's table included, is only named by the check (`published_unread` and `role_reads_more`
+  are errors) for the owner to decide.
 - **Electric's login reads what the feeds read and nothing else.** `role_reads_more` asks Postgres what the role *may*
   read (`has_any_column_privilege`, for it and every role it is a member of), never which grants were written, so a right
   by any road is named; what each road says is `READ_BY` (`src/derived/sync/database.ts`). `just test-electric` starts
@@ -807,37 +815,51 @@ and `databaseIssues`.
 
 Not yet: the browser reading `load:` (SYNC-3), a `belongs_to` that follows its target (`visibility:`, SYNC-4 § Left).
 
-### Tokens and the gateway (SYNC-2, `docs/specs/SYNC-2.md`)
+### A feed is read through the app (SYNC-2, `docs/specs/SYNC-2.md`)
 
-Read it as access control: what isn't said is refused or left out, never passed on. `POST /sync/tokens` mints a token per
-feed (`runtime/sync/tokens.ts`: `feedRule` for this requester, signed by `feed-token.ts` with `jose`, HS256, 30 minutes);
-every id asked for is in exactly one of `tokens` and `refused`. `/sync/shape` is the gateway (`gateway.ts`, web standards
-only): it builds Electric's request from the token, copies only the Electric client's protocol parameters, and answers
-Electric's errors with bodies of its own, by the `ANSWERS` table.
+Read it as access control: what isn't said is refused or left out, never passed on. `/sync/shape?feed=<name>` sits where the
+entities' routes do and is for whoever is signed in. **Every request, a waiting one too, works everything out again:**
+`openFeed({ feeds, id, requester, now })` (`runtime/sync/open-feed.ts`) is the one place that says who may read what of a feed:
+the permission, the rule by `feedRule`, the columns, the log, what a subset may name, or a refusal by a row of `FEED_REFUSALS`. `gateway.ts`
+builds Electric's request from that alone, copies only the Electric client's protocol parameters, and answers Electric's
+errors with bodies of its own, by the `ANSWERS` table.
 
+- **A feed is one person's own, for four hours.** Electric keeps one log for each rule and gives all of it to whoever asks
+  from the start, so people with one rule would read what was deleted before they came. `openFeed` puts a mark beside the
+  rule, `'<mark>' = '<mark>'`, a digest of person, workspace, feed and window (`FEED_WINDOW_MS`). `just test-electric` holds
+  that two marks are two feeds, and that a colleague reads no deleted word.
+- **No event streams, and `no-store` on every answer.** The log (`full` or `changes_only`) is the feed's, by its `load`,
+  and never the caller's.
+- **Which pages may ask** is `foreignPage` (`runtime/http/origin.ts`, `HTTP_ORIGINS`): on Hono for every way in, on Nest
+  for the feeds alone.
 - **A feed's columns are the output schema's** (`outputColumns`, `src/derived/tables/columns.ts`, one row per `ColumnOrigin`): the
   output DTO's template and the feeds read the same list, so no feed sends a column the schema leaves out (REST applies no schema, and does), and a subset can't
   name it. A test holds every fixture feed to the generated Zod schema.
-- **A subset is parsed and printed again** (`subset.ts`), never sent on as text: every column is one of the token's
+- **A subset is parsed and printed again** (`subset.ts`), never sent on as text: every column is one of the feed's
   `queryableColumns`, every value a parameter, `order_by` a plain list; `where_expr`, `order_by_expr` and any other key are
   a 400 naming it. The grammar is in the spec. To take more of what the client prints, add it to the grammar and to
   `Filter`; never pass text through.
-- **What each target emits is its `SYNC_LAYERS` row** (`src/targets/sync.ts`: runtime files, packages) and its
+- **What each target emits is its `SYNC_LAYERS` row** (`src/targets/sync.ts`: its runtime files) and its
   `SYNC_RENDERERS` row (`src/emitters/sync/routes.ts`): `<generated>/sync/feeds.ts` on both, `sync.module.ts` on Nest
-  (`SyncModule`, listed in `GENERATED_MODULES`); on Hono `createApp` mounts them, the gateway before the body limit. `none`
+  (`SyncModule`, listed in `GENERATED_MODULES`); on Hono `createApp` mounts the route behind the step every other route has, before
+  the body limit. `none`
   has no way in, so nothing. `syncLayerOf(ctx)` (`src/cli/shared/sync-layer.ts`) is the one answer to "does this project
   serve feeds" for the settings, the barrel, `http.ts`, the files and the vendored runtime.
-- `jose` is an optional peer, so the files that import it are vendored only with feeds (by the sync post-step, refreshed by
-  `project update`). `sync/setting-checks.ts` is a leaf for that reason: the settings loader reads it.
-- The settings (`SYNC_SETTINGS`): `ELECTRIC_URL`, `SYNC_TOKEN_SECRET` (format `signing-secret`), and `ELECTRIC_SECRET`, the
-  first `optional: true` setting: unset, it loads as `undefined`.
-- **A feed runs none of an app's use cases, controllers or guards:** every signed-in member of the workspace reads all of it.
-  Say so wherever feeds are explained. A Hono app that serves feeds and can't say who is asking doesn't start
-  (`noRequesterStep`); on Nest a request outside `withRequester` is a 401, and so is a requester with no `userId` on either.
+- `sync/setting-checks.ts` and `http/origin.ts` are leaves, because the settings loader reads them.
+- The settings (`SYNC_SETTINGS`): `ELECTRIC_URL`, and exactly one of `ELECTRIC_SECRET` and `ELECTRIC_INSECURE=true`, as
+  Electric itself has it. That rule is over a group, not a value: `electricSecretProblem` (`sync/setting-checks.ts`), read
+  by `loadSettings` and `project settings --check` from `GROUP_RULES`.
+- **A feed runs none of an app's use cases, controllers or guards:** whoever holds one of its `permissions` for every row of the
+  workspace (`requireAnyOf` in `openFeed`; `not_granted`, 403) reads all of it. Say so wherever feeds are explained. A Hono
+  app that serves feeds and can't say who is asking doesn't start (`assertSignIn`); on Nest a request outside `withRequester` is a 401, and so is a requester with no `userId` on either.
 - **No secret reaches a log:** Electric's address with a user or a password is refused at start-up unquoted, a failed `fetch`
-  is logged by its code and never its message, and what Electric said only at debug level.
-- **An app's own `scopeAndOn` is refused on an entity with a feed**, at construction: the manifest can't see it. The
-  generated repository prints `this.claimFeedScope()` when `asksForFeed` holds (`hasFeed`; a junction's, when `linkHasFeed` does), and the base throws naming the class.
+  is logged by its code and never its message, and what Electric said only when `LOG_LEVEL` asks for debug
+  lines. The gateway asks that itself (`logLevelEnabled`, `runtime/logger.ts`), whichever logger is bound: Nest's own prints
+  debug lines unless it is told not to.
+- **An app's own `scopeAndOn`, `baseQuery` or `behaviors` is refused on an entity or a junction with a feed**, at
+  construction, written as a method or as a field: the manifest can't see it. The generated repository prints
+  `this.claimFeedScope()` when `asksForFeed` holds (`hasFeed`; a junction's, when `linkFeed` says it is live), and the base
+  throws naming the class.
 - `just test-electric` serves `test/fixtures/feeds` as a generated app on each target over a real Electric; every feed
   opened there also carries a lie about the table and the filter.
 
@@ -879,7 +901,7 @@ an `AppError` by one table (`requesterError`: 401, 403, 400), and a port that an
 requester may do goes on in one place, `access.withGrants`, which `resolveRequester` awaits last (Access, above). Under Hono it is
 `requesterStep`, an argument of every `<entity>Routes` and of `commandRoutes`, so a route can't be mounted without it.
 The port is identity's `requester` system (then `createApp` takes none), or `createApp(app, { listenOn, requester })`; with neither, `createApp` refuses to start
-when the rows of any entity but an `api: false` one depend on who is asking (`tenant_scoped`, `user_tracking`, or either through a base or owner).
+when the app has an entity with generated routes or a live feed (`assertSignIn`): every one of them would answer 401.
 A requester that named no workspace, asking for what is in one, is 400 `workspace_required` (`knownErrorAnswer`); the same error
 from the app's own mistake stays a crash. The Hono smoke's Postgres leg holds it with two workspaces over a real port; the
 parity gate can't see it.
@@ -905,8 +927,12 @@ error.
   Input types come from the command's schema (`defineCommand` keeps it), so a generated DTO's coercion names what a caller
   may send (`z.coerce.date<string | Date>()`). A `type: date` field is sent as `2027-03-12` (`runtime/days.ts`, by the map
   `deriveDays` gives). `just test-smoke-hono` holds it with a real client: each call and refusal beside REST's.
+- **MCP** (MCP-1): `<generated>/mcp.ts` is data; `runtime/mcp.ts` is the only code that knows MCP. Six tools take the entity as
+  a parameter and each runs one command (`MCP_TOOLS`; a kind no tool runs is in `NOT_OFFERED`). A name the entity doesn't
+  have is refused, never ignored. The words are a golden (`test/mcp-golden/`). `description:` on an entity or a field is
+  read only through `descriptionOf` (`src/schema/description.ts`).
 - **A hand-written command** says where else it is offered in its `expose: { trpc, mcp }`; one that says nothing is offered nowhere else.
-- Nest has no commands yet, so `generate.trpc` there is an error. MCP is MCP-1.
+- Nest has no commands yet, so `generate.trpc` and `generate.mcp` there are errors.
 
 ### Layers and access (ADR-049)
 
