@@ -1,0 +1,14 @@
+# VERSION-1, part 2: a log of one person's, with a key that doesn't name the person, so an upsert can find somebody else's row.
+entity:
+  name: diary_entry
+  plural: diary_entries
+
+insert_only: true
+behaviors: [timestamps, user_tracking]
+
+fields:
+  entry: { type: integer, required: true }
+  note: { type: string, required: true, max_length: 255 }
+
+unique_indexes:
+  - { fields: [entry], natural_key: true }

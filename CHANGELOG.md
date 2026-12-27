@@ -200,6 +200,10 @@ An entity can be a version of another: one draft being edited, one in force, and
 - **Frozen versions.** A write to a frozen version, or to anything under it, is a 409 (`version_frozen`). The rule is in
   `BaseRepository.changing`, which every write goes through; a hand-written repository method that issues its own INSERT,
   UPDATE or DELETE on such a table calls it too.
+- **`insert_only: true`**: an entity whose rows are only ever added, such as a log. No update or delete is generated, the
+  repository refuses both (409, `insert_only`), and `upsertByNaturalKey` returns a row that is there as it is. Its owner's
+  default read leaves the rows out. Turned on for an entity that was generated before, it leaves the old update and delete
+  use-case files on disk, listed nowhere: delete them.
 - **The operations**, on the version's repository and service: `draftFrom`, `freeze`, `goLive`, `publish`, `withdraw`, `retire`
   and `lockDraft`. No routes or commands yet.
 

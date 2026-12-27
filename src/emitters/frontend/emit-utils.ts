@@ -52,7 +52,7 @@ export interface EntityRoutes {
 	delete: boolean;
 	/**
 	 * Why each missing route is missing, spelled from the derivation's own `YamlRef` (`http.disabledBy`, `createDisabledBy`,
-	 * `writesDisabledBy`): `<entity>.<yaml path>` plus its note. Absent for a route that exists.
+	 * `changesDisabledBy`, `writesDisabledBy`): `<entity>.<yaml path>` plus its note. Absent for a route that exists.
 	 * The api client prints it, so a stub never states a reason the derivation did not give.
 	 */
 	why: { [R in 'list' | 'get' | 'create' | 'update' | 'delete']?: string };
@@ -68,7 +68,7 @@ function describeRef(ref: YamlRef): string {
  * Which reads and mutations the backend generates for this entity — read from its derived HTTP routes
  * (`apiSurface.http.routes`, the list the backend's controller template prints), because the frontend calls REST
  * routes (`generate: { writes: false }` removes all three; a discriminator base whose every kind has a child removes
- * `create`, RFC-0006 §4.1; an `api: false` entity has none, and is not in the frontend set at all). The api client, the hooks, the store and the field capabilities all ask here, so no
+ * `create`, RFC-0006 §4.1; `insert_only` removes `update` and `delete`; an `api: false` entity has none, and is not in the frontend set at all). The api client, the hooks, the store and the field capabilities all ask here, so no
  * mutation is emitted for a route that does not exist.
  *
  * A context with no `definitions` (a registry-only fixture) has no families and no write switch, so every mutation
@@ -90,7 +90,8 @@ export function entityRoutes(entity: EntityRegistryEntry, ctx: FrontendEmitConte
 	// No REST at all (`expose:`, or the commands off) removes every route; `writes: false` the mutations.
 	const readsWhy = surface.http.disabledBy;
 	const writesWhy = readsWhy ?? surface.writesDisabledBy;
-	const causes = { list: readsWhy, get: readsWhy, create: readsWhy ?? surface.createDisabledBy ?? writesWhy, update: writesWhy, delete: writesWhy };
+	const changesWhy = readsWhy ?? surface.changesDisabledBy ?? writesWhy;
+	const causes = { list: readsWhy, get: readsWhy, create: readsWhy ?? surface.createDisabledBy ?? writesWhy, update: changesWhy, delete: changesWhy };
 	const why: EntityRoutes['why'] = {};
 	for (const route of ['list', 'get', 'create', 'update', 'delete'] as const) {
 		const cause = causes[route];

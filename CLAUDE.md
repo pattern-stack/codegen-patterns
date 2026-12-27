@@ -191,6 +191,8 @@ versions. The states are `VERSION_STATES` (`runtime/base-classes/version-states.
 - **Lock order: the owner, then the version.** Every operation (`draftFrom`, `freeze`, `goLive`, `publish`, `withdraw`, `retire`)
   keeps it; a transaction that writes under a version and then touches the version or its owner calls `lockDraft` first.
 - The operations are repository and service methods only; routes and commands wait for LAYER-5.
+- **`insert_only: true`** (rows only ever added): `changesDisabledBy` removes update and delete from every generated way in, and
+  `changing()` refuses them by `behaviors.insertOnly`. `partsOf` leaves such a part, and a version, out of the owner's `detailed`.
 
 ### Shapes (`shapes:`, ADR-048 §3, `docs/specs/SHAPES-1.md`)
 

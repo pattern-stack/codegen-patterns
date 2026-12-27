@@ -33,12 +33,13 @@ beforeAll(async () => {
 	const { PriceListVersionsModule } = await import('@gen/modules/price-list-versions/price-list-versions.module');
 	const { PriceListVersionService } = await import('@gen/modules/price-list-versions/price-list-version.service');
 	const { PriceLinesModule } = await import('@gen/modules/price-lines/price-lines.module');
+	const { PriceChangesModule } = await import('@gen/modules/price-changes/price-changes.module');
 
 	@Global()
 	@Module({ providers: [{ provide: OPENAPI_REGISTRY, useFactory: () => new OpenApiRegistry() }], exports: [OPENAPI_REGISTRY] })
 	class OpenApiModule {}
 
-	@Module({ imports: [KnownErrorsModule, DatabaseModule, OpenApiModule, PriceListsModule, PriceListVersionsModule, PriceLinesModule] })
+	@Module({ imports: [KnownErrorsModule, DatabaseModule, OpenApiModule, PriceListsModule, PriceListVersionsModule, PriceLinesModule, PriceChangesModule] })
 	class PriceListsApp {}
 
 	const moduleRef = await Test.createTestingModule({ imports: [PriceListsApp] }).compile();
@@ -105,6 +106,22 @@ d('VERSION-1 over HTTP (Nest)', () => {
 		const second = await request.post('/price_list_versions').send({ priceListId: list.id, currency: 'EUR' }).expect(409);
 		expect(second.body).toMatchObject({ code: 'unique_violation', constraint: 'price_list_versions_one_draft_uniq', fields: 'priceListId' });
 		await request.patch(`/price_lines/${NOWHERE}`).send({ price: '1' }).expect(404);
+	});
+
+	test('rows that are only ever added: a POST adds one, a second under its key is a 409, and there is no PATCH or DELETE', async () => {
+		const list = (await request.post('/price_lists').send({ name: 'Retail' }).expect(201)).body;
+		const entry = { priceListId: list.id, entry: 1, note: 'opened' };
+		const added = (await request.post('/price_changes').send(entry).expect(201)).body;
+		expect((await request.post('/price_changes').send(entry).expect(409)).body.code).toBe('unique_violation');
+		await request.patch(`/price_changes/${added.id}`).send({ note: 'x' }).expect(404);
+		await request.delete(`/price_changes/${added.id}`).expect(404);
+		expect((await request.get(`/price_changes/${added.id}`).expect(200)).body.note).toBe('opened');
+		// The list's own read carries its other parts and not its log, which only grows; an include asks for it.
+		const plain = (await request.get(`/price_lists/${list.id}`).expect(200)).body;
+		expect(plain).toHaveProperty('regions');
+		expect(plain).not.toHaveProperty('changes');
+		const asked = (await request.get(`/price_lists/${list.id}?include=changes`).expect(200)).body;
+		expect(asked.changes.map((c: any) => c.note)).toEqual(['opened']);
 	});
 
 	test('an owner’s default read carries no version; an include asks for the live one', async () => {

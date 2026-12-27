@@ -35,7 +35,8 @@ which of a base's operations among those reach a kind's row (`onKindRows`).
 | `update` | Change one. | yes | `idempotent` | `update` | `update` | `pair_update`, `upsert_own`, `upsert_through_base`, `eav_write`, `junction_attach`, `junction_detach`, `junction_set_primary` |
 | `delete` | Remove one. | yes | `side-effect` | `update` | `delete` | `pair_delete` |
 
-- An upsert may add a row or change one, so two rows gate it and it requires both permissions.
+- An upsert may add a row or change one, so two rows gate it and it requires both permissions. Where rows are only ever
+  added (`insert_only`) it changes none, and requires `create` alone.
 - `onKindRows`: `read` → `all_kinds`, `kind_by_id`, `list_kind`, `count_kind` (a base's own `findById`, `list` and
   `findOrphans` return its own columns only); `create` → none (a base creates only its base-only kinds); `update` →
   the `update` use case and `upsert_own`; `delete` → the `delete` use case (the child's key cascades). Each is in its
@@ -74,7 +75,8 @@ write on the entity still exists. Something has to gate a method that can be cal
 
 1. **It owns a part that can be written.** The part's create, update and delete check the owner's `update`.
 2. **It is a parent in a junction.** The junction's attach, detach and set-primary on its service check its `update`.
-3. **It has a natural-key upsert.** `upsertByNaturalKey` is a public service method and checks `create` and `update`.
+3. **It has a natural-key upsert.** `upsertByNaturalKey` is a public service method and checks `create` and `update` (`create` alone
+   under `insert_only`).
 
 Its service also keeps the base class's `create` / `update` / `delete` (`inherited`): those are listed as not gated
 yet, never as a permission. A base whose every kind has a child has no `create`, for the same reason

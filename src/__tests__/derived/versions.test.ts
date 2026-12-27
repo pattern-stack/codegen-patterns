@@ -199,5 +199,13 @@ describe('an owner’s whole read leaves its versions out, so an include may nam
 			form_version: `${FILES.form_version}api: { includes: { find_by_id: { paths: [questions], max_depth: 1 } } }\n`,
 		}).relations;
 		expect(() => buildIncludeAllowlists(ctx, buildRelationGraph(ctx))).toThrow("'questions' names parts");
+
+		// Rows that are only ever added are left out of that read, so an include may name them.
+		const logged = project({
+			form_version: `${FILES.form_version}api: { includes: { find_by_id: { paths: [questions], max_depth: 1 } } }\n`,
+			question: `${FILES.question}insert_only: true\n`,
+		}).relations;
+		const routes = buildIncludeAllowlists(logged, buildRelationGraph(logged)).find((e) => e.entity === 'form_version')!.routes;
+		expect(routes[0]!.paths.map((p) => p.path)).toEqual(['questions']);
 	});
 });

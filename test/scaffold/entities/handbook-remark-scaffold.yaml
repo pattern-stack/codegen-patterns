@@ -1,0 +1,19 @@
+# VERSION-1, part 2: a log under a version. Both rules hold: a row is never changed, and a frozen version takes no more.
+entity:
+  name: handbook_remark
+  plural: handbook_remarks
+
+insert_only: true
+tenant_scoped: true
+behaviors: [timestamps]
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  entry: { type: integer, required: true }
+  text: { type: string, required: true, max_length: 255 }
+
+relationships:
+  handbook_version: { type: part_of, target: handbook_version, foreign_key: handbook_version_id, inverse: remarks }
+
+unique_indexes:
+  - { fields: [handbook_version_id, entry], natural_key: true }

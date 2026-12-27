@@ -32,7 +32,7 @@ import {
 } from './inheritance';
 import { column } from './table-columns';
 import { assertFeedReadsWhatRepositoryReads, assertGeneratedReadsOwned, GENERATED_READS } from './read-surface';
-import { askedOnce, assertChangeable, assertUpsertKeepsVersion, changeNeedsVersion, VersionOperations, type RowChange, type VersionTree } from './versions';
+import { askedOnce, assertChangeable, assertUpsertKeepsVersion, changeNeedsVersion, insertOnlyRefusal, VersionOperations, type RowChange, type VersionTree } from './versions';
 import {
   assertUserInScope,
   ownerOfNew,
@@ -153,6 +153,11 @@ export type BehaviorConfig = TenantAxis & {
    * manifest's `<TABLE>_TREE`, the one printed copy.
    */
   version?: VersionTree;
+  /**
+   * `insert_only` (VERSION-1): the entity's name, for the refusal, when its rows are only ever added. `changing` then
+   * refuses every update and delete. Absent on any other entity.
+   */
+  insertOnly?: string;
   /**
    * `pattern: Junction` (LINK-1): a link's reads are in scope only while both its ends' rows are. Only a link has
    * them, and there the key is required (`JunctionIntegrationRepository`).
@@ -689,6 +694,9 @@ export abstract class BaseRepository<
     keyColumns: readonly string[],
   ): Record<string, unknown> {
     const { behaviors } = this;
+    // Rows that are only ever added (`insert_only`): the one that is there keeps every value, `updated_at` too. Still a
+    // `DO UPDATE`, so `conflictGuard` says which row may be answered with.
+    if (behaviors.insertOnly !== undefined) return this.setOrNoOp({});
     const kept = new Set<string | null>([
       'id',
       'createdAt',
@@ -857,6 +865,9 @@ export abstract class BaseRepository<
    * that has read the version, refused the write if that is frozen, and holds it still until the write commits
    * (`assertChangeable`, VERSION-1).
    *
+   * On an entity whose rows are only ever added (`behaviors.insertOnly`) an update or a delete is refused before
+   * anything is read: the answer is the same for a row that isn't there.
+   *
    * A family base, a mixin or a hand-written method that issues its own INSERT / UPDATE / DELETE on this table calls
    * this too; `no-unguarded-write.test.ts` fails on one that doesn't.
    */
@@ -865,9 +876,13 @@ export abstract class BaseRepository<
     tx: DrizzleTx | undefined,
     write: (tx: DrizzleTx | undefined) => Promise<T>,
   ): Promise<T> {
-    const tree = this.behaviors.version;
+    const { insertOnly, version: tree } = this.behaviors;
+    const asked: readonly RowChange[] = [change].flat();
+    // Before anything else, and under no version too: rows that are only ever added are not updated or deleted.
+    const other = insertOnly === undefined ? undefined : asked.find(({ kind }) => kind !== 'create');
+    if (other !== undefined) throw insertOnlyRefusal(insertOnly!, `${other.kind}d`);
     if (tree === undefined) return write(tx);
-    const changes = [change].flat().filter((one: RowChange) => changeNeedsVersion(tree, this.tableRef, one));
+    const changes = asked.filter((one) => changeNeedsVersion(tree, this.tableRef, one));
     if (changes.length === 0) return write(tx);
     return inTransaction(this.db, tx, async (handle) => {
       for (const one of askedOnce(tree, this.tableRef, changes)) {

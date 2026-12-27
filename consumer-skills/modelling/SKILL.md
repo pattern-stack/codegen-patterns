@@ -144,6 +144,6 @@ Keep this table true to the generator. It is the part of this guide that changes
 | Refers to | `belongs_to` | the same |
 | `reference` | `shapes: { reference: [...] }` on the entity referred to; `{ id }` when none is declared | the slug id joins it |
 | List row | `shapes: { summary: [...] }`; every column when none is declared, plus each referred entity as its reference | the same |
-| `detailed` | derived, never written: every column, each referred entity as its reference, the parts in full. Find-by-id returns it, list returns `summary` | `roles:` as references, and shapes on an `inherits:` child (it reads flat today) |
+| `detailed` | derived, never written: every column, each referred entity as its reference, the parts in full (not versions or `insert_only` parts: an include asks for those by name). Find-by-id returns it, list returns `summary` | `roles:` as references, and shapes on an `inherits:` child (it reads flat today) |
 | Link | a `pattern: Junction` entity, or a `relationship:` file | an ordinary entity that is a `part_of` the side that manages it and a `belongs_to` the other side, with the optional link columns (primary flag, start and end) |
 | Kinds | the capabilities `patterns: [Actor]` and `patterns: [Communication]`, and `pattern: Activity` for point-in-time facts | lifecycle facts |

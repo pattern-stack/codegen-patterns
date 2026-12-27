@@ -140,6 +140,14 @@ function refuseOperationColumns(tree: VersionTree, input: Readonly<Record<string
   );
 }
 
+/** What an entity whose rows are only ever added answers to anything else (`insert_only`). */
+export function insertOnlyRefusal(entity: string, attempted: string): ConflictError {
+  return new ConflictError(`A row of ${words(entity)} is only ever added: it can't be ${attempted}. Add another one instead.`, {
+    code: 'insert_only',
+    details: { entity },
+  });
+}
+
 // ============================================================================
 // The guard
 // ============================================================================

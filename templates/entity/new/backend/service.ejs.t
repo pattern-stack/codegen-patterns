@@ -336,13 +336,17 @@ _%>
 <%_ } else if (m.kind === 'upsert_own') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
 
+<%_ if (insertOnly) { _%>
+  // `natural_key: true` on rows that are only ever added: a row that is there is returned as it is, and announces nothing.
+<%_ } else { _%>
   // RFC-0006 §4.2 — `natural_key: true`: one statement, `INSERT … ON CONFLICT … DO UPDATE`.
+<%_ } _%>
   async <%= m.name %>(
     <%= _p[0] %>: globalThis.Partial<<%= E %>>,
     <%= _p[1] %>?: DrizzleTx,
   ): Promise<{ row: <%= E %>; created: boolean }> {
     const result = await this.repository.upsertByNaturalKey(<%= _p[0] %>, <%= _p[1] %>);
-    this.emitUpserted(result.row, result.created, result.created);
+    <% if (insertOnly) { %>if (result.created) <% } %>this.emitUpserted(result.row, result.created, result.created);
     return result;
   }
 <%_ } else if (m.kind === 'version_operation') { _%>

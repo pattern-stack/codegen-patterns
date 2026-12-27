@@ -1,0 +1,17 @@
+# VERSION-1, part 2: rows that are only ever added, so its commands and its services have a create and no update or delete.
+entity:
+  name: price_change
+  plural: price_changes
+  context: billing
+
+insert_only: true
+
+fields:
+  entry: { type: integer, required: true }
+  note: { type: string, required: true, max_length: 255 }
+
+relationships:
+  price_list: { type: part_of, target: price_list, foreign_key: price_list_id, inverse: changes }
+
+unique_indexes:
+  - { fields: [price_list_id, entry], natural_key: true }

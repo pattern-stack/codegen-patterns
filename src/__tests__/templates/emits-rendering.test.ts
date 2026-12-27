@@ -52,6 +52,7 @@ interface BaseOpts {
   modulesDir?: string;
   generatedDir?: string;
   context?: string;
+  writes?: boolean;
 }
 
 function eventType(op: string) {
@@ -77,6 +78,7 @@ function base(opts: BaseOpts = {}): Record<string, unknown> {
   };
   if (opts.eav) definition.entity.eav = true;
   if (opts.context) definition.entity.context = opts.context;
+  if (opts.writes === false) definition.generate = { writes: false };
   const input = withEntities({
     runtimeMode: opts.runtimeMode ?? 'vendored',
     ...(opts.modulesDir ? { modulesDir: opts.modulesDir } : {}),
@@ -129,6 +131,19 @@ describe('EVT-7 backend — non-EAV use-case templates', () => {
     expect(output).toContain('const entity = await this.service.findById(id);');
     expect(output).toContain('await this.service.delete(id, tx);');
     expect(output).toContain("'contact_deleted'");
+  });
+
+  it('delete.ejs.t: renders for an entity whose writes are off, though it lists the event: hygen reads skip_if afterwards', () => {
+    const locals = base({ writes: false });
+    expect((locals['outputPaths'] as { deleteUseCase: string | null }).deleteUseCase).toBeNull();
+    expect(() => renderFrom(BACKEND_ROOT, 'use-cases/delete.ejs.t', locals)).not.toThrow();
+  });
+
+  it('delete.ejs.t: a delete use case with no pre-read throws, rather than print a call to nothing (#638)', () => {
+    const locals = base();
+    const surface = locals['apiSurface'] as { useCases: Array<Record<string, unknown>> };
+    const useCases = surface.useCases.map(({ preRead: _preRead, ...useCase }) => useCase);
+    expect(() => renderFrom(BACKEND_ROOT, 'use-cases/delete.ejs.t', { ...locals, apiSurface: { ...surface, useCases } })).toThrow();
   });
 });
 

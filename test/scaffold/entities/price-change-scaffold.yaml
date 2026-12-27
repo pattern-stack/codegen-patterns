@@ -1,0 +1,22 @@
+# VERSION-1, part 2: a log. Each row is one change to one price list, added once (`entry` is the caller's own number for
+# it) and never changed. It is a part of the list, so it goes when the list is deleted for good.
+entity:
+  name: price_change
+  plural: price_changes
+
+insert_only: true
+tenant_scoped: true
+behaviors: [timestamps]
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  entry: { type: integer, required: true }
+  note: { type: string, required: true, max_length: 255 }
+
+relationships:
+  price_list: { type: part_of, target: price_list, foreign_key: price_list_id, inverse: changes }
+  # Whoever quoted it, erased with their rows: the database's own delete still goes through.
+  vendor: { type: belongs_to, target: vendor, foreign_key: vendor_id, nullable: true, on_delete: cascade }
+
+unique_indexes:
+  - { fields: [price_list_id, entry], natural_key: true }

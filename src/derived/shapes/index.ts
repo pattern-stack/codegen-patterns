@@ -5,7 +5,8 @@
  *   summary    the id plus `shapes.summary`'s columns (every column when none are declared), plus every referred
  *              entity (a `belongs_to`'s target, a to-one role's actor) as its reference.
  *   detailed   every column, every referred entity as its reference, the parts in full (each as its `asPart`). A
- *              version (`version_of`) is a part that is asked for by name: its owner's whole read leaves them out.
+ *              version (`version_of`) is a part that is asked for by name, as an `insert_only` part is:
+ *              both only grow, so their owner's whole read leaves them out.
  *   asPart     a part's `detailed` without its edge back to the owner, which is what the owner nests. `null` for an
  *              entity that is not a part.
  *
@@ -169,7 +170,7 @@ export function deriveEntityShapes(input: ShapesInput): EntityShapes {
 	const detailed = [...references, ...partHops];
 
 	// S2 / S3 against the real table: every name a declared column, never a part's name (a part is read only in
-	// `detailed`, and in full). The single-file half (S3 for a relationship or role, S4, S5, S6) is the schema's.
+	// `detailed`, and in full, or is asked for by name). The single-file half (S3 for a relationship or role, S4, S5, S6) is the schema's.
 	const propOf = new Map(input.columns.map((c) => [c.column, c.prop]));
 	const partNames = new Map(parts.map((p) => [p.inverse, p]));
 	const columnsOf = (shape: 'reference' | 'summary', names: readonly string[], always: readonly string[]): string[] => {
@@ -182,7 +183,7 @@ export function deriveEntityShapes(input: ShapesInput): EntityShapes {
 				throw new ShapesError(
 					part !== undefined
 						? `S3 — ${at} names '${n}', the ${part.version ? 'versions' : 'parts'} '${part.name}' (its inverse). A shape lists columns: ` +
-							(part.version ? "versions are asked for by name, with an include." : "the parts are read only in 'detailed', in full.")
+							(part.readWithOwner ? "the parts are read only in 'detailed', in full." : 'the rows are asked for by name, with an include.')
 						: `S2 — ${at} names '${n}', which is not a column of '${name}'. Columns: ${input.columns.map((c) => c.column).filter((c) => c !== 'id').join(', ')}.`,
 				);
 			}
