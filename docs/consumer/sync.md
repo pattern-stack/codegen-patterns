@@ -43,6 +43,9 @@ entity:
   [narrows its rows](sync-gateway.md#if-your-app-decides-who-sees-a-row). Until it has run, the links are live without that check.
 - A junction's feed is named after both (`note_tags`). `entity new` stops when an entity's feed would have the same name.
 - `load: on_demand` is accepted, and the generated collections still load every row. `entity new` says so.
+- **A write never goes through a feed.** The generated `useCreate…`, `useUpdate…` and `useDelete…` hooks send it over HTTP, whichever way
+  the entity syncs, and resolve with the server's answer. On a live entity, a new or changed row shows when the feed delivers it, which
+  can be a moment after the hook has resolved.
 - `api: false` means no way in over the network. Such an entity has no feed and no collection in the browser, whatever
   the project's mode. Writing `sync: electric` on it is an error.
 - An entity whose rows belong to one person (`user_tracking`) can't be a feed yet, nor can one that follows such a row.

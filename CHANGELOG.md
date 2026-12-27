@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### The generated write hooks work: on a live entity, and for a delete over REST
+
+- **With `sync: electric`, the generated `useCreate…` and `useDelete…` hooks always failed and sent no request,** and so did `useUpdate…` for a row
+  the browser held. They changed the browser's collection first, which has no handler for that, and threw `MissingHandlerError`. `electric` was the
+  default of `frontend.sync.mode`, so this was every entity, unless it or the project said `api`. They now send the write over HTTP and resolve with the
+  server's answer. On a live entity, a new or changed row shows when the feed delivers it, which can be a moment after the hook has resolved.
+- **On an entity read over REST, a delete that worked was reported as failed.** The server answers it with no body, and the generated client read one as JSON:
+  the row was gone, and `useDelete…` said `isError` with `Unexpected end of JSON input`. An answer with no body is `undefined` now.
+- **`setEntityConfig` is gone** from the generated `config.ts`. An entity's collection is generated for one mode, so switching it at runtime
+  never changed how its rows arrive.
+
+**In an app:** run `entity new --all`, and delete any call of `setEntityConfig`.
+
 ### An open value table is refused while its custom fields are somebody's (EAV-1)
 
 **Security.** A custom field's value is a row of the value table, and the row doesn't say whose it is. In an app whose custom fields belong

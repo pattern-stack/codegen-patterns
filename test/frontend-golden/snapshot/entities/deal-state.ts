@@ -4,21 +4,21 @@
 import { createEntityHooks } from '@pattern-stack/frontend-patterns';
 import { dealStateCollection } from '../collections/deal-state';
 import { dealStateApi } from '../api/deal-state';
-import { getSyncMode } from '../config';
 import type { DealState } from '@repo/db/entities/deal_state';
 
 /**
  * Typed hooks for DealState, wired via the framework factory.
  *
- * `localFirst` is resolved at call time from the entity's runtime sync mode
- * (`getSyncMode('deal_state')`) — `api` mode is confirmed-write, everything else
- * is local-first (optimistic).
+ * A write goes over REST, and the hook resolves with the server's answer. On a
+ * live entity the rows change when the feed delivers them. To show a change
+ * before the server has it, the collection would need a handler for each write,
+ * and it has none.
  */
 export const dealStateHooks = createEntityHooks<DealState>({
 	name: 'deal_state',
 	collection: dealStateCollection,
 	api: dealStateApi,
-	localFirst: () => getSyncMode('deal_state') !== 'api',
+	localFirst: false,
 });
 
 // Per-entity hook re-exports for direct imports.

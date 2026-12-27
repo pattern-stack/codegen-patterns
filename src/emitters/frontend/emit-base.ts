@@ -2,7 +2,7 @@
  * Frontend emitter — base files: `query-client.ts` + `config.ts` (ADR-038, FE-2).
  *
  * Ports pts `query_client.ts.j2` (shared QueryClient) and `config.ts.j2`
- * (per-entity sync modes + runtime overrides). `offline` is intentionally absent
+ * (per-entity sync modes). `offline` is intentionally absent
  * from the emitted `SyncMode` — deferred per
  * docs/specs/2026-06-04-frontend-pipeline-rebuild.md OQ-6.
  */
@@ -42,9 +42,9 @@ export const queryClient = new QueryClient({
 }
 
 /**
- * `config.ts` — per-entity sync modes + runtime override surface. Ported from
+ * `config.ts` — per-entity sync modes. Ported from
  * pts `config.ts.j2`. The `defaultConfig` table is built from each entity's
- * resolved mode; `getSyncMode`/`setEntityConfig` expose runtime reads/overrides.
+ * resolved mode; `getSyncMode` reads it.
  */
 export function buildConfigFile(ctx: FrontendEmitContext): string {
 	const entities = sortEntities(ctx.entities);
@@ -59,7 +59,7 @@ export function buildConfigFile(ctx: FrontendEmitContext): string {
 		.join('\n');
 
 	const body = `/**
- * Per-entity sync configuration + runtime overrides.
+ * Per-entity sync configuration.
  *
  * \`mode\` selects the collection backing for an entity:
  *   - 'electric' → real-time shape sync (electricCollectionOptions)
@@ -82,17 +82,9 @@ export const defaultConfig: Record<EntityName, EntitySyncConfig> = {
 ${defaultEntries}
 };
 
-/** Runtime overrides, layered over \`defaultConfig\`. */
-const overrides: Partial<Record<EntityName, EntitySyncConfig>> = {};
-
-/** Resolve an entity's effective sync mode (override wins over default). */
+/** How an entity's rows reach the browser. Its collection is generated for this mode, so it can't change at runtime. */
 export function getSyncMode(entity: EntityName): SyncMode {
-\treturn (overrides[entity] ?? defaultConfig[entity]).mode;
-}
-
-/** Override an entity's sync config at runtime. */
-export function setEntityConfig(entity: EntityName, config: EntitySyncConfig): void {
-\toverrides[entity] = config;
+\treturn defaultConfig[entity].mode;
 }
 `;
 	return withBanner(SOURCE_DESC, body);

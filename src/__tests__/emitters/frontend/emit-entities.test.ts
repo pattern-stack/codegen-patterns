@@ -2,7 +2,7 @@
  * Frontend emitter — entity hook wiring tests (ADR-038, FE-3).
  *
  * String-level (pure builders). Asserts the `createEntityHooks` wiring shape:
- * factory import, single type param, localFirst closure keyed by singular name,
+ * factory import, single type param, confirmed writes,
  * all 6 destructured re-exports, and a sorted index barrel.
  */
 
@@ -30,20 +30,20 @@ describe('emit-entities — hook wiring file', () => {
 		expect(out).not.toContain('DealStateUpdate');
 	});
 
-	it('keys name + getSyncMode by the SINGULAR entity name (matches config.ts)', () => {
+	it('keys name by the SINGULAR entity name (matches config.ts)', () => {
 		const c = ctx([entry('deal_state', 'deal_states')]);
 		const out = buildEntityHooksFile(entry('deal_state', 'deal_states'), c);
 		expect(out).toContain("name: 'deal_state',");
-		expect(out).toContain("getSyncMode('deal_state')");
 		expect(out).not.toContain("name: 'deal_states',");
 	});
 
-	it('emits the localFirst closure (api ⇒ confirmed, else local-first)', () => {
-		const c = ctx([entry('deal_state', 'deal_states')]);
-		const out = buildEntityHooksFile(entry('deal_state', 'deal_states'), c);
-		expect(out).toContain(
-			"localFirst: () => getSyncMode('deal_state') !== 'api',",
-		);
+	// A collection has no onInsert / onUpdate / onDelete, and the library throws on a local change without one. So a hook
+	// that changed the collection first sent nothing. `just test-smoke-frontend` runs the emitted hooks.
+	it.each(['api', 'electric'] as const)('confirms a write over REST, whatever the entity syncs by (%s)', (sync) => {
+		const e = entry('deal_state', 'deal_states', sync);
+		const out = buildEntityHooksFile(e, ctx([e]));
+		expect(out).toContain('localFirst: false,');
+		expect(out).not.toContain('getSyncMode');
 	});
 
 	it('imports the entity type plain from dbEntities and the collection + api', () => {

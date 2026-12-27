@@ -55,7 +55,7 @@ export function toListQueryString(query?: ListQuery): string {
 
 /**
  * Base REST transport for `api` sync-mode collections and entity api clients.
- * Throws on non-2xx; returns parsed JSON, or `undefined` for 204 No Content.
+ * Throws on non-2xx; returns parsed JSON, or `undefined` when the answer has no body, as a delete's.
  */
 export async function request<T>(
 	method: string,
@@ -76,9 +76,6 @@ export async function request<T>(
 		throw new Error(`${method} ${path} → ${res.status} ${res.statusText}`);
 	}
 
-	if (res.status === 204) {
-		return undefined as T;
-	}
-
-	return res.json() as Promise<T>;
+	const text = await res.text();
+	return (text === '' ? undefined : JSON.parse(text)) as T;
 }

@@ -4,21 +4,21 @@
 import { createEntityHooks } from '@pattern-stack/frontend-patterns';
 import { userCollection } from '../collections/user';
 import { userApi } from '../api/user';
-import { getSyncMode } from '../config';
 import type { User } from '@repo/db/entities/user';
 
 /**
  * Typed hooks for User, wired via the framework factory.
  *
- * `localFirst` is resolved at call time from the entity's runtime sync mode
- * (`getSyncMode('user')`) — `api` mode is confirmed-write, everything else
- * is local-first (optimistic).
+ * A write goes over REST, and the hook resolves with the server's answer. On a
+ * live entity the rows change when the feed delivers them. To show a change
+ * before the server has it, the collection would need a handler for each write,
+ * and it has none.
  */
 export const userHooks = createEntityHooks<User>({
 	name: 'user',
 	collection: userCollection,
 	api: userApi,
-	localFirst: () => getSyncMode('user') !== 'api',
+	localFirst: false,
 });
 
 // Per-entity hook re-exports for direct imports.

@@ -11,10 +11,8 @@
  *     `TCreate`/`TUpdate` to `Partial<TEntity>`; the pts `<Class>Create` /
  *     `<Class>Update` schema types are unverifiable in our `dbEntities`
  *     consumers, so we don't import them.
- *  2. `name:` and the `getSyncMode('…')` key are the SINGULAR entity name —
- *     matching FE-2's `config.ts` keys (which are keyed by `entity.name`). pts
- *     keyed `name:` by table; our config table is keyed by entity name, so the
- *     `getSyncMode` lookup must use the same key.
+ *  2. `name:` is the SINGULAR entity name, as `config.ts`'s keys are. pts keyed
+ *     it by table.
  *  3. No state-machine block (this codegen has no transition concept).
  */
 
@@ -57,21 +55,21 @@ export function buildEntityHooksFile(
 	const body = `import { createEntityHooks } from '@pattern-stack/frontend-patterns';
 import { ${camelName}Collection } from '../collections/${fileStem}';
 ${apiImport}
-import { getSyncMode } from '../config';
 import type { ${className} } from '${ctx.config.dbEntitiesImport}/${name}';
 
 /**
  * Typed hooks for ${className}, wired via the framework factory.
  *
- * \`localFirst\` is resolved at call time from the entity's runtime sync mode
- * (\`getSyncMode('${name}')\`) — \`api\` mode is confirmed-write, everything else
- * is local-first (optimistic).
+ * A write goes over REST, and the hook resolves with the server's answer. On a
+ * live entity the rows change when the feed delivers them. To show a change
+ * before the server has it, the collection would need a handler for each write,
+ * and it has none.
  */
 export const ${camelName}Hooks = createEntityHooks<${typeArgs}>({
 \tname: '${name}',
 \tcollection: ${camelName}Collection,
 \tapi: ${camelName}Api,
-\tlocalFirst: () => getSyncMode('${name}') !== 'api',
+\tlocalFirst: false,
 });
 
 // Per-entity hook re-exports for direct imports.

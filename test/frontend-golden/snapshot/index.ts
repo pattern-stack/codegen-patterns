@@ -29,7 +29,7 @@
  *   "@tanstack/db": "$@tanstack/db"
  */
 
-// Per-entity sync configuration + runtime overrides
+// Per-entity sync configuration
 export * from './config';
 
 // Shared TanStack QueryClient
