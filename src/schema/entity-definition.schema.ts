@@ -45,7 +45,7 @@ import { BASE_GRANTS_CHILDREN_BY_DEFAULT, SNAKE_NAME_PATTERN } from "./access-ru
 // Field Types
 // ============================================================================
 
-const FieldTypeSchema = z.enum([
+export const FieldTypeSchema = z.enum([
   "string",
   "integer",
   "decimal",
