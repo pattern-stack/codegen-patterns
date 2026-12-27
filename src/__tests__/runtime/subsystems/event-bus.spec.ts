@@ -11,6 +11,7 @@ import { testAccess } from '../../../../runtime/access/testing';
 import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
 import { DrizzleEventBus } from '../../../../runtime/subsystems/events/event-bus.drizzle-backend';
 import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
+import { storableText } from '../../../../runtime/subsystems/events/failure-reason';
 import { getLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { Logger } from '@nestjs/common';
@@ -29,6 +30,23 @@ function makeEvent(overrides: Partial<DomainEvent> = {}): DomainEvent {
     payload: { foo: 'bar' },
     occurredAt: new Date('2026-01-01T00:00:00Z'),
     ...overrides,
+  };
+}
+
+/**
+ * `update().set().where()` as Drizzle answers it: awaited, the driver's result, which holds no row; with
+ * `.returning(columns)`, the rows the statement changed. `run` does the write and returns those rows.
+ */
+function updateResult(run: () => Array<Record<string, unknown>>) {
+  return {
+    returning: async () => run(),
+    then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+      Promise.resolve()
+        .then(() => {
+          run();
+          return { rowCount: null };
+        })
+        .then(resolve, reject),
   };
 }
 
@@ -817,11 +835,13 @@ describe('DrizzleEventBus — BRIDGE-4 drain modification', () => {
         updateSetArg = arg;
         return updateBuilder;
       }),
-      where: mock(async () => {
-        updateWhereWasCalled = true;
-        log.push({ phase: 'processed_at_update' });
-        return [];
-      }),
+      where: mock(() =>
+        updateResult(() => {
+          updateWhereWasCalled = true;
+          log.push({ phase: 'processed_at_update' });
+          return [{ id: claimedRows[0]?.id }];
+        }),
+      ),
     };
 
     const selectBuilder = {
@@ -984,9 +1004,14 @@ describe('DrizzleEventBus — a failed subscriber is written on its event', () =
     };
   }
 
-  /** Claims `ids`; records every `update().set()`. `failErrorWrite` refuses the write of `error`. */
-  function makeDb(ids: string[], opts: { failErrorWrite?: boolean } = {}) {
+  /**
+   * Claims `ids` and records every `update().set()` that commits: a transaction that throws leaves none behind.
+   * `takenElsewhere` are claimed rows another bus stamps first, so this bus's stamp of one changes no row.
+   * `failErrorWrite` refuses the write of `error`.
+   */
+  function makeDb(ids: string[], opts: { failErrorWrite?: boolean; takenElsewhere?: string[] } = {}) {
     const sets: Array<Record<string, unknown>> = [];
+    let stamps = 0;
     const select = {
       from: () => select,
       where: () => select,
@@ -994,18 +1019,32 @@ describe('DrizzleEventBus — a failed subscriber is written on its event', () =
       limit: () => select,
       for: async () => ids.map(row),
     };
-    const update = () => ({
+    const updateInto = (into: Array<Record<string, unknown>>) => () => ({
       set: (arg: Record<string, unknown>) => ({
-        where: async () => {
-          if (opts.failErrorWrite && arg['error'] != null) throw new Error('connection lost');
-          sets.push(arg);
-        },
+        where: () =>
+          updateResult(() => {
+            if (opts.failErrorWrite && arg['error'] != null) throw new Error('connection lost');
+            // Rows are stamped one each, in the order they were claimed.
+            if (arg['status'] === 'processed') {
+              const id = ids[stamps++]!;
+              if (opts.takenElsewhere?.includes(id)) return [];
+              into.push(arg);
+              return [{ id }];
+            }
+            into.push(arg);
+            return [];
+          }),
       }),
     });
     const db = {
       select: () => select,
-      update,
-      transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb({ select: () => select, update }),
+      update: updateInto(sets),
+      transaction: async (cb: (tx: unknown) => Promise<unknown>) => {
+        const staged: Array<Record<string, unknown>> = [];
+        const result = await cb({ select: () => select, update: updateInto(staged) });
+        sets.push(...staged);
+        return result;
+      },
     };
     const errorWrites = () => sets.filter((s) => s['error'] != null);
     return { db, sets, errorWrites };
@@ -1243,6 +1282,67 @@ describe('DrizzleEventBus — a failed subscriber is written on its event', () =
     expect(m.sets).toEqual([{ status: 'processed', processedAt: expect.any(Date), error: null }]);
   });
 
+  /** A bus with a bridge hook and a subscriber, both recording the event ids they were given. */
+  function hookedBus(db: unknown, processEvent: (event: DomainEvent) => Promise<void> = async () => {}) {
+    const hooked: string[] = [];
+    const seen: string[] = [];
+    const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle' }, {
+      processEvent: async (event: DomainEvent) => {
+        hooked.push(event.id);
+        await processEvent(event);
+      },
+    } as never);
+    bus.subscribe('contact_created', async (e) => {
+      seen.push(e.id);
+    });
+    return { bus, hooked, seen };
+  }
+
+  it('runs no bridge hook and no subscriber for an event another bus stamped first, and logs nothing', async () => {
+    const m = makeDb(['evt-1', 'evt-2'], { takenElsewhere: ['evt-1'] });
+    const { bus, hooked, seen } = hookedBus(m.db);
+
+    const logged = await drain(bus);
+
+    expect(hooked).toEqual(['evt-2']);
+    expect(seen).toEqual(['evt-2']);
+    expect(logged).toEqual([]);
+  });
+
+  it('runs the bridge hook and the subscriber for an event it stamped', async () => {
+    const m = makeDb(['evt-1']);
+    const { bus, hooked, seen } = hookedBus(m.db);
+
+    await drain(bus);
+
+    expect(hooked).toEqual(['evt-1']);
+    expect(seen).toEqual(['evt-1']);
+  });
+
+  it('leaves an event unstamped, and dispatches nobody, when the bridge hook throws', async () => {
+    const m = makeDb(['evt-1']);
+    const { bus, seen } = hookedBus(m.db, async () => {
+      throw new Error('ledger unavailable');
+    });
+
+    await drain(bus);
+
+    expect(m.sets).toEqual([]);
+    expect(seen).toEqual([]);
+  });
+
+  it('writes a failure whose message holds a NUL and a lone surrogate as text Postgres takes', async () => {
+    const m = makeDb(['evt-1']);
+    const bus = busOn(m.db);
+    bus.subscribe('contact_created', async () => {
+      throw new Error('bad \u0000 byte \uD800 here');
+    });
+
+    await drain(bus);
+
+    expect(m.errorWrites()).toEqual([{ error: 'Error: bad  byte \uFFFD here' }]);
+  });
+
   it('logs a write of error that fails and goes on with the next event', async () => {
     const m = makeDb(['evt-1', 'evt-2'], { failErrorWrite: true });
     const bus = busOn(m.db);
@@ -1256,6 +1356,36 @@ describe('DrizzleEventBus — a failed subscriber is written on its event', () =
 
     expect(seen).toEqual(['evt-1', 'evt-2']);
     expect(logged.filter((l) => l.includes('connection lost'))).toHaveLength(2);
+  });
+});
+
+// ============================================================================
+// storableText — what `domain_events.error` can hold
+// ============================================================================
+
+describe('storableText', () => {
+  const emoji = '\u{1F600}';
+
+  it('leaves plain text, a whole emoji included, as it is', () => {
+    const text = `TypeError: no such contact ${emoji}\nRangeError: second`;
+    expect(storableText(text, 2000)).toBe(text);
+  });
+
+  it('takes NULs out, before the cut', () => {
+    expect(storableText('a\u0000b\u0000cd', 3)).toBe('abc');
+  });
+
+  it('cuts at the length given', () => {
+    expect(storableText('abcdef', 4)).toBe('abcd');
+  });
+
+  it('never ends in half a surrogate pair', () => {
+    expect(storableText(`abc${emoji}def`, 4)).toBe('abc');
+    expect(storableText(`abc${emoji}def`, 5)).toBe(`abc${emoji}`);
+  });
+
+  it('replaces a lone surrogate anywhere', () => {
+    expect(storableText('a\uD800b\uDC00c\uD800', 2000)).toBe('a\uFFFDb\uFFFDc\uFFFD');
   });
 });
 

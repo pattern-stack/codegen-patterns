@@ -140,7 +140,7 @@ Subscribers are one of three sanctioned patterns. Pick by durability and latency
 
 | Tier | Mechanism | Durability | Latency | Use for |
 |---|---|---|---|---|
-| 1. Subscribe | `IEventBus.subscribe()` / `@OnEvent` (in-process) | None (at-most-once) | ~ms | metrics, cache busts, logs |
+| 1. Subscribe | `IEventBus.subscribe()` / `@OnEvent` (in-process) | None (at-most-once) | ~ms | metrics, clearing a cache all processes share, logs |
 | 2. Direct invoke | `eventFlow.publishAndStart(...)` (facade, Phase 2 planned) | Yes (caller tx) | ~1 poll cycle | request-path work needing durability |
 | 3. Bridge | `@JobHandler({ triggers: [...] })` (Phase 2 planned) | Yes (outbox + ledger) | 2–3 poll cycles | durable async fanout |
 

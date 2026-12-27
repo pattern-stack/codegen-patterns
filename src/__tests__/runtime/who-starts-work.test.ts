@@ -65,7 +65,7 @@ interface TouchesNoEntity {
 
 const CENSUS: Readonly<Record<string, Acts | TouchesNoEntity>> = {
   'runtime/subsystems/events/event-bus.drizzle-backend.ts': {
-    starts: 'onModuleInit, PgNotifyListener, setTimeout',
+    starts: 'onApplicationBootstrap, PgNotifyListener, setTimeout',
     sets: 'this.access.runAs(eventActor(event)',
   },
   'runtime/subsystems/events/event-bus.redis-backend.ts': {

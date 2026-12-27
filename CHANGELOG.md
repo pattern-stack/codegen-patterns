@@ -89,6 +89,29 @@ junctions". Before, it stopped on `Cannot find module '…/nest-db-constraint-fi
   edits to its files and `connection.yaml` (commit first), then delete `connections-auth.module.ts`.
   Commit, then run `codegen entity new --all`.
 - A vendored Nest app updates as before.
+### A subscriber runs once per event, neither twice nor not at all
+
+#### Breaking
+
+- Under Nest the Drizzle event bus starts draining in `onApplicationBootstrap`, no longer in `onModuleInit`.
+  A lifecycle hook that publishes and waits for its own subscriber can now keep the app from
+  starting: always in `onModuleInit`, and in `onApplicationBootstrap` unless its module's hook runs after the bus's (a
+  module imported before `EventsModule`, or imported by another module, runs first). Wait after `init()`, `listen()` or
+  `createApplicationContext()` has returned. Code that called `bus.onModuleInit()` itself calls `bus.start()`.
+
+#### Fixed
+
+- While an app started, the bus could stamp events before later modules had subscribed, and nothing ran them. On the
+  Drizzle bus, subscribe in a constructor or in `onModuleInit`; a subscriber added in `onApplicationBootstrap` can still
+  miss events. On Redis, subscribe in `onApplicationBootstrap`.
+- Two Drizzle event buses on one outbox could both run an event's subscribers: the second could claim the event any time
+  between the first's claim and its stamp on that event, while the handlers of the events before it in the batch ran. So
+  could one process with `listen_notify`, whose wake drain and timer drain overlap. Now the `processed`
+  stamp decides: the drain whose stamp changes no row runs no bridge hook and no subscriber. An event's subscribers run
+  in one process, so every process that drains a pool needs the same subscribers for it, and the bridge if the app has one. Handlers should still be
+  idempotent: a row set back to `pending` is delivered again.
+- A failure message holding a NUL, or cut inside an emoji at 2,000 characters, could not be written, and `error` stayed
+  empty. NULs are now taken out, the cut never splits a surrogate pair, and a lone surrogate is replaced.
 
 ### `codegen update` says which file it refuses
 

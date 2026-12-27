@@ -115,7 +115,7 @@ The bridge is not the only sanctioned way to react to events. There are three ti
 
 | Tier | Mechanism | Durability | Latency | Use for |
 |---|---|---|---|---|
-| **1. Subscribe** | `IEventBus.subscribe()` in-process | None (at-most-once) | ~ms | metrics, cache busts, logs |
+| **1. Subscribe** | `IEventBus.subscribe()` in-process | None (at-most-once) | ~ms | metrics, clearing a cache all processes share, logs |
 | **2. Direct invoke** | `events.publishAndStart(...)` (facade, Decision 7) | Yes, via caller tx | 1 worker claim poll | request-path work needing durability |
 | **3. Bridge** | `@JobHandler({ triggers: [...] })` | Yes, via outbox+ledger | 2–3 poll cycles | durable async fanout |
 

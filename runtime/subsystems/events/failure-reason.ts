@@ -39,3 +39,13 @@ function isQueryError(err: unknown): err is { cause?: unknown } {
   const e = err as { query?: unknown; params?: unknown } | null | undefined;
   return typeof e?.query === 'string' && Array.isArray(e.params);
 }
+
+/**
+ * `text` as a Postgres text column takes it, at most `maxLength` long: without NULs, each lone surrogate replaced by
+ * U+FFFD, and not cut between the two halves of a pair.
+ */
+export function storableText(text: string, maxLength: number): string {
+  // With the `u` flag a pair is one code point, so the class matches lone surrogates alone.
+  const whole = text.replace(/\u0000/g, '').replace(/[\uD800-\uDFFF]/gu, '\uFFFD');
+  return whole.slice(0, maxLength).replace(/[\uD800-\uDBFF]$/, '');
+}

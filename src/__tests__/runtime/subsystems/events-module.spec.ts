@@ -533,3 +533,133 @@ describe('the redis backend knows `multiTenant`, however the module is configure
     });
   }
 });
+
+// ============================================================================
+// When the Drizzle drain starts: not before the app's modules have subscribed
+// ============================================================================
+
+import type { OnModuleInit } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+
+describe('EventsModule.forRoot — the drain starts after every onModuleInit', () => {
+  /** One pending event, a pg pool whose `LISTEN` the test can wake, and what happened in order. */
+  function makeApp(options: { listenNotify: boolean }) {
+    const log: string[] = [];
+    let pending = true;
+    let notify: ((msg: { channel: string; payload: string }) => void) | undefined;
+    const select = {
+      from: () => select,
+      where: () => select,
+      orderBy: () => select,
+      limit: () => select,
+      for: async () => {
+        log.push('claim');
+        const row = { id: 'evt-1', type: 't', aggregateId: 'a', aggregateType: 'a', payload: {}, occurredAt: new Date(0) };
+        return pending ? [row] : [];
+      },
+    };
+    const update = () => ({
+      set: () => ({
+        where: () => ({
+          returning: async () => {
+            const hit = pending;
+            pending = false;
+            return hit ? [{ id: 'evt-1' }] : [];
+          },
+        }),
+      }),
+    });
+    const client = {
+      on: (event: string, listener: (msg: { channel: string; payload: string }) => void) => {
+        if (event === 'notification') notify = listener;
+      },
+      query: async () => undefined,
+      release: () => {},
+    };
+    const db = {
+      $client: { connect: async () => client },
+      select: () => select,
+      update,
+      transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb({ select: () => select, update }),
+    };
+    const wake = () => notify?.({ channel: 'codegen_events_wake', payload: '' });
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+    @Global()
+    @Module({ providers: [{ provide: DRIZZLE, useValue: db }], exports: [DRIZZLE] })
+    class FakeDrizzleModule {}
+
+    @Injectable()
+    class Subscriber implements OnModuleInit {
+      constructor(@Inject(EVENT_BUS) private readonly bus: IEventBus) {}
+      onModuleInit() {
+        this.bus.subscribe('t', async () => void log.push('subscriber ran'));
+        log.push('subscribed');
+      }
+    }
+    @Module({ providers: [Subscriber] })
+    class SubscriberModule {}
+
+    @Module({})
+    class SlowModule implements OnModuleInit {
+      async onModuleInit() {
+        wake();
+        await pause();
+        log.push('slow init ended');
+      }
+    }
+
+    @Module({
+      imports: [
+        FakeDrizzleModule,
+        APP_ACCESS,
+        EventsModule.forRoot({ backend: 'drizzle', listenNotify: options.listenNotify }),
+        SlowModule,
+        SubscriberModule,
+      ],
+    })
+    class AppModule {}
+
+    return { AppModule, log, wake, pause };
+  }
+
+  it('claims nothing while a module is still in onModuleInit, though a wake arrives', async () => {
+    const { AppModule, log, wake, pause } = makeApp({ listenNotify: true });
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    await moduleRef.init();
+    wake();
+    await pause();
+    await moduleRef.close();
+
+    const firstClaim = log.indexOf('claim');
+    expect(firstClaim).toBeGreaterThan(log.indexOf('slow init ended'));
+    expect(firstClaim).toBeGreaterThan(log.indexOf('subscribed'));
+    expect(log).toContain('subscriber ran');
+  });
+
+  const contexts = [
+    [
+      'init() without listen()',
+      async (app: Parameters<typeof NestFactory.createApplicationContext>[0]) => {
+        const moduleRef = await Test.createTestingModule({ imports: [app as never] }).compile();
+        return moduleRef.init();
+      },
+    ],
+    [
+      'createApplicationContext',
+      (app: Parameters<typeof NestFactory.createApplicationContext>[0]) =>
+        NestFactory.createApplicationContext(app, { logger: false }),
+    ],
+  ] as const;
+  for (const [how, boot] of contexts) {
+    it(`drains after ${how}`, async () => {
+      const { AppModule, log } = makeApp({ listenNotify: false });
+      const app = await boot(AppModule);
+      // The poll timer's first tick.
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      await app.close();
+
+      expect(log).toContain('subscriber ran');
+    });
+  }
+});

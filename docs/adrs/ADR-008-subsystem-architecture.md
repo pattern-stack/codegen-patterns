@@ -291,12 +291,15 @@ those are per-reporter concerns.
 
 All Drizzle backends that require background processing implement NestJS lifecycle hooks:
 
+> **Revised 2026-12-23.** The event bus starts its drain in `onApplicationBootstrap`, not `onModuleInit`, so that
+> handlers subscribed in a constructor or in `onModuleInit` are there when it takes its first event.
+
 ```typescript
 @Injectable()
-export class DrizzleEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
+export class DrizzleEventBus implements IEventBus, OnApplicationBootstrap, OnModuleDestroy {
   private polling = false;
 
-  async onModuleInit(): Promise<void> {
+  async onApplicationBootstrap(): Promise<void> {
     this.polling = true;
     this.startPolling();    // begin processing unhandled events
   }

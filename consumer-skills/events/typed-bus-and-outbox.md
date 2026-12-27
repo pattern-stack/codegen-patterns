@@ -63,8 +63,8 @@ New code should prefer `TypedEventBus`.
 `domain_events` is the outbox. Key columns: `id` (UUID, the idempotency key), `type`, `aggregate_id`, `aggregate_type`, `payload` (jsonb), `occurred_at`, `processed_at`, `status` (`pending | processed | failed`), `error`, `metadata`, and first-class `pool` / `direction` / `tier` columns (populated from `metadata` at insert so the drain can filter by lane without unpacking JSON). `tier` (`'domain'` | `'audit'`, default `'domain'`) is always emitted; the `domain_events_tier_routing_check` constraint enforces that `tier='audit'` rows have null `pool`/`direction`. `tenant_id` is the only conditional column — emitted only under `events.multi_tenant: true`.
 
 The drain loop (Drizzle backend):
-1. Claims a batch (default 50) of `pending` rows with `FOR UPDATE SKIP LOCKED`, optionally filtered by pool, ordered by `occurred_at ASC`. `SKIP LOCKED` keeps two claims from taking a row at the same moment, but the locks go when the claim commits, so a second drain can still claim a row not stamped yet and run its handlers too.
-2. For each row, one transaction stamps `status='processed'` and `processed_at` (and starts any bridge trigger's run).
+1. Claims a batch (default 50) of `pending` rows with `FOR UPDATE SKIP LOCKED`, optionally filtered by pool, ordered by `occurred_at ASC`. `SKIP LOCKED` keeps two claims from taking a row at the same moment, but the locks go when the claim commits, so a second drain can still claim a row not stamped yet. Step 2 decides which of them has it.
+2. For each row, one transaction stamps `status='processed'` and `processed_at` (and starts any bridge trigger's run). A drain whose stamp finds the row already stamped does nothing more with it: no run, no handler.
 3. After that commit, invokes every registered handler for `event.type`. A handler that throws does not stop the others.
 4. If any threw, writes each one's error name and message to the row's `error`, one a line, at most 2,000 characters. The row stays `processed` and **there is no retry**. Whether a failed subscriber should be retried is an open design question. Find them with `WHERE error IS NOT NULL`.
 
@@ -85,15 +85,19 @@ this.events.subscribe('contact_created', async (event) => {
 });
 ```
 
-`subscribe<T>()` returns an unsubscribe function. Subscriptions are **per-process** in the Drizzle backend — a subscriber registered in process A does not receive events drained in process B. In a multi-process deployment, each process runs its own subscribers.
+`subscribe<T>()` returns an unsubscribe function. Subscriptions are **per-process** in the Drizzle backend: an event's subscribers run in one process, the one whose drain stamped it. Every process draining a pool needs the same subscribers for it; one without a subscriber still takes the event, and nothing else runs it. The same holds for the bridge: a process that drains without it stamps the event and starts no trigger's run.
 
 **A subscriber runs as the app itself**: the role `system` (`access.roles.system` in `codegen.config.yaml` says what that may do), in the tenant the event names, seeing every user's rows, whoever published it and whichever backend carries it. An event that names no tenant gives its subscribers none, so reading a `tenant_scoped` entity throws. That is every event while `events.multi_tenant` is off, and every scheduled tick (see `authoring-events.md`). To do part of the work as a person, run that part as them: `access.runAs({ userId, tenantId, roles }, fn)`.
 
-**Keep subscribers fast.** The drain dispatches a batch serially; a subscriber doing HTTP or other slow I/O stalls the whole batch. For anything slow, durable, or that needs retry, do not work inline — enqueue a job. For durable async fanout from an event to a job, use the `bridge` skill; for fire-and-forget cheap reactions (metrics, cache busts), an in-process subscriber is fine.
+**Where to subscribe depends on the bus.** On the Drizzle bus, subscribe in a constructor or in `onModuleInit`. The Drizzle drain starts in `onApplicationBootstrap`, after every module's `onModuleInit`; a handler added in `onApplicationBootstrap` can still miss events, which are then stamped with nobody to run them. For the same reason no lifecycle hook should publish and then wait for its own handler: the drain may not have started, and then the app never starts. Wait after `init()`, `listen()` or `createApplicationContext()` has returned.
+
+On Redis, subscribe in `onApplicationBootstrap`. The Redis bus connects in its own `onModuleInit`; a `subscribe` before that is logged as "Failed to subscribe to channel" and never tried again, so the handler never runs.
+
+**Keep subscribers fast.** The drain dispatches a batch serially; a subscriber doing HTTP or other slow I/O stalls the whole batch. For anything slow, durable, or that needs retry, do not work inline — enqueue a job. For durable async fanout from an event to a job, use the `bridge` skill; for fire-and-forget cheap reactions (metrics, clearing a cache all processes share), an in-process subscriber is fine.
 
 ## Idempotency
 
-The event `id` is the dedup token. An event can reach a handler twice (two drains can claim one row, and a row set back to `pending` is delivered again), so:
+The event `id` is the dedup token. A row set back to `pending` is delivered again, to every handler, the ones that succeeded included, so:
 
 - **Make handlers idempotent** — safe to call twice with the same `event.id`. A common pattern is a small "seen ids" table the handler checks first.
 - **For inbound webhooks, reuse the source system's id.** If Stripe sends `evt_123` twice, deriving the outbox `id` from `evt_123` means the second insert hits `ON CONFLICT (id) DO NOTHING` instead of creating a duplicate.
@@ -101,7 +105,7 @@ The event `id` is the dedup token. An event can reach a handler twice (two drain
 
 ## Ordering
 
-- Same aggregate, single worker: FIFO (`ORDER BY occurred_at ASC`). With multiple workers, same-aggregate ordering holds only probabilistically.
+- Same aggregate, single worker: FIFO (`ORDER BY occurred_at ASC`). Two drains on one pool can split a batch between them, so two events of one aggregate can then run at the same time, in no guaranteed order.
 - Across aggregates: not strictly ordered — treat it as roughly wall-clock.
 
 If a handler depends on strict cross-aggregate ordering, reshape it to tolerate independent timelines.

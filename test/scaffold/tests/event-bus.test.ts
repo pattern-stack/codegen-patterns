@@ -165,9 +165,9 @@ d('polling loop', () => {
     bus.subscribe('poll_test', async (e: DomainEvent) => { received.push(e); });
     await bus.publish(event);
 
-    await bus.onModuleInit();
+    await bus.start();
     await new Promise((r) => setTimeout(r, 2_000));
-    await bus.onModuleDestroy();
+    await bus.stop();
 
     expect(received.length).toBeGreaterThanOrEqual(1);
 
@@ -181,9 +181,9 @@ d('polling loop', () => {
     const event = makeEvent({ type: 'no_handler_event' });
     await bus.publish(event);
 
-    await bus.onModuleInit();
+    await bus.start();
     await new Promise((r) => setTimeout(r, 1_500));
-    await bus.onModuleDestroy();
+    await bus.stop();
 
     const rows = await db
       .select()
