@@ -155,7 +155,8 @@ test-smoke-integration:
     bun test/smoke-integration/run.ts --wiring pattern-stack
 
 # Run baseline test (generate + typecheck + compare to baseline)
-test-baseline:
+# The packages first: its rc.5 leg compiles the whole runtime, which reads their built declarations.
+test-baseline: build-jobs build-wiring
     bun test/run-test.ts full
 
 # Typecheck the backend generated output in packages/api/src

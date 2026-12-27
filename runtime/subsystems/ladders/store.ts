@@ -75,7 +75,7 @@ export class LadderStore {
     return this.tenant ? sql`${this.tenant.id}::uuid, ` : sql``;
   }
   private async rows<T>(statement: SQL): Promise<T[]> {
-    return (await this.tx.execute(statement)).rows as T[];
+    return (await this.tx.execute<Record<string, unknown>>(statement)).rows as T[];
   }
 
   // ── Ladders ────────────────────────────────────────────────────────────────
