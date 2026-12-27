@@ -28,8 +28,9 @@
  * Typed facade + multi-tenancy (EVT-6):
  * - `TYPED_EVENT_BUS` resolves to the generated `TypedEventBus` wrapping
  *   whichever backend is selected.
- * - `multiTenant: true` makes `TypedEventBus.publish` throw
- *   `MissingTenantIdError` when the caller forgets `metadata.tenantId`.
+ * - `multiTenant: true` gives every event the tenant it names, else the
+ *   requester's, on whichever backend is selected (`./event-tenant`).
+ *   `TypedEventBus.publish` throws `MissingTenantIdError` when there is neither.
  *
  * `global: true` means entity modules do not need to import EventsModule
  * individually — the EVENT_BUS and TYPED_EVENT_BUS tokens are available
@@ -38,8 +39,8 @@
  * Async configuration (`forRootAsync`):
  * The async factory returns `EventsModuleOptions`; the EVENT_BUS provider
  * then receives its backend dependencies — DRIZZLE for the drizzle
- * backend, REDIS_URL for the redis backend, the resolved options for the
- * memory backend — through a proper `useFactory` so Nest DI wires them
+ * backend, REDIS_URL for the redis backend, the resolved options for all
+ * three — through a proper `useFactory` so Nest DI wires them
  * correctly. Earlier revisions hand-constructed backends with
  * `new Class()` which silently left `db` / `redisUrl` undefined
  * (issue #108).
@@ -90,11 +91,11 @@ useNestLogger();
  * check time — important because that file is filtered out of drizzle/
  * memory installs (#6).
  */
-async function loadRedisEventBus(): Promise<new (url: string) => object> {
+async function loadRedisEventBus(): Promise<new (url: string, opts: EventsModuleOptions) => object> {
   // Non-literal specifier — TS gives this an `any` module type, sidestepping
   // resolution of a file that may not be vendored.
   const specifier = './event-bus.redis-backend';
-  const mod = (await import(specifier)) as { RedisEventBus: new (url: string) => object };
+  const mod = (await import(specifier)) as { RedisEventBus: new (url: string, opts: EventsModuleOptions) => object };
   return mod.RedisEventBus;
 }
 
@@ -208,7 +209,7 @@ async function buildEventBusAsync(
     // #6: lazy import — the redis backend ships only with `--backend redis`
     // installs; drizzle/memory consumers never touch the file.
     const RedisEventBus = await loadRedisEventBus();
-    return new RedisEventBus(redisUrl);
+    return new RedisEventBus(redisUrl, options);
   }
   return new MemoryEventBus(options);
 }
@@ -291,11 +292,11 @@ export class EventsModule {
             // lifecycle on the returned instance, so we drop the old bare
             // `RedisEventBus` provider entry.
             provide: EVENT_BUS,
-            useFactory: async (url: string): Promise<object> => {
+            useFactory: async (url: string, opts: EventsModuleOptions): Promise<object> => {
               const RedisEventBus = await loadRedisEventBus();
-              return new RedisEventBus(url);
+              return new RedisEventBus(url, opts);
             },
-            inject: [REDIS_URL],
+            inject: [REDIS_URL, EVENTS_MODULE_OPTIONS],
           },
           ...buildTypedBusProviders(multiTenant, options.typedBus),
         ],

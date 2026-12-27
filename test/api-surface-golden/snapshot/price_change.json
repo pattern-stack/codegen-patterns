@@ -388,7 +388,8 @@
 					"pattern": "Base"
 				}
 			}
-		]
+		],
+		"publishes": []
 	},
 	"useCases": [
 		{
@@ -515,10 +516,6 @@
 		}
 	],
 	"commandsConst": "priceChangeCommands",
-	"notFoundMessage": {
-		"before": "PriceChange ",
-		"after": " not found"
-	},
 	"http": {
 		"enabled": true,
 		"routes": [

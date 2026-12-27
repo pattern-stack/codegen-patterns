@@ -177,6 +177,33 @@ export async function trpcCheck(url: string): Promise<void> {
     await refused('UNAUTHORIZED', as().drafts.list.query(), rest('GET', '/drafts'), "one person's rows, with nobody signed in");
     same((await as(ben).drafts.list.query()).items, [], "Ben's drafts are not Ada's");
 
+    // A write of a row that isn't there is not found, whichever way it isn't: it never was, it is deleted, it is somebody
+    // else's (LAYER-3). A part's owner has to be one its writer can read, and a deleted one isn't.
+    await refused('NOT_FOUND', asAda.accounts.delete.mutate({ id: nothing }), rest('DELETE', `/accounts/${nothing}`, { who: ada }), 'a delete of a row that is not there');
+    await refused('NOT_FOUND', as(ada).drafts.delete.mutate({ id: pinned.id }), rest('DELETE', `/drafts/${pinned.id}`, { who: ada }), 'a second delete');
+    await refused('NOT_FOUND', as(ben).drafts.update.mutate({ id: draft.id, title: 'taken' }), rest('PATCH', `/drafts/${draft.id}`, { who: ben, body: { title: 'taken' } }), "an update of another's draft");
+    await refused('NOT_FOUND', as(ben).drafts.delete.mutate({ id: draft.id }), rest('DELETE', `/drafts/${draft.id}`, { who: ben }), "a delete of another's draft");
+    const note = await as(ada).notes.create.mutate({ draftId: draft.id, text: 'first' });
+    await refused(
+      'UNPROCESSABLE_CONTENT',
+      as(ben).notes.create.mutate({ draftId: draft.id, text: 'x' }),
+      rest('POST', '/notes', { who: ben, body: { draftId: draft.id, text: 'x' } }),
+      "a note in another's draft",
+    );
+    await refused(
+      'UNPROCESSABLE_CONTENT',
+      as(ada).notes.update.mutate({ id: note.id, draftId: pinned.id }),
+      rest('PATCH', `/notes/${note.id}`, { who: ada, body: { draftId: pinned.id } }),
+      'a note moved to a deleted draft',
+    );
+    await refused(
+      'NOT_FOUND',
+      as(ada).notes.update.mutate({ id: nothing, draftId: pinned.id }),
+      rest('PATCH', `/notes/${nothing}`, { who: ada, body: { draftId: pinned.id } }),
+      'a note that is not there, moved to a deleted draft',
+    );
+    same([(await as(ada).notes.find.query({ id: note.id })).draftId, (await as(ada).drafts.find.query({ id: draft.id })).title], [draft.id, 'mine'], 'nothing refused was written');
+
     // An entity hidden from tRPC has no procedure, whatever a client asks for; REST has it.
     const hidden = await fetch(`${base}/trpc/ledgers.list`, { headers: headersOf(ada) });
     const said = (await hidden.json()) as { error?: { data?: { code?: string } } };

@@ -102,6 +102,24 @@ describe('resolveServiceConstructorParams', () => {
 		]);
 	});
 
+	it('the buses (LAYER-3): the event bus as a junction service is, the typed one in the constructor of both', () => {
+		const graph = graphWith([]);
+		graph.nodes[0]!.systems = ['event_bus', 'typed_event_bus'];
+		expect(resolveServiceConstructorParams(graph, ctx())).toEqual([
+			{ property: 'repository', modifier: 'protected override readonly', type: 'ValueRepository', depsField: 'repository' },
+			{ property: 'typedEvents', modifier: '@Inject(TYPED_EVENT_BUS) private readonly', type: 'TypedEventBus', depsField: 'typedEvents' },
+		]);
+		expect(
+			resolveServiceConstructorParams(graph, ctx({ wiring: 'pattern-stack' })).map((p) => `${p.modifier} ${p.property}: ${p.type}`),
+		).toEqual([
+			'protected override readonly repository: ValueRepository',
+			'protected override readonly eventBus: ServiceEventBus | null',
+			'private readonly typedEvents: TypedEventBus',
+		]);
+		graph.nodes[0]!.systems = ['db'];
+		expect(() => resolveServiceConstructorParams(graph, ctx())).toThrow("ValueService takes the 'db' system, which service.ejs.t prints no parameter for.");
+	});
+
 	it('refuses a junction no fan-out block names', () => {
 		expect(() => resolveServiceConstructorParams(graphWith([{ ...junction, toOwner: 'value_other' }]), ctx())).toThrow(
 			"the class graph fans out to junction 'value_other', which no fan-out block names.",

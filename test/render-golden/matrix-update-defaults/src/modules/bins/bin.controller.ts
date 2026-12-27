@@ -1,5 +1,5 @@
 
-import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
@@ -119,7 +119,7 @@ export class BinController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('include') include?: string,
   ): Promise<BinApiResult> {
-    // The service's API read throws NotFoundException on a missing row (LAYER-2).
+    // The service's API read throws not-found on a missing row (LAYER-2).
     return this.findByIdUseCase.execute(
       id,
       this.resolveInclude(include, undefined),
@@ -155,9 +155,8 @@ export class BinController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateBinSchema)) dto: UpdateBinDto,
   ): Promise<BinFlat> {
-    const entity = await this.updateUseCase.execute(id, dto);
-    if (!entity) throw new NotFoundException(`Bin ${id} not found`);
-    return entity;
+    // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
+    return this.updateUseCase.execute(id, dto);
   }
 
   @ApiOperation({ summary: 'Delete bin', operationId: 'deleteBin' })

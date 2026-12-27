@@ -195,12 +195,12 @@ export function isUnscoped(cfg: ScopeConfig): boolean {
 }
 
 /**
- * A scope with its lifecycle guards off — what a by-id WRITE applies
- * (`BaseRepository.scopeConfigFor` with no guards): `softDelete` off here and at
- * every level below it (a child's base, an owner chain, a link's ends, a base's children); the user
- * and tenant axes stay. So an `update` / `delete` of a part whose owner is
- * soft-deleted still matches the part, as one of a child whose base is
- * soft-deleted does.
+ * A scope with its lifecycle guards off — what a write that must match a
+ * soft-deleted row applies (`BaseRepository.scopeConfigFor` with no guards:
+ * `restore`, an upsert, an integration write by external id, and a link's by
+ * its pair): `softDelete` off here and at every level below it (a child's base,
+ * an owner chain, a link's ends, a base's children); the user and tenant axes
+ * stay. A by-id `update` / `delete` applies the guards (LAYER-3).
  */
 export function withoutLifecycle(cfg: ScopeConfig): ScopeConfig {
   const { baseScope, ownerScope, ends, children } = cfg;
@@ -330,7 +330,7 @@ export function ownerOfNew(named: string | null | undefined, owner: string): str
  * every hop — from this one place (charter I3, I4).
  *
  * `undefined` when that row's guards resolve to nothing at runtime (a
- * `user_tracking`-only base or owner read by a superuser, or a by-id write that
+ * `user_tracking`-only base or owner read by a superuser, or a write that
  * turned the lifecycle off — {@link withoutLifecycle}).
  *
  * The subquery names the followed table by its real name, the innermost FROM

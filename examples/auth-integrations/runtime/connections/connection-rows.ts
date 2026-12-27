@@ -10,5 +10,13 @@ export interface ConnectionRows {
   findByUserIdAndProvider(userId: string, provider: string): Promise<Connection | null>;
   findByUserId(userId: string): Promise<Connection[]>;
   create(input: Partial<Connection>): Promise<Connection>;
-  update(id: string, input: Partial<Connection>): Promise<Connection>;
+  /** The updated row. For an id that is not there, the repository answers `null` and the service throws. */
+  update(id: string, input: Partial<Connection>): Promise<Connection | null>;
+}
+
+/** Update a connection, or throw: it is gone, so what the caller is saving (a refreshed token) has nowhere to go. */
+export async function updateConnection(rows: ConnectionRows, id: string, patch: Partial<Connection>): Promise<Connection> {
+  const row = await rows.update(id, patch);
+  if (row === null) throw new Error(`Connection ${id} not found`);
+  return row;
 }

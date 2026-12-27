@@ -297,3 +297,9 @@ publishes the lifecycle events itself (`BaseService.emitKeyedLifecycle`, id `<le
 doesn't go through `BaseService.delete` / `update`. The two methods are fixed names, like the junction's other
 methods, under the #679 exemption from the derived API surface.
 `test/scaffold/tests/junction-service.test.ts` runs `attach`, `setPrimary` and `detach` on Postgres.
+
+## Revision 2026-12-23: a link's events share its transaction (LAYER-3)
+
+The three writes run through `BaseService.writing` and take the caller's `tx` last. The link and its event commit together,
+and `emitKeyedLifecycle` is gone: the service overrides `eventEntityId` with the pair, so `attach`'s `created` event has an id
+too (it never had one, and its insert always failed unseen). `deleteLink` returns the rows it removed.

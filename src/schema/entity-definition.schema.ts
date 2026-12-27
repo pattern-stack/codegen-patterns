@@ -1212,6 +1212,11 @@ export type AnalyticsBlock = z.infer<typeof AnalyticsBlockSchema>;
  *   (HTTP, MCP, a CLI) reaches its use cases generically. For entities whose
  *   only ways in are hand-written, rights-checked commands (identity's, ID-1).
  *   Defaults to `true`.
+ * - `lifecycle_events`: when `false`, a write through the entity's service
+ *   records no lifecycle or field-change events (LAYER-3). For an entity whose
+ *   rows hold what an event must not: a credential, a secret. A family child
+ *   follows its base. Typed events (`emits:`) are not affected. Defaults to
+ *   `true`.
  */
 const GenerateConfigSchema = z
   .object({
@@ -1221,6 +1226,14 @@ const GenerateConfigSchema = z
       .optional()
       .default(true)
       .describe('false: no generated commands for this entity (its only commands are hand-written ones)'),
+    lifecycle_events: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe(
+        "false: a write records no lifecycle events (`<entity>.created`, `.field_changed`, …), whose payload is the row. " +
+          'For a row that holds a credential. A family child follows its base; `emits:` is not affected',
+      ),
   })
   .strict();
 

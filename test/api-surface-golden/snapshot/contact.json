@@ -785,6 +785,25 @@
 					"pattern": "Integrated"
 				}
 			}
+		],
+		"publishes": [
+			{
+				"write": "created",
+				"event": "contact_created",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "contact"
+						},
+						"path": [
+							"emits",
+							0
+						]
+					}
+				}
+			}
 		]
 	},
 	"useCases": [
@@ -1125,10 +1144,6 @@
 		}
 	],
 	"commandsConst": "contactCommands",
-	"notFoundMessage": {
-		"before": "Contact ",
-		"after": " not found"
-	},
 	"http": {
 		"enabled": true,
 		"routes": [

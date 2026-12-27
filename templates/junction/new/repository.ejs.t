@@ -121,15 +121,15 @@ export class <%= classNames.repository %> extends JunctionIntegrationRepository<
 
   /**
    * Delete every row linking this <%= leftColumn %> and <%= rightColumn %> (every role, when the junction has one).
-   * A junction's key is the pair, not an `id`, so `delete(id)` can't address its rows. Returns how many it deleted.
+   * A junction's key is the pair, not an `id`, so `delete(id)` can't address its rows. Returns the rows it deleted; none when the pair isn't linked.
    */
-  async deleteLink(<%= leftColumnCamel %>: string, <%= rightColumnCamel %>: string, tx?: DrizzleTx): Promise<number> {
+  async deleteLink(<%= leftColumnCamel %>: string, <%= rightColumnCamel %>: string, tx?: DrizzleTx): Promise<<%= classNames.entity %>[]> {
     this.assertTenantWritable('delete');
     const rows = await this.runner(tx)
       .delete(this.table)
       .where(this.scopeAnd(and(eq(this.table.<%= leftColumnCamel %>, <%= leftColumnCamel %>), eq(this.table.<%= rightColumnCamel %>, <%= rightColumnCamel %>))!))
       .returning();
-    return rows.length;
+    return rows as <%= classNames.entity %>[];
   }
 
   /**

@@ -358,7 +358,8 @@
 					"pattern": "Base"
 				}
 			}
-		]
+		],
+		"publishes": []
 	},
 	"useCases": [
 		{
@@ -566,10 +567,6 @@
 		}
 	],
 	"commandsConst": "catalogEntryCommands",
-	"notFoundMessage": {
-		"before": "CatalogEntry ",
-		"after": " not found"
-	},
 	"http": {
 		"enabled": true,
 		"routes": [

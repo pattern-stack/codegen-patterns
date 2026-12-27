@@ -6,6 +6,11 @@
 **Depends on:** EVT-2 (event YAML parser, for cross-validation), EVT-3 (TypedEventBus import), EVT-6 (module must be wired).
 **Blocks:** Nothing in Phase 1. Enables typed auto-emission in entity use cases.
 
+> **Revision 2026-12-23 (LAYER-3).** The generated **service** publishes these events, not the use cases, in the write's own
+> transaction. The payload is derived as facts (`src/derived/events/write-payload.ts`), and a field nothing can fill is a
+> generation error, no longer a `null as unknown as …` with a TODO. The notes below on use-case templates are history; the
+> `emits:` key and its validation are as described. See `docs/specs/LAYER-3.md`.
+
 ## 2026-04-20 Implementation Notes
 
 The plan is preserved above for historical reading. The corrections below
@@ -157,7 +162,7 @@ This desugars to an `EventDefinition` with `direction: change` and `aggregate: c
      behavior, the tenancy) → `entity.<camelKey>`, on a create, an update and a delete alike.
      A nullable column needs `nullable: true` on the key, which only an `events/*.yaml` file
      can say: an entity's inline `events:` block can't. A family child's base columns are
-     not in its table, so they fall to rule 3.
+     not in its table, so they fall to rule 3 *(LAYER-3: its flat row has them, so they are read too)*.
   3. Otherwise `null as unknown as T` with a TODO comment on the generated line.
   Every generated `publish()` block is preceded by a
   `// TODO: verify payload mapping against events/<type>.yaml` comment so

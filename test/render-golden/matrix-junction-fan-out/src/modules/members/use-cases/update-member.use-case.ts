@@ -11,7 +11,7 @@ export class UpdateMemberUseCase {
   async execute(
     id: string,
     dto: UpdateMemberDto,
-  ): Promise<Member | null> {
+  ): Promise<Member> {
     return this.service.update(id, dto);
   }
 }

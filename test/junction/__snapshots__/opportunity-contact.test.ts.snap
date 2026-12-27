@@ -190,15 +190,15 @@ export class OpportunityContactRepository extends JunctionIntegrationRepository<
 
   /**
    * Delete every row linking this opportunity_id and contact_id (every role, when the junction has one).
-   * A junction's key is the pair, not an \`id\`, so \`delete(id)\` can't address its rows. Returns how many it deleted.
+   * A junction's key is the pair, not an \`id\`, so \`delete(id)\` can't address its rows. Returns the rows it deleted; none when the pair isn't linked.
    */
-  async deleteLink(opportunityId: string, contactId: string, tx?: DrizzleTx): Promise<number> {
+  async deleteLink(opportunityId: string, contactId: string, tx?: DrizzleTx): Promise<OpportunityContact[]> {
     this.assertTenantWritable('delete');
     const rows = await this.runner(tx)
       .delete(this.table)
       .where(this.scopeAnd(and(eq(this.table.opportunityId, opportunityId), eq(this.table.contactId, contactId))!))
       .returning();
-    return rows.length;
+    return rows as OpportunityContact[];
   }
 
   /**
@@ -238,6 +238,7 @@ import { Injectable, Inject, Optional } from '@nestjs/common';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { DrizzleTx } from '@shared/types/drizzle';
 import { OpportunityContactRepository } from './opportunity-contact.repository';
 import type { OpportunityContact } from './opportunity-contact.entity';
 import { OpportunityRepository } from '../opportunities/opportunity.repository';
@@ -261,6 +262,7 @@ export class OpportunityContactService extends WithAnalytics(
   BaseService<OpportunityContactRepository, OpportunityContact>,
 ) {
   protected override readonly entityName = 'opportunity_contact';
+  protected override readonly entityLabel = 'OpportunityContact';
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -272,6 +274,11 @@ export class OpportunityContactService extends WithAnalytics(
     private readonly contactRepo: ContactRepository,
   ) {
     super(repository);
+  }
+
+  /** A link has no \`id\`: its events are known by the pair. */
+  protected override eventEntityId(row: OpportunityContact): string {
+    return \`\${row.opportunityId}:\${row.contactId}\`;
   }
 
   // Pairing-aware pass-throughs — mirror the repo's two finders so use-cases
@@ -322,26 +329,33 @@ export class OpportunityContactService extends WithAnalytics(
     opportunityId: string,
     contactId: string,
     link?: OpportunityContactLinkInput,
+    tx?: DrizzleTx,
   ): Promise<OpportunityContact> {
-    return this.create({
-      opportunityId: opportunityId,
-      contactId: contactId,
-      ...(link ?? {}),
-    } as unknown as globalThis.Partial<OpportunityContact>);
+    return this.create(
+      {
+        opportunityId: opportunityId,
+        contactId: contactId,
+        ...(link ?? {}),
+      } as unknown as globalThis.Partial<OpportunityContact>,
+      tx,
+    );
   }
 
   /**
    * Remove the link between \`opportunityId\` and \`contactId\`:
    * every row of the pair (every role, when the junction has one). No-op if the
    * pair isn't linked. Addressed by the pair, since a junction table has no \`id\`
-   * column; the 'deleted' event's id is \`<left>:<right>\`.
+   * column. One 'deleted' event for the pair, in the same transaction.
    */
   async detach(
     opportunityId: string,
     contactId: string,
+    tx?: DrizzleTx,
   ): Promise<void> {
-    const removed = await this.repository.deleteLink(opportunityId, contactId);
-    if (removed > 0) this.emitKeyedLifecycle('deleted', \`\${opportunityId}:\${contactId}\`);
+    await this.writing(tx, async (handle) => {
+      const [removed] = await this.repository.deleteLink(opportunityId, contactId, handle);
+      if (removed) await this.recordWrite('deleted', removed, undefined, handle);
+    });
   }
 
   /**
@@ -388,15 +402,17 @@ export class OpportunityContactService extends WithAnalytics(
   async setPrimary(
     opportunityId: string,
     contactId: string,
+    tx?: DrizzleTx,
   ): Promise<void> {
-    const rows = await this.repository.updateLink(
-      opportunityId,
-      contactId,
-      { isPrimary: true } as unknown as globalThis.Partial<OpportunityContact>,
-    );
-    for (const row of rows) {
-      this.emitKeyedLifecycle('updated', \`\${opportunityId}:\${contactId}\`, row);
-    }
+    await this.writing(tx, async (handle) => {
+      const rows = await this.repository.updateLink(
+        opportunityId,
+        contactId,
+        { isPrimary: true } as unknown as globalThis.Partial<OpportunityContact>,
+        handle,
+      );
+      for (const row of rows) await this.recordWrite('updated', row, undefined, handle);
+    });
   }
 
   // Inherited from BaseService:
@@ -407,7 +423,7 @@ export class OpportunityContactService extends WithAnalytics(
 
 exports[`junction emission snapshot — opportunity_contact (backend) emits opportunity.service.ts (left parent — junction accessor) 1`] = `
 "// @generated by @pattern-stack/codegen from entities/opportunity.yaml — DO NOT EDIT. Hand edits are overwritten on re-emit. Regenerate with \`bun run codegen\`. To extend, use a pattern (src/patterns/*.pattern.ts) or the entity YAML.
-import { Injectable, Inject, NotFoundException, Optional, forwardRef } from '@nestjs/common';
+import { Injectable, Inject, Optional, forwardRef } from '@nestjs/common';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { IntegratedEntityService } from '@shared/base-classes/integrated-entity-service';
@@ -417,6 +433,7 @@ import type {
   OpportunityNoInclude,
   OpportunityResult,
 } from './opportunity.repository';
+import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
 import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { opportunities, type Opportunity } from './opportunity.entity';
@@ -430,6 +447,7 @@ export class OpportunityService extends WithAnalytics(
   IntegratedEntityService<OpportunityRepository, Opportunity>,
 ) {
   protected override readonly entityName = 'opportunity';
+  protected override readonly entityLabel = 'Opportunity';
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -474,8 +492,9 @@ export class OpportunityService extends WithAnalytics(
     return this.repository.list<C>(listOptions);
   }
 
-  // Lifecycle events (created/updated/deleted + per-field changes) are emitted
-  // automatically by BaseService when the events subsystem is installed.
+  // BaseService records each write's lifecycle events (created/updated/deleted +
+  // per-field changes) in the write's transaction, when the events subsystem is
+  // installed.
   //
   // Inherited from IntegratedEntityService:
   //   findById, findByIds, list, count, exists, create, update, delete
@@ -504,9 +523,7 @@ export class OpportunityService extends WithAnalytics(
     const entity = (await this.repository.findById(id, (read ?? OpportunityShapes.detailed) as never)) as unknown as
       | OpportunityResultOfRead<R>
       | null;
-    if (entity === null || entity === undefined) {
-      throw new NotFoundException(\`Opportunity not found: \${id}\`);
-    }
+    if (entity === null || entity === undefined) throw this.notFound(id);
     return entity;
   }
 
@@ -606,15 +623,17 @@ export class OpportunityService extends WithAnalytics(
     opportunityId: string,
     contactId: string,
     link?: OpportunityContactLinkInput,
+    tx?: DrizzleTx,
   ): Promise<OpportunityContact> {
-    return this.opportunityContactService.attach(opportunityId, contactId, link);
+    return this.opportunityContactService.attach(opportunityId, contactId, link, tx);
   }
 
   async detachContact(
     opportunityId: string,
     contactId: string,
+    tx?: DrizzleTx,
   ): Promise<void> {
-    return this.opportunityContactService.detach(opportunityId, contactId);
+    return this.opportunityContactService.detach(opportunityId, contactId, tx);
   }
 
   async contactsList(
@@ -629,8 +648,9 @@ export class OpportunityService extends WithAnalytics(
   async contactsSetPrimary(
     opportunityId: string,
     contactId: string,
+    tx?: DrizzleTx,
   ): Promise<void> {
-    return this.opportunityContactService.setPrimary(opportunityId, contactId);
+    return this.opportunityContactService.setPrimary(opportunityId, contactId, tx);
   }
 }
 "
@@ -638,7 +658,7 @@ export class OpportunityService extends WithAnalytics(
 
 exports[`junction emission snapshot — opportunity_contact (backend) emits contact.service.ts (right parent — junction accessor) 1`] = `
 "// @generated by @pattern-stack/codegen from entities/contact.yaml — DO NOT EDIT. Hand edits are overwritten on re-emit. Regenerate with \`bun run codegen\`. To extend, use a pattern (src/patterns/*.pattern.ts) or the entity YAML.
-import { Injectable, Inject, NotFoundException, Optional, forwardRef } from '@nestjs/common';
+import { Injectable, Inject, Optional, forwardRef } from '@nestjs/common';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { IntegratedEntityService } from '@shared/base-classes/integrated-entity-service';
@@ -649,6 +669,7 @@ import type {
   ContactNoInclude,
   ContactResult,
 } from './contact.repository';
+import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
 import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { contacts, type Contact } from './contact.entity';
@@ -665,6 +686,7 @@ export class ContactService extends WithAnalytics(
   IntegratedEntityService<ContactRepository, Contact>,
 ) {
   protected override readonly entityName = 'contact';
+  protected override readonly entityLabel = 'Contact';
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -709,8 +731,9 @@ export class ContactService extends WithAnalytics(
     return this.repository.list<W, C>(listOptions);
   }
 
-  // Lifecycle events (created/updated/deleted + per-field changes) are emitted
-  // automatically by BaseService when the events subsystem is installed.
+  // BaseService records each write's lifecycle events (created/updated/deleted +
+  // per-field changes) in the write's transaction, when the events subsystem is
+  // installed.
   //
   // Inherited from IntegratedEntityService:
   //   findById, findByIds, list, count, exists, create, update, delete
@@ -739,9 +762,7 @@ export class ContactService extends WithAnalytics(
     const entity = (await this.repository.findById(id, (read ?? ContactShapes.detailed) as never)) as unknown as
       | ContactResultOfRead<R>
       | null;
-    if (entity === null || entity === undefined) {
-      throw new NotFoundException(\`Contact not found: \${id}\`);
-    }
+    if (entity === null || entity === undefined) throw this.notFound(id);
     return entity;
   }
 
@@ -841,15 +862,17 @@ export class ContactService extends WithAnalytics(
     contactId: string,
     accountId: string,
     link?: AccountContactLinkInput,
+    tx?: DrizzleTx,
   ): Promise<AccountContact> {
-    return this.accountContactService.attach(accountId, contactId, link);
+    return this.accountContactService.attach(accountId, contactId, link, tx);
   }
 
   async removeFromAccount(
     contactId: string,
     accountId: string,
+    tx?: DrizzleTx,
   ): Promise<void> {
-    return this.accountContactService.detach(accountId, contactId);
+    return this.accountContactService.detach(accountId, contactId, tx);
   }
 
   async accountsList(
@@ -864,8 +887,9 @@ export class ContactService extends WithAnalytics(
   async accountsSetPrimary(
     contactId: string,
     accountId: string,
+    tx?: DrizzleTx,
   ): Promise<void> {
-    return this.accountContactService.setPrimary(accountId, contactId);
+    return this.accountContactService.setPrimary(accountId, contactId, tx);
   }
 
   // opportunity_contact — right side, fan-out to Opportunity
@@ -876,15 +900,17 @@ export class ContactService extends WithAnalytics(
     contactId: string,
     opportunityId: string,
     link?: OpportunityContactLinkInput,
+    tx?: DrizzleTx,
   ): Promise<OpportunityContact> {
-    return this.opportunityContactService.attach(opportunityId, contactId, link);
+    return this.opportunityContactService.attach(opportunityId, contactId, link, tx);
   }
 
   async removeFromOpportunity(
     contactId: string,
     opportunityId: string,
+    tx?: DrizzleTx,
   ): Promise<void> {
-    return this.opportunityContactService.detach(opportunityId, contactId);
+    return this.opportunityContactService.detach(opportunityId, contactId, tx);
   }
 
   async opportunitiesList(
@@ -899,8 +925,9 @@ export class ContactService extends WithAnalytics(
   async opportunitiesSetPrimary(
     contactId: string,
     opportunityId: string,
+    tx?: DrizzleTx,
   ): Promise<void> {
-    return this.opportunityContactService.setPrimary(opportunityId, contactId);
+    return this.opportunityContactService.setPrimary(opportunityId, contactId, tx);
   }
 }
 "

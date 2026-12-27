@@ -11,7 +11,7 @@ export class UpdateBinUseCase {
   async execute(
     id: string,
     dto: UpdateBinDto,
-  ): Promise<BinFlat | null> {
+  ): Promise<BinFlat> {
     return this.service.update(id, dto);
   }
 }

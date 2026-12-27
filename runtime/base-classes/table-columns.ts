@@ -7,7 +7,7 @@
  * consumers, no cycle.
  */
 import { getColumns } from 'drizzle-orm';
-import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
+import { getTableConfig, type PgColumn, type PgTable } from 'drizzle-orm/pg-core';
 
 /**
  * Resolve a column by its camelCase key on any Drizzle table.
@@ -38,4 +38,37 @@ export function column(table: PgTable, name: string, owner: string): PgColumn {
  */
 export function hasColumn(table: PgTable, name: string): boolean {
   return Object.prototype.hasOwnProperty.call(getColumns(table), name);
+}
+
+const keyColumnsByTable = new WeakMap<PgTable, ReadonlySet<string>>();
+
+/**
+ * The keys of the columns another row's foreign key could reference: the primary key's, and every plain unique
+ * constraint's or index's. Read from the table once.
+ *
+ * An `UPDATE` that changes one of them takes Postgres's `FOR UPDATE` lock on the row, and any other `UPDATE` the weaker
+ * `FOR NO KEY UPDATE`. Postgres counts a unique index only when it is over plain columns with no `WHERE`, since only
+ * that one can be a foreign key's target; so does this.
+ */
+export function keyColumns(table: PgTable): ReadonlySet<string> {
+  const known = keyColumnsByTable.get(table);
+  if (known) return known;
+  const { columns, indexes, uniqueConstraints, primaryKeys } = getTableConfig(table);
+  const names = new Set<string>([
+    ...columns.filter((c) => c.primary || c.isUnique).map((c) => c.name),
+    ...primaryKeys.flatMap((pk) => pk.columns.map((c) => c.name)),
+    ...uniqueConstraints.flatMap((u) => u.columns.map((c) => c.name)),
+  ]);
+  for (const { config } of indexes) {
+    if (!config.unique || config.where !== undefined) continue;
+    const indexed = config.columns.map((c) => ('name' in c ? c.name : undefined));
+    if (indexed.every((name) => name !== undefined)) for (const name of indexed) names.add(name!);
+  }
+  const keys = new Set(
+    Object.entries(getColumns(table))
+      .filter(([, c]) => names.has((c as PgColumn).name))
+      .map(([key]) => key),
+  );
+  keyColumnsByTable.set(table, keys);
+  return keys;
 }

@@ -546,7 +546,8 @@
 							"pattern": "Activity"
 						}
 					}
-				]
+				],
+				"publishes": []
 			},
 			"useCases": [
 				{
@@ -754,10 +755,6 @@
 				}
 			],
 			"commandsConst": "callCommands",
-			"notFoundMessage": {
-				"before": "Call ",
-				"after": " not found"
-			},
 			"http": {
 				"enabled": true,
 				"routes": [

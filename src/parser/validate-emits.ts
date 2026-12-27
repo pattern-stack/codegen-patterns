@@ -40,7 +40,7 @@ export function validateEntityEmits(
 				severity: 'warning',
 				type: 'no_emits',
 				entity: entity.name,
-				message: `Entity '${entity.name}' has no emits: block — falling back to untyped lifecycle-events. Declare emits: to use TypedEventBus.`,
+				message: `Entity '${entity.name}' has no emits: block, so its writes record lifecycle events only. Declare emits: to publish typed events, or emits: [] to say there are none.`,
 				path: entity.sourcePath,
 			});
 			continue;

@@ -136,7 +136,8 @@ async function run() {
     // 6. Run tests
     console.log('==> Running integration tests...');
     const testResult = Bun.spawnSync(
-      ['bun', 'test', 'test/scaffold/tests/'],
+      // Not bun's 5 s: a hook empties every table before each test, 136 of them, and a busy machine needs longer than that.
+      ['bun', 'test', '--timeout', '60000', 'test/scaffold/tests/'],
       {
         cwd: REPO_ROOT,
         stdio: ['inherit', 'inherit', 'inherit'],

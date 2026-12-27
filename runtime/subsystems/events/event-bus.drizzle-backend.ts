@@ -51,6 +51,7 @@ import { domainEvents, type DomainEventRecord } from './domain-events.schema';
 import type { EventsModuleOptions } from './events-options';
 import type { IBridgeOutboxDrainHook } from '../bridge/bridge.protocol';
 import { createLogger } from '../../logger';
+import { withEventTenant } from './event-tenant';
 import {
   EVENTS_WAKE_CHANNEL,
   PgNotifyListener,
@@ -68,7 +69,8 @@ const POLL_BATCH_SIZE = 50;
  * the per-event extraction logic in one place so publish/publishMany stay
  * in sync.
  */
-function toInsertValues(event: DomainEvent, multiTenant: boolean) {
+function toInsertValues(published: DomainEvent, multiTenant: boolean) {
+  const event = multiTenant ? withEventTenant(published) : published;
   const metadata = event.metadata ?? undefined;
   const pool = (metadata?.['pool'] as string | undefined) ?? null;
   const direction = (metadata?.['direction'] as string | undefined) ?? null;
@@ -287,7 +289,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
     // LISTEN-NOTIFY-1 — wake the drainer on commit (D2: emitted through the same
     // `client`, so a rolled-back publish emits no phantom wake). The pool is the
     // payload; the drainer re-runs its own pool-filtered claim on wake.
-    await this.emitWakeNotify(client, [values.pool]);
+    await this.emitWakeNotify(client, [values.pool], Boolean(tx));
   }
 
   async publishMany(events: DomainEvent[], tx?: DrizzleTransaction): Promise<void> {
@@ -297,18 +299,23 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
     const valuesList = events.map((e) => toInsertValues(e, multiTenant));
     await client.insert(domainEvents).values(valuesList);
     // De-dup pools so a batch into one lane emits a single wake.
-    await this.emitWakeNotify(client, valuesList.map((v) => v.pool));
+    await this.emitWakeNotify(client, valuesList.map((v) => v.pool), Boolean(tx));
   }
 
   /**
    * Emit one in-tx `pg_notify(codegen_events_wake, <pool>)` per distinct pool in
-   * the just-inserted batch. No-op unless `listenNotify` is on. Best-effort: a
-   * notify failure is non-fatal (interval polling still drains the rows), so we
-   * log + swallow rather than failing the publish.
+   * the just-inserted batch. No-op unless `listenNotify` is on.
+   *
+   * In the caller's transaction (`inTransaction`) a failure is thrown: Postgres
+   * has aborted that transaction, and its `COMMIT` would roll everything back
+   * without an error, so a caller told "non-fatal" would report a write that was
+   * never saved (LAYER-3). Outside one the row is already stored, and a missed
+   * wake costs one poll interval: logged, not thrown.
    */
   private async emitWakeNotify(
     client: DrizzleClient,
     pools: Array<string | null>,
+    inTransaction: boolean,
   ): Promise<void> {
     if (!this.opts.listenNotify) return;
     const distinct = new Set(pools.map((p) => p ?? ''));
@@ -316,6 +323,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
       try {
         await pgNotify(client, EVENTS_WAKE_CHANNEL, pool);
       } catch (err) {
+        if (inTransaction) throw err;
         this.logger.warn(
           `pg_notify(${EVENTS_WAKE_CHANNEL}, '${pool}') failed: ${err} ` +
             `(non-fatal — interval polling still drains the outbox).`,
@@ -438,7 +446,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
 
     // Wake the drainer for an already-due tick. A future slot waits for polling.
     if (spec.slotStart.getTime() <= Date.now()) {
-      await this.emitWakeNotify(this.db, [spec.pool]);
+      await this.emitWakeNotify(this.db, [spec.pool], false);
     }
     return { created: true };
   }

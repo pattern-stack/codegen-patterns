@@ -281,7 +281,7 @@ export function matchColumns({ definition, lookup, modulesDir, fromNaming, tenan
  *   child: null | { relKey: string, baseTable: string, baseImportPath: string,
  *                   as: string, baseName: string, baseClass: string, baseRepositoryClass: string,
  *                   baseRepositoryImportPath: string, baseModuleDir: string,
- *                   discriminatorProp: string, baseTimestamps: boolean,
+ *                   discriminatorProp: string, baseTimestamps: boolean, baseSoftDelete: boolean,
  *                   baseImportPathFromSubdir: string, baseCreateSchema: string, baseCreateImportPath: string,
  *                   baseUpdateSchema: string, baseUpdateImportPath: string,
  *                   baseOutputSchema: string, baseOutputImportPath: string },
@@ -314,6 +314,7 @@ export function familyReads({ entityName, definition, lookup, ownNaming, modules
       baseRepositoryImportPath: `${ref.dir}/${ref.stem}.repository`,
       baseModuleDir: ref.dir,
       baseTimestamps: baseBehaviors.includes('timestamps'),
+      baseSoftDelete: baseBehaviors.includes('soft_delete'),
       // S5 — the flat DTOs (their paths are as seen from `<module>/dto/`): the base's schemas are the owner, the child extends them (RFC-0006 §5).
       // The same entity file as seen from a file one folder deeper (`dto/`, `use-cases/`).
       baseImportPathFromSubdir: `../${ref.importPath}`,

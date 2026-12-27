@@ -66,6 +66,7 @@ export * from '@gen/modules/price-list-versions/price-list-version.entity';
 export * from '@gen/modules/price-sections/price-section.entity';
 export * from '@gen/modules/price-lines/price-line.entity';
 export * from '@gen/modules/price-rules/price-rule.entity';
+export * from '@gen/modules/price-quotes/price-quote.entity';
 export * from '@gen/modules/volume-rules/volume-rule.entity';
 export * from '@gen/modules/surveys/survey.entity';
 export * from '@gen/modules/survey-versions/survey-version.entity';

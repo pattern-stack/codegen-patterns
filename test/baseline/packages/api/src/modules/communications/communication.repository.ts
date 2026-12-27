@@ -366,7 +366,7 @@ export class CommunicationRepository extends ActivityEntityRepository<Communicat
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Refuses a `kind` key: a row does not change kind. The database refuses it for any row with a child. */
-  override async update(id: string, input: globalThis.Partial<Communication>, tx?: DrizzleTx): Promise<Communication> {
+  override async update(id: string, input: globalThis.Partial<Communication>, tx?: DrizzleTx): Promise<Communication | null> {
     if (input.kind !== undefined) throw new KindImmutableError('communication');
     return super.update(id, input, tx);
   }

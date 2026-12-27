@@ -39,15 +39,14 @@ export interface EventsModuleOptions {
   /**
    * Multi-tenancy opt-in (EVT-6).
    *
-   * When `true`, every `TypedEventBus.publish()` call must supply
-   * `opts.metadata.tenantId` — otherwise it throws `MissingTenantIdError`.
-   * The tenantId is preserved on `event.metadata` and, for the Drizzle
-   * backend, written to `domain_events.tenant_id` (EVT-4).
+   * When `true`, an event belongs to the tenant it names
+   * (`opts.metadata.tenantId`), else to the requester's (`./event-tenant`). A
+   * `TypedEventBus.publish()` with neither throws `MissingTenantIdError`; `null`
+   * is the null-tenant partition. The tenantId is kept on `event.metadata` and,
+   * for the Drizzle backend, written to `domain_events.tenant_id` (EVT-4).
    *
-   * Drain-side tenant filtering is deferred — the tenant-context model
-   * (per-process vs. per-request vs. async-local-storage) is still
-   * unsettled; see ADR-024 §Multi-tenancy. Only the publish-side
-   * requirement ships here.
+   * Drain-side tenant filtering is deferred; see ADR-024 §Multi-tenancy.
+   * Only the publish side is here.
    *
    * Defaults to `false`.
    */

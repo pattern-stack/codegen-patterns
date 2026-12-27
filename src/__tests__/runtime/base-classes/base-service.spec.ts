@@ -2,7 +2,8 @@
  * BaseService unit tests
  *
  * Verifies that every CRUD method delegates to the injected repository
- * and returns its result unchanged. No side effects are expected.
+ * and returns its result unchanged. With no event bus a write is one call;
+ * `base-service-writes.spec.ts` holds a write with its events.
  */
 import { describe, it, expect, mock } from 'bun:test';
 import { BaseService } from '../../../../runtime/base-classes/base-service';
@@ -33,7 +34,10 @@ function makeMockRepo(overrides: Partial<IBaseRepository<TestEntity>> = {}): IBa
     exists: mock(async (_id: string) => false),
     create: mock(async (input: Partial<TestEntity>) => ({ id: 'new', ...input } as TestEntity)),
     update: mock(async (_id: string, input: Partial<TestEntity>) => ({ id: _id, ...input } as TestEntity)),
-    delete: mock(async (_id: string) => undefined),
+    delete: mock(async (_id: string) => ({ id: _id, name: 'Deleted' })),
+    findForWrite: mock(async () => null),
+    tenantOf: () => undefined,
+    transaction: async (fn) => fn({}),
     ...overrides,
   };
 }
@@ -172,7 +176,7 @@ describe('BaseService', () => {
 
   describe('delete', () => {
     it('delegates to repository.delete', async () => {
-      const repo = makeMockRepo({ delete: mock(async () => undefined) });
+      const repo = makeMockRepo();
       const service = new TestService(repo);
 
       await service.delete('del-id');

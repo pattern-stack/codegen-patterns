@@ -9,6 +9,7 @@ import { AppError, BadRequestError, ConflictError, errorBody, type AppErrorStatu
 import { IncludeNotAllowedError } from './http/includes';
 import { createLogger } from './logger';
 import { workspaceRequired } from './requester';
+import { MissingTenantIdError as MissingEventTenantError } from './subsystems/events/events-errors';
 
 const logger = createLogger('known-errors');
 
@@ -38,21 +39,24 @@ const appErrorAnswer = (err: AppError, key: KnownErrorKey = err.status): KnownEr
  * With no requester at all, with one that has a workspace, or thrown inside `withAllTenants(…)` (a write that names no
  * owner), the same error is a mistake in the app: a crash.
  */
-function namedNoWorkspace(err: MissingTenantIdError): boolean {
+function namedNoWorkspace(err: MissingTenantIdError | MissingEventTenantError): boolean {
   const requester = tryGetRequester();
   return requester !== undefined && requester.tenantId === undefined && err.tenantScope !== 'all';
 }
 
-/** The repositories whose missing tenant was logged: a request that names no workspace is ordinary, so once each. */
-const warnedOwners = new Set<string>();
+/**
+ * What was logged of a missing tenant: a request that names no workspace is ordinary, so once for each repository and
+ * each event type, which the message names.
+ */
+const warned = new Set<string>();
 
 /**
  * From here, a caller who named no workspace and an app whose way in never sets a tenant look the same, and only the
  * first can fix it. So the caller is told to name one, and the log says what the app may have forgotten.
  */
-function warnOfMissingTenant(err: MissingTenantIdError): void {
-  if (warnedOwners.has(err.owner)) return;
-  warnedOwners.add(err.owner);
+function warnOfMissingTenant(err: MissingTenantIdError | MissingEventTenantError): void {
+  if (warned.has(err.message)) return;
+  warned.add(err.message);
   logger.warn(err.message);
 }
 
@@ -65,7 +69,8 @@ export function knownErrorAnswer(err: unknown): KnownErrorAnswer | null {
     // The body a generated Nest controller builds for it: `{ statusCode, error, code, path, message }`.
     return appErrorAnswer(new BadRequestError(err.message, { code: err.code, details: { path: err.path } }), err.code);
   }
-  if (err instanceof MissingTenantIdError && namedNoWorkspace(err)) {
+  // The repositories' and the event bus's: a row of no workspace can still have an event that must be in one.
+  if ((err instanceof MissingTenantIdError || err instanceof MissingEventTenantError) && namedNoWorkspace(err)) {
     warnOfMissingTenant(err);
     return appErrorAnswer(workspaceRequired());
   }

@@ -1,0 +1,246 @@
+/**
+ * LAYER-3 — a write and its events, in `BaseService`: which transaction they share, that an event which cannot be written
+ * fails the write, and the one rule for a row that isn't there. No database: the repository and the bus record the handle
+ * each call was given. `test/scaffold/tests/service-events.test.ts` holds the same over Postgres.
+ */
+import { describe, expect, it } from 'bun:test';
+
+import {
+	BaseService,
+	type IBaseRepository,
+	type ServiceEventBus,
+	type TypedEventOptions,
+	type TypedWriteEvents,
+	type WriteEvent,
+} from '../../../../runtime/base-classes/base-service';
+import { NotFoundError } from '../../../../runtime/errors';
+import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
+import { withAllTenants, withRequester } from '../../../../runtime/base-classes/tenant-context';
+import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
+import { TypedEventBus } from '../../../../runtime/subsystems/events/generated/bus';
+
+interface Contact {
+	id: string;
+	name: string;
+}
+const ADA: Contact = { id: 'c1', name: 'Ada' };
+const OPENED = { opened: true };
+
+/** Every call, in order, with the handle it ran on; and what happened to the transaction the repository opened. */
+function harness(over: { row?: Contact | null; failBus?: boolean; typed?: readonly WriteEvent[]; lifecycle?: boolean; bus?: boolean } = {}) {
+	const row = over.row === undefined ? ADA : over.row;
+	const calls: { call: string; tx: unknown }[] = [];
+	const events: DomainEvent[] = [];
+	const typed: { write: string; options: unknown; actorId: string | null }[] = [];
+	let transactions: string[] = [];
+	const on = (call: string, tx: unknown) => void calls.push({ call, tx });
+	const never = (name: string) => async () => {
+		throw new Error(`${name} is not a write's read`);
+	};
+	const repository: IBaseRepository<Contact> = {
+		findById: never('findById'),
+		findByIds: never('findByIds'),
+		list: never('list'),
+		count: never('count'),
+		exists: never('exists'),
+		create: async (input, tx) => (on('create', tx), { ...ADA, ...input }),
+		update: async (_id, input, tx) => (on('update', tx), row && { ...row, ...input }),
+		delete: async (_id, tx) => (on('delete', tx), row),
+		findForWrite: async (_id, _input, tx) => (on('findForWrite', tx), row),
+		tenantOf: (written) => (written as { tenantId?: string }).tenantId,
+		transaction: async (fn) => {
+			transactions.push('open');
+			try {
+				const result = await fn(OPENED);
+				transactions.push('commit');
+				return result;
+			} catch (err) {
+				transactions.push('rollback');
+				throw err;
+			}
+		},
+	};
+	const bus: ServiceEventBus = {
+		publishMany: async (published, tx) => {
+			on('publishMany', tx);
+			if (over.failBus) throw new Error('the outbox is gone');
+			events.push(...published);
+		},
+	};
+	const record = (write: string) => async (entity: Contact, options: { tx?: unknown }, actorId: string | null) => {
+		on(`typed ${write}`, options.tx);
+		typed.push({ write, options, actorId });
+		expect(entity.id).toBe('c1');
+	};
+	class ContactService extends BaseService<IBaseRepository<Contact>, Contact> {
+		protected override entityName = 'contact';
+		protected override entityLabel = 'Contact';
+		protected override eventBus = over.bus === false ? null : bus;
+		protected override emitLifecycleEvents = over.lifecycle ?? true;
+		protected override readonly typedWriteEvents = Object.fromEntries(
+			(over.typed ?? []).map((w) => [w, record(w)]),
+		) as TypedWriteEvents<Contact>;
+		/** As the generated `upsertByNaturalKey` does it. */
+		upsert(input: Partial<Contact>, tx?: unknown) {
+			return this.writing(tx, async (handle) => {
+				const written = await this.repository.create(input, handle);
+				await this.emitUpserted(written, true, true, handle);
+				return written;
+			});
+		}
+	}
+	return { service: new ContactService(repository), calls, events, typed, transactions: () => transactions };
+}
+
+type Service = ReturnType<typeof harness>['service'];
+/** Every way a service writes, and the statement it makes. */
+const WRITES: Record<string, { run: (s: Service, tx?: unknown) => Promise<unknown>; events: string[] }> = {
+	create: { run: (s, tx) => s.create({ name: 'Ada' }, tx), events: ['contact.created'] },
+	update: { run: (s, tx) => s.update('c1', { name: 'Ada L.' }, tx), events: ['contact.updated', 'contact.field_changed'] },
+	delete: { run: (s, tx) => s.delete('c1', tx), events: ['contact.deleted'] },
+	upsert: { run: (s, tx) => s.upsert({ name: 'Ada' }, tx), events: ['contact.created'] },
+};
+
+describe('the transaction a write runs in', () => {
+	for (const [name, write] of Object.entries(WRITES)) {
+		it(`${name}: with nothing to record, none is opened and the statement gets no handle`, async () => {
+			const h = harness({ bus: false });
+			await write.run(h.service);
+			expect(h.transactions()).toEqual([]);
+			expect(h.calls).toHaveLength(1);
+			expect(h.calls[0]!.tx).toBeUndefined();
+		});
+
+		it(`${name}: with a bus, one is opened and every statement and publish gets its handle`, async () => {
+			const h = harness();
+			await write.run(h.service);
+			expect(h.transactions()).toEqual(['open', 'commit']);
+			expect(h.calls.length).toBeGreaterThan(1);
+			for (const { call, tx } of h.calls) expect({ call, tx }).toEqual({ call, tx: OPENED });
+			expect(h.events.map((e) => e.type)).toEqual(write.events);
+		});
+
+		it(`${name}: a caller's transaction is used as it is`, async () => {
+			const h = harness();
+			const mine = { mine: true };
+			await write.run(h.service, mine);
+			expect(h.transactions()).toEqual([]);
+			for (const { call, tx } of h.calls) expect({ call, tx }).toEqual({ call, tx: mine });
+		});
+
+		it(`${name}: an event that cannot be written fails the write, and rolls it back`, async () => {
+			const h = harness({ failBus: true });
+			await expect(write.run(h.service)).rejects.toThrow('the outbox is gone');
+			expect(h.transactions()).toEqual(['open', 'rollback']);
+		});
+	}
+});
+
+describe("a `null` transaction is none", () => {
+	for (const [name, write] of Object.entries(WRITES)) {
+		it(`${name}: one is opened, as with no argument, so an event that cannot be written still takes the row with it`, async () => {
+			const h = harness({ failBus: true });
+			await expect(write.run(h.service, null)).rejects.toThrow('the outbox is gone');
+			expect(h.transactions()).toEqual(['open', 'rollback']);
+		});
+	}
+});
+
+describe('whose event it is, under `events.multi_tenant: true`', () => {
+	/** The tenants of what `run` records, on the real memory bus. */
+	async function tenantsOf(requester: { userId: string; tenantId?: string }, run: (s: Service) => Promise<unknown>, all: boolean) {
+		const bus = new MemoryEventBus({ backend: 'memory', multiTenant: true });
+		const h = harness({ typed: ['created'] });
+		const declared = new TypedEventBus(bus, true);
+		Object.assign(h.service, {
+			eventBus: bus,
+			typedWriteEvents: {
+				created: (row: Contact, options: TypedEventOptions) =>
+					declared.publish('contact_created', row.id, { accountId: null, contactId: row.id, createdBy: 'u1' }, options),
+			},
+		});
+		await withRequester(requester, () => (all ? withAllTenants(() => run(h.service)) : run(h.service)));
+		return bus.publishedEvents.map((e) => [e.type, e.metadata?.tenantId]);
+	}
+	const create = (s: Service) => s.create({ name: 'Ada', tenantId: 't2' } as Partial<Contact>);
+
+	it('inside withAllTenants, the tenant of the row a create named, not the caller’s, for both kinds of event', async () => {
+		const theirs = [['contact.created', 't2'], ['contact_created', 't2']];
+		expect(await tenantsOf({ userId: 'admin', tenantId: 't1' }, create, true)).toEqual(theirs);
+		// An admin with no tenant of their own.
+		expect(await tenantsOf({ userId: 'admin' }, create, true)).toEqual(theirs);
+	});
+
+	it('an upsert there too', async () => {
+		const upsert = (s: Service) => s.upsert({ name: 'Ada', tenantId: 't2' } as Partial<Contact>);
+		expect(await tenantsOf({ userId: 'admin', tenantId: 't1' }, upsert, true)).toEqual([['contact.created', 't2']]);
+	});
+
+	it('a row of an entity with no tenant, there: the caller’s', async () => {
+		const untenanted = (s: Service) => s.create({ name: 'Ada' });
+		expect(await tenantsOf({ userId: 'admin', tenantId: 't1' }, untenanted, true)).toEqual([['contact.created', 't1'], ['contact_created', 't1']]);
+	});
+
+	it('anywhere else, the caller’s, which is the row’s', async () => {
+		expect(await tenantsOf({ userId: 'u1', tenantId: 't2' }, create, false)).toEqual([['contact.created', 't2'], ['contact_created', 't2']]);
+	});
+});
+
+describe('the typed event', () => {
+	for (const [name, write] of [['create', 'created'], ['update', 'updated'], ['delete', 'deleted']] as const) {
+		it(`${name}: published last, on the write's transaction, with who made it`, async () => {
+			const h = harness({ typed: [write] });
+			await withRequester({ userId: 'u1' }, () => WRITES[name]!.run(h.service));
+			expect(h.calls.at(-1)).toEqual({ call: `typed ${write}`, tx: OPENED });
+			expect(h.calls.at(-2)!.call).toBe('publishMany');
+			expect(h.typed).toEqual([{ write, options: { tx: OPENED, metadata: { userId: 'u1' } }, actorId: 'u1' }]);
+		});
+
+		it(`${name}: opens the transaction by itself, with lifecycle events off or no bus for them`, async () => {
+			for (const off of [{ lifecycle: false }, { bus: false }]) {
+				const h = harness({ typed: [write], ...off });
+				await WRITES[name]!.run(h.service);
+				expect(h.transactions()).toEqual(['open', 'commit']);
+				// No diff to make, so no read before the write.
+				expect(h.calls.map((c) => c.call)).toEqual([name, `typed ${write}`]);
+				expect(h.typed[0]).toMatchObject({ options: { metadata: undefined }, actorId: null });
+			}
+		});
+	}
+
+	it("another write's event opens nothing", async () => {
+		const h = harness({ bus: false, typed: ['deleted'] });
+		await h.service.create({ name: 'Ada' });
+		expect(h.transactions()).toEqual([]);
+		expect(h.typed).toEqual([]);
+	});
+});
+
+describe("a row that isn't there", () => {
+	for (const [title, over] of [['with a bus', {}], ['with none', { bus: false }], ['with a typed event', { typed: ['updated', 'deleted'] as const }]] as const) {
+		it(`update and delete throw \`Contact <id> not found\` and record nothing, ${title}`, async () => {
+			for (const run of [(s: Service) => s.update('ghost', { name: 'x' }), (s: Service) => s.delete('ghost')]) {
+				const h = harness({ row: null, ...over });
+				const err = await run(h.service).catch((e: unknown) => e);
+				expect(err).toBeInstanceOf(NotFoundError);
+				expect((err as Error).message).toBe('Contact ghost not found');
+				expect(h.events).toEqual([]);
+				expect(h.typed).toEqual([]);
+				expect(h.transactions().at(-1)).not.toBe('commit');
+			}
+		});
+	}
+});
+
+describe('what an event holds', () => {
+	it("an update's: the row after it, and each field that changed; a delete's: nothing but the id", async () => {
+		const h = harness();
+		await h.service.update('c1', { name: 'Ada L.' });
+		await h.service.delete('c1');
+		expect(h.events.map((e) => [e.type, e.aggregateId, e.payload])).toEqual([
+			['contact.updated', 'c1', { snapshot: { name: 'Ada L.' } }],
+			['contact.field_changed', 'c1', { fieldName: 'name', oldValue: 'Ada', newValue: 'Ada L.' }],
+			['contact.deleted', 'c1', {}],
+		]);
+	});
+});

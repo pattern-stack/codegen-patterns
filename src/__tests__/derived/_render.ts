@@ -15,6 +15,8 @@ import { buildBackendLocals } from '../../../templates/entity/new/backend/entity
 import { entityLookupFrom } from '../../../templates/_shared/entity-naming.mjs';
 import { runtimeImportLocals } from '../../config/runtime-mode.mjs';
 import { DEFAULT_CODEGEN_CONFIG } from '../../config/project-config';
+import type { EntityApiSurface } from '../../derived/api/types';
+import { deriveWriteEventPayloads, entityEventPayloads } from '../../derived/events/write-payload';
 import { deriveRoleRelationships } from '../../roles/derive';
 import { PROJECT_CONFIG_LOCALS } from '../backend/_entity-lookup';
 import type { DefinitionSet } from './_inputs';
@@ -55,7 +57,7 @@ function readTemplate(rel: string): Template {
 	return { front, body: lines.slice(end + 1).join('\n') };
 }
 
-/** The locals `templates/entity/new/prompt.js` owns, for a project with no events and no detection. */
+/** The locals `templates/entity/new/prompt.js` owns, for a project with no `events/` directory and no detection. */
 function promptLocals(set: DefinitionSet): Record<string, unknown> {
 	return {
 		generatedBanner: '',
@@ -64,11 +66,6 @@ function promptLocals(set: DefinitionSet): Record<string, unknown> {
 		...runtimeImportLocals('vendored'),
 		hasDetection: false,
 		detectionConfigsLiteral: '{}',
-		hasEmits: false,
-		emitsEvents: [],
-		createEventType: null,
-		updateEventType: null,
-		deleteEventType: null,
 		...PROJECT_CONFIG_LOCALS,
 		modulesDir: RENDER_MODULES_DIR,
 		// The documents too: a family member reads its base's discriminator and natural key across the set.
@@ -78,6 +75,16 @@ function promptLocals(set: DefinitionSet): Record<string, unknown> {
 		),
 		junctions: set.junctions,
 	};
+}
+
+/** The payloads `prompt.js` derives from the built locals: the entity's own `events:` block declares them. */
+function writeEventPayloads(definition: DefinitionSet['entities'][number], locals: Record<string, unknown>): Record<string, unknown> {
+	return deriveWriteEventPayloads({
+		entity: definition.entity.name,
+		publishes: (locals.apiSurface as EntityApiSurface).service.publishes,
+		declared: entityEventPayloads((definition as { events?: Parameters<typeof entityEventPayloads>[0] }).events),
+		columns: new Set(locals.rowColumns as string[]),
+	});
 }
 
 /** `buildBackendLocals` for one entity of `set`, exactly as the render goldens build it (TGT-2a's DDL reads these). */
@@ -93,7 +100,8 @@ export function backendLocalsFor(
 	if (definition.roles) {
 		definition.relationships = { ...(definition.relationships ?? {}), ...deriveRoleRelationships(definition.roles) };
 	}
-	return buildBackendLocals(definition, { ...promptLocals(set), ...overrides }) as Record<string, unknown>;
+	const built = buildBackendLocals(definition, { ...promptLocals(set), ...overrides }) as Record<string, unknown>;
+	return { ...built, writeEventPayloads: writeEventPayloads(definition, built) };
 }
 
 /** Render `entities` of `set` through the surface templates; path → text. */
@@ -109,7 +117,8 @@ export function renderEntities(set: DefinitionSet, entities: readonly string[]):
 		if (definition.roles) {
 			definition.relationships = { ...(definition.relationships ?? {}), ...deriveRoleRelationships(definition.roles) };
 		}
-		const locals = buildBackendLocals(definition, base);
+		const built = buildBackendLocals(definition, base) as Record<string, unknown>;
+		const locals = { ...built, writeEventPayloads: writeEventPayloads(definition, built) };
 		for (const t of templates) {
 			const to = ejs.render(t.front.to ?? '', locals).trim();
 			if (to === '' || to === 'null' || to === 'undefined') continue;
@@ -145,7 +154,8 @@ export function renderAllBackendFiles(set: DefinitionSet, entities: readonly str
 		if (definition.roles) {
 			definition.relationships = { ...(definition.relationships ?? {}), ...deriveRoleRelationships(definition.roles) };
 		}
-		const locals = buildBackendLocals(definition, base);
+		const built = buildBackendLocals(definition, base) as Record<string, unknown>;
+		const locals = { ...built, writeEventPayloads: writeEventPayloads(definition, built) };
 		for (const t of templates) {
 			const to = ejs.render(t.front.to ?? '', locals).trim();
 			if (to === '' || to === 'null' || to === 'undefined') continue;

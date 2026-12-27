@@ -99,7 +99,7 @@ what makes create and update one call.
 
 | Today | Removed by |
 |---|---|
-| The generated create, update and delete use cases publish the entity's typed event; `BaseService` fires lifecycle events with `emitSafely`, outside any transaction. | LAYER-3 |
+| ~~The generated create, update and delete use cases publish the entity's typed event; `BaseService` fires lifecycle events with `emitSafely`, outside any transaction.~~ Done. | LAYER-3 |
 | Custom fields: an `eav: true` entity's repository, service, and create and update use cases take `FieldValueService` (the `eav_field_values` edge). An `eav_value_table: true` entity's service takes the field definition's repository (the `eav_definition` edge). | LAYER-4 |
 | Every operation has a generated use case, and every surface calls it. | LAYER-5 |
 | A parent's service calls its junction's service (junction fan-out). | ADR-048 step 5 |
@@ -128,6 +128,10 @@ transaction when the entity declares `emits:`, and `BaseService`'s lifecycle eve
 transaction (`emitSafely`, errors swallowed). An event is a fact about the entity that changed, so its owner records
 it. ADR-003's "services may not emit domain events" is withdrawn. The guarantee is the Drizzle bus's: it writes the
 event row with the `tx` it is given. The memory bus ignores `tx`.
+
+*Note, 2026-12-23 (LAYER-3, built):* an event that can't be written fails the write, on every bus. The declared event is
+published by the service, so every caller of `service.create`, `update` or `delete` records it, not only the generated use
+case. An update or a delete of a row that isn't there is not found and records nothing. See `docs/specs/LAYER-3.md`.
 
 With this, and with reads (LAYER-2) and custom fields (LAYER-4) moved too, **codegen generates no use cases.** Every
 body a generated use case has today moves into the service, after which each one is a single line, and LAYER-5 deletes

@@ -26,6 +26,7 @@ import type { IEventBus } from '../../../../runtime/subsystems/events/event-bus.
 import { TypedEventBus } from '../../../../runtime/subsystems/events/generated/bus';
 import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
 import { MissingTenantIdError } from '../../../../runtime/subsystems/events/events-errors';
+import { withRequester } from '../../../../runtime/base-classes/tenant-context';
 import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
 
 // Any registered event type works; the registry currently ships with
@@ -509,4 +510,22 @@ describe('EventsModule.forRootAsync — DI for backend constructor args (#108)',
 
     await moduleRef.close();
   });
+});
+
+describe('the redis backend knows `multiTenant`, however the module is configured', () => {
+  const options = { backend: 'redis' as const, redisUrl: 'redis://unused', multiTenant: true };
+  for (const [name, module] of [
+    ['forRoot', () => EventsModule.forRoot(options)],
+    ['forRootAsync', () => EventsModule.forRootAsync({ useFactory: () => options })],
+  ] as const) {
+    it(`${name}: an event is sent with its requester's tenant`, async () => {
+      const moduleRef = await Test.createTestingModule({ imports: [module()] }).compile();
+      const bus = moduleRef.get<IEventBus>(EVENT_BUS);
+      const sent: DomainEvent[] = [];
+      Object.assign(bus, { connected: true, publisher: { publish: (_channel: string, message: string) => sent.push(JSON.parse(message)) } });
+      const event = { id: 'e1', type: 'contact.created', aggregateId: 'c1', aggregateType: 'contact', payload: {}, occurredAt: new Date() };
+      await withRequester({ userId: 'u1', tenantId: 't1' }, () => bus.publish(event));
+      expect(sent.map((e) => e.metadata)).toEqual([{ tenantId: 't1' }]);
+    });
+  }
 });

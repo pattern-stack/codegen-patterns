@@ -84,7 +84,7 @@ describe('a hard delete with a family child under it', () => {
 			'select "id" from "rolls" where "rolls"."id" = $1 for update',
 			'select "id" from "items" where "items"."id" = any(array(select "photos"."id" from "photos" where "photos"."roll_id" = any($1))) order by "items"."id" for update',
 			'select "id", ("photos"."tenant_id" = $1) from "photos" where (("photos"."id" = any($2)) and ("photos"."roll_id" = any($3))) order by "photos"."id" for update',
-			'with "base_rows_1" as (delete from "items" where "items"."id" = any($1) returning "id") delete from "rolls" where "rolls"."id" = $2',
+			'with "base_rows_1" as (delete from "items" where "items"."id" = any($1) returning "id") delete from "rolls" where "rolls"."id" = $2 returning "id"',
 		]);
 		// Ids travel as one array parameter, however many there are.
 		expect(sent.map((s) => s.values)).toEqual([['r1'], [['r1']], ['tenant-a', ['p1', 'p2'], ['r1']], [['p1'], 'r1']]);
@@ -109,7 +109,7 @@ describe('a hard delete with a family child under it', () => {
 		expect(texts().filter((t) => t.includes('delete from'))).toEqual([
 			'with "base_rows_1" as (delete from "items" where "items"."id" = any($1) returning "id"), ' +
 				'"base_rows_2" as (delete from "marks" where "marks"."id" = any($2) returning "id") ' +
-				'delete from "rolls" where "rolls"."id" = $3',
+				'delete from "rolls" where "rolls"."id" = $3 returning "id"',
 		]);
 	});
 
@@ -157,7 +157,7 @@ describe('a hard delete with a family child under it', () => {
 		expect(sent.at(-1)).toEqual({
 			text:
 				'with "base_rows_1" as (delete from "marks" where "marks"."id" = any($1) returning "id") ' +
-				'delete from "items" where "items"."id" = $2',
+				'delete from "items" where "items"."id" = $2 returning "id", "tenant_id", "parent_id", "deleted_at"',
 			values: [['s1'], 'i1'],
 		});
 	});
@@ -214,7 +214,7 @@ describe('a hard delete with a family child under it', () => {
 	it('is one statement, in no transaction, when no step leaves its table', async () => {
 		const { db, texts } = driver([]);
 		await repository(db, {}).delete('r1');
-		expect(texts()).toEqual(['delete from "rolls" where "rolls"."id" = $1']);
+		expect(texts()).toEqual(['delete from "rolls" where "rolls"."id" = $1 returning "id"']);
 	});
 
 	it('names a table the manifest forgot', async () => {

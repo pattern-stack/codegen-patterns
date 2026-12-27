@@ -88,10 +88,12 @@ export function naturalKeyIndexOf(def: { unique_indexes?: readonly { natural_key
 	return (def.unique_indexes ?? []).findIndex((entry) => entry.natural_key === true);
 }
 
-/** The base a child inherits, and whether that base declares a natural key (`naturalKeyIndex`, `-1` when none). */
+/** The base a child inherits: whether it declares a natural key (`naturalKeyIndex`, `-1` when none), and what a child follows it in. */
 export interface InheritanceBase {
 	name: string;
 	naturalKeyIndex: number;
+	/** Whether the base records lifecycle events (`generate.lifecycle_events`): a child, whose snapshot holds the base's columns, follows it. */
+	lifecycleEvents: boolean;
 }
 
 /**
@@ -100,12 +102,22 @@ export interface InheritanceBase {
  */
 export function inheritanceBaseOf(
 	def: Pick<EntityDefinition, 'inherits'> & { entity: { name: string } },
-	definitions: Iterable<{ entity: { name: string }; unique_indexes?: readonly { natural_key?: boolean }[] | null }>,
+	definitions: Iterable<{
+		entity: { name: string };
+		unique_indexes?: readonly { natural_key?: boolean }[] | null;
+		generate?: { lifecycle_events?: boolean } | null;
+	}>,
 ): InheritanceBase | null {
 	const d = inheritsOf(def);
 	if (d === null) return null;
 	for (const candidate of definitions) {
-		if (candidate.entity.name === d.base) return { name: d.base, naturalKeyIndex: naturalKeyIndexOf(candidate) };
+		if (candidate.entity.name === d.base) {
+			return {
+				name: d.base,
+				naturalKeyIndex: naturalKeyIndexOf(candidate),
+				lifecycleEvents: candidate.generate?.lifecycle_events !== false,
+			};
+		}
 	}
 	return null;
 }

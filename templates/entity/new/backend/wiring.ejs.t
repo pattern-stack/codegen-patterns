@@ -22,15 +22,16 @@ import type { <%= familyChild.baseRepositoryClass %> } from '<%= familyChild.bas
 <%_ patternStackWiringParts.junctionServices.forEach((j) => { _%>
 import type { <%= j.serviceClass %> } from '<%= j.importPath %>';
 <%_ }) _%>
-<%_ const _eav = patternStackWiringParts.eav; const _eavDef = patternStackWiringParts.eavDefinition; const _events = patternStackWiringParts.events; _%>
+<%_ const _eav = patternStackWiringParts.eav; const _eavDef = patternStackWiringParts.eavDefinition; _%>
 <%_ if (_eav) { _%>
 import type { <%= _eav.serviceClass %> } from '<%= _eav.importPath %>';
 <%_ } _%>
 <%_ if (_eavDef) { _%>
 import type { <%= _eavDef.repositoryClass %> } from '<%= _eavDef.importPath %>';
 <%_ } _%>
-<%_ if (_events) { _%>
-import type { TypedEventBus } from '<%= _events.busImport %>';
+import type { ServiceEventBus } from '<%= baseServiceImport %>';
+<%_ if (patternStackWiringParts.systemDeps.some((s) => s.type === 'TypedEventBus')) { _%>
+import type { TypedEventBus } from '<%= typedEventBusImport %>';
 <%_ } _%>
 <%_ openApiSchemas.forEach((s) => { _%>
 import { <%= s.schemaName %> } from '<%= s.importFile %>';
@@ -64,8 +65,8 @@ export function <%= patternStackWiringParts.repositoryFactory %>(
 }
 
 /**
- * What <%= classNames.entity %>'s service takes: its own repository<% if (patternStackWiringParts.junctionServices.length > 0) { %>, then each junction's service it fans
- * out to (PW-3c)<% } %>.
+ * What <%= classNames.entity %>'s service takes: its own repository<% if (patternStackWiringParts.junctionServices.length > 0) { %>, each junction's service it fans out to
+ * (PW-3c)<% } %>, and the bus it records its writes' events on.
  */
 export interface <%= classNames.entity %>ServiceDeps {
   repository: <%= classNames.repository %>;
@@ -74,7 +75,7 @@ export interface <%= classNames.entity %>ServiceDeps {
   <%= patternStackWiringParts.fieldValuesField %>: <%= _eav.serviceClass %>;
 <%_ } _%>
 <%_ patternStackWiringParts.systemDeps.forEach((s) => { _%>
-  /** A system the use cases take (`db`: a write's one transaction). */
+  /** <%- s.about %> */
   <%= s.field %>: <%- s.type %>;
 <%_ }) _%>
 <%_ if (_eavDef) { _%>

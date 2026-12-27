@@ -225,7 +225,7 @@ Type notes:
 ```yaml
 behaviors:
   - timestamps             # createdAt, updatedAt (auto-managed; timestamptz)
-  - soft_delete            # deletedAt; queries auto-filter deleted rows; GET :id 404s on deleted
+  - soft_delete            # deletedAt; queries auto-filter deleted rows; GET, PATCH and DELETE :id 404 on deleted; repository.restore(id) brings one back
   - user_tracking          # userId; the row belongs to a user, and is read and written as one
 ```
 
@@ -362,9 +362,9 @@ relationships:
 - **It follows its owner's soft delete.** A hard delete of the owner cascades; when the part is a family child
   (`inherits:`), the owner's repository deletes its base row too. A soft delete of the owner writes
   nothing to the parts, but hides them on every read: the part's own reads and counts, and every include that reaches
-  it. Restoring the owner brings them back. The same goes for an owner the reader may not see (`user_tracking`), and
+  it. An update or a delete of a hidden part is not found too. Restoring the owner (`repository.restore(id)`) brings them back. The same goes for an owner the reader may not see (`user_tracking`), and
   down a chain of parts. A reference from another entity to such a part can therefore read back `null`; a part's own
-  edge to its owner never does. A create under such an owner, or an update that names one that isn't yours, is a 422.
+  edge to its owner never does. A create or an update that puts a part under such an owner, or under one that isn't yours, is a 422.
   When the part is a family child (`inherits:`), its base row is hidden with it, on every read of the base. With a
   `user_tracking` owner, the base, every kind of it and every part of it then need a user, not only a tenant, to read and to
   write. Only a kind's `findById` without its base doesn't.
@@ -409,21 +409,23 @@ A version is a part of its owner (everything under `part_of` holds), and also ge
   and puts it in force, ending the version that was, in one transaction a reader sees all or none of. `freeze(id)` and
   `goLive(id)` are its two halves, for work in between. `withdraw(id)` turns a frozen version that never went live back into a
   draft, `retire(id)` ends the live one with nothing after it, and `draftFrom(id)` makes a new draft from any frozen
-  version, with a copy of everything under it. Each takes an optional `tx`.
+  version, with a copy of everything under it. Each takes an optional `tx`. The service records each one as a write of every
+  version it changed (`<version>.updated`, `.created` for `draftFrom`, and the event `emits:` declares), in its transaction.
 - **Once frozen, nothing in it changes.** A create, update or delete of the version, or of anything under it (its parts,
   their parts, a family child), is a 409, `version_frozen`. Only `label`, a person's own name for the version, can
   always be written. `versionState(row)` (from the runtime's `versions`) says which state a row is in. The generated
   repository enforces it, and a SQLite project has none yet: there the states hold, but nothing stops an edit.
 - **Writing your own repository method?** One that issues its own INSERT, UPDATE or DELETE on the version's table, or on one
   under it, wraps it in `this.changing({ kind: 'update', id, input }, tx, (handle) => …)`. That is the check, and the
-  generated writes all go through it. Raw SQL and `db.insert(…)` elsewhere go past it.
+  generated writes all go through it. When no live row in the caller's scope has the id, your function isn't run and the answer
+  is `null`. Raw SQL and `db.insert(…)` elsewhere go past it.
 - **A row stays in its version, and refers only to rows of it.** Moving a line to another section is fine; moving it to
   another version, or naming a section of another version, is refused. A row of another list, another user or another tenant
   answers as an id that names nothing does.
 - **`lockDraft(id, tx)` first,** in any transaction that writes the version or anything under it and then touches the
   version, its owner, or runs an operation. It takes the locks in the order the operations do; without it, two of them can
   deadlock. After a refused edit, start a new transaction: the refused one still holds the version.
-- **A soft-deleted owner hides its versions.** The operations on them answer 404; a `label` can still be written.
+- **A soft-deleted owner hides its versions.** Every write of one answers 404, its `label` and the operations included.
 - **A cascade still works.** "Frozen" is about edits. When a row outside is deleted for good, a part that refers to it
   with `on_delete: cascade` goes too, out of frozen versions as well, and the version stays. Choose per reference:
   `cascade` (someone's data can be erased), or `restrict`, the default (the version stays whole, and the outside row can't
@@ -827,10 +829,14 @@ tenant column is prefixed onto the columns; the one `tenant_scoped` adds itself 
 ```yaml
 generate:
   writes: true             # default true — emit POST/PATCH/DELETE + create/update/delete use cases
+  lifecycle_events: true   # default true — a write records `<entity>.created`, `.field_changed`, … (the `events` skill)
 ```
 
 Set `writes: false` for a read-only resource (only GET routes + read use cases). On a version (`version_of`) it also takes
 the operations (`publish`, `retire`, …) off the service; they stay on the repository.
+
+Set `lifecycle_events: false` when the row holds a credential or a secret: an event's payload is the whole row, old and new
+values both. A kind of a base (`inherits:`) follows its base. `emits:` is not affected.
 
 ## `permissions:` and `access:` — who can do what (ADR-049)
 

@@ -326,7 +326,8 @@
 					"pattern": "Base"
 				}
 			}
-		]
+		],
+		"publishes": []
 	},
 	"useCases": [
 		{
@@ -534,10 +535,6 @@
 		}
 	],
 	"commandsConst": "opportunityLineItemCommands",
-	"notFoundMessage": {
-		"before": "OpportunityLineItem ",
-		"after": " not found"
-	},
 	"http": {
 		"enabled": true,
 		"routes": [

@@ -11,7 +11,7 @@ export class UpdateEmailThreadUseCase {
   async execute(
     id: string,
     dto: UpdateEmailThreadDto,
-  ): Promise<EmailThread | null> {
+  ): Promise<EmailThread> {
     return this.service.update(id, dto);
   }
 }

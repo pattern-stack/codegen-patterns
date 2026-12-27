@@ -183,11 +183,11 @@ sits.
 
 - ~~**Parts follow a soft-deleted owner.**~~ Built in PART-2: every read of a part filters on its owner's scope (an
   `EXISTS`), nothing is written to the parts.
-- **Refuse a part's create under a soft-deleted owner** (from PART-2). The key accepts it today, the create returns the
+- *(Done: the create in USER-1, a move there by an update in LAYER-3.)* **Refuse a part's create under a soft-deleted owner** (from PART-2). The key accepts it today, the create returns the
   row, and the part reads as missing until the owner is restored. Refusing it means the insert checks the owner under
   its scope (an `INSERT … SELECT … WHERE EXISTS`, as `match:` columns are filled by a subquery).
-- **A change event for a write to a part of a soft-deleted owner** (from PART-2's review). Such a part can be updated
-  by id but not read, so `readBeforeUpdate` returns `null` and the update emits no change event.
+- ~~**A change event for a write to a part of a soft-deleted owner** (from PART-2's review).~~ Settled in LAYER-3: such a
+  part is not found by an update or a delete, as by a read.
 - **`upsertByNaturalKey`'s conflict guard** checks only the user axis, not `baseScope` / `ownerScope`, so a natural-key
   upsert can update a row whose base or owner is out of scope. This predates PART-2.
 - **Derive a part's context from its owner.** The part omits `context:`; the naming lookup reads the owner's.

@@ -51,13 +51,13 @@ row names every required column.
 order. One statement can't do it: a column that only one row names is `excluded.<default>` for the others. The other way is to refuse a mixed
 batch, but then whether a load works depends on which rows happen to have a note.
 
-**4. An upsert changes only a row `update()` would.** The `DO UPDATE` carries `scopeAnd()`, the predicate `update()` applies: the tenant, the user, and a
-part's owner (PART-2), without the lifecycle. On a family base it also asks for the same kind. This holds for every upsert, `upsertByNaturalKey`
+**4. An upsert changes only a row `update()` would, a soft-deleted one aside.** The `DO UPDATE` carries `scopeAnd()`, the predicate `update()` applies: the tenant, the
+user, and a part's owner (PART-2), without the lifecycle, which `update()` has since LAYER-3. On a family base it also asks for the same kind. This holds for every upsert, `upsertByNaturalKey`
 included. A row with no tenant asks one thing more: that the row it finds has none either. Its target is `(cols) WHERE <tenant> IS NULL`, and Postgres takes every
 unique that fits a target, a global one over the same columns too (`tenant: false`), which can hold another tenant's row. Inside `withAllTenants()` the scope
 would let that one through. A row it leaves alone isn't returned, so the upsert throws: `KindMismatchError` when the row is of another kind, `OutOfScopeWriteError` otherwise.
 Whose row a new one is, is USER-1's rule, applied as `create()` applies it: the row is stamped, and an owner it names must be one the caller can read, or it is
-the 422 an id that names no row gets. As in an `update()`, a soft-deleted owner counts. A row an upsert finds keeps its user, whomever the input names: a job may
+the 422 an id that names no row gets. A soft-deleted owner counts, which it doesn't for a `create()` or an `update()`. A row an upsert finds keeps its user, whomever the input names: a job may
 write anyone's row, and a request made as somebody only what they may. A part goes under the owner its row names, one the caller can read, as `update()` moves it.
 
 The kind is guarded on the way in too. A kind with a child table is written with its child or not at all, so `upsertMany` on the base refuses a row of one before

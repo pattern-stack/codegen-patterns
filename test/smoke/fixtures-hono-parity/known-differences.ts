@@ -13,7 +13,6 @@ const EMPTY_ANSWER_TYPE =
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
 	{ at: 'delete a contact › content-type', reason: EMPTY_ANSWER_TYPE },
 	{ at: 'delete an account › content-type', reason: EMPTY_ANSWER_TYPE },
-	{ at: 'delete: a deleted row again › content-type', reason: EMPTY_ANSWER_TYPE },
 	{ at: 'delete the second account › content-type', reason: EMPTY_ANSWER_TYPE },
 	{
 		at: 'list: a path in another case › status',

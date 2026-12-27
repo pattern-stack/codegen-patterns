@@ -734,7 +734,8 @@
 					"pattern": "Integrated"
 				}
 			}
-		]
+		],
+		"publishes": []
 	},
 	"useCases": [
 		{
@@ -1089,10 +1090,6 @@
 		}
 	],
 	"commandsConst": "dealCommands",
-	"notFoundMessage": {
-		"before": "Deal ",
-		"after": " not found"
-	},
 	"http": {
 		"enabled": true,
 		"routes": [

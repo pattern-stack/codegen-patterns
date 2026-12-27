@@ -580,6 +580,7 @@ describe('BaseRepository — a tenant-only context on a user_tracking repo (#853
       () => repo.findByIds([]),
       () => repo.create({ id: 'w1' }),
       () => repo.update('w1', {}),
+      () => repo.findForWrite('w1', {}),
       () => repo.delete('w1'),
     ]) {
       await expect(call()).rejects.toThrow(/^MockDbScopingRepo: No requester context active/);
@@ -979,6 +980,14 @@ describe('BaseRepository — by-id writes are refused while the filter is droppe
     });
   });
 
+  it('withAllTenants refuses the read a write starts with, before any statement', async () => {
+    // A caller may read here and write elsewhere (custom fields, LAYER-4), so the read refuses by itself. The
+    // repository has no connection: a statement would be another error.
+    const repo = new TenantTestRepo();
+    const reading = asTenant('t-a', () => withAllTenants(() => repo.findForWrite('w1', {})));
+    await expect(reading).rejects.toThrow(CrossTenantWriteError);
+  });
+
   it('an ordinary tenant context permits by-id writes', async () => {
     const repo = new TenantTestRepo();
     await asTenant('t-a', async () => {
@@ -1058,6 +1067,12 @@ describe('BaseRepository — tenantColumn (#791)', () => {
     await asTenant('org-a', async () => {
       expect(repo.stamp({ name: 'w' })).toEqual({ name: 'w', organizationId: 'org-a' });
     });
+  });
+
+  it("tenantOf reads a row's tenant from the configured column; an entity with no tenant has none", () => {
+    expect(new OrgTenantRepo().tenantOf({ id: 'w1', organizationId: 'org-b' })).toBe('org-b');
+    expect(new TenantTestRepo().tenantOf({ id: 'w1', tenantId: null })).toBeNull();
+    expect(new TenantTestRepo({ tenantScoped: false }).tenantOf({ id: 'w1', tenantId: 't-a' })).toBeUndefined();
   });
 
   it('rejects a disagreeing value in the configured column on create and update', async () => {

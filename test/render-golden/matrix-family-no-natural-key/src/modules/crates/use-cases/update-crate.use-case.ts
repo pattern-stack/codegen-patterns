@@ -11,7 +11,7 @@ export class UpdateCrateUseCase {
   async execute(
     id: string,
     dto: UpdateCrateDto,
-  ): Promise<CrateFlat | null> {
+  ): Promise<CrateFlat> {
     return this.service.update(id, dto);
   }
 }

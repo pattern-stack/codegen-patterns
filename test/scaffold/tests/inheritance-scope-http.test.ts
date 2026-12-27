@@ -45,6 +45,8 @@ beforeAll(async () => {
   const { OPENAPI_REGISTRY, OpenApiRegistry } = await import('@shared/openapi');
   const { DatabaseModule } = await import('../shared/database/database.module');
   const { MeetingsModule } = await import('@gen/modules/meetings/meetings.module');
+  // What the generated modules barrel lists first: a service's own 404 answers as itself, not as a 500.
+  const { KnownErrorsModule } = await import('@shared/nest-error-filter');
 
   // The generated module registers its Zod DTOs with the shared registry at init.
   @Global()
@@ -54,7 +56,7 @@ beforeAll(async () => {
   })
   class OpenApiModule {}
 
-  @Module({ imports: [DatabaseModule, OpenApiModule, MeetingsModule] })
+  @Module({ imports: [KnownErrorsModule, DatabaseModule, OpenApiModule, MeetingsModule] })
   class ScopedMeetingsApp {}
 
   const moduleRef = await Test.createTestingModule({ imports: [ScopedMeetingsApp] }).compile();

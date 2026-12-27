@@ -189,7 +189,7 @@ export class NoticeRepository extends BaseRepository<Notice, typeof notices, Rel
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Refuses a `kind` key: a row does not change kind. The database refuses it for any row with a child. */
-  override async update(id: string, input: globalThis.Partial<Notice>, tx?: DrizzleTx): Promise<Notice> {
+  override async update(id: string, input: globalThis.Partial<Notice>, tx?: DrizzleTx): Promise<Notice | null> {
     if (input.kind !== undefined) throw new KindImmutableError('notice');
     return super.update(id, input, tx);
   }

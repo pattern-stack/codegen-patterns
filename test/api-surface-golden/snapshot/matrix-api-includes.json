@@ -330,7 +330,8 @@
 							"pattern": "Base"
 						}
 					}
-				]
+				],
+				"publishes": []
 			},
 			"useCases": [
 				{
@@ -540,10 +541,6 @@
 				}
 			],
 			"commandsConst": "projectCommands",
-			"notFoundMessage": {
-				"before": "Project ",
-				"after": " not found"
-			},
 			"http": {
 				"enabled": true,
 				"routes": [

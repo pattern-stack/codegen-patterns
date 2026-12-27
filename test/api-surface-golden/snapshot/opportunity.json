@@ -386,7 +386,8 @@
 					"pattern": "Base"
 				}
 			}
-		]
+		],
+		"publishes": []
 	},
 	"useCases": [
 		{
@@ -594,10 +595,6 @@
 		}
 	],
 	"commandsConst": "opportunityCommands",
-	"notFoundMessage": {
-		"before": "Opportunity ",
-		"after": " not found"
-	},
 	"http": {
 		"enabled": true,
 		"routes": [

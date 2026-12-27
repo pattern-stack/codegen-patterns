@@ -165,21 +165,17 @@ emits:
   - contact_deleted
 ```
 
-Each entry must resolve to an `events/<type>.yaml` with `direction: change` and `aggregate: contact`, or codegen hard-errors. With `emits:` present, the generated create / update / delete use cases call the typed facade inside the domain transaction today; a coming release moves this into the entity's service, in its own transaction (ADR-049):
+Each entry must resolve to an `events/<type>.yaml` with `direction: change` and `aggregate: contact`, or codegen hard-errors. The entity's generated service then publishes `<entity>_created`, `_updated` and `_deleted` in the write's transaction, whoever calls it: a route, a command, a job or your own use case. An upsert publishes none of them.
 
-```ts
-async execute(input: CreateContactInput): Promise<Contact> {
-  return this.db.transaction(async (tx) => {
-    const contact = await this.contacts.create(input, tx);
-    await this.events.publish('contact_created', contact.id, {
-      contactId: contact.id,
-      accountId: contact.accountId,
-      createdBy: input.actorId,
-    }, { tx });
-    return contact;
-  });
-}
-```
+What fills each payload field, the first that fits:
+
+1. `contact_id` (`<entity>_id`) is the row's `id`.
+2. A column of the row. For a kind of a base (`inherits:`), the base's columns too.
+3. `updated_by`, and `created_by` on a create, are the signed-in user. With nobody signed in: `null` when the field is `nullable`, else the system actor's id. On an `_updated` or `_deleted` event `created_by` falls to the next rules: whoever made that change didn't create the row.
+4. Any other `nullable` field is `null`.
+5. Anything else is a **generation error**, naming the event and the field. Add the column, make the field `nullable: true`, or take the event out of `emits:` and publish it yourself.
+
+**A job triggered by an entity's own `_updated` event that updates that entity starts itself again, for ever.** Give its trigger a `when:` that is false for the job's own change (the `bridge` skill).
 
 ## What gets generated
 

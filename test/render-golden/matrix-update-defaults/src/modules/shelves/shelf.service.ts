@@ -1,5 +1,5 @@
 
-import { Injectable, Inject, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, Inject, Optional } from '@nestjs/common';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
@@ -19,6 +19,7 @@ export class ShelfService extends WithAnalytics(
   BaseService<ShelfRepository, Shelf>,
 ) {
   protected override readonly entityName = 'shelf';
+  protected override readonly entityLabel = 'Shelf';
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -63,8 +64,9 @@ export class ShelfService extends WithAnalytics(
     return this.repository.list<C>(listOptions);
   }
 
-  // Lifecycle events (created/updated/deleted + per-field changes) are emitted
-  // automatically by BaseService when the events subsystem is installed.
+  // BaseService records each write's lifecycle events (created/updated/deleted +
+  // per-field changes) in the write's transaction, when the events subsystem is
+  // installed.
   //
   // Inherited from BaseService:
   //   findById, findByIds, list, count, exists, create, update, delete
@@ -92,9 +94,7 @@ export class ShelfService extends WithAnalytics(
     const entity = (await this.repository.findById(id, (read ?? ShelfShapes.detailed) as never)) as unknown as
       | ShelfResultOfRead<R>
       | null;
-    if (entity === null || entity === undefined) {
-      throw new NotFoundException(`Shelf not found: ${id}`);
-    }
+    if (entity === null || entity === undefined) throw this.notFound(id);
     return entity;
   }
 

@@ -1,5 +1,5 @@
 
-import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
@@ -139,7 +139,7 @@ export class LeadController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('include') include?: string,
   ): Promise<LeadApiResult> {
-    // The service's API read throws NotFoundException on a missing row (LAYER-2).
+    // The service's API read throws not-found on a missing row (LAYER-2).
     // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
     // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
@@ -160,7 +160,7 @@ export class LeadController {
   async getByIdWithFields(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<Lead & { fields: globalThis.Record<string, unknown> }> {
-    // The service throws NotFoundException on a missing row (LAYER-2).
+    // The service throws not-found on a missing row (LAYER-2).
     return this.findByIdWithFieldsUseCase.execute(id);
   }
 
@@ -193,9 +193,8 @@ export class LeadController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateLeadSchema)) dto: UpdateLeadDto,
   ): Promise<Lead> {
-    const entity = await this.updateUseCase.execute(id, dto);
-    if (!entity) throw new NotFoundException(`Lead ${id} not found`);
-    return entity;
+    // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
+    return this.updateUseCase.execute(id, dto);
   }
 
   @ApiOperation({ summary: 'Delete lead', operationId: 'deleteLead' })

@@ -17,13 +17,16 @@
  *        parts' parts too; a restore brings them all back
  *   P-7  a hop INTO a part drops it while its owner is soft-deleted (the manifest's hop scope, on a hand-written
  *        `db.query.*` whose root is not scoped)
- *   P-8  a by-id write of such a part still matches it, update and delete (the lifecycle guards are a read's, as
- *        for a family child)
+ *   P-8  a by-id write of such a part matches nothing, update and delete: the rows a write matches are the rows a
+ *        read returns (LAYER-3)
  *   P-9  findByIds and a declarative finder (`queries:`) drop such a part too
  *   P-10 a third entity's include into the part reads it back as null (`inspection.workOrderLine`)
  *   P-11 the owner's own detailed read nests its parts' parts (lines → notes), each hop with its EXISTS
  *   P-12 a user_tracking owner hides its parts from another user, and a family child of a part (`checklist_photo`
  *        under `checklist_item`) follows its base's owner: soft delete and user axis alike
+ *   P-13 a family child moved to an owner its caller can't see, a deleted one included, is refused, and neither table is
+ *        written (LAYER-3, USER-1)
+ *   P-14 so is a part; and a part whose own owner is deleted is not found, whatever the update names
  *
  * Inserts go through raw Drizzle where the point is what the DATABASE refuses, not what a write path refuses.
  *
@@ -231,7 +234,7 @@ d("PART-2 — a part is in scope exactly when its owner is", () => {
 		expect(hidden.note).toBeNull();
 		expect(hidden.noteCount).toBe(0);
 
-		await db.update(workOrders).set({ deletedAt: null }).where(eq(workOrders.id, order.id));
+		await asA(() => new WorkOrderRepository(db).restore(order.id));
 		const restored = await seen();
 		expect(restored.line?.id).toBe(line.id);
 		expect(restored.note?.id).toBe(note.id);
@@ -255,19 +258,24 @@ d("PART-2 — a part is in scope exactly when its owner is", () => {
 		expect((after as { workOrderLine: unknown } | undefined)?.workOrderLine).toBeNull();
 	});
 
-	test('P-8 — a by-id write of a part of a soft-deleted owner still matches it: update and delete', async () => {
+	test('P-8 — a by-id write of a part of a soft-deleted owner matches nothing, until the owner is restored', async () => {
 		const db = getTestDb();
 		const { order, line } = await seed();
-		await db.update(workOrders).set({ deletedAt: new Date() }).where(eq(workOrders.id, order.id));
+		const orders = new WorkOrderRepository(db);
 		const lines = new WorkOrderLineRepository(db);
+		await asA(() => orders.delete(order.id));
 
-		const updated = await asA(() => lines.update(line.id, { description: 'Primer' }));
-		expect(updated?.description).toBe('Primer');
+		// The rows a write matches are the rows a read returns (LAYER-3).
+		expect(await asA(() => lines.update(line.id, { description: 'Primer' }))).toBeNull();
+		expect(await asA(() => lines.delete(line.id))).toBeNull();
+		const [kept] = await db.select().from(workOrderLines).where(eq(workOrderLines.id, line.id));
+		expect(kept).toEqual(line);
 
+		await asA(() => orders.restore(order.id));
+		expect((await asA(() => lines.update(line.id, { description: 'Primer' })))?.description).toBe('Primer');
 		// The line has no soft_delete of its own, so its delete is a hard delete (its note goes with it, by cascade).
-		await asA(() => lines.delete(line.id));
-		const left = await db.select().from(workOrderLines).where(eq(workOrderLines.id, line.id));
-		expect(left).toEqual([]);
+		expect((await asA(() => lines.delete(line.id)))?.id).toBe(line.id);
+		expect(await db.select().from(workOrderLines).where(eq(workOrderLines.id, line.id))).toEqual([]);
 	});
 
 	test('P-9 — findByIds and a declarative finder drop a part of a soft-deleted owner', async () => {
@@ -320,10 +328,11 @@ d("PART-2 — a part is in scope exactly when its owner is", () => {
 		expect(row?.lines[0].notes.map((n: { id: string }) => n.id)).toEqual([note.id]);
 	});
 
+	const U1 = '33333333-3333-4333-8333-333333333333';
+	const U2 = '44444444-4444-4444-8444-444444444444';
+
 	test("P-12 — a user_tracking owner hides its parts from another user, and a family child of a part follows its base's owner", async () => {
 		const db = getTestDb();
-		const U1 = '33333333-3333-4333-8333-333333333333';
-		const U2 = '44444444-4444-4444-8444-444444444444';
 		const [list] = await db.insert(checklists).values({ title: 'Handover', userId: U1 }).returning();
 		const [item] = await db
 			.insert(checklistItems)
@@ -351,5 +360,53 @@ d("PART-2 — a part is in scope exactly when its owner is", () => {
 		const gone = await as(U1);
 		expect(gone.item).toBeNull();
 		expect(gone.photo).toBeNull();
+	});
+
+	const photoIn = async () => {
+		const db = getTestDb();
+		const [list] = await db.insert(checklists).values({ title: 'Inspection', userId: U1 }).returning();
+		const [item] = await db.insert(checklistItems).values({ kind: 'photo', label: 'Meter', checklistId: list!.id }).returning();
+		await db.insert(checklistPhotos).values({ id: item!.id, url: 'https://example.test/1.jpg' });
+		// No events, so the transaction is the repository's own.
+		const photos = new ChecklistPhotoRepository(db, new ChecklistItemRepository(db));
+		const move = (checklistId: string) =>
+			withRequester({ userId: U1, organizationId: null }, () =>
+				photos.update(item!.id, { checklistId, url: 'https://example.test/2.jpg' }),
+			);
+		const stored = async () => ({
+			item: (await db.select().from(checklistItems))[0]!.checklistId,
+			photo: (await db.select().from(checklistPhotos))[0]!.url,
+		});
+		return { listId: list!.id, move, stored };
+	};
+
+	for (const [where, owner] of [
+		["another user's list", { userId: U2 }],
+		['a deleted list', { userId: U1, deletedAt: new Date() }],
+	] as const) {
+		test(`P-13 — a family child moved to ${where} is refused as an id that names no row is, and neither half is written`, async () => {
+			const { listId, move, stored } = await photoIn();
+			const [there] = await getTestDb().insert(checklists).values({ title: 'There', ...owner }).returning();
+			const refused = (id: string) => move(id).then(() => 'moved', (err: Error) => err.message.replace(id, '<id>'));
+			expect(await refused(there!.id)).toBe('Key (checklist_id)=(<id>) is not present in table "checklists".');
+			expect(await refused(there!.id)).toBe(await refused('99999999-9999-4999-8999-999999999999'));
+			expect(await stored()).toEqual({ item: listId, photo: 'https://example.test/1.jpg' });
+		});
+	}
+
+	test('P-14 — a part moved under a deleted owner is refused too, and one that is already there is not found', async () => {
+		const db = getTestDb();
+		const { order, line } = await seed();
+		const [gone] = await db.insert(workOrders).values({ title: 'Gone', tenantId: order.tenantId, deletedAt: new Date() }).returning();
+		const lines = new WorkOrderLineRepository(db);
+		const moveTo = (workOrderId: string) => asA(() => lines.update(line.id, { workOrderId, description: 'Moved' }));
+		await expect(moveTo(gone!.id)).rejects.toThrow(/is not present in table "work_orders"/);
+		// Writing it back under the live owner it has is an ordinary update.
+		expect(await moveTo(order.id)).toMatchObject({ workOrderId: order.id, description: 'Moved' });
+
+		// Its own owner deleted: the line isn't there to be moved, whichever owner the update names.
+		await asA(() => new WorkOrderRepository(db).delete(order.id));
+		expect(await moveTo(order.id)).toBeNull();
+		expect(await moveTo(gone!.id)).toBeNull();
 	});
 });

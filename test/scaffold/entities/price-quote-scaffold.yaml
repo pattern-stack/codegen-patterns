@@ -1,0 +1,11 @@
+# LAYER-3: a row outside the versions that refers to one by a plain key. Adding it locks the version no more than a foreign
+# key does (`FOR KEY SHARE`), where adding a line asks the guard for more.
+entity:
+  name: price_quote
+  plural: price_quotes
+
+fields:
+  reference: { type: string, required: true, max_length: 255 }
+
+relationships:
+  price_list_version: { type: belongs_to, target: price_list_version, foreign_key: price_list_version_id }

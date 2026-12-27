@@ -486,7 +486,8 @@
 							"pattern": "Activity"
 						}
 					}
-				]
+				],
+				"publishes": []
 			},
 			"useCases": [
 				{
@@ -694,10 +695,6 @@
 				}
 			],
 			"commandsConst": "teamCommands",
-			"notFoundMessage": {
-				"before": "Team ",
-				"after": " not found"
-			},
 			"http": {
 				"enabled": true,
 				"routes": [

@@ -8,6 +8,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 
 import { MissingGrantsError } from '../../../runtime/access/index';
 import { MissingTenantIdError, MissingUserIdError } from '../../../runtime/base-classes/tenant-context';
+import { MissingTenantIdError as MissingEventTenantError } from '../../../runtime/subsystems/events/events-errors';
 import {
   AppError,
   BadRequestError,
@@ -25,7 +26,7 @@ const nestBody = (e: NotFoundException | BadRequestException) => e.getResponse()
 
 describe('plain errors', () => {
   it('NotFoundError renders the body of NotFoundException(message)', () => {
-    const message = 'Contact not found: c-1';
+    const message = 'Contact c-1 not found';
     const body = errorBody(new NotFoundError(message));
     expect(body).toEqual(nestBody(new NotFoundException(message)) as object);
     expect(JSON.stringify(body)).toBe(JSON.stringify(nestBody(new NotFoundException(message))));
@@ -81,7 +82,7 @@ describe('details', () => {
 
 describe('an error about who is asking (CURSOR-1)', () => {
   it('says it is not worth another try; one about the request does not', () => {
-    for (const err of [new UnauthorizedError('m'), new ForbiddenError('m'), new MissingGrantsError('task.read'), new MissingTenantIdError('TaskRepository')]) {
+    for (const err of [new UnauthorizedError('m'), new ForbiddenError('m'), new MissingGrantsError('task.read'), new MissingTenantIdError('TaskRepository'), new MissingEventTenantError('task_created')]) {
       expect([err.name, saysNonRetryable(err)]).toEqual([err.name, true]);
     }
     // A record that names no owner is that record's fault, so the next one may be fine.

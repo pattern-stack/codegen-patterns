@@ -28,6 +28,7 @@ fields:
 behaviors:
   - timestamps
   - user_tracking
+  - soft_delete
 
 queries:
   - name: search

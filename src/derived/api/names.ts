@@ -221,14 +221,6 @@ export function trpcRouterKey(plural: string): string {
 	return camelCase(plural);
 }
 
-/**
- * What a missing row's update (and EAV find) answers, around the id: `Contact <id> not found`. The Nest controller and
- * the commands print it from here, so the two targets' 404 bodies can't drift.
- */
-export function notFoundMessage(entityName: string): { before: string; after: string } {
-	return { before: `${entityClassName(entityName)} `, after: ' not found' };
-}
-
 /** The operationId Nest's document gives a handler that names none: `<Controller>_<handler>` (@nestjs/swagger's rule). */
 export function nestDefaultOperationId(controller: string, handler: string): string {
 	return `${controller}_${handler}`;
@@ -424,6 +416,9 @@ export const FAMILY_METHOD = {
 	create: 'create',
 	update: 'update',
 	delete: 'delete',
+	/** …its restore, and the locked read an update is compared with (LAYER-3). */
+	restore: 'restore',
+	findForWrite: 'findForWrite',
 	/** `natural_key: true`: the entity's own, or a child's through its base's. */
 	upsertByNaturalKey: 'upsertByNaturalKey',
 } as const;
@@ -448,21 +443,11 @@ export const API_READ_METHOD = {
 // The event a write publishes (EVT-7 `emits:`)
 // ----------------------------------------------------------------------------
 
-/** The past tense a write's event type ends in: `create` publishes `<entity>_created`. */
-const WRITE_EVENT_SUFFIX = { create: 'created', update: 'updated', delete: 'deleted' } as const;
-export type WriteKind = keyof typeof WRITE_EVENT_SUFFIX;
+/** The past tense each write's event type ends in: `create` publishes `<entity>_created`. */
+export const WRITE_EVENTS = ['created', 'updated', 'deleted'] as const;
+export type WriteEventName = (typeof WRITE_EVENTS)[number];
 
-/**
- * The event type a write use case publishes, or null: `<entity>_<created|updated|deleted>` when the entity's
- * `emits:` lists it. The one statement of the rule — the delete's `preRead`, the class graph's transactional use
- * cases and `prompt.js`'s `*EventType` locals all ask here.
- */
-export function publishedWriteEvent(
-	entityName: string,
-	kind: string,
-	emits: readonly string[] | null | undefined,
-): string | null {
-	if (!Object.hasOwn(WRITE_EVENT_SUFFIX, kind)) return null;
-	const type = `${entityName}_${WRITE_EVENT_SUFFIX[kind as WriteKind]}`;
-	return (emits ?? []).includes(type) ? type : null;
+/** The type of the event a write publishes when the entity's `emits:` lists it: `contact_created`. */
+export function writeEventType(entityName: string, write: WriteEventName): string {
+	return `${entityName}_${write}`;
 }

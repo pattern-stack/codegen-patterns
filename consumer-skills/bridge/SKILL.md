@@ -67,6 +67,7 @@ export const sendWelcomeEmailTriggers = jobTriggers('send_welcome_email', [
 - `codegen entity new` scans every `jobTriggers(...)` under the jobs directory into the generated bridge registry.
   An unknown event, an audit-tier event, or two triggers for one `(event, job)` pair is a generation error.
 - `map` and `when` are **copied** into the registry: self-contained arrow functions, no imports or helpers.
+- **A job must not wake itself.** An entity's service publishes its `emits:` events for every caller, a job included. A job triggered by `contact_updated` that updates the contact starts again, for ever: give the trigger a `when` that is false for its own change.
 - `map`'s result is the run's input, checked by the job's input schema at the start. A trigger that cannot start (its
   `map` throws, the input is refused, the job has no `limits`) fails alone: its delivery is `failed` with the error,
   and the event's other triggers and subscribers go ahead. It is not retried.

@@ -224,13 +224,8 @@ describe('BaseService — a child announces under both names (A11)', () => {
 		protected override entityName = 'meeting';
 		protected override baseEntityName = 'communication';
 		protected override baseSliceKeys: ReadonlySet<string> = new Set(['id', 'kind', 'occurredAt']);
-		// The child reads the FLAT row before an update; a table-only read would make every base field look changed.
-		protected override readBeforeUpdate(id: string): Promise<Meeting | null> {
-			return Promise.resolve(this.flatBefore?.(id) ?? null);
-		}
-		flatBefore?: (id: string) => Meeting | null;
 		upserted(row: Meeting, created: boolean) {
-			this.emitUpserted(row, created, created);
+			return this.emitUpserted(row, created, created, undefined);
 		}
 	}
 
@@ -243,7 +238,11 @@ describe('BaseService — a child announces under both names (A11)', () => {
 		exists: mock(async () => false),
 		create: mock(async () => flat),
 		update: mock(async () => ({ ...flat, title: 'retro' })),
-		delete: mock(async () => undefined),
+		delete: mock(async () => flat),
+		// The child's repository answers with the FLAT row; a table-only one would make every base field look changed.
+		findForWrite: mock(async () => flat),
+		tenantOf: () => undefined,
+		transaction: async (fn) => fn({}),
 		...over,
 	});
 	const make = () => {
@@ -271,7 +270,6 @@ describe('BaseService — a child announces under both names (A11)', () => {
 
 	it('update: diffs against the FLAT row read before the write, so unchanged base fields are not announced', async () => {
 		const { bus, service } = make();
-		service.flatBefore = () => flat;
 		await service.update('m1', { title: 'retro' });
 		expect(types(bus)).toEqual(['communication.updated', 'meeting.field_changed', 'meeting.updated']);
 		expect(bus.published.find((e) => e.type === 'meeting.field_changed')!.payload.fieldName).toBe('title');
@@ -283,10 +281,10 @@ describe('BaseService — a child announces under both names (A11)', () => {
 		expect(types(bus)).toEqual(['communication.deleted', 'meeting.deleted']);
 	});
 
-	it('upsert: created / updated from the flag under both names, and no per-field events', () => {
+	it('upsert: created / updated from the flag under both names, and no per-field events', async () => {
 		const { bus, service } = make();
-		service.upserted(flat, true);
-		service.upserted(flat, false);
+		await service.upserted(flat, true);
+		await service.upserted(flat, false);
 		expect(types(bus)).toEqual([
 			'communication.created',
 			'communication.updated',

@@ -46,7 +46,7 @@ const FIXTURES = [
 const USAGE_FILE = path.join(import.meta.dirname, 'fixtures-hono-usage', 'http-check.ts');
 const SCOPED_FIXTURE = path.join(import.meta.dirname, 'fixtures-hono-requester', 'project.yaml');
 const REQUESTER_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'requester-check.ts');
-const TRPC_FIXTURES = ['draft.yaml', 'ledger.yaml'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', f));
+const TRPC_FIXTURES = ['draft.yaml', 'note.yaml', 'ledger.yaml'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', f));
 const TRPC_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'trpc-check.ts');
 const MCP_FIXTURES = ['vault', 'receipt', 'widget', 'document', 'memo', 'letter'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', `${f}.yaml`));
 const MCP_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'mcp-check.ts');
@@ -288,7 +288,7 @@ function withMcp(tmpDir: string): void {
 		if (!said.includes(says)) fail(`entity new should say '${says}' while MCP is on and not there:\n${said}`);
 	}
 	// `draft` and `widget` say what they are, so they are not asked for; MCP does not have the hidden ones, so neither are they.
-	if (!said.includes("these don't say: account, contact, document, memo, page, project.")) fail(`entity new should name the entities MCP can't describe:\n${said}`);
+	if (!said.includes("these don't say: account, contact, document, memo, note, page, project.")) fail(`entity new should name the entities MCP can't describe:\n${said}`);
 	run(`${CLI} project update --force --skip-skills --skip-subsystems`, tmpDir);
 	run('bun add @modelcontextprotocol/server@2 @modelcontextprotocol/client@2', tmpDir);
 	for (const f of ['src/generated/mcp.ts', 'src/shared/mcp.ts']) if (!fs.existsSync(path.join(tmpDir, f))) fail(`generate.mcp should bring ${f}`);

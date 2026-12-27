@@ -10,10 +10,12 @@ import type { Lead } from '../lead.entity';
 /**
  * EAV compound-write use case (ADR-13).
  *
- * Mirrors CreateUseCase: splits `{ fields, ...core }`, updates core columns
- * via LeadService and upserts dynamic fields via
- * FieldValueService.upsertFieldsTransactional in a single transaction.
- * Returns null if the entity was not found.
+ * Splits `{ fields, ...core }` from the DTO and updates both halves in a
+ * single transaction: core columns go to the lead table via
+ * LeadService, dynamic `fields` go to `field_values` via
+ * FieldValueService.upsertFieldsTransactional (which owns the
+ * FieldDefinition lookup internally). Atomicity comes from the shared tx, and
+ * the service records the write's events in it.
  */
 @Injectable()
 export class UpdateLeadUseCase {
@@ -26,11 +28,10 @@ export class UpdateLeadUseCase {
   async execute(
     id: string,
     dto: UpdateLeadDto & { fields?: globalThis.Record<string, unknown> },
-  ): Promise<Lead | null> {
+  ): Promise<Lead> {
     return this.db.transaction(async (tx) => {
       const { fields, ...core } = dto;
       const entity = await this.service.update(id, core as UpdateLeadDto, tx);
-      if (!entity) return null;
       if (fields && globalThis.Object.keys(fields).length > 0) {
         await this.fields.upsertFieldsTransactional(
           'lead',

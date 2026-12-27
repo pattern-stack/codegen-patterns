@@ -1,5 +1,5 @@
 
-import { Injectable, Inject, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, Inject, Optional } from '@nestjs/common';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { ActivityEntityService } from '@shared/base-classes/activity-entity-service';
@@ -20,6 +20,7 @@ export class MeetingService extends WithAnalytics(
   ActivityEntityService<MeetingRepository, Meeting>,
 ) {
   protected override readonly entityName = 'meeting';
+  protected override readonly entityLabel = 'Meeting';
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -64,8 +65,9 @@ export class MeetingService extends WithAnalytics(
     return this.repository.list<W, C>(listOptions);
   }
 
-  // Lifecycle events (created/updated/deleted + per-field changes) are emitted
-  // automatically by BaseService when the events subsystem is installed.
+  // BaseService records each write's lifecycle events (created/updated/deleted +
+  // per-field changes) in the write's transaction, when the events subsystem is
+  // installed.
   //
   // Inherited from ActivityEntityService:
   //   findById, findByIds, list, count, exists, create, update, delete
@@ -94,9 +96,7 @@ export class MeetingService extends WithAnalytics(
     const entity = (await this.repository.findById(id, (read ?? MeetingShapes.detailed) as never)) as unknown as
       | MeetingResultOfRead<R>
       | null;
-    if (entity === null || entity === undefined) {
-      throw new NotFoundException(`Meeting not found: ${id}`);
-    }
+    if (entity === null || entity === undefined) throw this.notFound(id);
     return entity;
   }
 

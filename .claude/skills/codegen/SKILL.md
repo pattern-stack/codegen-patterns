@@ -533,15 +533,15 @@ table). Each line says what holds today and what changes, and when.
   *Today:* an
   EAV entity's service takes `FieldValueService` and an `eav_value_table` entity's service the definition's
   repository (until LAYER-4); a parent's service calls its junction's service (until ADR-048 step 5).
-- **Events** — *today* the generated create / update / delete use cases publish the typed event in a transaction
-  when the entity declares `emits:`, and `BaseService` fires lifecycle events through `emitSafely`, outside any
-  transaction. From LAYER-3 the service writes both in its own transaction.
+- **Events** — the service records its own writes' events, in the write's transaction (LAYER-3): the lifecycle events of
+  every write when a bus is installed, and the declared one (`emits:`). `BaseService.writing` / `recordWrite` are the one
+  path. An event that can't be written fails the write.
 - **Access** — *today* no generated service checks a permission. From ACCESS-2c every public service method does
   (`this.access.require('<entity>.<action>')`). Until then an app's own authorization stays where it is written
   today, in a use case or a controller (ADR-043); it moves into the service's check at ACCESS-2.
 - **Use case / query** — only for two or more service calls; injects services only and orders their calls. *Today*
-  every operation has a generated use case: a read one is one line onto the service (LAYER-2), a write publishes its
-  event. LAYER-3 and LAYER-4 move the write bodies into the service, and LAYER-5 deletes the files.
+  every operation has a generated use case, and each is one line onto the service, except an EAV entity's create and
+  update, which write the custom fields in the same transaction (until LAYER-4). LAYER-5 deletes the files.
 - **Controller / routes / commands** — one call. *Today* that call is the operation's use case; from LAYER-5 it is
   the service method (or an app-written use case). Until LAYER-5 a new generated operation goes through a one-line
   use case, because a route or command binds only to a use case (`Route.useCase`, `EntityCommand.useCaseKey`).

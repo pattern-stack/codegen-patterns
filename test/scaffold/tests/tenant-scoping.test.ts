@@ -286,15 +286,22 @@ d('writes are tenant-scoped', () => {
     const result = await asTenant(TENANT_A, () =>
       repo.update(b.id, { name: 'hijacked' }),
     );
-    expect(result).toBeUndefined();
+    expect(result).toBeNull();
 
     const stillB = await asTenant(TENANT_B, () => repo.findById(b.id));
     expect(stillB.name).toBe('b-row');
   });
 
+  test('restore on another tenant\'s row leaves it deleted', async () => {
+    const { b } = await seed();
+    await asTenant(TENANT_B, () => repo.delete(b.id));
+    expect(await asTenant(TENANT_A, () => repo.restore(b.id))).toBeNull();
+    expect(await asTenant(TENANT_B, () => repo.findById(b.id))).toBeNull();
+  });
+
   test('soft delete on another tenant\'s row leaves it alive', async () => {
     const { b } = await seed();
-    await asTenant(TENANT_A, () => repo.delete(b.id));
+    expect(await asTenant(TENANT_A, () => repo.delete(b.id))).toBeNull();
     expect(await asTenant(TENANT_B, () => repo.findById(b.id))).not.toBeNull();
   });
 
@@ -519,6 +526,27 @@ d('escape hatches', () => {
     ).rejects.toThrow(CrossTenantWriteError);
 
     expect(await asTenant(TENANT_B, () => repo.findById(b.id))).not.toBeNull();
+  });
+
+  test("withAllTenants REFUSES a write's own read and a restore, a generated family child's too", async () => {
+    // `findForWrite` reads for a write that may happen elsewhere (another table), so it can't leave the refusal to it.
+    const { b } = await seed();
+    const { CommunicationPartRepository } = await import('@gen/modules/communication-parts/communication-part.repository');
+    const { TranscriptCommunicationPartRepository } = await import(
+      '@gen/modules/transcript-communication-parts/transcript-communication-part.repository'
+    );
+    const child: any = new TranscriptCommunicationPartRepository(
+      getTestDb() as any,
+      new CommunicationPartRepository(getTestDb() as any),
+    );
+    for (const read of [
+      () => repo.findForWrite(b.id, { name: 'x' }),
+      () => repo.restore(b.id),
+      () => child.findForWrite(b.id, { text: 'x' }),
+      () => child.restore(b.id),
+    ]) {
+      await expect(asTenant(TENANT_A, () => withAllTenants(read))).rejects.toThrow(CrossTenantWriteError);
+    }
   });
 
   test('withTenantScope is the way to write across the boundary deliberately', async () => {

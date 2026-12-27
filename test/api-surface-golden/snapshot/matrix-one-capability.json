@@ -486,7 +486,8 @@
 							"pattern": "Activity"
 						}
 					}
-				]
+				],
+				"publishes": []
 			},
 			"useCases": [
 				{
@@ -694,10 +695,6 @@
 				}
 			],
 			"commandsConst": "meetingCommands",
-			"notFoundMessage": {
-				"before": "Meeting ",
-				"after": " not found"
-			},
 			"http": {
 				"enabled": true,
 				"routes": [

@@ -698,13 +698,13 @@ describe('buildBusContent', () => {
 		expect(content).toContain('export class TypedEventBus {');
 	});
 
-	test('throws MissingTenantIdError when multiTenant is true and tenantId is absent', () => {
+	test('takes the tenant from the one rule (`eventTenant`) when multiTenant is on; the runtime copy is the same file', () => {
 		const content = buildBusContent([]);
-		// Publish-side tenant enforcement: module-level `multiTenant` flag +
-		// `opts.metadata.tenantId` absence → throw.
-		expect(content).toContain('this.multiTenant');
-		expect(content).toContain('MissingTenantIdError');
-		expect(content).toContain("opts?.metadata?.['tenantId']");
+		expect(content).toContain("import { eventTenant } from '../event-tenant';");
+		expect(content).toContain('const tenantId = this.multiTenant ? eventTenant(opts?.metadata) : undefined;');
+		expect(content).toContain('throw new MissingTenantIdError(type as string);');
+		// `event-tenant.spec.ts` runs the shipped copy, so the two must not drift.
+		expect(fs.readFileSync(path.resolve(import.meta.dir, '../../../runtime/subsystems/events/generated/bus.ts'), 'utf8')).toBe(content);
 	});
 
 	// ---------------------------------------------------------------------------
@@ -813,6 +813,11 @@ describe('emitted generated/* typechecks under strict + noUncheckedIndexedAccess
 		fs.writeFileSync(
 			path.join(dir, 'events-errors.ts'),
 			"export class MissingTenantIdError extends Error {\n  constructor(type: string) { super(type); }\n}\n",
+		);
+		fs.writeFileSync(
+			path.join(dir, 'event-tenant.ts'),
+			'export function eventTenant(metadata: Record<string, unknown> | undefined): string | null | undefined {\n' +
+				"  return metadata?.['tenantId'] as string | null | undefined;\n}\n",
 		);
 
 		// tsconfig mirroring the smoke harness consumer tsconfig (see

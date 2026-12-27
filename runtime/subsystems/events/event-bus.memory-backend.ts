@@ -2,7 +2,10 @@
  * MemoryEventBus — in-memory backend for the event bus.
  *
  * Dispatches events synchronously to registered subscribers. The `tx`
- * parameter is ignored — all events are dispatched immediately.
+ * parameter is ignored — all events are dispatched immediately, inside the
+ * publisher's transaction and before it commits. So a subscriber must not read or
+ * write the row it hears about: the row is not committed yet, and its lock is held
+ * by the write that waits for the subscriber (LAYER-3).
  *
  * Use this backend in tests to assert event publication without a database.
  * Swap via EventsModule.forRoot({ backend: 'memory' }).
@@ -38,6 +41,7 @@ import {
 } from './event-keyset-cursor';
 import type { EventsModuleOptions } from './events-options';
 import { createLogger } from '../../logger';
+import { withEventTenant } from './event-tenant';
 
 /**
  * Project an in-memory `DomainEvent` into the narrow `EventSummary` shape.
@@ -92,7 +96,8 @@ export class MemoryEventBus implements IEventBus, IEventReadPort {
   /** Nothing to stop. */
   async stop(): Promise<void> {}
 
-  async publish(event: DomainEvent): Promise<void> {
+  async publish(published: DomainEvent): Promise<void> {
+    const event = this.opts.multiTenant ? withEventTenant(published) : published;
     // Mirror the `domain_events_tier_routing_check` DB constraint at the
     // memory backend boundary so misuse fails the same way regardless of
     // backend (AUDIT-1).

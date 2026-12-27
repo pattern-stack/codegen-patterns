@@ -66,8 +66,10 @@ junction's `updateLink`. `CrossUserWriteError` sits beside `CrossTenantWriteErro
 created in B's checklist, or moved there, would leave A and appear in B's. LINK-1's end check moves from the junction repository to `BaseRepository`
 as `assertFollowedReadable`, and reads both lists: a link's `ends` and a part's `ownerScope`. A `create`, and an `update` that names the key, make one
 primary-key read of the owner under its scope and the part's tenant, and answer as an id that names no row does (422). An `update` leaves the owner's
-lifecycle out, as every by-id write does, so a part of a soft-deleted owner can still be written back whole. This also refuses a create under a
-soft-deleted owner, which PART-2 left open. The two upserts (`integrationUpsertOne`, `upsertByNaturalKey`) check the owner as an `update` does. An
+lifecycle out, as every by-id write does, so a part of a soft-deleted owner can still be written back whole. *(Not since LAYER-3: a by-id write finds live rows only,
+so such a part is not found until its owner is restored, and an update that would move a live one under a deleted owner is refused, as a create is. Only the two
+upserts leave the lifecycle out.)* This also refuses a create under a
+soft-deleted owner, which PART-2 left open. The two upserts (`integrationUpsertOne`, `upsertByNaturalKey`) check the owner with its lifecycle left out. An
 entity that follows no row pays nothing.
 
 *`MetadataEntityRepository.upsertMany` with a conflict target was refused here on a user-tracked table, a part and a child. Since UPSERT-1
@@ -208,7 +210,7 @@ a `memo`. `connection` is the starter's own YAML, through a symlink. All but U-2
 - **U-7** a job syncs a record that names A, then the same external id naming B: the fields change and the row stays A's. A record that names nobody, or
   `'system'`, is refused and nothing is written. As B in a request, A's external id is refused, whoever the record names.
 - **U-8** as A, a `checklist_item` created in B's checklist, or moved there: the 422 an id that names no row gets. Under A's own soft-deleted checklist a
-  create is refused, and an update that names the checklist it has is written.
+  create is refused, and an update that names the checklist it has is not found until the checklist is restored (LAYER-3).
 - **U-9** as A, `scans.upsertByNaturalKey` with the key of B's scan and A's memo is refused, and neither row changes, in a transaction that goes on too.
 - **U-10** the starter's store over the repository, and over the service with an event bus: as B, `disconnect` and `markRequiresReauth` answer A's id as
   one that names no row, nothing is written and nothing is published. As B, a grant that names A is refused.
@@ -238,7 +240,8 @@ another user refused the connection, and a job's refresh, on Postgres (the patte
 - A declared `user_id` that is neither `uuid` nor `string` (an integer id) is refused at generation.
 - **A synced record names its owner** (`userId`), or its run does; a run for `'system'` with a record that names none now fails that item. An external
   record has one owner per provider (and tenant): the first to sync it. A later sync by another user updates it and doesn't move it; to move it, `update` it.
-- A `create`, an `update` or an upsert that puts a part under an owner the caller can't read is a 422.
+- A `create`, an `update` or an upsert that puts a part under an owner the caller can't read is a 422. For a `create` and an `update` that
+  includes a soft-deleted owner; an upsert may still write such a part back.
 - Delete a hand-written `scopeEnforcement` (a compile error where it says `override`), and `enforcement` from a hand-written `ScopeConfig`.
   `getTenantId(owner)` takes the owner alone, so drop the first argument of a hand-written call.
 - An event whose payload names a column a behavior or the tenancy adds now carries it; it published `null`. Over a nullable one (the tenant's,
@@ -261,5 +264,6 @@ another user refused the connection, and a job's refresh, on Postgres (the patte
 - Telling the caller that an `update` or `delete` matched nothing (#948). Under Nest with events installed, a service's `update` of an id that matches no
   row throws a `TypeError`; the starter's two writes read the row first, so they don't meet it. And a service's `delete` that matched nothing still
   publishes `<entity>.deleted`: as B, a delete of A's id leaves A's row and announces that it is gone. The rewrite of the services' events (LAYER-3) owns both.
+  *(Closed there: both are a not-found, and nothing is announced. U-12.)*
 - A unique per user: the user column isn't prefixed onto uniques as the tenant's is, so name it in `unique_indexes:`. The starter's one connection per
   user and provider is still held by its store, not by the database.

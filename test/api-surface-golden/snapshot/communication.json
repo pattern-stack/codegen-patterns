@@ -777,7 +777,8 @@
 					"pattern": "Activity"
 				}
 			}
-		]
+		],
+		"publishes": []
 	},
 	"useCases": [
 		{
@@ -985,10 +986,6 @@
 		}
 	],
 	"commandsConst": "communicationCommands",
-	"notFoundMessage": {
-		"before": "Communication ",
-		"after": " not found"
-	},
 	"http": {
 		"enabled": true,
 		"routes": [

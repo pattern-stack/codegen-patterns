@@ -39,6 +39,8 @@ async function mount(modules: any[], overrides: Array<{ provide: any; useValue: 
   const { withRequester } = await import('@shared/base-classes/tenant-context');
   const { OPENAPI_REGISTRY, OpenApiRegistry } = await import('@shared/openapi');
   const { DatabaseModule } = await import('../shared/database/database.module');
+  // What the generated modules barrel lists first: a service's own 404 or 400 answers as itself, not as a 500.
+  const { KnownErrorsModule } = await import('@shared/nest-error-filter');
 
   @Global()
   @Module({
@@ -50,7 +52,7 @@ async function mount(modules: any[], overrides: Array<{ provide: any; useValue: 
   const moduleRef = await Test.createTestingModule(
     controllers.length > 0
       ? { controllers, providers: overrides }
-      : { imports: [DatabaseModule, OpenApiModule, ...modules] },
+      : { imports: [KnownErrorsModule, DatabaseModule, OpenApiModule, ...modules] },
   ).compile();
   const created = moduleRef.createNestApplication();
   created.use((req: any, _res: any, next: () => void) => {
@@ -208,10 +210,15 @@ d('a child over HTTP is flat (A10)', () => {
     const { withRequester } = await import('@shared/base-classes/tenant-context');
     const asA = (input: any) =>
       withRequester({ userId: USER, organizationId: null, tenantId: TENANT_A }, () => app.get(SearchMeetingsUseCase).execute(input));
-    const err: any = await asA({ search: 'quarterly', sort_by: 'occurred_at' }).catch((e: any) => e);
-    expect(err.getStatus()).toBe(400);
-    expect(err.getResponse()).toMatchObject({ statusCode: 400, error: 'Bad Request', code: 'sort_not_combinable' });
-    expect(err.getResponse().message).toContain('occurred_at');
+    // The service throws the runtime's error on both targets; the bytes are the ones Nest's own exception sent.
+    const refused = await request
+      .get('/meetings/search?search=quarterly&sort_by=occurred_at')
+      .set('x-tenant-id', TENANT_A)
+      .expect(400);
+    expect(refused.text).toBe(
+      '{"statusCode":400,"error":"Bad Request","code":"sort_not_combinable","message":"sort_by \'occurred_at\' is a column of ' +
+        'communication and cannot be combined with this filter in v1: sort on a meeting column, or drop the filter."}',
+    );
     // controls: the same filter sorted on a child column, or with no sort_by, is answered
     expect((await asA({ search: 'quarterly', sort_by: 'title' })).items).toHaveLength(1);
     expect((await asA({ search: 'quarterly' })).items).toHaveLength(1);
@@ -275,8 +282,12 @@ d('a child over HTTP is flat (A10)', () => {
     expect(new Date(baseAfter.updated_at).getTime()).toBeGreaterThan(new Date(baseBefore.updated_at).getTime());
   });
 
-  test('PATCH of an absent id is a 404', async () => {
-    await request.patch(`/meetings/${NO_SUCH}`).set('x-tenant-id', TENANT_A).send({ title: 'x' }).expect(404);
+  test('PATCH and GET of an absent id are the same 404', async () => {
+    const missing = `{"message":"Meeting ${NO_SUCH} not found","error":"Not Found","statusCode":404}`;
+    const patched = await request.patch(`/meetings/${NO_SUCH}`).set('x-tenant-id', TENANT_A).send({ title: 'x' }).expect(404);
+    expect(patched.text).toBe(missing);
+    const read = await request.get(`/meetings/${NO_SUCH}`).set('x-tenant-id', TENANT_A).expect(404);
+    expect(read.text).toBe(missing);
   });
 
   test('DELETE /meetings/:id removes both rows', async () => {

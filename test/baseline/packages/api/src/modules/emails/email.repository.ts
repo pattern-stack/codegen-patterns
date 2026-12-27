@@ -12,6 +12,7 @@ import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { flattenBase, inSavepoint, inTransaction, KindImmutableError, KindMismatchError, PAIR_WRITE, splitByOwner, type Flattened } from '@shared/base-classes/inheritance';
+import type { ChangeById } from '@shared/base-classes/versions';
 import { emails, type Email } from './email.entity';
 import { communications, type Communication } from '../communications/communication.entity';
 import { CommunicationRepository } from '../communications/communication.repository';
@@ -298,50 +299,91 @@ export class EmailRepository extends BaseRepository<Email, typeof emails, Relati
   }
 
   /**
-   * Update across both tables. A `kind` key throws `KindImmutableError`. The child row is
-   * found first (scoped), so a row of another kind is never touched through this repository; then the base is
-   * updated, then this table's row: both or neither, on a savepoint of the caller's transaction.
+   * Update across both tables. A `kind` key throws `KindImmutableError`. The pair is found
+   * and locked first (scoped), so a row of another kind is never touched through this repository; then the base is
+   * updated — its guards (tenant, a derived column) run BEFORE anything of this table's is written, so a guard error
+   * a caller swallows in its own transaction leaves nothing half written; then this table's row, by its id alone: the
+   * base's half may have taken the row out of the caller's scope (a patch that sets `deletedAt`), and both halves are
+   * written or neither, on a savepoint of the caller's transaction.
    * The base update runs whenever it has something to write — always, because it bumps updated_at.
-   * Returns `undefined` (as `BaseRepository.update` does) when no such row is in scope.
+   * `null` when no live email in the caller's scope has the id.
    */
-  override async update(id: string, patch: EmailUpdate, tx?: DrizzleTx): Promise<EmailFlat> {
+  override async update(id: string, patch: EmailUpdate, tx?: DrizzleTx): Promise<EmailFlat | null> {
     if ((patch as globalThis.Record<string, unknown>)['kind'] !== undefined) {
       throw new KindImmutableError('email');
     }
     this.assertTenantWritable('update');
     const { base, own } = splitByOwner(patch, EMAIL_BASE_KEYS);
     return inSavepoint(this.db, tx, async (txClient) => {
-      const [existing] = await this.runner(txClient)
-        .select()
-        .from(this.table)
-        .where(this.scopeAnd(eq(this.col('id'), id)));
-      if (existing === undefined) return undefined as unknown as EmailFlat;
-      const baseRow = await this.baseRepo.update(id, base, txClient);
-      if (globalThis.Object.keys(own).length === 0) return this.flat(existing, baseRow as Communication);
-      const [childRow] = await this.changing({ kind: 'update', id, input: own }, txClient, (handle) =>
-        this.runner(handle)
+      const before = await this.findForWrite(id, patch, txClient);
+      if (before === null) return null;
+      // Both halves behind one question, asked while the pair is in the caller's scope: the base's half may take it out (a
+      // patch that sets `deletedAt`), and `null` from here means that neither was written.
+      return this.changing({ kind: 'update', id, input: own }, txClient, async (handle) => {
+        const baseRow = await this.baseRepo.update(id, base, handle);
+        // Its owner was deleted between the two statements. Nothing is written yet.
+        if (baseRow === null) return null;
+        if (globalThis.Object.keys(own).length === 0) return this.flat(before, baseRow);
+        const [childRow] = await this.runner(handle)
           .update(this.table)
           .set(this.deriveColumns(own, 'update'))
-          .where(this.scopeAnd(eq(this.col('id'), id)))
-          .returning(),
-      );
-      return this.flat(childRow, baseRow as Communication);
+          .where(eq(this.col('id'), id))
+          .returning();
+        return this.flat(childRow, baseRow);
+      });
     });
   }
 
   /**
    * Delete the pair by deleting the base row (RFC-0006 §4.1): hard — the FK cascade removes this row; soft — the
-   * base's `deleted_at` is set and this row leaves scope through the `EXISTS`. A no-op for an id that is not
-   * a email in scope, so a row of another kind is never deleted through this repository.
+   * base's `deleted_at` is set and this row leaves scope through the `EXISTS`. Returns the flat row it deleted, read
+   * first because the cascade takes this table's half with it; `null` for an id that is not a live email in
+   * the caller's scope, so a row of another kind is never deleted through this repository.
    */
-  override async delete(id: string, tx?: DrizzleTx): Promise<void> {
+  override async delete(id: string, tx?: DrizzleTx): Promise<EmailFlat | null> {
+    this.assertTenantWritable('delete');
     return inTransaction(this.db, tx, async (txClient) => {
-      const own = await this.runner(txClient)
-        .select({ id: this.col('id') })
-        .from(this.tableRef)
+      const row = await this.lockedFlat({ kind: 'delete', id }, 'update', txClient);
+      if (row === null) return null;
+      const baseRow = await this.baseRepo.delete(id, txClient);
+      return baseRow === null ? null : this.flat(row, baseRow);
+    });
+  }
+
+  /** Bring back a email whose base row was soft-deleted (`CommunicationRepository.restore`), and return it flat; `null` when there is none. */
+  override async restore(id: string, tx?: DrizzleTx): Promise<EmailFlat | null> {
+    this.assertTenantWritable('restore');
+    return inTransaction(this.db, tx, async (txClient) => {
+      const [own] = await this.runner(txClient)
+        .select()
+        .from(this.table)
         .where(this.scopeAnd(eq(this.col('id'), id)));
-      if (own[0] === undefined) return;
-      await this.baseRepo.delete(id, txClient);
+      if (own === undefined) return null;
+      const baseRow = await this.baseRepo.restore(id, txClient);
+      return baseRow === null ? null : this.flat(own, baseRow);
+    });
+  }
+
+  /** The live flat row an update is about to change, both its rows locked until `tx` ends (LAYER-3). */
+  override async findForWrite(id: string, patch: EmailUpdate, tx?: DrizzleTx): Promise<EmailFlat | null> {
+    this.assertTenantWritable('findForWrite');
+    return this.lockedFlat({ kind: 'update', id, input: patch }, this.lockFor(patch, this.table, EMAIL_BASE), tx);
+  }
+
+  /** The pair `change` is about, locked in the order every write takes its locks: the version they are under, the base row, this one. */
+  private lockedFlat(
+    change: ChangeById,
+    strength: 'update' | 'no key update',
+    tx?: DrizzleTx,
+  ): Promise<EmailFlat | null> {
+    return this.changing(change, tx, async (handle) => {
+      const [found] = await this.runner(handle)
+        .select({ base: getTableColumns(EMAIL_BASE), own: getTableColumns(this.table) })
+        .from(EMAIL_BASE)
+        .innerJoin(this.table, eq(this.table.id, EMAIL_BASE.id))
+        .where(this.scopeWithBase(eq(EMAIL_BASE.id, change.id)))
+        .for(strength);
+      return found === undefined ? null : this.flat(found.own, found.base);
     });
   }
 

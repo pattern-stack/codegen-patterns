@@ -8,7 +8,8 @@
  * 2. On the Postgres `--postgres <url>` names (the integration job's), a database each, the schema pushed; each app's
  *    own `main.ts` serves on a free port.
  * 3. The request script (`fixtures-hono-parity/requests.ts`) runs against each; each answer's status, content type and
- *    body (ids and timestamps masked) are compared, and so is `/docs-json`.
+ *    body (ids and timestamps masked) are compared, and so is `/docs-json`. Both apps have the events subsystem: the
+ *    script states what its writes record, each app is held to it, and the event rows are compared as answers are.
  * 4. The differences are held to `fixtures-hono-parity/known-differences.ts`: each entry present, nothing else.
  * 5. The gate fails on its own subject: the Hono app is changed (the create's status, the malformed-id body), its
  *    database emptied and the script run again, and the comparison must report both changes.
@@ -22,9 +23,10 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
+import { composeSubsystemModules } from './_compose-subsystems';
 import { describe, diffTranscripts, holdToKnown, type Answer, type Transcript } from './_parity-diff';
 import { KNOWN_DIFFERENCES } from './fixtures-hono-parity/known-differences';
-import { requests, type Send } from './fixtures-hono-parity/requests';
+import { requests, type AppDatabase, type Send } from './fixtures-hono-parity/requests';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI = `bun ${path.join(REPO_ROOT, 'src', 'cli', 'index.ts')}`;
@@ -39,8 +41,12 @@ const REQUEST_TIMEOUT_MS = 30_000;
 
 type Side = 'nest' | 'hono';
 
-/** What each side's project is: its deps (the smokes' pins) and its `project init` flags. One row per side. */
-const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string }> = {
+/**
+ * What each side's project is: its deps (the smokes' pins), its `project init` flags, and what its author does to put an
+ * installed subsystem in the app (Nest: its modules in `app.module.ts`, as the install prints; the composition has
+ * them). One row per side.
+ */
+const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; composeSubsystems: (dir: string) => void }> = {
 	nest: {
 		deps: [
 			'@nestjs/common@10',
@@ -55,6 +61,7 @@ const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string }> =
 		],
 		devDeps: ['typescript@5', 'drizzle-kit@1.0.0-rc.4', '@types/bun', '@types/pg@8'],
 		init: '--runtime vendored',
+		composeSubsystems: composeSubsystemModules,
 	},
 	hono: {
 		deps: [
@@ -67,6 +74,7 @@ const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string }> =
 		],
 		devDeps: ['typescript@5', 'drizzle-kit@1.0.0-rc.4', '@types/bun', '@types/pg@8'],
 		init: '--runtime vendored --wiring pattern-stack --http hono',
+		composeSubsystems: () => {},
 	},
 };
 
@@ -81,17 +89,17 @@ function run(cmd: string, cwd: string, env: NodeJS.ProcessEnv = {}): void {
 	execSync(cmd, { cwd, stdio: 'inherit', env: { ...process.env, FORCE_COLOR: '0', ...env } });
 }
 
-const admin = (sql: string): Promise<void> => execOn(POSTGRES_URL!, sql);
-
-async function execOn(connectionString: string, sql: string): Promise<void> {
-	const client = new pg.Client({ connectionString });
+async function query(url: string, sql: string): Promise<Record<string, unknown>[]> {
+	const client = new pg.Client({ connectionString: url });
 	await client.connect();
 	try {
-		await client.query(sql);
+		return (await client.query(sql)).rows;
 	} finally {
 		await client.end();
 	}
 }
+
+const admin = (sql: string) => query(POSTGRES_URL!, sql);
 
 const databaseUrl = (name: string): string => {
 	const url = new URL(POSTGRES_URL!);
@@ -120,6 +128,8 @@ function generate(side: Side, dir: string): void {
 	run(`${CLI} project init --yes --with-tsconfig ${row.init}`, dir);
 	// The document is served only when `openapi.enabled`, on either side.
 	fs.appendFileSync(path.join(dir, 'codegen.config.yaml'), 'openapi:\n  enabled: true\n');
+	run(`${CLI} subsystem install events --yes`, dir);
+	row.composeSubsystems(dir);
 	const entitiesDir = path.join(dir, 'entities');
 	fs.mkdirSync(entitiesDir, { recursive: true });
 	for (const f of fs.readdirSync(FIXTURES_DIR).filter((f) => f.endsWith('.yaml'))) {
@@ -163,8 +173,8 @@ async function stop(child: ChildProcess): Promise<void> {
 	clearTimeout(timer);
 }
 
-/** The script against one app: each step's answer as a client reads it. */
-async function transcriptOf(base: string, dbUrl: string): Promise<Transcript> {
+/** The script against one app: each step's answer as a client reads it, and the event rows its writes left. */
+async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<Transcript> {
 	const out: Array<{ step: string; answer: Answer }> = [];
 	const send: Send = async (step, method, urlPath, body) => {
 		if (out.some((s) => s.step === step)) fail(`requests: two steps are named '${step}'`);
@@ -188,7 +198,19 @@ async function transcriptOf(base: string, dbUrl: string): Promise<Transcript> {
 		out.push({ step, answer });
 		return answer;
 	};
-	await requests(send, (sql) => execOn(dbUrl, sql));
+	const seen = new Set<unknown>();
+	const database: AppDatabase = {
+		recorded: async (step, types) => {
+			const all = await query(dbUrl, 'SELECT id, type, aggregate_id, aggregate_type, payload, metadata FROM domain_events ORDER BY type, occurred_at');
+			const rows = all.filter((r) => !seen.has(r.id));
+			for (const r of rows) seen.add(r.id);
+			const got = rows.map((r) => String(r.type));
+			if (got.join() !== [...types].sort().join()) fail(`${side}: '${step}' expected [${types.join(', ')}], and the app recorded [${got.join(', ')}]`);
+			out.push({ step, answer: { status: rows.length, contentType: null, body: rows } });
+		},
+		sql: async (statement) => void (await query(dbUrl, statement)),
+	};
+	await requests(send, database);
 	return out;
 }
 
@@ -208,7 +230,7 @@ async function transcripts(dirs: Record<Side, string>, dbNames: Record<Side, str
 		const url = await freshDatabase(dirs[side], dbNames[side]);
 		const app = await serve(side, dirs[side], url);
 		try {
-			out[side] = await transcriptOf(app.base, url);
+			out[side] = await transcriptOf(side, app.base, url);
 		} finally {
 			await stop(app.child);
 		}

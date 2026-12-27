@@ -330,7 +330,8 @@
 							"pattern": "Base"
 						}
 					}
-				]
+				],
+				"publishes": []
 			},
 			"useCases": [
 				{
@@ -538,10 +539,6 @@
 				}
 			],
 			"commandsConst": "categoryCommands",
-			"notFoundMessage": {
-				"before": "Category ",
-				"after": " not found"
-			},
 			"http": {
 				"enabled": true,
 				"routes": [

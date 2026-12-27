@@ -13,14 +13,25 @@ const WIRING_ENTITY_FILES = {
   nest: () => ({ wiring: null, commands: null }),
   'pattern-stack': (naming) => ({ wiring: naming.wiringFile, commands: naming.commandsFile }),
 };
+/** The service's field for an EAV value table's definition repository (its bodies read `this.<it>.list()`). */
+const EAV_DEFINITION_REPO_PROPERTY = 'definitionRepo';
 // How a service receives a junction's service it fans out to: Nest injects it as a property (`@Inject(forwardRef(…))`,
 // because the junction's service takes this entity's repository back); pattern-stack wiring passes it to the
 // constructor, in the class graph's order (PW-3c).
-/** The service's field for an EAV value table's definition repository (its bodies read `this.<it>.list()`). */
-const EAV_DEFINITION_REPO_PROPERTY = 'definitionRepo';
 const JUNCTION_SERVICE_INJECTION = {
   nest: 'property',
   'pattern-stack': 'constructor',
+};
+// How it receives the event bus its writes record on (LAYER-3): Nest injects it as an optional property, so an app with
+// no events subsystem boots; pattern-stack wiring passes it, or `null`, to the constructor.
+const EVENT_BUS_INJECTION = {
+  nest: 'property',
+  'pattern-stack': 'constructor',
+};
+// …and the typed bus, which an entity that publishes a declared event can't do without: a constructor argument in both.
+const TYPED_BUS_MODIFIER = {
+  nest: '@Inject(TYPED_EVENT_BUS) private readonly',
+  'pattern-stack': 'private readonly',
 };
 import path from 'node:path';
 import pluralizePkg from 'pluralize';
@@ -63,7 +74,7 @@ import {
   EAV_FIELD_VALUE_ENTITY,
   FIELD_VALUES_DEPS_FIELD,
   SYSTEM_DEPS_FIELD,
-  useCaseSystems,
+  servicesSystems,
   entityClassGraph,
   moduleImports,
 } from '../../../../src/derived/wiring/classes.js';
@@ -1554,8 +1565,8 @@ export function resolveModuleImport(owner, reason, ctx) {
  * the use cases' are: `service.ejs.t` prints the parameters, `<entity>.wiring.ts` the arguments (`deps.<depsField>`),
  * and the composition passes the same edges' owners, so the three cannot disagree on a class. Each row maps an edge
  * to its parameter through the local block that prints the class's import; an edge whose owner that block does not
- * name is a generation error naming both. A junction's service is a parameter only under pattern-stack wiring
- * (`JUNCTION_SERVICE_INJECTION`); Nest injects it as a property.
+ * name is a generation error naming both. A junction's service and the event bus are parameters only under
+ * pattern-stack wiring (`JUNCTION_SERVICE_INJECTION`, `EVENT_BUS_INJECTION`); Nest injects them as properties.
  *
  * Exported for its refusals' tests (`class-graph-agreement.test.ts`).
  */
@@ -1585,9 +1596,24 @@ export function resolveServiceConstructorParams(graph, ctx) {
       };
     },
   };
+  const SERVICE_SYSTEM_PARAM = {
+    event_bus: () => ({
+      property: SYSTEM_DEPS_FIELD.event_bus,
+      modifier: 'protected override readonly',
+      type: 'ServiceEventBus | null',
+      depsField: SYSTEM_DEPS_FIELD.event_bus,
+      injection: rowFor('target.wiring', EVENT_BUS_INJECTION, ctx.wiring),
+    }),
+    typed_event_bus: () => ({
+      property: SYSTEM_DEPS_FIELD.typed_event_bus,
+      modifier: rowFor('target.wiring', TYPED_BUS_MODIFIER, ctx.wiring),
+      type: 'TypedEventBus',
+      depsField: SYSTEM_DEPS_FIELD.typed_event_bus,
+    }),
+  };
   return constructorParts(graph, ctx.serviceClass)
     .map((p) => {
-      const row = p.kind === 'class' ? SERVICE_PARAM[p.reason] : undefined;
+      const row = p.kind === 'class' ? SERVICE_PARAM[p.reason] : SERVICE_SYSTEM_PARAM[p.system];
       if (!row) {
         const what = p.kind === 'class' ? `${p.to} (${p.reason})` : `the '${p.system}' system`;
         throw new Error(`[codegen] '${entityName}': ${ctx.serviceClass} takes ${what}, which service.ejs.t prints no parameter for.`);
@@ -1691,7 +1717,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   };
   const relativeFromModule = (target) => relativeFrom(moduleDir, target);
   // One value for the folder the use cases are written into: the `outputPaths`
-  // entries and the specifier computed from it (`typedEventBusImport`) agree.
+  // entries and the specifiers computed from it agree.
   const useCasesDir = `${moduleDir}/use-cases`;
   const relationsImport = relativeFromModule(`${generatedDirRel}/relations`);
   const apiIncludesImport = relativeFromModule(`${generatedDirRel}/api-includes`);
@@ -1762,21 +1788,21 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // `@pattern-stack/codegen/runtime/base-classes/…`). App-defined pattern
   // aliases (non-`@shared/`) pass through untouched.
   const runtimeMode = baseLocals?.runtimeMode === 'vendored' ? 'vendored' : 'package';
-  // #814: the TypedEventBus CLASS the write use cases inject. The package barrel
+  // #814: the TypedEventBus CLASS the service injects. The package barrel
   // exports the token only (its own class is typed to the package's event
   // union), so in package mode the class is the project's generated bus, by a
-  // path relative to the use-case folder. It depends on the module folder
+  // path relative to the module folder. It depends on the module folder
   // (`context:`, `paths.modules_dir`) and `paths.generated`, so it cannot live
   // in the mode-keyed `runtimeImportLocals` table. Vendored: the vendored
   // barrel exports both, and the templates keep their single combined line.
-  // Under pattern-stack wiring (S-1) the vendored barrel re-exports the Nest module, so the use cases import the
+  // Under pattern-stack wiring (S-1) the vendored barrel re-exports the Nest module, so the service imports the
   // generated bus itself (Nest-free there), type-only: the `events` system constructs it.
   const typedEventBusImport =
     runtimeMode === 'vendored'
       ? isPatternStackWiring(baseLocals.target)
         ? `${subsystemsImport('vendored', 'events')}/generated/bus`
         : subsystemsImport('vendored', 'events')
-      : relativeFrom(useCasesDir, `${generatedDirRel}/events/bus`);
+      : relativeFromModule(`${generatedDirRel}/events/bus`);
   // FAMILY_MAP is gone (PATTERN-5); `patternConfigClasses` is the structural
   // equivalent — repository + service class names + import paths + inherited
   // method comment lists, sourced directly from the pattern registry.
@@ -2272,12 +2298,18 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // TGT-2a: every column of the table, as facts, from the YAML (`src/derived/tables/entity.ts`, the one owner of the
   // column list). The template prints each group's own text; every column lookup reads this list, and the SQLite DDL
   // renders it whole.
-  const tableColumnFacts = entityTableColumns({
-    definition,
-    definitionOf: definitionOfLookup(entityLookup),
-    tenancyColumn: projectTenancyColumn,
-    behaviorsTimezone: projectBehaviorsTimezone,
-  });
+  const definitionOf = definitionOfLookup(entityLookup);
+  const columnFactsOf = (def) =>
+    entityTableColumns({ definition: def, definitionOf, tenancyColumn: projectTenancyColumn, behaviorsTimezone: projectBehaviorsTimezone });
+  const tableColumnFacts = columnFactsOf(definition);
+  // Every column of the row a write returns, by name: a family child's is flat, its base's columns included. What a typed
+  // event's payload may read (LAYER-3).
+  const rowColumns = new Set(
+    [
+      ...tableColumnFacts,
+      ...(family.child ? columnFactsOf(definitionOf(family.child.baseName, `'${entityName}' inherits '${family.child.baseName}'`)) : []),
+    ].map((c) => c.name),
+  );
   const tableColumns = tableColumnFacts.map((c) => ({ column: c.name, prop: c.prop }));
   // The table an author's rules are about (DDL-1): every column it has. A family child's own table holds a copy of its
   // base's tenant column, so its indexes and uniques take that one in front.
@@ -2882,8 +2914,15 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       }
       return arg();
     });
-  // The TypeScript type of each system a use case takes, for the services deps.
-  const SYSTEM_DEPS_TYPE = { db: 'DrizzleClient<Relations>', typed_event_bus: 'TypedEventBus' };
+  // Each system the services deps carry: its TypeScript type, and what it is for.
+  const SYSTEM_DEPS = {
+    db: { type: 'DrizzleClient<Relations>', about: "The one transaction an EAV entity's create and update write in." },
+    event_bus: {
+      type: 'ServiceEventBus | null',
+      about: "The `events` system's bus, for each write's lifecycle events; `null` when the events subsystem isn't installed.",
+    },
+    typed_event_bus: { type: 'TypedEventBus', about: "The `events` system's typed bus, for the events `emits:` declares." },
+  };
   const patternStackWiringParts = patternStackWiring
     ? {
         repositoryFactory: repositoryFactoryName(entityName),
@@ -2907,7 +2946,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
           importPath: f.junctionServiceImport,
         })),
         // EAV: the repository, the service and the create / update use cases take FieldValueService (and those use
-        // cases `db`, for their one transaction); the value table's service takes its definition entity's repository,
+        // cases `db`, for the transaction their two calls share); the value table's service takes its definition entity's repository,
         // after FieldValueService.
         eav: eavEnabled
           ? {
@@ -2925,22 +2964,11 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
             : null,
         // The service's constructor arguments, in the class graph's order (`serviceConstructorParams`).
         serviceArgs: serviceConstructorParams.map((param) => `deps.${param.depsField}`),
-        // S-1: the use cases that publish an `emits:` event (the class graph's `typed_event_bus` system) take `db`
-        // (their one transaction) and the `events` system's typed bus, after their own arguments.
-        events: (() => {
-          const kinds = classGraph.nodes
-            .filter((n) => n.role === 'use_case' && n.systems.includes('typed_event_bus'))
-            .map((n) => n.useCaseKind);
-          if (kinds.length === 0) return null;
-          const busImport =
-            runtimeMode === 'vendored' ? typedEventBusImport : relativeFromModule(`${generatedDirRel}/events/bus`);
-          return { kinds, busImport };
-        })(),
         repositoryPort: repositoryPortName(entityName),
         registerSchemas: registerSchemasName(entityName),
-        // The services-deps fields: FieldValueService's (EAV), and each system a use case takes.
+        // The services-deps fields: FieldValueService's (EAV), and each system the service or a use case takes.
         fieldValuesField: FIELD_VALUES_DEPS_FIELD,
-        systemDeps: useCaseSystems(classGraph, entityName).map((s) => ({ field: SYSTEM_DEPS_FIELD[s], type: SYSTEM_DEPS_TYPE[s] })),
+        systemDeps: servicesSystems(classGraph, entityName).map((s) => ({ field: SYSTEM_DEPS_FIELD[s], ...SYSTEM_DEPS[s] })),
       }
     : null;
 
@@ -3444,6 +3472,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     relationsImport,
     apiIncludesImport,
     typedEventBusImport,
+    baseServiceImport: runtimeImport(runtimeMode, 'base-classes/base-service'),
+    rowColumns: [...rowColumns],
     // Output paths
     outputPaths: outputPaths,
     // The DTO file stems the module's own index and of-kind file import (one owner: `dtoFileStem`).

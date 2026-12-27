@@ -36,7 +36,7 @@ const _ACROSS = ['all_kinds', 'kind_by_id', 'list_kind', 'count_kind'];
 const _isAcross = (m) => _ACROSS.includes(m.kind);
 const _isRead = (m) => m.kind === 'count' || m.kind === 'with_base' || m.kind === 'list_flat' || m.kind === 'count_flat' || _isAcross(m) || m.kind === 'orphans';
 // The write kinds (S4) close the same run: the `queries:` banner comes after the last of them.
-const _PAIR = ['pair_create', 'pair_update', 'pair_delete'];
+const _PAIR = ['pair_create', 'pair_update', 'pair_delete', 'pair_restore', 'find_for_write'];
 const _isPair = (m) => _PAIR.includes(m.kind);
 const _isWrite = (m) => _isPair(m) || m.kind === 'kind_guard' || m.kind === 'create_guard' || m.kind === 'upsert_own' || m.kind === 'upsert_through_base' || m.kind === 'version_operation';
 const _child = _methods.some((m) => m.kind === 'with_base') ? familyChild : null;
@@ -65,6 +65,7 @@ const _discProp = familyBase ? familyBase.discriminatorProp : null;
 // `upsertRows`; the pair writes this file prints check it themselves.
 const _ownerCheck = (values, tx, opts) =>
   followedScopes?.ownerScope ? `    await this.assertFollowedReadable(${values}, ${tx}${opts ? `, ${opts}` : ''});\n` : '';
+// The upserts' only: they find a part whatever became of its owner.
 const _LIFECYCLE_OFF = '{ lifecycle: false }';
 // UPSERT-1: every upsert names one of the table's own uniques, printed as the runtime's `ConflictKey`.
 const _key = (k) =>
@@ -149,8 +150,8 @@ import type { <% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeT
 <% if (_inhValues.length > 0) { -%>
 import { <%- [..._inhValues, ..._inhTypes.map((t) => `type ${t}`)].join(', ') %> } from '<%= inheritanceImport %>';
 <% } -%>
-<% if (_versionOps.some((m) => m.returns === 'swap')) { -%>
-import type { VersionSwap } from '<%= versionsImport %>';
+<% if (_child || _versionOps.some((m) => m.returns === 'swap')) { -%>
+import type { <%= _child ? 'ChangeById' : 'VersionSwap' %> } from '<%= versionsImport %>';
 <% } -%>
 <% if (eavEnabled) { -%>
 import { FieldValueService } from '<%= eavFieldValueImportDir %>/<%= eavFieldValueStem %>.service';
@@ -886,42 +887,51 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <%_ } else if (m.kind === 'pair_update') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
   /**
-   * Update across both tables. A `<%= _child.discriminatorProp %>` key throws `KindImmutableError`. The child row is
-   * found first (scoped), so a row of another kind is never touched through this repository; then the base is
-   * updated, then this table's row: both or neither, on a savepoint of the caller's transaction.
+   * Update across both tables. A `<%= _child.discriminatorProp %>` key throws `KindImmutableError`. The pair is found
+   * and locked first (scoped), so a row of another kind is never touched through this repository; then the base is
+   * updated — its guards (tenant, a derived column) run BEFORE anything of this table's is written, so a guard error
+   * a caller swallows in its own transaction leaves nothing half written; then this table's row, by its id alone: the
+   * base's half may have taken the row out of the caller's scope (a patch that sets `deletedAt`), and both halves are
+   * written or neither, on a savepoint of the caller's transaction.
    * The base update runs whenever it has something to write<%= _child.baseTimestamps ? ' — always, because it bumps updated_at' : '' %>.
-   * Returns `undefined` (as `BaseRepository.update` does) when no such row is in scope.
+   * `null` when no live <%= entityName %> in the caller's scope has the id.
    */
-  override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: <%= E %>Update, <%= _p[2] %>?: DrizzleTx): Promise<<%= E %>Flat> {
+  override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: <%= E %>Update, <%= _p[2] %>?: DrizzleTx): Promise<<%= E %>Flat | null> {
     if ((<%= _p[1] %> as globalThis.Record<string, unknown>)['<%= _child.discriminatorProp %>'] !== undefined) {
       throw new KindImmutableError('<%= entityName %>');
     }
     this.assertTenantWritable('update');
     const { base, own } = splitByOwner(<%= _p[1] %>, <%= _C('BASE_KEYS') %>);
-<%- _ownerCheck('own', _p[2], _LIFECYCLE_OFF) -%>
     return inSavepoint(this.db, <%= _p[2] %>, async (txClient) => {
-      const [existing] = await this.runner(txClient)
-        .select()
-        .from(this.table)
-        .where(this.scopeAnd(eq(this.col('id'), <%= _p[0] %>)));
-      if (existing === undefined) return undefined as unknown as <%= E %>Flat;
+      const before = await this.<%= _methods.find((x) => x.kind === 'find_for_write').name %>(<%= _p[0] %>, <%= _p[1] %>, txClient);
+      if (before === null) return null;
+<%_ if (followedScopes?.ownerScope) { _%>
+      // After the read, so a row that isn't there is not found whatever the update names.
+      await this.assertFollowedReadable(own, txClient);
+<%_ } _%>
+      // Both halves behind one question, asked while the pair is in the caller's scope: the base's half may take it out (a
+      // patch that sets `deletedAt`), and `null` from here means that neither was written.
+      return this.changing({ kind: 'update', <%= _p[0] %>, input: own }, txClient, async (handle) => {
 <% if (_child.baseTimestamps) { -%>
-      const baseRow = await this.baseRepo.update(<%= _p[0] %>, base, txClient);
+        const baseRow = await this.baseRepo.update(<%= _p[0] %>, base, handle);
+        // Its owner was deleted between the two statements. Nothing is written yet.
+        if (baseRow === null) return null;
 <% } else { -%>
-      const baseRow =
-        globalThis.Object.keys(base).length > 0
-          ? await this.baseRepo.update(<%= _p[0] %>, base, txClient)
-          : (await this.runner(txClient).select().from(<%= _C('BASE') %>).where(eq(<%= _C('BASE') %>.id, <%= _p[0] %>)))[0];
+        const baseRow =
+          globalThis.Object.keys(base).length > 0
+            ? await this.baseRepo.update(<%= _p[0] %>, base, handle)
+            : (await this.runner(handle).select().from(<%= _C('BASE') %>).where(eq(<%= _C('BASE') %>.id, <%= _p[0] %>)))[0];
+        // Its owner was deleted between the two statements. Nothing is written yet.
+        if (baseRow === null || baseRow === undefined) return null;
 <% } -%>
-      if (globalThis.Object.keys(own).length === 0) return this.flat(existing, baseRow as <%= _child.baseClass %>);
-      const [childRow] = await this.changing({ kind: 'update', <%= _p[0] %>, input: own }, txClient, (handle) =>
-        this.runner(handle)
+        if (globalThis.Object.keys(own).length === 0) return this.flat(before, baseRow);
+        const [childRow] = await this.runner(handle)
           .update(this.table)
           .set(this.deriveColumns(own, 'update'))
-          .where(this.scopeAnd(eq(this.col('id'), <%= _p[0] %>)))
-          .returning(),
-      );
-      return this.flat(childRow, baseRow as <%= _child.baseClass %>);
+          .where(eq(this.col('id'), <%= _p[0] %>))
+          .returning();
+        return this.flat(childRow, baseRow);
+      });
     });
   }
 
@@ -929,17 +939,62 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <%_ const _p = m.params.map((x) => x.name); _%>
   /**
    * Delete the pair by deleting the base row (RFC-0006 §4.1): hard — the FK cascade removes this row; soft — the
-   * base's `deleted_at` is set and this row leaves scope through the `EXISTS`. A no-op for an id that is not
-   * a <%= entityName %> in scope, so a row of another kind is never deleted through this repository.
+   * base's `deleted_at` is set and this row leaves scope through the `EXISTS`. Returns the flat row it deleted, read
+   * first because the cascade takes this table's half with it; `null` for an id that is not a live <%= entityName %> in
+   * the caller's scope, so a row of another kind is never deleted through this repository.
    */
-  override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>?: DrizzleTx): Promise<void> {
+  override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>?: DrizzleTx): Promise<<%= E %>Flat | null> {
+    this.assertTenantWritable('delete');
     return inTransaction(this.db, <%= _p[1] %>, async (txClient) => {
-      const own = await this.runner(txClient)
-        .select({ id: this.col('id') })
-        .from(this.tableRef)
+      const row = await this.lockedFlat({ kind: 'delete', <%= _p[0] %> }, <%- _child.baseSoftDelete ? "'no key update'" : "'update'" %>, txClient);
+      if (row === null) return null;
+      const baseRow = await this.baseRepo.<%= m.name %>(<%= _p[0] %>, txClient);
+      return baseRow === null ? null : this.flat(row, baseRow);
+    });
+  }
+
+<%_ } else if (m.kind === 'pair_restore') { _%>
+<%_ const _p = m.params.map((x) => x.name); _%>
+  /** Bring back a <%= entityName %> whose base row was soft-deleted (`<%= _child.baseRepositoryClass %>.<%= m.name %>`), and return it flat; `null` when there is none. */
+  override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>?: DrizzleTx): Promise<<%= E %>Flat | null> {
+    this.assertTenantWritable('<%= m.name %>');
+    return inTransaction(this.db, <%= _p[1] %>, async (txClient) => {
+      const [own] = await this.runner(txClient)
+        .select()
+        .from(this.table)
         .where(this.scopeAnd(eq(this.col('id'), <%= _p[0] %>)));
-      if (own[0] === undefined) return;
-      await this.baseRepo.delete(<%= _p[0] %>, txClient);
+      if (own === undefined) return null;
+      const baseRow = await this.baseRepo.<%= m.name %>(<%= _p[0] %>, txClient);
+      return baseRow === null ? null : this.flat(own, baseRow);
+    });
+  }
+
+<%_ } else if (m.kind === 'find_for_write') { _%>
+<%_ const _p = m.params.map((x) => x.name); _%>
+  /** The live flat row an update is about to change, both its rows locked until `<%= _p[2] %>` ends (LAYER-3). */
+  override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: <%= E %>Update, <%= _p[2] %>?: DrizzleTx): Promise<<%= E %>Flat | null> {
+    this.assertTenantWritable('<%= m.name %>');
+<%_ if (versionTree) { _%>
+    // An owner the caller can't read is said before the version is, whose refusal names it (VERSION-1).
+    if (!(await this.ownersReadable(<%= _p[0] %>, <%= _p[1] %>, <%= _p[2] %>))) return null;
+<%_ } _%>
+    return this.lockedFlat({ kind: 'update', <%= _p[0] %>, input: <%= _p[1] %> }, this.lockFor(<%= _p[1] %>, this.table, <%= _C('BASE') %>), <%= _p[2] %>);
+  }
+
+  /** The pair `change` is about, locked in the order every write takes its locks: the version they are under, the base row, this one. */
+  private lockedFlat(
+    change: ChangeById,
+    strength: 'update' | 'no key update',
+    tx?: DrizzleTx,
+  ): Promise<<%= E %>Flat | null> {
+    return this.changing(change, tx, async (handle) => {
+      const [found] = await this.runner(handle)
+        .select({ base: getTableColumns(<%= _C('BASE') %>), own: getTableColumns(this.table) })
+        .from(<%= _C('BASE') %>)
+        .innerJoin(this.table, eq(this.table.id, <%= _C('BASE') %>.id))
+        .where(this.scopeWithBase(eq(<%= _C('BASE') %>.id, change.id)))
+        .for(strength);
+      return found === undefined ? null : this.flat(found.own, found.base);
     });
   }
 
@@ -951,7 +1006,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Refuses a `<%= familyBase.discriminatorProp %>` key: a row does not change kind. The database refuses it for any row with a child. */
-  override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: globalThis.Partial<<%= E %>>, <%= _p[2] %>?: DrizzleTx): Promise<<%= E %>> {
+  override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: globalThis.Partial<<%= E %>>, <%= _p[2] %>?: DrizzleTx): Promise<<%= E %> | null> {
     if (<%= _p[1] %>.<%= familyBase.discriminatorProp %> !== undefined) throw new KindImmutableError('<%= entityName %>');
     return super.update(<%= _p[0] %>, <%= _p[1] %>, <%= _p[2] %>);
   }

@@ -10,7 +10,8 @@ import { WithAnalytics } from '<%= withAnalyticsImport %>';
 <% if (!patternStackWiring) { -%>
 import { EVENT_BUS } from '<%= drizzleTokenImport %>';
 <% } -%>
-import { BaseService } from '<%= baseServiceImport %>';
+import { BaseService<% if (patternStackWiring) { %>, type ServiceEventBus<% } %> } from '<%= baseServiceImport %>';
+import type { DrizzleTx } from '<%= drizzleTypeImport %>';
 import { <%= classNames.repository %> } from './<%= entityFileStem %>.repository';
 import type { <%= classNames.entity %> } from './<%= entityFileStem %>.entity';
 import { <%= leftRepositoryClass %> } from '<%= leftRepoImportFromJunction %>';
@@ -36,6 +37,7 @@ export class <%= classNames.service %> extends WithAnalytics(
   BaseService<<%= classNames.repository %>, <%= classNames.entity %>>,
 ) {
   protected override readonly entityName = '<%= name %>';
+  protected override readonly entityLabel = '<%= classNames.entity %>';
 <% if (!patternStackWiring) { -%>
 
   /** Injected by NestJS when EventsModule is registered. */
@@ -47,8 +49,16 @@ export class <%= classNames.service %> extends WithAnalytics(
     protected override readonly repository: <%= classNames.repository %>,
     private readonly <%= leftEntityCamel %>Repo: <%= leftRepositoryClass %>,
     private readonly <%= rightEntityCamel %>Repo: <%= rightRepositoryClass %>,
+<% if (patternStackWiring) { -%>
+    protected override readonly eventBus: ServiceEventBus | null,
+<% } -%>
   ) {
     super(repository);
+  }
+
+  /** A link has no `id`: its events are known by the pair. */
+  protected override eventEntityId(row: <%= classNames.entity %>): string {
+    return `${row.<%= leftColumnCamel %>}:${row.<%= rightColumnCamel %>}`;
   }
 
   // Pairing-aware pass-throughs — mirror the repo's two finders so use-cases
@@ -99,26 +109,33 @@ export class <%= classNames.service %> extends WithAnalytics(
     <%= leftEntityCamel %>Id: string,
     <%= rightEntityCamel %>Id: string,
     link<%= linkInputRequiredKeys ? '' : '?' %>: <%= entityNamePascal %>LinkInput,
+    tx?: DrizzleTx,
   ): Promise<<%= classNames.entity %>> {
-    return this.create({
-      <%= leftColumnCamel %>: <%= leftEntityCamel %>Id,
-      <%= rightColumnCamel %>: <%= rightEntityCamel %>Id,
-      ...(link ?? {}),
-    } as unknown as globalThis.Partial<<%= classNames.entity %>>);
+    return this.create(
+      {
+        <%= leftColumnCamel %>: <%= leftEntityCamel %>Id,
+        <%= rightColumnCamel %>: <%= rightEntityCamel %>Id,
+        ...(link ?? {}),
+      } as unknown as globalThis.Partial<<%= classNames.entity %>>,
+      tx,
+    );
   }
 
   /**
    * Remove the link between `<%= leftEntityCamel %>Id` and `<%= rightEntityCamel %>Id`:
    * every row of the pair (every role, when the junction has one). No-op if the
    * pair isn't linked. Addressed by the pair, since a junction table has no `id`
-   * column; the 'deleted' event's id is `<left>:<right>`.
+   * column. One 'deleted' event for the pair, in the same transaction.
    */
   async detach(
     <%= leftEntityCamel %>Id: string,
     <%= rightEntityCamel %>Id: string,
+    tx?: DrizzleTx,
   ): Promise<void> {
-    const removed = await this.repository.deleteLink(<%= leftEntityCamel %>Id, <%= rightEntityCamel %>Id);
-    if (removed > 0) this.emitKeyedLifecycle('deleted', `${<%= leftEntityCamel %>Id}:${<%= rightEntityCamel %>Id}`);
+    await this.writing(tx, async (handle) => {
+      const [removed] = await this.repository.deleteLink(<%= leftEntityCamel %>Id, <%= rightEntityCamel %>Id, handle);
+      if (removed) await this.recordWrite('deleted', removed, undefined, handle);
+    });
   }
 
   /**
@@ -166,15 +183,17 @@ export class <%= classNames.service %> extends WithAnalytics(
   async setPrimary(
     <%= leftEntityCamel %>Id: string,
     <%= rightEntityCamel %>Id: string,
+    tx?: DrizzleTx,
   ): Promise<void> {
-    const rows = await this.repository.updateLink(
-      <%= leftEntityCamel %>Id,
-      <%= rightEntityCamel %>Id,
-      { isPrimary: true } as unknown as globalThis.Partial<<%= classNames.entity %>>,
-    );
-    for (const row of rows) {
-      this.emitKeyedLifecycle('updated', `${<%= leftEntityCamel %>Id}:${<%= rightEntityCamel %>Id}`, row);
-    }
+    await this.writing(tx, async (handle) => {
+      const rows = await this.repository.updateLink(
+        <%= leftEntityCamel %>Id,
+        <%= rightEntityCamel %>Id,
+        { isPrimary: true } as unknown as globalThis.Partial<<%= classNames.entity %>>,
+        handle,
+      );
+      for (const row of rows) await this.recordWrite('updated', row, undefined, handle);
+    });
   }
 <%_ } _%>
 

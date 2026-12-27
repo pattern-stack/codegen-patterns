@@ -110,10 +110,13 @@ With `generate.frontend: true` the frontend still gets a `connection`: a client 
 which doesn't exist (a 404), a store entry, and `fields/connection.ts`, which names both encrypted columns. No row or token
 reaches the browser. Don't render those fields; build a settings page over your own route.
 
-An app that vendored `connection.yaml` earlier: `entity new` stops on it, because its routes give out both encrypted columns. Delete its `user_id` field and add `user_tracking`, `api: false`,
-`generate: { writes: false, commands: false }` and `sync: api`, as this copy has them, then run `entity new connection`. The
-table doesn't change; the `/connections` routes go. Delete what they leave on disk (`connection.controller.ts`, and the create,
-update and delete use cases), and take this copy's `disconnect-connection` and `mark-connection-requires-reauth` use cases.
+An app that vendored `connection.yaml` earlier: `entity new` stops on it, because its routes give out both encrypted columns.
+Delete its `user_id` field and add `user_tracking`, `api: false`,
+`generate: { writes: false, commands: false, lifecycle_events: false }` and `sync: api`, as this copy has them, then run
+`entity new connection`. The table doesn't change; the `/connections` routes go. Delete what they leave on disk
+(`connection.controller.ts`, and the create, update and delete use cases), and take this copy's `connection-rows.ts`, its token
+writer and its three use cases. Once that is deployed, and only then, delete the tokens the event table was given:
+`DELETE FROM domain_events WHERE type LIKE 'connection.%'`.
 
 ## Two interfaces, two purposes
 

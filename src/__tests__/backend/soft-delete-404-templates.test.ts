@@ -8,12 +8,10 @@
  * verbatim, yielding 200 null. That's convention-wrong; REST clients
  * expect 404.
  *
- * Fix: on every `:id` GET + PATCH route, a missing row throws
- * NotFoundException. Since LAYER-2 the service's API reads throw it (`get`,
- * `findByIdWithFields`); the update route still guards the use case's result.
- *
- * DELETE already returns Promise<void> (see PR #52 dogfooding fix) —
- * idempotent, no 404 needed.
+ * Fix: on every `:id` route, a missing row is a 404. The service throws it, with
+ * one text for every operation (`BaseService.notFound`): its API reads (`get`,
+ * `findByIdWithFields`) since LAYER-2, its update and delete since LAYER-3. The
+ * controller makes one call and checks nothing.
  */
 
 import { describe, it, expect } from 'bun:test';
@@ -61,13 +59,15 @@ const baseEntity = {
 const eavEntity = { ...baseEntity, eav: true, fields: { ...baseEntity.fields, user_id: { type: 'uuid', required: true } } };
 
 describe('backend controller 404 semantics on :id routes', () => {
-  it('imports NotFoundException from @nestjs/common', () => {
+  it('neither the controller nor the service builds a 404: the text and the class are the base service\'s', () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
-    const output = render('controller.ejs.t', locals);
+    expect(render('controller.ejs.t', locals)).not.toContain('NotFoundException');
 
-    expect(output).toContain('NotFoundException');
-    // The import line must include it alongside Controller, Get, etc.
-    expect(output).toMatch(/import\s*\{[^}]*NotFoundException[^}]*\}\s*from\s*'@nestjs\/common'/);
+    const service = render('service.ejs.t', locals);
+    expect(service).not.toMatch(/NotFoundException|NotFoundError/);
+    // The generated one only says what a row is called.
+    expect(service).toContain("protected override readonly entityLabel = 'Contact';");
+    expect(service.match(/not found/g)).toBeNull();
   });
 
   it('GET /:id returns Promise<Entity> — use case throws 404 when null (D2)', () => {
@@ -75,7 +75,7 @@ describe('backend controller 404 semantics on :id routes', () => {
     const output = render('controller.ejs.t', locals);
 
     // D3 + D2 combined: ParseUUIDPipe guards the id; find-by-id use case
-    // throws NotFoundException on null, so the controller body is a one-liner.
+    // calls the service, which throws not-found, so the controller body is a one-liner.
     // REL-2 (#587) adds the `?include=` parameter — VALIDATED on every read route
     // whether or not the entity exposes an allowlist (charter I6) — and widens the
     // return to the row plus any allowlisted relation.
@@ -90,31 +90,26 @@ describe('backend controller 404 semantics on :id routes', () => {
     expect(output).not.toContain('Promise<Contact | null>');
   });
 
-  it('PATCH /:id throws 404 when the row does not exist', () => {
+  it('PATCH /:id is one call, typed as the row', () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
     const output = render('controller.ejs.t', locals);
 
     // ADR-043 §5: no header-threaded actor — use-case reads the principal from ALS.
-    expect(output).toContain(
-      'const entity = await this.updateUseCase.execute(id, dto);',
-    );
-    expect(output).toContain('if (!entity) throw new NotFoundException(`Contact ${id} not found`);');
+    expect(output).toContain('return this.updateUseCase.execute(id, dto);');
     // Signature returns Promise<Entity>, not Entity | null.
     expect(output).toMatch(/async update\([\s\S]*?\): Promise<Contact> \{/);
   });
 
-  it('DELETE /:id stays void (idempotent, no 404)', () => {
+  it('DELETE /:id is one call, void', () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
     const output = render('controller.ejs.t', locals);
 
-    // Per PR #52 dogfooding fix, delete is void. Double-check the 404
-    // change didn't regress this. D3 adds ParseUUIDPipe to the @Param.
+    // D3 adds ParseUUIDPipe to the @Param.
     // ADR-043 §5: delete signature carries only the id (no header actor).
     expect(output).toMatch(
       /async remove\([\s\S]*?@Param\('id', ParseUUIDPipe\) id: string[\s\S]*?\): Promise<void>/,
     );
-    // No NotFoundException in the delete body — idempotent semantics.
-    expect(output).not.toMatch(/remove[\s\S]*?throw new NotFoundException/);
+    expect(output).toContain('return this.deleteUseCase.execute(id);');
   });
 
   it('EAV paired read /:id/with-fields also throws 404 on null — in the service (LAYER-2)', () => {
@@ -122,10 +117,10 @@ describe('backend controller 404 semantics on :id routes', () => {
     const controller = render('controller.ejs.t', locals);
     const service = render('service.ejs.t', locals);
 
-    // The controller makes one call; the service throws, with the message the controller used to.
+    // The controller makes one call; the service throws.
     expect(controller).toContain('return this.findByIdWithFieldsUseCase.execute(id);');
     expect(controller).not.toContain('const entity = await this.findByIdWithFieldsUseCase');
-    expect(service).toContain('throw new NotFoundException(`Contact ${id} not found`);');
+    expect(service).toContain('if (!entity) throw this.notFound(id);');
     // Signature type widens to include the fields bag but drops | null.
     expect(controller).toMatch(/Promise<Contact & \{ fields: globalThis\.Record<string, unknown> \}>/);
     expect(service).toMatch(/async findByIdWithFields\(\n\s*id: string,\n\s*\): Promise<Contact & \{ fields: globalThis\.Record<string, unknown> \}> \{/);

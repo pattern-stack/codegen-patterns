@@ -1,15 +1,16 @@
 /**
  * The class graph, per entity and per junction (PW-1). See `./types.ts`.
  *
- * An entity's classes and edges are read from its API surface (the class names, the use cases, the routes, and each
- * service / repository method's `delegatesTo`) and from its derivation input (the base it inherits, EAV, `emits:`).
+ * An entity's classes and edges are read from its API surface (the class names, the use cases, the routes, each
+ * service / repository method's `delegatesTo`, and the events the service publishes) and from its derivation input (the
+ * base it inherits, EAV).
  * No YAML is re-walked here: a junction fan-out is the surface's delegate onto a junction's service. A plain
  * entity's service takes only its own repository (LAYER-1, ADR-049 §1): a relationship adds no class edge.
  */
 
 import { junctionName } from '../../config/junction-naming.js';
 import type { EntityApiInput } from '../api/entity.js';
-import { publishedWriteEvent, repositoryClassName, serviceClassName } from '../api/names.js';
+import { repositoryClassName, serviceClassName } from '../api/names.js';
 import type { EntityApiSurface, MethodRef, Route } from '../api/types.js';
 import type {
 	ClassEdge,
@@ -97,8 +98,9 @@ export function entityClassGraph(input: EntityApiInput, surface: EntityApiSurfac
 	if (eav) g.add({ from: repository, ...fieldValues, reason: 'eav_field_values' });
 
 	// ── The service: its repository, EAV, then each junction's service it fans out to ──
-	// The event bus is Nest's optional property injection, not a constructor argument; pattern-stack wiring has none until S-1.
-	node(service, 'service', []);
+	// …and the buses it records its writes' events on (LAYER-3): the event bus for the lifecycle events (optional: no
+	// events subsystem, no bus), and the typed one when it publishes an event `emits:` declares.
+	node(service, 'service', ['event_bus', ...(surface.service.publishes.length > 0 ? (['typed_event_bus'] as const) : [])]);
 	g.add({ from: service, ...local(repository), reason: 'own' });
 	if (eav) g.add({ from: service, ...fieldValues, reason: 'eav_field_values' });
 	if (eavDefinition) g.add({ from: service, ...repositoryOf(eavDefinition), reason: 'eav_definition' });
@@ -116,14 +118,12 @@ export function entityClassGraph(input: EntityApiInput, surface: EntityApiSurfac
 
 	// ── The use cases ── (each takes its own service; a search calls the service's `search`, LAYER-2)
 	for (const u of surface.useCases) {
-		const publishes = publishedWriteEvent(self, u.kind, definition.emits) !== null;
-		// A write takes `db` when it opens a transaction: to publish its event in it, or (create / update) to write
-		// an EAV entity's values in it.
-		const transactional = publishes || (eav && (u.kind === 'create' || u.kind === 'update'));
-		const systems: SystemDependency[] = transactional ? ['db', ...(publishes ? (['typed_event_bus'] as const) : [])] : [];
-		node(u.className, 'use_case', systems, u.kind);
+		// An EAV entity's create and update write its custom fields too, a second service's call in one transaction, so
+		// they take `db` to open it (until LAYER-4). A write's events are its service's.
+		const writesFields = eav && (u.kind === 'create' || u.kind === 'update');
+		node(u.className, 'use_case', writesFields ? ['db'] : [], u.kind);
 		g.add({ from: u.className, ...local(service), reason: 'own' });
-		if (eav && (u.kind === 'create' || u.kind === 'update')) {
+		if (writesFields) {
 			g.add({ from: u.className, ...fieldValues, reason: 'eav_field_values' });
 		}
 	}
@@ -187,7 +187,7 @@ export function junctionClassGraph(junction: JunctionClassInput): ClassGraph {
 	const service = serviceClassName(junction.name);
 	const owner = { owner: junction.name, ownerKind: 'junction' as const };
 	g.nodes.push({ id: repository, ...owner, role: 'repository', systems: ['db'] });
-	g.nodes.push({ id: service, ...owner, role: 'service', systems: [] });
+	g.nodes.push({ id: service, ...owner, role: 'service', systems: ['event_bus'] });
 	g.add({ from: service, to: repository, toOwner: junction.name, toOwnerKind: 'junction', reason: 'own' });
 	g.add({ from: service, ...repositoryOf(junction.left), reason: 'junction_end' });
 	g.add({ from: service, ...repositoryOf(junction.right), reason: 'junction_end' });
@@ -209,7 +209,7 @@ export function eavDefinitionOwner(graph: ClassGraph, entity: string): string | 
  * The `<entity>.wiring.ts` services-deps field each system comes through (PW-3), and the one FieldValueService
  * comes through (EAV). One table: the template declares and passes these fields, the composition fills them.
  */
-export const SYSTEM_DEPS_FIELD: Record<SystemDependency, string> = { db: 'db', typed_event_bus: 'typedEvents' };
+export const SYSTEM_DEPS_FIELD: Record<SystemDependency, string> = { db: 'db', event_bus: 'eventBus', typed_event_bus: 'typedEvents' };
 export const FIELD_VALUES_DEPS_FIELD = 'fieldValues';
 
 /** One thing a class's constructor takes, in constructor order: another class (an edge) or a system. */
@@ -229,9 +229,14 @@ export function constructorParts(graph: ClassGraph, classId: string): Constructo
 	];
 }
 
-/** The systems any of `entity`'s use cases take, in `SYSTEM_DEPS_FIELD` order: the fields its services deps carry. */
-export function useCaseSystems(graph: ClassGraph, entity: string): SystemDependency[] {
-	const used = new Set(graph.nodes.filter((n) => n.owner === entity && n.role === 'use_case').flatMap((n) => n.systems));
+/**
+ * The systems `owner`'s service and use cases take, in `SYSTEM_DEPS_FIELD` order: the fields its services deps carry
+ * beside the classes. A repository's `db` is its own factory's argument.
+ */
+export function servicesSystems(graph: ClassGraph, owner: string): SystemDependency[] {
+	const used = new Set(
+		graph.nodes.filter((n) => n.owner === owner && (n.role === 'service' || n.role === 'use_case')).flatMap((n) => n.systems),
+	);
 	return (Object.keys(SYSTEM_DEPS_FIELD) as SystemDependency[]).filter((s) => used.has(s));
 }
 

@@ -1,5 +1,5 @@
 
-import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
@@ -124,7 +124,7 @@ export class MemberController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('include') include?: string,
   ): Promise<MemberApiResult> {
-    // The service's API read throws NotFoundException on a missing row (LAYER-2).
+    // The service's API read throws not-found on a missing row (LAYER-2).
     // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
     // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
@@ -162,9 +162,8 @@ export class MemberController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateMemberSchema)) dto: UpdateMemberDto,
   ): Promise<Member> {
-    const entity = await this.updateUseCase.execute(id, dto);
-    if (!entity) throw new NotFoundException(`Member ${id} not found`);
-    return entity;
+    // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
+    return this.updateUseCase.execute(id, dto);
   }
 
   @ApiOperation({ summary: 'Delete member', operationId: 'deleteMember' })

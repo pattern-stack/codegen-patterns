@@ -5,11 +5,14 @@
  * classes so consumers can `instanceof` them in catch blocks and
  * exception filters can map them to HTTP codes.
  */
+import { tryGetRequester } from '../../base-classes/tenant-context';
+import type { NonRetryable } from '../../errors';
 
 /**
  * Thrown by `TypedEventBus.publish()` when the EventsModule is configured
- * with `multiTenant: true` and the caller did not supply
- * `opts.metadata.tenantId`. Multi-tenant mode requires every outbox row to
+ * with `multiTenant: true`, the caller did not supply
+ * `opts.metadata.tenantId`, and there is no requester with a tenant to take it
+ * from. Multi-tenant mode requires every outbox row to
  * be attributable to a tenant — the `domain_events.tenant_id` column is
  * populated from this value and the drain loop uses it for future
  * tenant-scoped filtering (deferred — see ADR-024 §Multi-tenancy).
@@ -17,13 +20,19 @@
  * Disable multi-tenancy at the module level (`multiTenant: false`, the
  * default) to opt out of the requirement entirely.
  */
-export class MissingTenantIdError extends Error {
+export class MissingTenantIdError extends Error implements NonRetryable {
   override readonly name = 'MissingTenantIdError';
+  readonly nonRetryable = true as const;
+
+  /** The tenant axis where this was thrown, as the repositories' error of the same name keeps it (`tenant-context.ts`). */
+  readonly tenantScope: 'tenant' | 'all' = tryGetRequester()?.tenantScope ?? 'tenant';
+
   constructor(public readonly eventType: string) {
     super(
       `Missing tenantId for event '${eventType}'. EventsModule is configured ` +
-        `with multiTenant: true — every publish must include ` +
-        `opts.metadata.tenantId. Either pass the tenantId or disable ` +
+        `with multiTenant: true, and neither opts.metadata.tenantId nor the ` +
+        `requester names a tenant. Publish inside withRequester({ tenantId, … }), ` +
+        `pass the tenantId (null for the null-tenant partition), or disable ` +
         `multi-tenancy on the module.`,
     );
   }

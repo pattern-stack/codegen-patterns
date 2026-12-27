@@ -187,14 +187,28 @@ function serviceSection(surface: ProjectApiSurface, e: EntityApiSurface): Surfac
     origin: originChip(surface, m.origin),
     shadows: shadowsOf(surface, m.origin),
   });
+  // The typed events its writes publish (`emits:`), each a row after the methods.
+  const events: SurfaceRow[] = e.service.publishes.map((p) => ({
+    key: `service.publishes.${p.event}`,
+    name: p.event,
+    signature: `${p.event}, when a ${e.entity} is ${p.write}`,
+    kindLabel: 'publishes',
+    flags: [],
+    origin: originChip(surface, p.origin),
+    shadows: shadowsOf(surface, p.origin),
+  }));
   const methods = byKindOrder(e.service.methods, kinds);
-  return section(
+  const s = section(
     'service',
-    methods.filter((m) => m.emitted).map(toRow),
+    [...methods.filter((m) => m.emitted).map(toRow), ...events],
     groupInherited(
       methods.filter((m) => !m.emitted).map((m) => ({ row: toRow(m), origin: originChip(surface, m.origin) })),
     ),
   );
+  if (e.lifecycleEventsDisabledBy) {
+    s.off = { text: 'Lifecycle events off — a write records none', origin: yamlChip(surface, e.lifecycleEventsDisabledBy) };
+  }
+  return s;
 }
 
 /**
@@ -219,7 +233,7 @@ function useCaseSection(surface: ProjectApiSurface, e: EntityApiSurface): Surfac
       signature: u.className,
       kindLabel: kinds(u).label,
       flags: [],
-      calls: [u.calls, ...(u.preRead ? [u.preRead] : [])].map(methodRefText).join(', '),
+      calls: methodRefText(u.calls),
       origin: originChip(surface, u.origin),
       shadows: shadowsOf(surface, u.origin),
     })),

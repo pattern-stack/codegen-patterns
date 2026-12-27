@@ -55,7 +55,7 @@ export function mcpHandler(app: App, requester: RequesterPort | null): WayInHand
 - **Results** carry `structuredContent` and the same as text. **Refusals** are `isError: true` with `{ reason, detail, instead }` and the fields at fault. `detail` is the wording that names no table and no constraint (`ConstraintViolation.detail`), but for a broken `checks:` rule, which
   it names without its table, since the name is all there is to act on; REST's body is as it was. A crash is logged and says only that it failed, and that part
   of a change may have been made only when it was a write.
-- **A delete** says that no such record is there that the caller can see, which is also the answer when there was none: a delete does not say whether there was a row (H-1).
+- **A delete** says that no such record is there now that the caller can see. One that wasn't there, or is somebody else's, is `not-found`, as everywhere (LAYER-3).
 - **An unknown entity or operation** is a refusal that lists the valid ones. An unknown tool is MCP's own error.
 - **Hand-written commands** are tools of their own, their input schema and words from the command. A name one of the six has, one another command has, or one a client would not take is a generation error. One whose input is not a single object stops the app: a client refuses the whole list of tools for it. A name its input does not have is refused at any
   depth.

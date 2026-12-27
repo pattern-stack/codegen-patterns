@@ -79,6 +79,19 @@ describe('DrizzleEventBus — listen_notify publish wake', () => {
     ]);
     expect(executeCalls.length).toBe(1);
   });
+
+  // Postgres has aborted the caller's transaction, and its COMMIT will roll the write back without an error (LAYER-3).
+  it('a failed notify in the caller\'s transaction is thrown; outside one the row is stored, and it is only logged', async () => {
+    const { db } = makeDb();
+    db.execute = mock(async () => {
+      throw new Error('permission denied for function pg_notify');
+    });
+    const bus = new DrizzleEventBus(db as never, { backend: 'drizzle', listenNotify: true });
+    await expect(bus.publish(event, db as never)).rejects.toThrow('permission denied');
+    await expect(bus.publishMany([event], db as never)).rejects.toThrow('permission denied');
+    await bus.publish(event);
+    await bus.publishMany([event]);
+  });
 });
 
 // ─── 3. Bridge wrapper insert emits NOTIFY ────────────────────────────────────

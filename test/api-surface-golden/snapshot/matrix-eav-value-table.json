@@ -479,7 +479,8 @@
 							"pattern": "Metadata"
 						}
 					}
-				]
+				],
+				"publishes": []
 			},
 			"useCases": [
 				{
@@ -687,10 +688,6 @@
 				}
 			],
 			"commandsConst": "fieldValueCommands",
-			"notFoundMessage": {
-				"before": "FieldValue ",
-				"after": " not found"
-			},
 			"http": {
 				"enabled": true,
 				"routes": [

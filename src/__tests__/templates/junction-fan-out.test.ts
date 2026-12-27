@@ -202,7 +202,7 @@ describe('the parent templates render the fan-out', () => {
 
 	it('service: one @nestjs/common import, the junction imports, the four methods', () => {
 		const svc = render('service.ejs.t', localsFor(CREW, [CREW_PERSON]));
-		expect(svc).toContain("import { Injectable, Inject, NotFoundException, Optional, forwardRef } from '@nestjs/common';");
+		expect(svc).toContain("import { Injectable, Inject, Optional, forwardRef } from '@nestjs/common';");
 		expect(svc.match(/from '@nestjs\/common'/g)).toHaveLength(1);
 		expect(svc).toContain(
 			"import { CrewPersonService, CrewPersonLinkInput } from '../../crew-people/crew-person.service';",
@@ -211,11 +211,11 @@ describe('the parent templates render the fan-out', () => {
 		expect(svc).toContain("import type { Person } from '../../persons/person.entity';");
 		expect(svc).toContain('@Inject(forwardRef(() => CrewPersonService))');
 		expect(svc).toContain('private readonly crewPersonService!: CrewPersonService;');
-		expect(svc).toContain('return this.crewPersonService.attach(crewId, personId, link);');
-		expect(svc).toContain('return this.crewPersonService.detach(crewId, personId);');
+		expect(svc).toContain('return this.crewPersonService.attach(crewId, personId, link, tx);');
+		expect(svc).toContain('return this.crewPersonService.detach(crewId, personId, tx);');
 		expect(svc).toContain("return this.crewPersonService.listAssoc('left', crewId, opts) as Promise<");
 		expect(svc).toContain('): Promise<Array<{ entity: Person; link: CrewPerson }>> {');
-		expect(svc).toContain('return this.crewPersonService.setPrimary(crewId, personId);');
+		expect(svc).toContain('return this.crewPersonService.setPrimary(crewId, personId, tx);');
 		// The lifecycle comment block is no longer split by the fan-out.
 		expect(svc).toMatch(/\/\/ Inherited from BaseService:\n(\s+\/\/ {3}.*\n)+/);
 	});

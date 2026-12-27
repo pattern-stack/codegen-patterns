@@ -72,7 +72,7 @@ d('junction service writes, by the pair', () => {
 		expect(await repository.findByOpportunityId(opportunityId)).toEqual([]);
 	});
 
-	test('detach and setPrimary publish the junction lifecycle events, keyed by the pair', async () => {
+	test('attach, setPrimary and detach publish the junction lifecycle events, keyed by the pair', async () => {
 		const { opportunityId, contactIds } = await seed();
 		const published: { type: string; aggregateId: string }[] = [];
 		const bus = {
@@ -89,7 +89,8 @@ d('junction service writes, by the pair', () => {
 			service.eventBus = undefined;
 		}
 		const key = `${opportunityId}:${contactIds[0]}`;
-		expect(published.filter((e) => e.type !== 'opportunity_contact.created').map((e) => [e.type, e.aggregateId])).toEqual([
+		expect(published.map((e) => [e.type, e.aggregateId])).toEqual([
+			['opportunity_contact.created', key],
 			['opportunity_contact.updated', key],
 			['opportunity_contact.deleted', key],
 		]);

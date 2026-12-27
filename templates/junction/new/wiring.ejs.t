@@ -15,6 +15,7 @@ import type { DrizzleClient } from '<%= drizzleTypeImport %>';
 import type { Relations } from '<%= relationsImport %>';
 import { <%= classNames.repository %> } from './<%= entityFileStem %>.repository';
 import { <%= classNames.service %> } from './<%= entityFileStem %>.service';
+import type { ServiceEventBus } from '<%= baseServiceImport %>';
 import type { <%= leftRepositoryClass %> } from '<%= leftRepoImportFromJunction %>';
 <%_ if (rightRepositoryClass !== leftRepositoryClass) { _%>
 import type { <%= rightRepositoryClass %> } from '<%= rightRepoImportFromJunction %>';
@@ -30,7 +31,9 @@ export function <%= wiringFactories.service %>(deps: {
   repository: <%= classNames.repository %>;
   left: <%= leftRepositoryClass %>;
   right: <%= rightRepositoryClass %>;
+  /** The `events` system's bus, for each write's lifecycle events; `null` when the events subsystem isn't installed. */
+  eventBus: ServiceEventBus | null;
 }): <%= classNames.service %> {
-  return new <%= classNames.service %>(deps.repository, deps.left, deps.right);
+  return new <%= classNames.service %>(deps.repository, deps.left, deps.right, deps.eventBus);
 }
 <%_ } _%>

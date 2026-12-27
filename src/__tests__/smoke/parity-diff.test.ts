@@ -21,11 +21,11 @@ describe('normalise', () => {
 	it('masks each uuid by first appearance, in ids and inside messages, and every toISOString timestamp', () => {
 		const t: Transcript = [
 			{ step: 'create', answer: json(201, { id: ID_A, createdAt: '2026-11-28T20:46:54.123Z' }) },
-			{ step: 'find', answer: json(404, { message: `Account not found: ${ID_B}`, again: ID_A }) },
+			{ step: 'find', answer: json(404, { message: `Account ${ID_B} not found`, again: ID_A }) },
 		];
 		expect(normalise(t).map((s) => s.answer.body)).toEqual([
 			{ id: '<id:1>', createdAt: '<timestamp>' },
-			{ message: 'Account not found: <id:2>', again: '<id:1>' },
+			{ message: 'Account <id:2> not found', again: '<id:1>' },
 		]);
 	});
 

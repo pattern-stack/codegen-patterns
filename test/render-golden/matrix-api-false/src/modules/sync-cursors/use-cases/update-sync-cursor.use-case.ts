@@ -11,7 +11,7 @@ export class UpdateSyncCursorUseCase {
   async execute(
     id: string,
     dto: UpdateSyncCursorDto,
-  ): Promise<SyncCursor | null> {
+  ): Promise<SyncCursor> {
     return this.service.update(id, dto);
   }
 }

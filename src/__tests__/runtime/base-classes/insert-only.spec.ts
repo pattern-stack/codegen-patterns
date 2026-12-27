@@ -7,10 +7,11 @@ import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { MetadataEntityRepository } from '../../../../runtime/base-classes/metadata-entity-repository';
 
-const changes = pgTable('status_changes', { id: uuid('id').primaryKey(), note: text('note') });
+const orders = pgTable('orders', { id: uuid('id').primaryKey() });
+const changes = pgTable('status_changes', { id: uuid('id').primaryKey(), note: text('note'), orderId: uuid('order_id') });
 const untouched = new Proxy({}, { get: (_t, key) => { throw new Error(`the database was used: ${String(key)}`); } });
 
-class StatusChangeRepository extends MetadataEntityRepository<{ id: string; note: string | null }, typeof changes> {
+class StatusChangeRepository extends MetadataEntityRepository<{ id: string; note: string | null; orderId: string | null }, typeof changes> {
 	readonly table = changes;
 	protected override readonly behaviors = {
 		timestamps: false,
@@ -18,7 +19,13 @@ class StatusChangeRepository extends MetadataEntityRepository<{ id: string; note
 		userTracking: false,
 		tenantScoped: false as const,
 		insertOnly: 'status_change',
+		// A part, so an update that names its owner has something to ask about it.
+		ownerScope: { table: orders, key: 'orderId', scope: { softDelete: false, userTracking: false, tenantScoped: false as const } },
 	};
+	/** A write somebody adds by hand, through `changing()` as every write goes. */
+	async rewrite(id: string): Promise<string | null> {
+		return this.changing({ kind: 'update', id, input: {} }, undefined, async () => 'written');
+	}
 }
 const repo = new StatusChangeRepository(untouched as never);
 const refusal = (call: () => Promise<unknown>) => call().then(() => 'accepted', (e: { status?: number; code?: string; message: string }) => [e.status, e.code, e.message]);
@@ -28,7 +35,13 @@ describe('a repository whose rows are only ever added', () => {
 		const updated = [409, 'insert_only', "A row of status change is only ever added: it can't be updated. Add another one instead."];
 		expect(await refusal(() => repo.update('x', { note: 'n' }))).toEqual(updated);
 		expect(await refusal(() => repo.update('x', {}))).toEqual(updated);
+		expect(await refusal(() => repo.update('x', { orderId: 'o' }))).toEqual(updated);
+		expect(await refusal(() => repo.findForWrite('x', { orderId: 'o' }))).toEqual(updated);
 		expect(await refusal(() => repo.delete('x'))).toEqual([409, 'insert_only', "A row of status change is only ever added: it can't be deleted. Add another one instead."]);
+	});
+
+	it('refuses a write by hand that goes through `changing()`', async () => {
+		expect((await refusal(() => repo.rewrite('x')))[1]).toBe('insert_only');
 	});
 
 	it('refuses the batch upsert, which returns rows and not which it added', async () => {

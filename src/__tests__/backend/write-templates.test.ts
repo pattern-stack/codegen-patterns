@@ -119,7 +119,7 @@ describe('backend write templates — use-case rendering', () => {
     expect(output).toContain('return this.service.create(dto);');
   });
 
-  it('update.ejs.t emits an Update<Entity>UseCase returning nullable entity', () => {
+  it('update.ejs.t emits an Update<Entity>UseCase with one-line service delegate', () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
     const output = render('use-cases/update.ejs.t', locals);
 
@@ -131,7 +131,8 @@ describe('backend write templates — use-case rendering', () => {
     expect(output).toContain('id: string,');
     expect(output).toContain('dto: UpdateContactDto,');
     expect(output).not.toContain('actor?:');
-    expect(output).toContain('): Promise<Contact | null> {');
+    // A missing row is the service's not-found (LAYER-3), so there is no null to return.
+    expect(output).toContain('): Promise<Contact> {');
     expect(output).toContain('return this.service.update(id, dto);');
   });
 
@@ -209,10 +210,9 @@ describe('backend write templates — controller rendering', () => {
     expect(output).not.toContain('actor:');
     expect(output).toContain('return this.createUseCase.execute(dto);');
     expect(output).toContain("@Patch(':id')");
-    expect(output).toContain(
-      'const entity = await this.updateUseCase.execute(id, dto);',
-    );
-    expect(output).toContain('throw new NotFoundException');
+    expect(output).toContain('return this.updateUseCase.execute(id, dto);');
+    // One call: the not-found is the service's (LAYER-3).
+    expect(output).not.toContain('NotFoundException');
     expect(output).toContain("@Delete(':id')");
     expect(output).toContain('return this.deleteUseCase.execute(id);');
 

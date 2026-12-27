@@ -531,46 +531,45 @@ function assertCustomLayout(projectDir: string): void {
 }
 
 /**
- * #814: the write use cases of an `emits:` entity import the token from the
- * barrel and the class from the project's own generated bus (package mode), or
- * both from `@shared/subsystems/events` (vendored). Every path derives from `P`
- * and the fixture descriptor, never from a default.
+ * #814: the service of an `emits:` entity, which publishes its writes' events (LAYER-3), imports the token from the
+ * barrel and the class from the project's own generated bus (package mode), or both from `@shared/subsystems/events`
+ * (vendored). Every path derives from `P` and the fixture descriptor, never from a default.
  */
 function assertTypedEventBusImports(projectDir: string, runtime: RuntimeMode): void {
   const { entity, plural, context } = CUSTOM_LAYOUT_EMITS_ENTITY;
-  const useCasesRel = `${P.modules}/${emittedDir(context)}/${emittedDir(plural)}/use-cases`;
-  const wrongClass =
-    /import \{[^}]*\bTypedEventBus\b[^}]*\} from '@pattern-stack\/codegen\/subsystems'/;
-  for (const op of ['create', 'update', 'delete']) {
-    const rel = `${useCasesRel}/${emittedStem(op, entity)}.use-case.ts`;
-    const abs = path.join(projectDir, rel);
-    if (!fs.existsSync(abs)) throw new Error(`#814: expected ${rel}`);
-    const src = fs.readFileSync(abs, 'utf8');
-    // An absent emits path falls back to the one-line delegate, which compiles:
-    // without this the gate would pass on the wrong subject (rule (c)).
-    assertContains(src, /this\.typedEvents\.publish\(/, `${rel}: renders the emits body`);
-    assertContains(src, new RegExp(`'${entity}_${op}d'`), `${rel}: publishes ${entity}_${op}d`);
-    if (runtime === 'package') {
-      const busSpecifier = path.posix.relative(useCasesRel, `${P.generated}/events/bus`);
-      assertContains(
-        src,
-        /import \{ TYPED_EVENT_BUS \} from '@pattern-stack\/codegen\/subsystems';/,
-        `${rel}: token from the barrel`,
-      );
-      assertContains(
-        src,
-        new RegExp(`import \\{ TypedEventBus \\} from '${busSpecifier.replace(/\./g, '\\.')}';`),
-        `${rel}: class from the generated bus (${busSpecifier})`,
-      );
-    } else {
-      assertContains(
-        src,
-        /import \{ TYPED_EVENT_BUS, TypedEventBus \} from '@shared\/subsystems\/events';/,
-        `${rel}: single combined vendored import`,
-      );
-    }
-    assertAbsent(src, wrongClass, `${rel}: TypedEventBus is not imported from the package barrel`);
+  const moduleRel = `${P.modules}/${emittedDir(context)}/${emittedDir(plural)}`;
+  const rel = `${moduleRel}/${emittedStem(entity)}.service.ts`;
+  const abs = path.join(projectDir, rel);
+  if (!fs.existsSync(abs)) throw new Error(`#814: expected ${rel}`);
+  const src = fs.readFileSync(abs, 'utf8');
+  // A service with no table of events compiles too: without this the gate would pass on the wrong subject (rule (c)).
+  for (const event of ['created', 'updated', 'deleted']) {
+    assertContains(src, new RegExp(`this\\.typedEvents\\.publish\\(\\s*'${entity}_${event}'`), `${rel}: publishes ${entity}_${event}`);
   }
+  if (runtime === 'package') {
+    const busSpecifier = path.posix.relative(moduleRel, `${P.generated}/events/bus`);
+    assertContains(
+      src,
+      /import \{ TYPED_EVENT_BUS \} from '@pattern-stack\/codegen\/subsystems';/,
+      `${rel}: token from the barrel`,
+    );
+    assertContains(
+      src,
+      new RegExp(`import \\{ TypedEventBus \\} from '${busSpecifier.replace(/\./g, '\\.')}';`),
+      `${rel}: class from the generated bus (${busSpecifier})`,
+    );
+  } else {
+    assertContains(
+      src,
+      /import \{ TYPED_EVENT_BUS, TypedEventBus \} from '@shared\/subsystems\/events';/,
+      `${rel}: single combined vendored import`,
+    );
+  }
+  assertAbsent(
+    src,
+    /import \{[^}]*\bTypedEventBus\b[^}]*\} from '@pattern-stack\/codegen\/subsystems'/,
+    `${rel}: TypedEventBus is not imported from the package barrel`,
+  );
   if (runtime === 'package') {
     for (const f of ['bus.ts', 'types.ts']) {
       if (!fs.existsSync(path.join(projectDir, P.generated, 'events', f))) {

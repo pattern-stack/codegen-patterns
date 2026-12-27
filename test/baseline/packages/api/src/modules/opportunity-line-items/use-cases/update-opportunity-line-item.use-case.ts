@@ -11,7 +11,7 @@ export class UpdateOpportunityLineItemUseCase {
   async execute(
     id: string,
     dto: UpdateOpportunityLineItemDto,
-  ): Promise<OpportunityLineItem | null> {
+  ): Promise<OpportunityLineItem> {
     return this.service.update(id, dto);
   }
 }

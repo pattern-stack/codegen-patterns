@@ -326,7 +326,8 @@
 					"pattern": "Base"
 				}
 			}
-		]
+		],
+		"publishes": []
 	},
 	"useCases": [
 		{
@@ -534,10 +535,6 @@
 		}
 	],
 	"commandsConst": "organizationCommands",
-	"notFoundMessage": {
-		"before": "Organization ",
-		"after": " not found"
-	},
 	"http": {
 		"enabled": true,
 		"routes": [

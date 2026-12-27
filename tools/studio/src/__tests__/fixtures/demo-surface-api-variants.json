@@ -520,7 +520,8 @@
                 "pattern": "Integrated"
               }
             }
-          ]
+          ],
+          "publishes": []
         },
         "useCases": [
           {
@@ -773,10 +774,6 @@
           }
         ],
         "commandsConst": "accountCommands",
-        "notFoundMessage": {
-          "before": "Account ",
-          "after": " not found"
-        },
         "http": {
           "enabled": true,
           "routes": [
@@ -1387,7 +1384,8 @@
                 "pattern": "Integrated"
               }
             }
-          ]
+          ],
+          "publishes": []
         },
         "useCases": [
           {
@@ -1639,10 +1637,6 @@
           }
         ],
         "commandsConst": "contactCommands",
-        "notFoundMessage": {
-          "before": "Contact ",
-          "after": " not found"
-        },
         "http": {
           "enabled": true,
           "routes": [
@@ -2237,7 +2231,8 @@
                 "pattern": "Integrated"
               }
             }
-          ]
+          ],
+          "publishes": []
         },
         "useCases": [
           {
@@ -2431,10 +2426,6 @@
           }
         ],
         "commandsConst": "opportunityCommands",
-        "notFoundMessage": {
-          "before": "Opportunity ",
-          "after": " not found"
-        },
         "http": {
           "enabled": false,
           "routes": [],

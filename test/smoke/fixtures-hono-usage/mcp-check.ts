@@ -92,7 +92,7 @@ export async function mcpCheck(url: string): Promise<void> {
     // What there is: an entity with REST alone, and identity's own (no way in), are nowhere, in the enum or the words.
     const asAda = await as(ada, north);
     const asBen = await as(ben, south);
-    const exposed = ['account', 'contact', 'document', 'draft', 'memo', 'page', 'project', 'widget'];
+    const exposed = ['account', 'contact', 'document', 'draft', 'memo', 'note', 'page', 'project', 'widget'];
     same((await asAda.call('describe_entities')).entities.map((e) => e.entity).sort(), exposed, 'the entities');
     for (const tool of tools.slice(0, 6)) {
       same([...((tool.inputSchema.properties?.['entity'] as { enum: string[] }).enum)].sort(), exposed, `${tool.name}'s entities`);
@@ -212,7 +212,7 @@ export async function mcpCheck(url: string): Promise<void> {
     );
     await asAda.refused('not-found', 'get_record', { entity: 'project', id: garden.id });
     await asAda.refused('not-found', 'update_record', { entity: 'project', id: garden.id, values: { title: 'mine' } });
-    await asAda.call('delete_record', { entity: 'project', id: garden.id });
+    await asAda.refused('not-found', 'delete_record', { entity: 'project', id: garden.id });
     same((await asBen.call('get_record', { entity: 'project', id: garden.id })).record['title'], 'garden', "the other workspace's project is still there");
 
     // One person's rows, and a day is a day.

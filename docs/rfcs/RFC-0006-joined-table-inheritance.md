@@ -1443,7 +1443,8 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
   RQBv2's aliased root (`"d0"`), and the unit spec pins the rendered SQL at the root and at a hop. `isUnscoped` /
   `isUnscopedConfig` count a `baseScope`.
 - **`softDelete` in `scopeAnd` / `scopeConfigFor` means "apply the lifecycle guards", and only that.** Every read passes
-  `softDelete: true`; a by-id write passes nothing and still matches a soft-deleted row. What is applied comes from the
+  `softDelete: true`; a by-id write passes nothing and still matches a soft-deleted row *(revised in LAYER-3: a by-id write
+  passes it too, and only `restore` and an integration write by external id don't)*. What is applied comes from the
   declaration: the entity's own `soft_delete` (`behaviors.softDelete`) and, for a child, the base's (`baseScope.softDelete`),
   both masked by the flag. So a hand-written `{ softDelete: false }` that wants deleted rows gets them at a child's root as on a table
   (before this, reads passed `behaviors.softDelete`, which is `false` for a child, and the flag meant two things). The limit: a
@@ -1984,6 +1985,12 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
 
 **S7 — `Integrated` on a child. Not in v1.** Described in §4.2. S7 also widens R11 to accept behavior columns in a natural key (§4.2). File it as its own issue when a consumer writes a
 family through the generated sink.
+
+**Revision 2026-12-23 (LAYER-3).** A child's writes changed in four ways, and the as-built notes above keep the history.
+`readBeforeUpdate` and a delete's `preRead` are gone: an update is compared with the child repository's generated
+`findForWrite` (both rows, locked, base first), and `delete` returns the flat row it removed. `update` and `delete` match live
+rows only and return `null` for anything else, another kind's row included. A child of a soft-deleting base has `restore`.
+The pair, and every event under both names, commit in one transaction. See `docs/specs/LAYER-3.md`.
 
 ### 13.3 Rules for every slice
 
