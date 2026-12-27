@@ -60,9 +60,9 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('project NounModule', () => {
-	test('exports name=project with all eleven commands (SET-1 added settings, ACCESS-1 access)', () => {
+	test('exports name=project with all twelve commands (SET-1 added settings, ACCESS-1 access, SYNC-1 sync)', () => {
 		expect(projectNoun.name).toBe('project');
-		expect(projectNoun.commandClasses.length).toBe(11);
+		expect(projectNoun.commandClasses.length).toBe(12);
 		expect(typeof projectNoun.summary).toBe('function');
 		expect(typeof projectNoun.hints).toBe('function');
 	});

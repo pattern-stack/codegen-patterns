@@ -45,6 +45,7 @@ module — plus an entry in the `GENERATED_MODULES` and schema barrels.
 | The full YAML block reference — fields, types, behaviors, relationships, EAV flags, `generate:`, `api:` (HTTP surface, include allowlist) | `yaml-reference.md` |
 | Choosing a family, the methods each family adds, and the `queries:` block shapes | `families-and-queries.md` |
 | One entity that IS a kind of another (`inherits:` / `discriminator:`), `choices_of:`, `match:`, `natural_key:` | `yaml-reference.md` → "`inherits:` + `discriminator:`" |
+| How rows reach the browser (`sync:`), what cannot be streamed, `electric.sql` | `yaml-reference.md` → "`sync:`" |
 | Permissions (`permissions:`), who is granted them (`access:` / `contexts:` in `codegen.config.yaml`), `codegen project access` | `yaml-reference.md` → "`permissions:` and `access:`" |
 
 ## Minimum viable entity
@@ -53,8 +54,8 @@ module — plus an entry in the `GENERATED_MODULES` and schema barrels.
 entity:
   name: account            # singular snake_case
   pattern: Synced          # Base | Synced | Activity | Metadata | Knowledge (or app-defined)
-  # sync: api              # frontend collection mode (api | electric) — overrides
-  #                        # frontend.sync.mode; only meaningful with generate.frontend: true
+  # sync: electric         # stream its rows to the browser; api requests them over HTTP. Absent:
+  #                        # frontend.sync.mode with a generated frontend, else api
 
 fields:
   name:

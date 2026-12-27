@@ -20,6 +20,7 @@ import { sqlTableName } from '../config/table-naming.js';
 import { listEntityYamls } from '../utils/find-yaml-files';
 import { loadEntityFromYaml, type LoadError } from '../utils/yaml-loader';
 import type { AnalysisIssue } from '../analyzer/types';
+import type { SyncDeclaration } from '../schema/sync';
 
 export interface EntityRegistryEntry {
 	name: string; // 'deal_state'
@@ -37,7 +38,8 @@ export interface EntityRegistryEntry {
 	 */
 	fileStem: string; // 'deal-state'
 	pluralFileStem: string; // 'deal-states'
-	sync: 'api' | 'electric' | null; // null → inherit global frontend.sync.mode
+	/** `entity.sync` as declared; `null` when it is not. `resolveSync` (`src/derived/sync/`) says what either means. */
+	sync: SyncDeclaration | null;
 }
 
 export interface LoadEntityRegistryResult {

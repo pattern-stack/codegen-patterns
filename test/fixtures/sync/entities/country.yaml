@@ -1,0 +1,12 @@
+# The same rows for everyone: no tenant column, and a table with its own prefix.
+entity:
+  name: country
+  plural: countries
+  table_prefix: ref_
+  sync: electric
+
+fields:
+  code:
+    type: string
+    required: true
+    max_length: 2

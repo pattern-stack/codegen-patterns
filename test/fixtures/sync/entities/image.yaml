@@ -1,0 +1,12 @@
+# A kind of asset: its rule reads its base's row, and the project the base is a part of.
+entity:
+  name: image
+  plural: images
+  sync: electric
+
+inherits: asset
+
+fields:
+  width:
+    type: integer
+    required: true

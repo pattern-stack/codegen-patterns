@@ -225,6 +225,12 @@ test-jobs:
 test-jobs-integration:
     bun test "{{justfile_directory()}}/test/integration/jobs-postgres-store.integration.test.ts" "{{justfile_directory()}}/test/integration/jobs-redis-limiters.integration.test.ts"
 
+# What syncs, on real Postgres (SYNC-1, testcontainers, needs Docker): the sync fixture project is generated, its tables
+# created, its electric.sql applied, and `codegen project sync --check --database-url` shown to pass and to fail on each
+# thing it exists to catch. In CI's test-integration job.
+test-project-sync:
+    bun test "{{justfile_directory()}}/test/integration/project-sync.integration.test.ts"
+
 # Electric (SYNC-0), on a Postgres and an Electric of its own (testcontainers, needs Docker; ~35s): what the pinned
 # Electric takes in a `where`, and that a caller's feed holds the rows the generated repository returns. In CI's
 # test-integration job. Without Docker it fails.

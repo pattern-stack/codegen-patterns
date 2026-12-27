@@ -10,6 +10,9 @@
  * names camelCased. Both match the server manifest exactly, so one name works
  * on both sides of the wire. Nothing here is re-pluralized — every name is
  * resolved through the cross-entity registry.
+ *
+ * Accessors deliberately NOT emitted (the edges below are still declared):
+ *   - saved_view: sync: api — accessors compile to REL-2's allowlisted `?include=` request (FE-REL §4.3), which is not in this unit
  */
 export const graph = {
 	accounts: {
@@ -35,6 +38,9 @@ export const graph = {
 	opportunityContacts: {}, // junction rows — reachable as a to-many hop from either parent
 	persons: {
 		contact: { kind: 'one', target: 'contacts', from: 'contactId', to: 'id', optional: true },
+	},
+	saved_views: {
+		parentView: { kind: 'one', target: 'saved_views', from: 'parentViewId', to: 'id', optional: true },
 	},
 } as const;
 

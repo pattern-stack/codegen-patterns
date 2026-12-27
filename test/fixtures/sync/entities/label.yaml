@@ -2,6 +2,7 @@
 entity:
   name: label
   plural: labels
+  sync: electric
 
 fields:
   name:

@@ -455,7 +455,7 @@ describe('R7 — a child query names only its own columns', () => {
 });
 
 describe('R8 — one RESOLVED sync mode per family', () => {
-	const run = (mutations: Mutations, syncMode?: 'api' | 'electric') =>
+	const run = (mutations: Mutations, syncMode: 'api' | 'electric' = OPTS.syncMode) =>
 		validateInheritance(familyWith(mutations), { ...OPTS, syncMode }).filter((i) => i.severity === 'error');
 
 	it('R8: a child that differs from its base', () => {
@@ -473,7 +473,7 @@ describe('R8 — one RESOLVED sync mode per family', () => {
 		const messages = run({ communication: (r) => (r.entity.sync = 'api') }, 'electric').map((e) => e.message);
 		expect(messages).toHaveLength(2); // meeting and email
 		expect(messages[0]).toContain("syncs 'electric' and its base 'communication' syncs 'api'");
-		expect(messages[0]).toContain("frontend.sync.mode, 'electric'");
+		expect(messages[0]).toContain("in this project an entity with no 'sync:' syncs 'electric'");
 	});
 
 	it('R8: a base declaring the SAME mode the project resolves to, children undeclared, is fine', () => {

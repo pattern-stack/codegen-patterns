@@ -1,0 +1,16 @@
+# Not a feed, and still published: its lines are one, and their rule reads it.
+entity:
+  name: invoice
+  plural: invoices
+  sync: api
+
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  number:
+    type: string
+    required: true

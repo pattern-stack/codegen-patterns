@@ -207,7 +207,9 @@ describe('a base with a child for every kind has no create route (S5)', () => {
 		const lookup = createEntityLookup(ENTITIES, { tablePrefix: '' });
 		const definitions = ctx.definitions!;
 		let noCreate = 0;
-		for (const name of definitions.keys()) {
+		// Every entity the frontend has: one with no API is not in it, and has no route to agree on.
+		expect([...definitions.keys()].filter((name) => !ctx.entities.some((e) => e.name === name))).toEqual(['billing_secret']);
+		for (const { name } of ctx.entities) {
 			const locals = buildBackendLocals(lookup.definition(name), { ...withEntities(), entityLookup: lookup });
 			const routes = writeRoutes(ctx.entities.find((e) => e.name === name)!, ctx);
 			const printed = (handler: string) =>
@@ -264,31 +266,50 @@ describe('the whole emitted frontend tree obeys the name hygiene rule (S6 R2 fix
 	});
 });
 
-describe('an entity with `api: false` has no REST mutation (S6 R2 fixes: writeRoutes reads http.routes)', () => {
-	it('has use cases but no routes, so the frontend emits no create / update / delete for it', () => {
+describe('an entity with `api: false` is not in the frontend (SYNC-1)', () => {
+	const yaml = (name: string, extra: string, block = '') =>
+		`entity:\n  name: ${name}\n  plural: ${name}s\n${block}\nfields:\n  note:\n    type: string\n    required: true\n${extra}`;
+	const refersTo = (to: string) => `\nrelationships:\n  ${to}:\n    type: belongs_to\n    target: ${to}\n    foreign_key: ${to}_id\n`;
+	const emit = (files: Record<string, string>) => {
 		const dir = mkdtempSync(join(tmpRoot, 'api-false-'));
-		writeFileSync(
-			join(dir, 'ledger_note.yaml'),
-			'entity:\n  name: ledger_note\n  plural: ledger_notes\n  sync: electric\n\napi: false\n\nfields:\n  note:\n    type: string\n    required: true\n',
-		);
+		for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, `${name}.yaml`), text);
 		const c = load(dir);
-		const entity = c.entities.find((e) => e.name === 'ledger_note')!;
-		const surface = projectSurface(c)!.entities.ledger_note!;
-		expect(surface.http.routes).toEqual([]);
-		expect(surface.useCases.some((u) => u.kind === 'create')).toBe(true); // the use cases exist; the routes do not
-		const routes = writeRoutes(entity, c);
-		expect([routes.create, routes.update, routes.delete]).toEqual([false, false, false]);
-		// The reason is the derivation's (`http.disabledBy`: `api: false`), not a family's and not "generated without writes".
-		expect(routes.why.create).toBe('ledger_note.api');
-		expect(routes.why.update).toBe('ledger_note.api');
 		const out = join(dir, 'out');
 		emitFrontendSet(c, out);
-		const api = readFileSync(join(out, 'api/ledger-note.ts'), 'utf-8');
-		expect(api).not.toMatch(/'(POST|PATCH|DELETE)'/);
-		expect(api).toContain('No `PATCH /ledger_notes/:id`: ledger_note.api');
-		expect(api).not.toContain('without writes');
-		expect(api).not.toContain('through its child');
-		expect(readFileSync(join(out, 'entities/ledger-note.ts'), 'utf-8')).not.toMatch(/useCreateLedgerNote\b/);
+		const files_ = (readdirSync(out, { recursive: true, encoding: 'utf8' }) as string[]).filter((f) => f.endsWith('.ts'));
+		return { c, all: new Map(files_.map((f) => [f, readFileSync(join(out, f), 'utf-8')])) };
+	};
+
+	it('nothing is emitted for it, in either mode, and no emitted file names it', () => {
+		for (const sync of ['  sync: api\n', '']) {
+			const { c, all } = emit({ ledger: yaml('ledger', '\napi: false\n', sync), task: yaml('task', refersTo('ledger')), person: yaml('person', '') });
+			expect(c.entities.map((e) => e.name)).toEqual(['person', 'task']);
+			expect(all.has('collections/task.ts')).toBe(true);
+			for (const [file, text] of all) {
+				expect(file).not.toContain('ledger');
+				// `task` keeps its own key column; nothing resolves it to an entity the browser does not have.
+				expect(text.replaceAll('ledgerId', ''), file).not.toMatch(/ledger/i);
+			}
+		}
+	});
+
+	it('an edge to it is dropped with a warning that names both ends and says why', () => {
+		const { c } = emit({ ledger: yaml('ledger', '\napi: false\n'), task: yaml('task', refersTo('ledger')) });
+		expect(buildClientGraph(c).warnings).toEqual(["task.ledger: 'ledger' says 'api: false', so the frontend does not have it — relation skipped"]);
+	});
+
+	it('a kind keeps its flat HTTP client when its base has no API, and gets no join to a collection that is not there', () => {
+		const base = 'entity:\n  name: asset\n  plural: assets\napi: false\ndiscriminator: kind\nfields:\n  kind:\n    type: enum\n    choices: [image]\n    required: true\n';
+		const { all } = emit({ asset: base, image: `${yaml('image', '')}inherits: asset\n`, task: yaml('task', refersTo('image')) });
+		expect(all.get('api/image.ts')).toContain('export type ImageWithBase =');
+		expect(all.has('collections/asset.ts')).toBe(false);
+		for (const text of all.values()) expect(text).not.toContain('assetCollection');
+	});
+
+	it('a project where every entity says it has nothing to emit, and says so', () => {
+		const dir = mkdtempSync(join(tmpRoot, 'api-false-all-'));
+		writeFileSync(join(dir, 'ledger.yaml'), yaml('ledger', '\napi: false\n'));
+		expect(loadFrontendEmitContext(tmpRoot, {}, { entitiesDir: dir }).skip).toBe("every entity says 'api: false', so there is nothing to load");
 	});
 });
 

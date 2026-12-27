@@ -1,0 +1,10 @@
+entity:
+  name: document
+  plural: documents
+  sync: electric
+
+inherits: asset
+
+fields:
+  body:
+    type: string

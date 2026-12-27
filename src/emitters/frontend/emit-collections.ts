@@ -16,7 +16,8 @@
 import { join } from 'node:path';
 import { emittedStem } from '../../config/file-naming.js';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
-import { resolveSyncMode, sortEntities } from './types';
+import { resolveSync } from '../../derived/sync/mode';
+import { sortEntities } from './types';
 import { timestampBehaviorNames } from '../../behaviors/index.js';
 import { resolvedBehaviorNames } from '../../patterns/implied-behaviors.js';
 import { withBanner, writeFile } from './emit-utils';
@@ -284,13 +285,13 @@ ${urlBlock}${headersBlock}${parserBlock}${columnMapperBlock}
 
 /**
  * Build `collections/<name>.ts` for a single entity, branched on its resolved
- * sync mode (`entity.sync ?? config.globalSyncMode`).
+ * sync mode (`resolveSync`, `src/derived/sync/`).
  */
 export function buildCollectionFile(
 	entity: EntityRegistryEntry,
 	ctx: FrontendEmitContext,
 ): string {
-	const mode = resolveSyncMode(entity, ctx.config);
+	const { mode } = resolveSync(entity.sync, ctx.config.globalSyncMode);
 	return mode === 'api'
 		? buildApiCollection(entity, ctx)
 		: buildElectricCollection(entity, ctx);

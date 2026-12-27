@@ -78,6 +78,7 @@
     "src/derived/constraints/uniques.ts",
     "src/derived/tables/types.ts",
     "src/derived/tables/columns.ts",
+    "src/derived/tables/entity.ts",
     "src/derived/examples/index.ts",
     "src/derived/integration/parent-keys.ts",
     "src/derived/shapes/index.ts",
@@ -119,6 +120,7 @@
     "src/schema/relationship-kinds.ts",
     "src/schema/parts.ts",
     "src/schema/shapes.ts",
+    "src/schema/sync.ts",
     "src/schema/entity-definition.schema.ts",
     "src/schema/junction-definition.schema.ts",
     "src/schema/reserved-entity-names.ts",
@@ -175,6 +177,7 @@
     "hono": "^4.0.0",
     "hygen": "^6.2.11",
     "ioredis": ">=5",
+    "pg": "^8.0.0",
     "reflect-metadata": "^0.2.0",
     "rxjs": "^7.0.0"
   },
@@ -204,6 +207,9 @@
       "optional": true
     },
     "ioredis": {
+      "optional": true
+    },
+    "pg": {
       "optional": true
     }
   },

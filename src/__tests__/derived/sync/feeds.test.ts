@@ -1,0 +1,186 @@
+/**
+ * `deriveProjectFeeds` (SYNC-1): which tables a feed's rule reads, and which entities cannot have a feed. A table a rule
+ * reads that is left out would be left unpublished, and a feed over it would stop moving without an error anywhere; an
+ * entity that should be refused and is not would leave a browser collection that never loads.
+ */
+
+import { describe, expect, it } from 'bun:test';
+
+import { baseOf, entity, kindOf, partOf, refersTo, syncOf, withFrontend, type Doc } from './_sync';
+
+const E: Doc = { sync: 'electric' };
+const SOFT: Doc = { behaviors: ['soft_delete'] };
+const MINE: Doc = { behaviors: ['user_tracking'] };
+const SQLITE: Doc = { target: { database: 'sqlite', orm: 'drizzle' } };
+
+const reads = async (docs: Doc[], config?: Doc) => {
+	const sync = await syncOf(docs, config);
+	expect(sync.issues).toEqual([]);
+	return Object.fromEntries(sync.feeds.map((f) => [f.id, f.readsTables]));
+};
+const refused = async (docs: Doc[], config?: Doc) => {
+	const sync = await syncOf(docs, config);
+	return { feeds: sync.feeds.map((f) => f.id), issues: sync.issues.map((i) => [i.rule, i.severity, i.name]), messages: sync.issues.map((i) => i.message) };
+};
+
+describe('the tables a rule reads', () => {
+	it('are its own, for an entity that follows nothing', async () => {
+		expect(await reads([entity('note', E)])).toEqual({ notes: ['notes'] });
+	});
+
+	it('are its own only, for a belongs_to: a reference is not followed', async () => {
+		const task = entity('task', E, { relationships: { project: { type: 'belongs_to', target: 'project', foreign_key: 'project_id' } } });
+		expect(await reads([task, entity('project', E, SOFT)])).toEqual({ projects: ['projects'], tasks: ['tasks'] });
+	});
+
+	it('take in the owner of a part, and the owner of its owner, to any depth', async () => {
+		const docs = [entity('a', E, SOFT), partOf('b', 'a', E), partOf('c', 'b', E), partOf('d', 'c', E)];
+		expect(await reads(docs)).toEqual({ as: ['as'], bs: ['as', 'bs'], cs: ['as', 'bs', 'cs'], ds: ['as', 'bs', 'cs', 'ds'] });
+	});
+
+	it('leave out an owner that can never put a part out of sight', async () => {
+		expect(await reads([entity('a', E), partOf('b', 'a', E)])).toEqual({ as: ['as'], bs: ['bs'] });
+	});
+
+	it('take in a child’s base, and through it the base’s owner', async () => {
+		const file = baseOf('file', ['image'], E, { relationships: { a: { type: 'part_of', target: 'a', foreign_key: 'a_id', inverse: 'files' } } });
+		expect(await reads([entity('a', E, SOFT), file, kindOf('image', 'file', E)])).toEqual({ as: ['as'], files: ['as', 'files'], images: ['as', 'files', 'images'] });
+	});
+
+	it('take in an owner that has no feed of its own, and publish it', async () => {
+		const sync = await syncOf([entity('a', { sync: 'api' }, SOFT), partOf('b', 'a', E)]);
+		expect(sync.feeds.map((f) => f.id)).toEqual(['bs']);
+		expect(sync.tables).toEqual(['as', 'bs']);
+	});
+
+	it('are SQL names: `table:`, `table_prefix:` and the project’s prefix, on the feed’s table and on a followed one', async () => {
+		const docs = [entity('a', { ...E, table: 'legacy_a' }, SOFT), partOf('b', 'a', E), entity('c', { ...E, table_prefix: '' })];
+		expect(await reads(docs, { tables: { prefix: 'app_' } })).toEqual({ as: ['legacy_a'], bs: ['app_bs', 'legacy_a'], cs: ['cs'] });
+	});
+});
+
+describe('a feed’s facts', () => {
+	it('name the tenant column the entity is scoped on: the project’s, its own, or its base’s for a child', async () => {
+		const org = { organization_id: { type: 'uuid', required: true } };
+		const sync = await syncOf(
+			[
+				entity('plain', E),
+				entity('scoped', E, { tenant_scoped: true }),
+				entity('own', E, { tenant_scoped: { column: 'team_id' } }),
+				baseOf('file', ['image'], E, { tenant_scoped: true, fields: { ...org, kind: { type: 'enum', choices: ['image'], required: true } } }),
+				kindOf('image', 'file', E),
+			],
+			{ tenancy: { column: 'organization_id' } },
+		);
+		expect(Object.fromEntries(sync.feeds.map((f) => [f.id, f.tenantColumn]))).toEqual({
+			plains: null,
+			scopeds: 'organization_id',
+			owns: 'team_id',
+			files: 'organization_id',
+			images: 'organization_id',
+		});
+		// A child's columns include the ones it carries from its base.
+		expect(sync.feeds.find((f) => f.id === 'images')!.columns).toEqual(['id', 'kind', 'organization_id', 'name']);
+	});
+
+	it('carry the permission the catalog gives reading it: a part’s is its owner’s, unless it names its own', async () => {
+		const sync = await syncOf([entity('a', E), partOf('b', 'a', E), partOf('c', 'b', E), partOf('d', 'a', E, { permissions: ['read'] })]);
+		expect(Object.fromEntries(sync.feeds.map((f) => [f.id, f.readPermission]))).toEqual({ as: 'a.read', bs: 'a.read', cs: 'a.read', ds: 'd.read' });
+	});
+});
+
+describe('an entity that cannot have a feed', () => {
+	it('`api: false` with its own `sync: electric` contradicts itself', async () => {
+		for (const api of [false, { enabled: false }]) {
+			const { feeds, issues, messages } = await refused([entity('secret', E, { api }), entity('note', E)]);
+			expect(feeds).toEqual(['notes']);
+			expect(issues).toEqual([['no_network', 'error', 'secret']]);
+			expect(messages[0]).toEndWith("Write 'sync: api' on secret.");
+		}
+	});
+
+	it('`api: false` under the project’s default has no feed, and is no error', async () => {
+		expect(await refused([entity('secret', {}, { api: false }), entity('note')], withFrontend())).toMatchObject({ feeds: ['notes'], issues: [] });
+	});
+
+	it('`user_tracking` is refused, declared or by default, saying to write `sync: api`', async () => {
+		const declared = await refused([entity('view', E, MINE)]);
+		expect(declared).toMatchObject({ feeds: [], issues: [['user_rows', 'error', 'view']] });
+		expect(declared.messages[0]).toEndWith("yet. Write 'sync: api' on view.");
+		const byDefault = await refused([entity('view', {}, MINE)], withFrontend());
+		expect(byDefault).toMatchObject({ feeds: [], issues: [['user_rows', 'error', 'view']] });
+		expect(byDefault.messages[0]).toEndWith("It syncs because frontend.sync.mode is electric. Write 'sync: api' on view.");
+		expect(await refused([entity('view', { sync: 'api' }, MINE)], withFrontend())).toMatchObject({ feeds: [], issues: [] });
+	});
+
+	it('`user_tracking` anywhere in what it follows is refused, naming the row that is one person’s', async () => {
+		const owner = await refused([entity('a', { sync: 'api' }, MINE), partOf('b', 'a', { sync: 'api' }), partOf('c', 'b', E)]);
+		expect(owner.issues).toEqual([['user_rows', 'error', 'c']]);
+		expect(owner.messages[0]).toContain('it is seen by whoever sees its a');
+		const family = await refused([baseOf('file', ['image'], E, MINE), kindOf('image', 'file', E)]);
+		expect(family.issues).toEqual([
+			['user_rows', 'error', 'file'],
+			['user_rows', 'error', 'image'],
+		]);
+	});
+
+	it('one that says `sync: electric` on a database Electric cannot follow is refused; by default nothing syncs there, for it has no frontend', async () => {
+		const { feeds, issues, messages } = await refused([entity('note', E)], SQLITE);
+		expect(feeds).toEqual([]);
+		expect(issues).toEqual([['database', 'error', 'note']]);
+		expect(messages[0]).toBe("Electric reads Postgres, and this project's database is sqlite. Write 'sync: api' on note.");
+		expect(await refused([entity('note')], { ...SQLITE, ...withFrontend() })).toMatchObject({ feeds: [], issues: [] });
+	});
+
+	it('is told everything that stops it at once', async () => {
+		expect((await refused([entity('view', E, { ...MINE, api: false })])).issues).toEqual([
+			['no_network', 'error', 'view'],
+			['user_rows', 'error', 'view'],
+		]);
+	});
+});
+
+describe('what has to change with it', () => {
+	/** The entities a refusal's message says to write `sync: api` on. */
+	const told = async (docs: Doc[], config?: Doc, junctions?: [string, string][]) => {
+		const { issues } = await syncOf(docs, config, junctions);
+		return Object.fromEntries(issues.filter((i) => i.severity === 'error').map((i) => [i.name, /Write 'sync: api' on ([^.]+)\./.exec(i.message)![1]]));
+	};
+
+	it('without a frontend, is its family and nothing that refers to it', async () => {
+		const docs = [baseOf('file', ['image', 'scan'], E), kindOf('image', 'file', E), kindOf('scan', 'file', E), refersTo('task', 'image', E), entity('view', E, MINE), refersTo('pin', 'view', E)];
+		expect(await told(docs)).toEqual({ view: 'view' });
+		const personal = [baseOf('file', ['image'], E, MINE), kindOf('image', 'file', E), refersTo('task', 'image', E)];
+		expect(await told(personal)).toEqual({ file: 'file and image', image: 'image and file' });
+	});
+
+	it('with one, is everything that reaches it and syncs, and what reaches that', async () => {
+		// task → view (personal), comment is a part of task, person is referred to and refers to nothing.
+		const docs = [entity('view', {}, MINE), refersTo('task', 'view'), partOf('comment', 'task'), entity('person'), refersTo('note', 'person')];
+		expect(await told(docs, withFrontend())).toEqual({ view: 'view, comment and task' });
+	});
+
+	it('goes through a junction, and stops at what already is `api` or has no way in', async () => {
+		const docs = [entity('view', {}, MINE), entity('tag'), refersTo('a', 'view', { sync: 'api' }), refersTo('b', 'view', {}, { api: false }), refersTo('c', 'a')];
+		// c → a is a hop from what syncs to what does not, refused before this step; it does not reach view through a.
+		expect(await told(docs, withFrontend(), [['tag', 'view']])).toEqual({ view: 'view and tag' });
+	});
+});
+
+describe('what does not work in the browser yet', () => {
+	it('a junction has no feed, and is named while its collection is an Electric one', async () => {
+		const docs = [entity('note'), entity('tag')];
+		const sync = await syncOf(docs, withFrontend(), [['note', 'tag']]);
+		expect(sync.issues.map((i) => [i.rule, i.severity, i.on, i.name])).toEqual([['junction_rows', 'warning', 'junction', 'note_tag']]);
+		expect(sync.tables).toEqual(['notes', 'tags']);
+		for (const config of [{}, withFrontend('api')]) expect((await syncOf(docs, config, [['note', 'tag']])).issues).toEqual([]);
+	});
+
+	it('`load: on_demand` is said not to be read, only where there is a browser to read it', async () => {
+		const docs = [entity('note', { sync: { mode: 'electric', load: 'on_demand' } })];
+		const sync = await syncOf(docs, withFrontend());
+		expect(sync.issues.map((i) => [i.rule, i.severity, i.name])).toEqual([['on_demand_in_browser', 'warning', 'note']]);
+		expect(sync.feeds.map((f) => f.load)).toEqual(['on_demand']);
+		expect((await syncOf(docs)).issues).toEqual([]);
+	});
+});

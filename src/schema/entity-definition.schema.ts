@@ -4,6 +4,7 @@ import { RELATIONSHIP_TYPES, holdsKey, relationshipKind } from "./relationship-k
 import { inheritanceIssues } from "./inheritance.js";
 import { ShapesSchema, shapesIssues } from "./shapes.js";
 import { TABLE_NAME_IS_NOT_A_KEY, TABLE_NAME_PATTERN, TABLE_PREFIX_PATTERN } from "../config/table-naming.js";
+import { EXPOSE_ELECTRIC_IS_SYNC, INTEGRATION_ELECTRIC_IS_SYNC, SyncDeclarationSchema } from "./sync.js";
 import { reservedGlobalFor, reservedNameMessage } from "./reserved-entity-names.js";
 import { roleForeignKey } from "../roles/derive.js";
 import {
@@ -741,11 +742,14 @@ export type BehaviorConfig = z.infer<typeof BehaviorConfigSchema>;
  * - repository: Always generated (domain entity, repository interface/impl)
  * - rest: Generate REST controller
  * - trpc: Generate tRPC module
- * - electric: Generate Electric SQL migration (REPLICA IDENTITY + publication)
+ *
+ * Streaming an entity's rows is not a layer: that is `sync: electric` (SYNC-1).
  *
  * Default: ['repository', 'rest', 'trpc'] (all layers)
  */
-const ExposeLayerSchema = z.enum(["repository", "rest", "trpc", "electric"]);
+const ExposeLayerSchema = z.enum(["repository", "rest", "trpc"], {
+  error: (issue) => (issue.input === "electric" ? EXPOSE_ELECTRIC_IS_SYNC : undefined),
+});
 export type ExposeLayer = z.infer<typeof ExposeLayerSchema>;
 
 const EntityConfigSchema = z
@@ -852,13 +856,15 @@ const EntityConfigSchema = z
       )
       .optional(),
 
-    // ADR-038: per-entity frontend sync mode. Overrides global frontend.sync.mode.
+    // ADR-038, SYNC-1: how this entity's rows reach the browser. The one key that says so; what it resolves to when
+    // absent (the project's `frontend.sync.mode`, or `api`) is `src/derived/sync/`'s.
     //   'api'      → queryCollectionOptions (REST via TanStack Query)
-    //   'electric' → electricCollectionOptions (real-time shape sync)
+    //   'electric' → a feed: electricCollectionOptions in the browser, and its tables in `<generated>/sync/electric.sql`
+    //   { mode: electric, load: on_demand } → a feed whose rows are loaded as screens ask for them
     // 'offline' (Electric + Dexie) is deferred — see
     // docs/specs/2026-06-04-frontend-pipeline-rebuild.md OQ-6.
     // Sibling to `surface:`/`context:`; lives inside the `entity:` block.
-    sync: z.enum(['api', 'electric']).optional(),
+    sync: SyncDeclarationSchema.optional().describe("How this entity's rows reach the browser: api, electric, or { mode: electric, load: on_demand }"),
   })
   .strict()
   .refine((d) => !(d.pattern && d.patterns), {
@@ -1013,13 +1019,14 @@ const SinkPolicySchema = z.object({
 export type SinkPolicy = z.infer<typeof SinkPolicySchema>;
 
 /**
- * Top-level integration block: Electric SQL + named provider configs
+ * Top-level integration block: named provider configs
  */
 export const IntegrationConfigSchema = z.object({
-  electric: z.boolean().optional().default(false),
+  // Not a key. Declared so writing it fails naming `sync:`; `.strict()` alone reports an unrecognized key with no pointer.
+  electric: z.never({ error: INTEGRATION_ELECTRIC_IS_SYNC }).optional(),
   providers: z.record(z.string(), ProviderIntegrationSchema).optional(),
   sink: SinkPolicySchema.optional(),
-});
+}).strict();
 
 export type IntegrationConfig = z.infer<typeof IntegrationConfigSchema>;
 
@@ -1504,7 +1511,7 @@ export const EntityDefinitionSchema = z
     queries: z.array(AnyQueryDeclarationSchema).optional(),
 
     // v2: Integration integration configuration (CODEGEN-EVOLUTION-PLAN Phase 2)
-    // Electric SQL + provider integration (Salesforce, HubSpot, etc.)
+    // Provider integration (Salesforce, HubSpot, etc.)
     integration: IntegrationConfigSchema.optional(),
 
     // ADR-033.1: Provider-keyed change-source detection.

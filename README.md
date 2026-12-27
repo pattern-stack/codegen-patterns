@@ -115,6 +115,8 @@ codegen project scan             # detect conventions → propose config
 codegen project config           # view resolved config
 codegen project access           # who can do what: every permission, every role, where each grant comes from
 codegen project access --check   # exit 1 on a grant that names nothing, or a permission no role is granted
+codegen project sync             # what streams to the browser: each feed, the tables it reads, the permission that reads it
+codegen project sync --check --database-url "$DATABASE_URL"   # exit 1 when that Postgres is missing something a feed needs
 ```
 
 ### Studio
@@ -258,7 +260,7 @@ frontend:
   parsers:                             # Electric column-type → parser fn source
     timestamptz: '(date: string) => new Date(date)'
   sync:
-    mode: electric          # global default sync mode (api | electric)
+    mode: electric          # what an entity with no `sync:` of its own does (api | electric)
     shapeUrl: /v1/shape      # Electric shape base path
     useTableParam: true      # emit `params: { table }` shape-URL form
     columnMapper: snakeCamelMapper   # Electric column mapper fn; null to omit
@@ -275,21 +277,54 @@ lines emitted). Likewise `sync.columnMapper: null` omits the Electric mapper, an
 `fields.textareaThreshold: null` disables the string→textarea heuristic entirely
 (bounded strings always render as `text` unless the author sets `ui_type: textarea`).
 
-### Per-entity sync mode (`entity.sync`)
+### How an entity's rows reach the browser (`entity.sync`)
 
-Each entity may override the global `frontend.sync.mode` inside its `entity:`
-block (sibling to `surface:`/`context:`):
+One key says it, inside the `entity:` block (sibling to `surface:`/`context:`):
 
 ```yaml
 entity:
-  name: contact
-  plural: contacts
-  sync: api        # api | electric — overrides frontend.sync.mode for this entity
+  name: task
+  plural: tasks
+  sync: electric                              # a feed: Electric streams the rows, and every one is loaded
+  # sync: { mode: electric, load: on_demand } # a feed whose rows are loaded as screens ask for them
+  # sync: api                                 # requested over HTTP, as usual
 ```
 
 `api` wires `queryCollectionOptions` (REST via TanStack Query); `electric` wires
-`electricCollectionOptions` (real-time shape sync). Absent → the global default.
-`offline` (Electric + Dexie) is deferred — the schema rejects it.
+`electricCollectionOptions`. An entity with no `sync:` takes `frontend.sync.mode` in a project that emits a
+frontend, and is `api` in one that does not. `load: on_demand` is accepted and printed; the generated collections still
+load every row, and `entity new` says so. `offline` (Electric + Dexie) is deferred — the schema rejects it.
+
+An entity that says `sync: electric`, or takes it from the default, and cannot be a feed stops `entity new` before it
+writes anything:
+
+- its rows belong to one person (`user_tracking`), or it follows such a row: a part of it, or a kind of a base that has it;
+- it says `api: false`. (With no `sync:` of its own it just has no feed);
+- the project's database is not Postgres.
+
+The message lists every entity to write `sync: api` on. It is often more than the one refused: a base and its kinds sync
+the same way, and in the browser an entity that syncs may only refer to ones that do.
+
+An `api: false` entity is not in the frontend at all, in either mode: no collection, no hooks, and an edge to it is
+dropped with a warning. A junction has no `sync:` key. It follows `frontend.sync.mode`, and its rows cannot be streamed
+yet, so under `electric` its collection stays empty; `entity new` and `codegen project sync` name each.
+
+### What Electric needs from the database (`sync/electric.sql`)
+
+When an entity syncs, `entity new` writes `<generated>/sync/electric.sql`; when none does, it removes it. Apply it after
+your migrations, each time they run. It can be run again safely:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f src/generated/sync/electric.sql
+```
+
+It makes the login Electric connects as (`electric_user`), and gives every table a feed reads a full replica identity, a
+`SELECT` grant and a place in Electric's publication. **A person sets the login's password**, once, and gives the login
+to Electric alone: it can follow the changes of every table. `codegen project sync` prints the feeds, and
+`--check --database-url` fails on what a database is missing for them, and on a table that login may read and no feed
+does.
+
+**Read [Streaming rows to the browser](docs/consumer/sync.md)** for the login, running Electric, and what the check tells.
 
 Cross-entity FK names (file, plural, class, collection var) are resolved against
 the **target entity's own YAML** via the registry — never re-pluralized from a

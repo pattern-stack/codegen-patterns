@@ -1,0 +1,15 @@
+Feeds (11)
+  feed               table                  loaded     tenant column  read with      reads
+  assets             app_assets             whole      workspace_id   project.read   app_assets, work_projects
+  comment_reactions  app_comment_reactions  whole      workspace_id   task.read      app_comment_reactions, app_task_comments, app_tasks
+  countries          ref_countries          whole      none           country.read   ref_countries
+  documents          app_documents          whole      workspace_id   document.read  app_assets, app_documents, work_projects
+  images             app_images             whole      workspace_id   image.read     app_assets, app_images, work_projects
+  invoice_lines      app_invoice_lines      whole      workspace_id   invoice.read   app_invoice_lines, app_invoices
+  labels             app_labels             whole      none           label.read     app_labels
+  people             app_people             whole      workspace_id   person.read    app_people
+  projects           work_projects          whole      workspace_id   project.read   work_projects
+  tasks              app_tasks              on demand  workspace_id   task.read      app_tasks
+  task_comments      app_task_comments      whole      workspace_id   task.read      app_task_comments, app_tasks
+
+Tables Electric reads (12): app_assets, app_comment_reactions, app_documents, app_images, app_invoice_lines, app_invoices, app_labels, app_people, app_task_comments, app_tasks, ref_countries, work_projects

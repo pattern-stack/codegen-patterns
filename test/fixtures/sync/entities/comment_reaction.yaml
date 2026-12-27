@@ -1,0 +1,22 @@
+# A part of a part: its rule reads its comment, and the comment's task.
+entity:
+  name: comment_reaction
+  plural: comment_reactions
+  sync: electric
+
+tenant_scoped: true
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  emoji:
+    type: string
+    required: true
+
+relationships:
+  comment:
+    type: part_of
+    target: task_comment
+    foreign_key: comment_id
+    inverse: reactions

@@ -230,6 +230,15 @@ async function main(): Promise<number> {
 			}
 		}
 
+		// SYNC-1: `billing_secret` is `api: false`, so nothing in the frontend may name it, and `account` keeps the rest.
+		for (const file of fs.readdirSync(frontendDir, { recursive: true, encoding: 'utf8' })) {
+			const full = path.join(frontendDir, file);
+			if (/billing-secret/.test(file)) throw new Error(`${file} was emitted for an entity with no API`);
+			if (fs.statSync(full).isFile() && /billingSecret(?!Id)|BillingSecret/.test(fs.readFileSync(full, 'utf8'))) {
+				throw new Error(`${file} names billing_secret, which has no API: the browser can never load it`);
+			}
+		}
+
 		// `contact` is `sync: api`, so FE-REL §4.3 defers its accessors to REL-2.
 		// That is a DEFERRAL, and a deferral that is not visible is a silent drop
 		// (charter I9) — so assert both halves: no module, and the descriptor

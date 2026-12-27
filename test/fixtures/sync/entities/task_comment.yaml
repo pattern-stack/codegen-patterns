@@ -1,0 +1,23 @@
+# A part of a task: in sight while its task is, so its rule reads tasks. Read with the task's permission.
+entity:
+  name: task_comment
+  plural: task_comments
+  sync: electric
+
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  body:
+    type: string
+    required: true
+
+relationships:
+  task:
+    type: part_of
+    target: task
+    foreign_key: task_id
+    inverse: comments

@@ -17,6 +17,7 @@ entity:
                            #   (or an app-defined pattern). See families-and-queries.md.
   context: sales           # optional. the model it belongs to (lowercase snake_case); nests its module folder
   surface: crm             # optional. the integration surface it belongs to (calendar, mail, crm, …)
+  sync: electric           # optional. how its rows reach the browser (below)
 ```
 
 **`context:` and `surface:`** are orthogonal: `context` is which model the entity belongs to, `surface` which
@@ -36,6 +37,32 @@ would shadow the `Promise`, `Array` or `Date` global, which generated code uses 
 name shadows a TS global: `record`, `item`, `map` and `error` work, and no plural collides with a generated local
 (`items`, `options`, `conditions`). A name equal to a symbol the templates import (`page`, `post`, `patch`, `query`,
 `body`, `param`) still gives a duplicate-identifier error (#833). (#813)
+
+## `sync:` — how rows reach the browser
+
+```yaml
+entity:
+  sync: api                                   # requested over HTTP
+  sync: electric                              # a feed: Electric streams the rows, and every one is loaded
+  sync: { mode: electric, load: on_demand }   # a feed whose rows are loaded as screens ask for them
+```
+
+- Absent, it is `frontend.sync.mode` in a project that emits a frontend (`generate.frontend: true`, and not
+  `wiring: pattern-stack` or SQLite, which emit none), else `api`.
+- `load` is `whole` (the default) or `on_demand`, and only with `mode: electric`. The generated collections still load
+  every row, and `entity new` says so.
+- It is the one key. `electric` under `expose:` and `integration.electric` are errors that name it.
+- **A feed gives the rows the entity's own reads give:** its tenant's, not soft-deleted, a part only while its owner is
+  in sight, a kind only while its base row is.
+- **Not everything can be one.** `user_tracking` on it, or on a row it follows (its owner, its base, and theirs), is an
+  error. So is `api: false` with `sync: electric`, and any `sync: electric` on SQLite. The message lists every entity to
+  write `sync: api` on: a base and its kinds share one mode (their `load` may differ), and in the browser an entity that
+  syncs may only refer to ones that do.
+- An `api: false` entity is not in the frontend, in either mode. A junction has no `sync:` key and no feed yet.
+- `entity new` writes `<generated>/sync/electric.sql`: what Electric needs from Postgres for every table a feed reads.
+  Apply it after each migration. `codegen project sync` prints the feeds, and `--check --database-url` compares them
+  with a real database.
+- Index what an on-demand feed is asked by: `index: true` on a `belongs_to` key. `project sync` warns about one without.
 
 ## `tenant_scoped:` — the tenant column
 

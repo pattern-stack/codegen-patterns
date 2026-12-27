@@ -64,6 +64,7 @@ just test-smoke                      # End-to-end smoke: scaffold + generate + t
 just test-smoke-frontend             # Frontend smoke: generate.frontend + real npm install + typecheck the emitted tree
 just test-all                        # typecheck + unit + baseline + 8 smokes + junction + integration-emit + studio (CI)
 just test-integration                # Scaffold integration suite (Docker + codegen + NestJS + CRUD) — own CI job
+just test-project-sync               # electric.sql and `project sync --check` on a real Postgres (Docker) — CI's integration job
 just test-electric                   # A real Electric: what it takes in a where, and feeds = repository rows (Docker, ~35s)
 
 # Database (scaffold testing)
@@ -92,7 +93,7 @@ The backend uses **hygen templates**; the frontend and integration layers use
 ### Backend Template Pipeline (hygen)
 
 - **`templates/entity/new/backend/`** — the one backend pipeline: per entity, a module folder under `paths.modules_dir` (`<modules_dir>[/<kebab context>]/<kebab plural>/`) holding the entity (Drizzle table), repository, service, controller, module, DTOs and use-cases. `backend/entity-locals.js` builds almost every local; `prompt.js` builds only the four it does not (the `@generated` banner, the runtime-import specifiers, the `detection:` literal and the EVT-7 `emits:` descriptors) and spreads the extension's over them. Every template references its locals unguarded, so a missing local throws (#638).
-- **The generation target (ADR-047, TGT-0).** `target: { database: postgres, orm: drizzle }` in `codegen.config.yaml`: the data layer as a `(database, orm)` pair, because the column text is the pair's. **One table, `TARGET_PAIRS` (`src/targets/pairs.ts`), is the only list of supported pairs**: the config schema is a union derived from it (`TargetConfigSchema`), each row is bound to its renderers in `TARGET_RENDERERS` (`src/targets/renderers.ts`, typed per pair so `tsc` refuses a row without them), and the refusal of an unsupported pair names its rows; a test holds the docs' "Supported pairs:" lines to it. `http`, `wiring` and `runtime` join `target:` when they have a second value; the driver follows from database + runtime and has no key. A field's column **facts** come from `deriveFieldFacts` (`src/derived/columns/`, no source text); its column **text** comes from the pair's renderer (`src/targets/<orm>/<database>/columns.ts`, today `drizzle/postgres`). `processFields` composes the two into the record every template prints. A table's column list is `deriveTableColumns` (`src/derived/tables/`, TGT-2a), and `tableFacts` (columns + every constraint the table renders, recorded) is what the SQLite DDL reads. The second pair, `{ database: sqlite, orm: drizzle }` (TGT-2a/2b), renders through `src/targets/drizzle/sqlite/` (sharing Drizzle text with Postgres via `src/targets/drizzle/shared.ts`; `renderSqliteTable` owns a module's body) and the database-level SQLite DDL (`src/targets/sqlite/`). Its row says `layers: 'storage'`: a SQLite project gets `sqliteTable` modules (`entity-sqlite.ejs.t`), `<entity>.sql` (`entity-sql.ejs.t`) and the schema barrel, and the Nest layers and post-steps are skipped by name until `wiring: pattern-stack` (G7); `identifierMaxBytes` makes C5 per database. **Facts can come from rows as well as YAML** (ADR-047): plain JSON data, no template text, renderers read facts only — `facts-are-data.test.ts` (`docs/specs/TGT-2b.md`). Constraints follow the same split (TGT-1): facts in `src/derived/constraints/` (references, indexes, uniques, composite FKs, checks, ranges, tokenized SQL, `onDeleteAction`), text from the pair's `constraints.ts`; the composers keep the records' shape (`tableConstraints[].{expr,builder,comment}`). Zod rendering is shared by every target. `prompt.js` passes `target`; `buildBackendLocals` and the junction prompt throw without it, and `processFieldFeatures` without the constraint renderer. **What a declared unique becomes is `src/derived/constraints/uniques.ts`** (IDENT-1, `docs/specs/IDENT-1.md`), the one owner for a field's `unique: true`, a `unique_indexes:` entry and the `external_id_tracking` identity: two empty values never collide, except that rows with no tenant count as one tenant; `nulls_not_distinct: true` makes every empty value equal, `false` none. So it is one constraint, or an index per tenant plus one for the rows with no tenant (`UniqueFact.tenant`). A key may be an expression, which counts as one that can be NULL, and `tenant: false` makes a rule global (DDL-1, #820). Behavior columns, repositories and base classes are still Drizzle-on-Postgres text outside `src/targets/`; each moves in its own `TGT-N`.
+- **The generation target (ADR-047, TGT-0).** `target: { database: postgres, orm: drizzle }` in `codegen.config.yaml`: the data layer as a `(database, orm)` pair, because the column text is the pair's. **One table, `TARGET_PAIRS` (`src/targets/pairs.ts`), is the only list of supported pairs**: the config schema is a union derived from it (`TargetConfigSchema`), each row is bound to its renderers in `TARGET_RENDERERS` (`src/targets/renderers.ts`, typed per pair so `tsc` refuses a row without them), and the refusal of an unsupported pair names its rows; a test holds the docs' "Supported pairs:" lines to it. `http`, `wiring` and `runtime` join `target:` when they have a second value; the driver follows from database + runtime and has no key. A field's column **facts** come from `deriveFieldFacts` (`src/derived/columns/`, no source text); its column **text** comes from the pair's renderer (`src/targets/<orm>/<database>/columns.ts`, today `drizzle/postgres`). `processFields` composes the two into the record every template prints. A table's column list is `entityTableColumns` (`src/derived/tables/entity.ts`: one entity's base, keys, `match:` pairs, fields and behaviors, from raw YAML or the parsed definition, handed to `deriveTableColumns`, TGT-2a), which the templates and the feeds (SYNC-1) both read, and `tableFacts` (columns + every constraint the table renders, recorded) is what the SQLite DDL reads. The second pair, `{ database: sqlite, orm: drizzle }` (TGT-2a/2b), renders through `src/targets/drizzle/sqlite/` (sharing Drizzle text with Postgres via `src/targets/drizzle/shared.ts`; `renderSqliteTable` owns a module's body) and the database-level SQLite DDL (`src/targets/sqlite/`). Its row says `layers: 'storage'`: a SQLite project gets `sqliteTable` modules (`entity-sqlite.ejs.t`), `<entity>.sql` (`entity-sql.ejs.t`) and the schema barrel, and the Nest layers and post-steps are skipped by name until `wiring: pattern-stack` (G7); `identifierMaxBytes` makes C5 per database. **Facts can come from rows as well as YAML** (ADR-047): plain JSON data, no template text, renderers read facts only — `facts-are-data.test.ts` (`docs/specs/TGT-2b.md`). Constraints follow the same split (TGT-1): facts in `src/derived/constraints/` (references, indexes, uniques, composite FKs, checks, ranges, tokenized SQL, `onDeleteAction`), text from the pair's `constraints.ts`; the composers keep the records' shape (`tableConstraints[].{expr,builder,comment}`). Zod rendering is shared by every target. `prompt.js` passes `target`; `buildBackendLocals` and the junction prompt throw without it, and `processFieldFeatures` without the constraint renderer. **What a declared unique becomes is `src/derived/constraints/uniques.ts`** (IDENT-1, `docs/specs/IDENT-1.md`), the one owner for a field's `unique: true`, a `unique_indexes:` entry and the `external_id_tracking` identity: two empty values never collide, except that rows with no tenant count as one tenant; `nulls_not_distinct: true` makes every empty value equal, `false` none. So it is one constraint, or an index per tenant plus one for the rows with no tenant (`UniqueFact.tenant`). A key may be an expression, which counts as one that can be NULL, and `tenant: false` makes a rule global (DDL-1, #820). Behavior columns, repositories and base classes are still Drizzle-on-Postgres text outside `src/targets/`; each moves in its own `TGT-N`.
 - There is no architecture choice. The `clean` pipeline (`templates/entity/new/backend/`) and `generate.architecture` were deleted by ARCH-0 (#677, `docs/specs/ARCH-0.md`); writing the key is an unknown-key error. ARCH-1 (#682, `docs/specs/ARCH-1.md`) deleted the rest of the surface only `clean` read — `naming:`, `database:`, `behaviors.strategy` (`behaviors:` itself is live again as `{ timezone }`, #845), the 14 `locations.backend*` names (plus four dead `db*` ones), the entity layout keys (`folder_structure:`, `file_grouping:`, `behavior_strategy:`) and the 69 dead `prompt.js` locals behind them, with `src/config/naming-config.mjs`, `src/config/locations.mjs` and `src/schema/naming-config.schema.ts`. Each deleted key is now an unknown-key error naming the key and the file. `expose:` stays — the frontend emitter reads it.
 
 ### Indexes, checks and ranges (DDL-1, `docs/specs/DDL-1.md`)
@@ -259,7 +260,7 @@ is the design and, in its "as built" notes, the truth; `consumer-skills/entities
   those lists and the frontend reads them too (`projectSurface` / `writeRoutes` in `emit-utils.ts` run `deriveProjectApiSurface` once per
   emit — this also covers `generate: { writes: false }`, which removes all three mutations). The frontend types a missing mutation away
   (`createEntityHooks<Base, never>`, `create: (_data: never)`, `capabilities.create: false`; no `useCreate` / `useUpdate` / `useDelete`
-  re-export): typed `never`, so it cannot be called. The api client still carries a body for each such key (`EntityApi` requires it), which only rejects, with the derivation's own reason. `writeRoutes` reads the derived **HTTP routes** (`apiSurface.http.routes`), so an `api: false` entity gets no mutation either.
+  re-export): typed `never`, so it cannot be called. The api client still carries a body for each such key (`EntityApi` requires it), which only rejects, with the derivation's own reason. `writeRoutes` reads the derived **HTTP routes** (`apiSurface.http.routes`); an `api: false` entity is not in the frontend at all (SYNC-1).
   `createEntityHooks` has no type parameter for delete, so `<e>Hooks.useDelete().mutate(…)` **still compiles** (frontend-patterns' own type); what goes is the
   `useDelete<Class>` re-export and `capabilities.delete`, and `<e>Api.delete` is typed `(_id: never)`, so `<e>Api.delete('a')` is a compile error. A child's REST client is typed flat (`<Child>WithBase`, `<Child>FlatInput`, in `api/<child>.ts`).
 - **Frontend.** A child's hop to its base is **inner-joined and typed without `| undefined`**; every `electric` child gets
@@ -308,8 +309,9 @@ frontend tree — per-entity AND cross-entity files (`store/`, barrels, `config.
 mutation / store logic is consumed from `@pattern-stack/frontend-patterns`
 (`createEntityHooks` / `createStore`); generated files are thin wiring. FK target
 names resolve against the cross-entity registry (the target's own YAML), never
-re-pluralized at emit time. Per-entity `sync: api | electric` overrides the global
-`frontend.sync.mode`. The `frontend:` Zod block lives in
+re-pluralized at emit time. Which mode an entity's
+collection is written for is `resolveSync` (`src/derived/sync/`, SYNC-1), never an inline `entity.sync ?? …`.
+The `frontend:` Zod block lives in
 `src/schema/codegen-config.schema.ts`; the entry point is `emitFrontendSet`
 (`src/emitters/frontend/index.ts`), wired via `loadFrontendEmitContext`. See
 docs/specs/2026-06-04-frontend-pipeline-rebuild.md.
@@ -329,7 +331,7 @@ src/                    # Generator source code
   scanner/              # Project pattern detection (framework, ORM, naming)
   schema/               # Zod schemas for entity definitions + codegen config (Zod 4 via schema/zod.ts; ZOD-0)
   access/               # ACTIONS: the built-in actions a permission names (ADR-049, ACCESS-1)
-  derived/              # Derived once from the YAML (ADR-046): api/ names + existence, columns/ field facts, constraints/ constraint facts, tables/ table columns, wiring/ the class graph (PW-1), access/ the permission catalog + who can do what (ACCESS-1)
+  derived/              # Derived once from the YAML (ADR-046): api/ names + existence, columns/ field facts, constraints/ constraint facts, tables/ table columns, wiring/ the class graph (PW-1), access/ the permission catalog + who can do what (ACCESS-1), sync/ the feeds (SYNC-1)
   targets/              # Per-target text rendered from derived facts, keyed by `target:` (ADR-047)
   utils/                # YAML and config loaders
   __tests__/            # Unit tests (mirrors src/ structure)
@@ -660,6 +662,45 @@ with no `access:` block) and a `contexts:` entry no entity is in are warnings un
 the check. `project access --check` fails on all three today. `entity new` / `junction new` carry the step's report as
 `access: { files, warnings, error }` in every `--json` payload.
 
+### Feeds (SYNC-1, `docs/specs/SYNC-1.md`)
+
+A **feed** is one entity's rows as Electric streams them. `sync:` is the one key that asks for one: `api`, `electric`,
+or `{ mode: electric, load: on_demand }`; `electric` under `expose:` and `integration.electric` are errors naming it.
+`src/derived/sync/` owns the rest, as plain data with no SQL text: `resolveSync` / `projectSyncMode` (an entity's own
+`sync:`, else `frontend.sync.mode` in a project that emits a frontend, else `api`; the frontend emitter and R8 read
+it there), `emitsFrontend` (`generate.frontend` on a target that has one: `TARGET_APPS`' `frontend` and `TARGET_PAIRS`' `layers`), `deriveProjectFeeds` (each feed's table, columns, tenant column, load, `readsTables` and `readPermission`)
+and `databaseIssues`.
+
+- **`readsTables` is the entity's read scope followed** (`scopeOfEntity`'s `baseScope` / `ownerScope`, to any depth),
+  never a second answer to which rows a feed gives. Every table in it is published, with or without a feed of its own:
+  Electric follows a change only in a published table, so one left out is rows that never move, with no error anywhere.
+- **The permission's name comes from the catalog** (`readPermissionOf`: what the list read checks), never built.
+- **An entity that cannot have a feed is refused** in the pre-flight: `user_tracking` on it or on a row it follows
+  (declared or by the project's default), `api: false` with its own `sync: electric`, a database Electric cannot follow
+  (`electric` on its `TARGET_PAIRS` row). The message names **every** entity to write `sync: api` on (`changedTogether`:
+  the family, and what reaches it in REL-1's graph), so doing what it says never lands in R8 or `CrossSyncModeHopError`;
+  a test does it for each refusal.
+- **An `api: false` entity is not in the frontend set**, in either mode (`loadFrontendEmitContext`): nothing is emitted
+  for it and an edge to it is dropped with a warning. `ctx.project` keeps the whole registry for REL-1 and the surface.
+- **A junction has no `sync:` key and no feed yet** (SYNC-4): under an electric default its collection stays empty, and
+  each is a warning. So is a `load: on_demand` while the browser does not read it (SYNC-3).
+- **`<generated>/sync/electric.sql`** (`src/emitters/sync/`) is what Electric needs from the database, one block per
+  table, safe to run again; `entity new` / `junction new` write it, remove it when nothing syncs (only a file with
+  codegen's banner), and carry the step as `sync: { feeds, files, removed, warnings, error }` in every `--json` payload.
+- **`codegen project sync [--check] [--database-url]`** prints the feeds. A problem's rule has one row in `SYNC_RULES`
+  (its severity and what it is about); `--check` fails on errors, warnings are printed. With no `--database-url` it says
+  the database was not checked, in text and as `database: 'not_checked'`.
+  `just test-project-sync` holds the file and the check to each other on a real Postgres.
+- **Electric's login reads what the feeds read and nothing else.** `role_reads_more` asks Postgres what the role *may*
+  read (`has_any_column_privilege`, for it and every role it is a member of), never which grants were written, so a right
+  by any road is named; what each road says is `READ_BY` (`src/derived/sync/database.ts`). `just test-electric` starts
+  Electric as that login over a database only `electric.sql` has set up, so a table the file leaves out fails there.
+- **Three things apart:** the statements are data (`electricStatements`, `src/emitters/sync/statements.ts`), the file is
+  `renderElectricSql` / `emitElectricSql`, and the check asks a database and never reads the statements. The author's page
+  is `docs/consumer/sync.md`.
+
+Not yet: tokens and the gateway (SYNC-2), the browser reading `load:` (SYNC-3), junction rows (SYNC-4).
+
 ### Commands (H-1, `docs/specs/H-1.md`)
 
 Under `wiring: pattern-stack` every use case but a declarative query is also a **command**: a name (`contact create`),
@@ -817,7 +858,8 @@ late), and the smoke gate fails on a dangling `$ref` or a prefill its own DTO re
 - **Baseline tests**: `just test-baseline` — generate the closed entity set in `test/fixtures/entities/` (config `test/fixtures/codegen.config.yaml`) into repo-root `packages/api/src/` — the clean-lite-ps module tree plus the two cross-entity post-steps the CLI runs (the ADR-017 `modules.ts` / `schema.ts` barrels and REL-1's `relations.ts` manifest) — typecheck it against the in-repo runtime (`test/tsconfig.baseline.json`, which maps `@shared/*` onto `runtime/` and `@gen/*` onto the generated backend root so the scaffold's `database.module.ts` resolves its manifest import), and compare to `test/baseline/` snapshots. One pass, as `entity new --all` runs it (`entityNewArgs`): a render reads the whole set from the YAML, never from what an earlier render left on disk. Start from pristine state — the runner wipes the generated directories on each run.
 - **CI** (`.github/workflows/ci.yml`), on every PR to `main` and every push to `main`:
   - job `test-all` → `just test-all` = `typecheck` + `test-unit` + `test-baseline` + `test-smoke` + `test-smoke-subsystems` + `test-smoke-relationship` + `test-smoke-junction` + `test-smoke-junction-cross-domain` + `test-smoke-capability` + `test-smoke-frontend` + `test-junction` + `test-sqlite` + `test-integration-emit` + `test-smoke-integration` + `test-studio` + `test-wiring` + `test-smoke-pattern-stack` + `test-smoke-hono`
-  - job `test-integration` → `just test-integration` + `test-semantic-integration` + `test-jobs-integration` + `test-electric` (each needs Docker, hence their own job)
+  - job `test-integration` → `just test-integration`, then `test-semantic-integration`, `test-jobs-integration`,
+    `test-project-sync` and `test-electric` (each needs Docker, hence its own job)
   - `publish` requires both.
 - **Adding a gate:** put it in `just test-all`, or give it a CI job. A gate that runs nowhere in CI rots — all three gates in #599 were red on `main` for exactly that reason.
 - **A gate must be able to fail on its own subject.** Running in CI is not enough — all of #726's variants *were* in CI and *were* running. Three shapes to check when you write or review one: (a) the harness file must **parse** — `test/smoke/run-smoke-junction.ts` did not, so the gate had never executed on eleven PRs and every one of those reds was read as inherited; (b) assertions must resolve through the **same configuration as the code under test** — the junction smoke looked for the relations manifest at the default `src/generated/` even on its `--layout custom` legs, so it could not have caught the hardcoded import it existed to guard; (c) an **absent input must not default to permissive** — ARCH-1 dropped `ownedTableNames` from an explicit key list and `processFieldFeatures` reads an absent set as *every target is owned*, silently reverting #636 and surfacing as an unrelated error. A gate that cannot fail on its own subject buys false confidence, which is worse than no gate.

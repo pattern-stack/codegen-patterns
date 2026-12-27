@@ -43,8 +43,7 @@
             "enum": [
               "repository",
               "rest",
-              "trpc",
-              "electric"
+              "trpc"
             ]
           }
         },
@@ -75,10 +74,39 @@
           "pattern": "^[a-z][a-z0-9_]*$"
         },
         "sync": {
-          "type": "string",
-          "enum": [
-            "api",
-            "electric"
+          "description": "How this entity's rows reach the browser: api, electric, or { mode: electric, load: on_demand }",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "api",
+                "electric"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "api",
+                    "electric"
+                  ]
+                },
+                "load": {
+                  "description": "How a feed is loaded: whole (default), or on_demand",
+                  "type": "string",
+                  "enum": [
+                    "whole",
+                    "on_demand"
+                  ]
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "additionalProperties": false
+            }
           ]
         }
       },
@@ -741,8 +769,7 @@
       "type": "object",
       "properties": {
         "electric": {
-          "default": false,
-          "type": "boolean"
+          "not": {}
         },
         "providers": {
           "type": "object",
@@ -812,7 +839,8 @@
           },
           "additionalProperties": false
         }
-      }
+      },
+      "additionalProperties": false
     },
     "detection": {
       "type": "object",

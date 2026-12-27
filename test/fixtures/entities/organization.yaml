@@ -6,7 +6,6 @@ entity:
   plural: organizations
   expose:
     - repository
-    - electric
 
 fields:
   tenant_id:

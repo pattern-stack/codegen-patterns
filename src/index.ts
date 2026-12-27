@@ -20,7 +20,9 @@ import {
 	getAllPatternNames,
 } from './patterns/registry.js';
 import type { AnalysisIssue, AnalysisResult, OutputFormat } from './analyzer/types';
-import { FrontendSyncConfigSchema, TablesConfigSchema, TenancyConfigSchema } from './schema/codegen-config.schema.js';
+import { projectSyncMode } from './derived/sync/mode.js';
+import { TablesConfigSchema, TenancyConfigSchema } from './schema/codegen-config.schema.js';
+import type { SyncMode } from './schema/sync.js';
 import { sqlTableCollisionMessage, sqlTableCollisions } from './config/table-naming.js';
 
 /**
@@ -44,8 +46,8 @@ export interface AnalyzeDomainOptions {
 	junctionsDir?: string;
 	/** The project's `tenancy.column` (#791). Absent resolves through `TenancyConfigSchema`, the one owner of the default. */
 	tenancyColumn?: string;
-	/** The project's `frontend.sync.mode`, which an entity with no `sync:` resolves to (RFC-0006 R8). Absent resolves through `FrontendSyncConfigSchema`, the one owner of the default. */
-	syncMode?: 'api' | 'electric';
+	/** What an entity with no `sync:` resolves to in this project (RFC-0006 R8). Absent resolves as a project with no config file does (`projectSyncMode`, `src/derived/sync/`). */
+	syncMode?: SyncMode;
 	/** The project's `tables.prefix` (TABLE-0). Absent resolves through `TablesConfigSchema`, the one owner of the default. */
 	tablePrefix?: string;
 }
@@ -115,7 +117,7 @@ export async function analyzeDomain(
 	// `entity validate` and `project inspect --kind analyze` both come through here.
 	const inheritanceIssues = validateInheritance(entities, {
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
-		syncMode: FrontendSyncConfigSchema.parse({ mode: opts.syncMode }).mode,
+		syncMode: opts.syncMode ?? projectSyncMode(null),
 	});
 	// ADR-048 / PART-1 — a part against its owner (P1–P8), over the whole set like inheritance.
 	const partIssues = validateParts(entities, {

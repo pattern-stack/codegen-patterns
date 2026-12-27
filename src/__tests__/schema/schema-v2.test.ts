@@ -213,19 +213,10 @@ describe('integration block', () => {
 		fields: { name: { type: 'string', required: true } },
 	};
 
-	it('accepts electric-only integration', () => {
-		const result = EntityDefinitionSchema.safeParse({
-			...base,
-			integration: { electric: true },
-		});
-		expect(result.success).toBe(true);
-	});
-
 	it('accepts full provider config', () => {
 		const result = EntityDefinitionSchema.safeParse({
 			...base,
 			integration: {
-				electric: true,
 				providers: {
 					salesforce: {
 						remote_entity: 'Opportunity',
@@ -669,7 +660,6 @@ describe('contact-v2.yaml integration', () => {
 		if (result.success) {
 			expect(result.definition.entity.pattern).toBe('Integrated');
 			expect(result.definition.queries).toHaveLength(6);
-			expect(result.definition.integration?.electric).toBe(true);
 			expect(result.definition.events).toHaveLength(3);
 		}
 	});
@@ -681,7 +671,6 @@ describe('contact-v2.yaml integration', () => {
 		expect(contact.pattern).toBe('Integrated');
 		expect(contact.behaviors).toContain('external_id_tracking');
 		expect(contact.queries).toHaveLength(6);
-		expect(contact.integration?.electric).toBe(true);
 		expect(contact.integration?.providers?.salesforce?.remoteEntity).toBe('Contact');
 		expect(contact.events).toHaveLength(3);
 		expect(contact.events![0].generateHandler).toBe(true);

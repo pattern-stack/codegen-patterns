@@ -22,7 +22,8 @@
 import { camelCase, emittedStem } from '../../src/config/file-naming.js';
 import { holdsKey } from '../../src/schema/relationship-kinds.js';
 import { keyPairsOf } from '../../src/schema/parts.js';
-import { memberTenantColumn, resolveChildTenancy, resolveTenancy } from '../../src/schema/tenancy.js';
+import { resolveTenancy } from '../../src/schema/tenancy.js';
+import { inheritedColumns, matchedColumns, ownTenantColumn } from '../../src/derived/tables/entity.js';
 import { dtoFileStem, dtoSchemaNames, entityClassName, enumTypeNames, FAMILY_METHOD, repositoryClassName, serviceClassName } from '../../src/derived/api/names.js';
 import { baseOnlyKinds, enumChoices, familyRelationKey, inheritanceChildrenOf, inheritsOf } from '../../src/schema/inheritance.js';
 import { entityModuleNaming, relativeModuleDir } from './entity-naming.mjs';
@@ -107,26 +108,20 @@ export function resolveEnumField({ lookup, modulesDir, fromNaming, entityName, f
   return null;
 }
 
-/** The SQL type identity the derived column of a `match:` takes from its target column. */
-function targetColumnField(targetDef, targetName, column, relName, entityName) {
-  const field = targetDef.fields?.[column];
-  if (field) return { kind: 'field', field };
-  for (const rel of Object.values(targetDef.relationships ?? {})) {
-    if (holdsKey(rel ?? {}) && rel.foreign_key === column) return { kind: 'fk' };
-  }
-  throw new Error(
-    `[codegen] '${entityName}' relationship '${relName}': match target column '${targetName}.${column}' is not a declared field or foreign key column of '${targetName}'.`,
-  );
+/**
+ * A lookup's definitions by name, as `src/derived/tables/entity.ts` reads them: a name it does not hold throws, saying
+ * why it was needed.
+ */
+export function definitionOfLookup(lookup) {
+  return (name, why) => requireDefinition(lookup, name, why);
 }
 
 /**
- * An entity's resolved tenant column, from raw YAML: `memberTenantColumn` (the one rule, `src/schema/tenancy.ts`) with
- * the base's declaration looked up. What a part's tenant pin (`keyPairsOf`) reads for the part's side.
+ * An entity's resolved tenant column, from raw YAML: its own, or its base's for a child (`ownTenantColumn`, the one
+ * rule). What a part's tenant pin (`keyPairsOf`) reads for the part's side.
  */
 export function ownTenantColumnOf(def, lookup, tenancyColumn) {
-  const declaration = inheritsOf(def);
-  const baseDef = declaration !== null && lookup?.definition ? lookup.definition(declaration.base) : null;
-  return memberTenantColumn(def.tenant_scoped, baseDef?.tenant_scoped, tenancyColumn);
+  return ownTenantColumn({ definition: def, definitionOf: definitionOfLookup(lookup), tenancyColumn });
 }
 
 /**
@@ -186,10 +181,9 @@ export function inheritanceFor({
   if (declaration !== null) {
     const why = `'${entityName}' inherits '${declaration.base}'`;
     const baseDef = requireDefinition(lookup, declaration.base, why);
-    const discriminator = baseDef.discriminator;
-    if (typeof discriminator !== 'string') {
-      throw new Error(`[codegen] ${why}, which declares no 'discriminator:'.`);
-    }
+    // Which columns the child carries is the table derivation's; this adds what the template imports for them.
+    const inherited = inheritedColumns({ definition, definitionOf: definitionOfLookup(lookup), tenancyColumn });
+    const discriminator = inherited.kind.column;
     const baseRef = moduleRef(lookup, ownNaming, modulesDir, declaration.base, why);
     const kindEnum = resolveEnumField({
       lookup,
@@ -202,7 +196,6 @@ export function inheritanceFor({
     if (kindEnum === null) {
       throw new Error(`[codegen] ${why}: discriminator '${discriminator}' is not an enum field with known choices.`);
     }
-    const tenancy = resolveChildTenancy(declaration.base, baseDef, tenancyColumn);
     child = {
       base: declaration.base,
       as: declaration.as,
@@ -210,14 +203,14 @@ export function inheritanceFor({
       baseImportPath: baseRef.importPath,
       discriminator,
       kind: {
-        column: discriminator,
-        prop: camelCase(discriminator),
+        column: inherited.kind.column,
+        prop: inherited.kind.prop,
         enumName: kindEnum.enumName,
         dbName: kindEnum.dbName,
         ownerEntity: kindEnum.ownerEntity,
         importPath: kindEnum.importPath,
       },
-      tenant: tenancy === null ? null : { column: tenancy.column, prop: tenancy.prop },
+      tenant: inherited.tenant,
     };
   }
 
@@ -243,17 +236,9 @@ export function inheritanceFor({
 }
 
 /**
- * The derived local columns and composite FKs of this entity's `match:`
- * relationships (RFC-0006 §2.4).
- *
- * `existing` are the columns the table already emits under that name (its own
- * discriminator and declared fields — M2's exception — and its tenant column, which a part's tenant pin matches,
- * ADR-048 / PART-1): a match on one of those derives nothing,
- * and the FK uses the declared column. (A match on a child's carried kind / tenant is refused by M2,
- * so it never reaches here; the set is a defensive superset.)
- * Two relationships matching one local column share ONE derived column (M3).
- * `nullableByRel` is each relationship's resolved FK nullability (`processBelongsTo`):
- * the derived column is NOT NULL unless EVERY relationship matching it is nullable.
+ * The derived local columns and composite FKs of this entity's `match:` relationships (RFC-0006 §2.4). Which columns,
+ * and which are NOT NULL, is the table derivation's (`matchedColumns`, `src/derived/tables/entity.ts`); this adds the
+ * enum each one is typed with, as the template imports it.
  *
  * @returns {{
  *   derived: Array<{ column: string, targetEntity: string, targetColumn: string, nullable: boolean,
@@ -261,45 +246,19 @@ export function inheritanceFor({
  *   fks: Array<{ relName: string, rel: object, pairs: Array<[string,string]> }>,
  * }}
  */
-export function matchColumns({ entityName, relationships, lookup, existing, nullableByRel, modulesDir, fromNaming, tenantColumn }) {
-  const derived = [];
-  const byLocal = new Map();
-  const fks = [];
-  for (const [relName, rel] of Object.entries(relationships ?? {})) {
-    if (!holdsKey(rel ?? {})) continue;
-    const pairs = keyPairsOf(rel, tenantColumn);
-    if (pairs.length === 0) continue;
-    fks.push({ relName, rel, pairs });
-    const targetDef = requireDefinition(lookup, rel.target, `'${entityName}' relationship '${relName}' (match:)`);
-    for (const [local, targetColumn] of pairs) {
-      if (existing.has(local)) continue;
-      const fkNullable = nullableByRel.get(relName) === true;
-      const prior = byLocal.get(local);
-      // One derived column, however many relationships match it (M3): it is NOT NULL as soon as ANY of them is.
-      // A NULL in a composite FK's columns skips the check (MATCH SIMPLE), so a nullable column shared with a
-      // NOT NULL FK would silently disable that FK's rule.
-      if (prior !== undefined) {
-        prior.nullable = prior.nullable && fkNullable;
-        continue;
-      }
-      const t = targetColumnField(targetDef, rel.target, targetColumn, relName, entityName);
-      const entry = {
-        column: local,
-        targetEntity: rel.target,
-        targetColumn,
-        nullable: fkNullable,
-        // An enum column is typed with the pgEnum its target column is typed with.
-        enumRef:
-          t.kind === 'field'
-            ? resolveEnumField({ lookup, modulesDir, fromNaming, entityName: rel.target, fieldName: targetColumn, field: t.field })
-            : null,
-        ...t,
-      };
-      byLocal.set(local, entry);
-      derived.push(entry);
-    }
-  }
-  return { derived, fks };
+export function matchColumns({ definition, lookup, modulesDir, fromNaming, tenancyColumn }) {
+  const { derived, fks } = matchedColumns({ definition, definitionOf: definitionOfLookup(lookup), tenancyColumn });
+  return {
+    derived: derived.map((m) => ({
+      ...m,
+      // An enum column is typed with the pgEnum its target column is typed with.
+      enumRef:
+        m.kind === 'field'
+          ? resolveEnumField({ lookup, modulesDir, fromNaming, entityName: m.targetEntity, fieldName: m.targetColumn, field: m.field })
+          : null,
+    })),
+    fks,
+  };
 }
 
 /**

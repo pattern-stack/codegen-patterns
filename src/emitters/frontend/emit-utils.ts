@@ -32,7 +32,7 @@ export function projectSurface(ctx: FrontendEmitContext): ProjectApiSurface | nu
 	const surface = ctx.definitions
 		? deriveProjectApiSurface({
 				relations: {
-					entities: ctx.entities,
+					entities: ctx.project ?? ctx.entities,
 					definitions: ctx.definitions,
 					junctions: ctx.junctions ?? [],
 					tenancyColumn: ctx.config.tenancyColumn,
@@ -50,7 +50,7 @@ export interface WriteRoutes {
 	delete: boolean;
 	/**
 	 * Why each missing mutation is missing, spelled from the derivation's own `YamlRef` (`createDisabledBy`,
-	 * `writesDisabledBy`, `http.disabledBy`): `<entity>.<yaml path>` plus its note. Absent for a mutation that exists.
+	 * `writesDisabledBy`): `<entity>.<yaml path>` plus its note. Absent for a mutation that exists.
 	 * The api client prints it, so a stub never states a reason the derivation did not give.
 	 */
 	why: { create?: string; update?: string; delete?: string };
@@ -65,9 +65,8 @@ function describeRef(ref: YamlRef): string {
 /**
  * Which mutations the backend generates for this entity — read from its derived HTTP routes
  * (`apiSurface.http.routes`, the list the backend's controller template prints), because the frontend calls REST
- * routes: an `api: false` entity has use cases but no routes, so it has no mutation here either
- * (`generate: { writes: false }` removes all three; a discriminator base whose every kind has a child removes
- * `create`, RFC-0006 §4.1). The api client, the hooks, the store and the field capabilities all ask here, so no
+ * routes (`generate: { writes: false }` removes all three; a discriminator base whose every kind has a child removes
+ * `create`, RFC-0006 §4.1; an `api: false` entity has none, and is not in the frontend set at all). The api client, the hooks, the store and the field capabilities all ask here, so no
  * mutation is emitted for a route that does not exist.
  *
  * A context with no `definitions` (a registry-only fixture) has no families and no write switch, so every mutation
@@ -85,19 +84,19 @@ export function writeRoutes(entity: EntityRegistryEntry, ctx: FrontendEmitContex
 		);
 	}
 	const has = (handler: string): boolean => surface.http.routes.some((r) => r.handler === handler);
-	const writesOrHttp = surface.writesDisabledBy ?? surface.http.disabledBy;
+	const writesWhy = surface.writesDisabledBy;
 	const create = has('create');
 	const update = has('update');
 	const del = has('remove');
-	const createWhy = surface.createDisabledBy ?? writesOrHttp;
+	const createWhy = surface.createDisabledBy ?? writesWhy;
 	return {
 		create,
 		update,
 		delete: del,
 		why: {
 			...(create || !createWhy ? {} : { create: describeRef(createWhy) }),
-			...(update || !writesOrHttp ? {} : { update: describeRef(writesOrHttp) }),
-			...(del || !writesOrHttp ? {} : { delete: describeRef(writesOrHttp) }),
+			...(update || !writesWhy ? {} : { update: describeRef(writesWhy) }),
+			...(del || !writesWhy ? {} : { delete: describeRef(writesWhy) }),
 		},
 	};
 }
@@ -154,7 +153,8 @@ export function flatChild(entity: EntityRegistryEntry, ctx: FrontendEmitContext)
 	const def = ctx.definitions?.get(entity.name);
 	const decl = def ? inheritsOf(def) : null;
 	if (!decl) return null;
-	const base = ctx.entities.find((e) => e.name === decl.base);
+	// From the whole project: a child speaks its base's columns over HTTP even when the base itself has no API.
+	const base = (ctx.project ?? ctx.entities).find((e) => e.name === decl.base);
 	const discriminator = ctx.definitions?.get(decl.base)?.discriminator;
 	if (!base || typeof discriminator !== 'string') return null;
 	return {

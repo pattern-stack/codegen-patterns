@@ -34,9 +34,10 @@ import type {
 	EntityRegistryEntry,
 	FrontendEmitConfig,
 	FrontendEmitContext,
-	SyncMode,
 } from './types';
-import { resolveSyncMode, sortEntities } from './types';
+import { resolveSync } from '../../derived/sync/mode';
+import type { SyncMode } from '../../schema/sync';
+import { sortEntities } from './types';
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -227,15 +228,18 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 	const junctionKeys = new Set(junctionByKey.keys());
 
 	// The single source of relationship semantics — REL-1's builder, unchanged.
+	const project = ctx.project ?? ctx.entities;
 	const { tables, warnings } = buildRelationGraph({
-		entities,
+		entities: sortEntities(project),
 		definitions,
 		junctions: junctionDefs,
 		tenancyColumn: ctx.config.tenancyColumn,
 	});
 
 	const byPlural = new Map(entities.map((e) => [e.plural, e]));
-	const modeOf = (e: EntityRegistryEntry): SyncMode => resolveSyncMode(e, ctx.config);
+	/** The project's entities the frontend does not have, by table. */
+	const leftOut = new Map(project.filter((e) => !byPlural.has(e.plural)).map((e) => [e.plural, e.name]));
+	const modeOf = (e: EntityRegistryEntry): SyncMode => resolveSync(e.sync, ctx.config.globalSyncMode).mode;
 	const jMode = junctionSyncMode(ctx.config);
 
 	const nodes: ClientGraphNode[] = [];
@@ -256,6 +260,8 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 		}
 
 		const entity = byPlural.get(table);
+		// Said once per edge that reaches it, below; it has no accessors to miss.
+		if (leftOut.has(table)) continue;
 		if (!entity) {
 			localWarnings.push(
 				`table '${table}' has relations in the manifest but no entity in the frontend ` +
@@ -273,6 +279,13 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 			const targetName = targetJunction?.name ?? targetEntity?.name;
 			const targetMode = targetJunction ? jMode : targetEntity ? modeOf(targetEntity) : null;
 
+			if (leftOut.has(edge.targetTable)) {
+				localWarnings.push(
+					`${entity.name}.${edge.key}: '${leftOut.get(edge.targetTable)}' says 'api: false', so the frontend ` +
+						`does not have it — relation skipped`,
+				);
+				continue;
+			}
 			if (targetMode === null || targetName === undefined) {
 				localWarnings.push(
 					`${entity.name}.${edge.key}: target '${edge.targetTable}' is not in the frontend ` +
@@ -364,6 +377,6 @@ export function accessorNodes(graph: ClientGraph, ctx: FrontendEmitContext): Cli
 			n.entity !== undefined &&
 			n.relations.length > 0 &&
 			!deferredNames.has(n.entity.name) &&
-			resolveSyncMode(n.entity, ctx.config) === 'electric',
+			resolveSync(n.entity.sync, ctx.config.globalSyncMode).mode === 'electric',
 	);
 }

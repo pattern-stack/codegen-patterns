@@ -14,7 +14,7 @@
  *   R4  no name is declared on both a child and its base
  *   R6  a child declares a pattern only over its own columns
  *   R7  a child's `queries:` name only its own columns
- *   R8  base and children share one RESOLVED sync mode
+ *   R8  base and children share one RESOLVED sync mode (not `load`: each feed is loaded its own way)
  *   R10 a `tenant_scoped` base declares its tenant column NOT NULL
  *   M1–M5  `match:` (composite FK) targets, local columns and types
  *
@@ -36,12 +36,14 @@ import {
 	type TenancyEntityInput,
 } from '../schema/tenancy.js';
 import { holdsKey } from '../schema/relationship-kinds.js';
+import { resolveSync } from '../derived/sync/mode.js';
+import type { SyncMode } from '../schema/sync.js';
 
 export interface ValidateInheritanceOptions {
 	/** The project's `tenancy.column`, resolved through `TenancyConfigSchema` by the caller (the one owner of the default). */
 	tenancyColumn: string;
-	/** The project's `frontend.sync.mode`, which an entity with no `sync:` resolves to, resolved through `FrontendSyncConfigSchema` by the caller. */
-	syncMode: 'api' | 'electric';
+	/** What an entity with no `sync:` of its own resolves to in this project (`projectSyncMode`, `src/derived/sync/`). */
+	syncMode: SyncMode;
 }
 
 /** The parsed model as the tenancy helpers read it. */
@@ -372,15 +374,16 @@ export function validateInheritance(
 			}
 		}
 
-		// R8: one RESOLVED sync mode per family (an undeclared mode is the global one).
-		const childMode = e.sync ?? syncMode;
-		const baseMode = base.sync ?? syncMode;
+		// R8: one RESOLVED sync mode per family (an undeclared mode is the project's). `load` may differ: it says how much
+		// of a feed the browser holds, not whether there is one to join.
+		const childMode = resolveSync(e.sync, syncMode).mode;
+		const baseMode = resolveSync(base.sync, syncMode).mode;
 		if (childMode !== baseMode) {
 			error(
 				e,
 				'inherits_sync',
 				`R8 — '${name}' syncs '${childMode}' and its base '${child.base}' syncs '${baseMode}'` +
-					` (an entity with no 'sync:' takes the project's frontend.sync.mode, '${syncMode}'). ` +
+					` (in this project an entity with no 'sync:' syncs '${syncMode}'). ` +
 					`A family shares one sync mode: declare the same 'sync:' on both.`,
 			);
 		}

@@ -72,7 +72,8 @@ followed row. A yes-or-no test left unsaid is found in its own turn.
 `test/integration/_electric.ts` starts a Postgres with `wal_level=logical` and an Electric (pinned: 1.7.10) on their own
 Docker network, named with the checkout's id, on random host ports. It removes all three when the suite ends or a start
 fails; after an interrupt or a kill, testcontainers' reaper does, within half a minute. `just test-electric` runs both
-suites in about 35 seconds; CI's integration job runs it. Without Docker it fails.
+suites in about 35 seconds; CI's integration job runs it. Without Docker it fails. Since SYNC-1, Electric is set up as an
+app sets it up: over a database `electric.sql` has prepared, connecting as the login that file makes.
 
 **1. What Electric accepts** (`electric-where.integration.test.ts`). The docs do not settle these, so each is an
 assertion on the exact answer. Every rule is also run on Postgres, which accepts all of them.

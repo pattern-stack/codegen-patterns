@@ -66,6 +66,7 @@ import { ProjectUpgradeAuthCommand } from './project-upgrade-auth.js';
 import { ProjectUpdateCommand } from './project-update.js';
 import { ProjectSettingsCommand } from './project-settings.js';
 import { ProjectAccessCommand } from './project-access.js';
+import { ProjectSyncCommand } from './project-sync.js';
 import { runSkillsInstall } from './skills.js';
 
 import { theme } from '../ui/theme.js';
@@ -75,7 +76,8 @@ import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
 import type { PaneOutput } from '../ui/pane.js';
 import type { Hint } from '../ui/hints.js';
 import type { NounModule } from '../noun-module.js';
-import { FrontendConfigSchema, TablesConfigSchema, TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
+import { TablesConfigSchema, TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
+import { projectSyncMode } from '../../derived/sync/index.js';
 import type { EntityApiSurface, ProjectApiSurface } from '../../derived/api/types.js';
 
 // ---------------------------------------------------------------------------
@@ -642,7 +644,7 @@ export class ProjectInspectCommand extends Command {
 			junctionsDir: junctionsDirFor(ctx.cwd),
 			tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
 			tablePrefix: TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix,
-			syncMode: FrontendConfigSchema.parse(ctx.config?.frontend ?? {}).sync.mode,
+			syncMode: projectSyncMode(ctx.config),
 		});
 		const result =
 			loaderIssues.length === 0
@@ -722,7 +724,7 @@ export class ProjectInspectCommand extends Command {
 			junctionsDir: junctionsDirFor(ctx.cwd),
 			tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
 			tablePrefix: TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix,
-			syncMode: FrontendConfigSchema.parse(ctx.config?.frontend ?? {}).sync.mode,
+			syncMode: projectSyncMode(ctx.config),
 		});
 		const transitiveSuggestions = suggestTransitiveRelationships(analysis.graph);
 		const existing = readManifest(ctx.cwd);
@@ -916,7 +918,7 @@ export class ProjectGraphCommand extends Command {
 			junctionsDir: junctionsDirFor(ctx.cwd),
 			tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
 			tablePrefix: TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix,
-			syncMode: FrontendConfigSchema.parse(ctx.config?.frontend ?? {}).sync.mode,
+			syncMode: projectSyncMode(ctx.config),
 		});
 		const serialized = serializeDomainGraph(result.graph);
 
@@ -1108,6 +1110,7 @@ const projectNoun: NounModule = {
 		ProjectUpdateCommand,
 		ProjectSettingsCommand,
 		ProjectAccessCommand,
+		ProjectSyncCommand,
 	] as CommandClass[],
 	summary,
 	hints,
