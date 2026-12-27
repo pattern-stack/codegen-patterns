@@ -19,6 +19,8 @@
 import { join } from 'node:path';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
+import { resolveSync } from '../../derived/sync/mode';
+import { LIVE_MODULE } from './emit-live';
 import { entityRoutes, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
@@ -52,10 +54,20 @@ export function buildEntityHooksFile(
 	const inputTypes = [...new Set([createArg, updateArg])].filter((t) => t !== null && t !== 'never');
 	const apiImport = `import { ${[`${camelName}Api`, ...inputTypes.map((t) => `type ${t}`)].join(', ')} } from '../api/${fileStem}';`;
 
+	const config = `{
+\tname: '${name}',
+\tcollection: ${camelName}Collection,
+\tapi: ${camelName}Api,
+\tlocalFirst: false,
+}`;
+	// The factory asks over REST whichever way the entity syncs, so of a live one it knows nothing of the feed.
+	const live = resolveSync(entity.sync, ctx.config.globalSyncMode).mode === 'electric';
+	const hooks = `createEntityHooks<${typeArgs}>(${config})`;
+
 	const body = `import { createEntityHooks, type UseListOptions } from '@pattern-stack/frontend-patterns';
 import { ${camelName}Collection } from '../collections/${fileStem}';
 ${apiImport}
-import type { ${className} } from '${ctx.config.dbEntitiesImport}/${name}';
+${live ? `import { withFeedProblem } from '../${LIVE_MODULE}';\n` : ''}import type { ${className} } from '${ctx.config.dbEntitiesImport}/${name}';
 
 /**
  * Typed hooks for ${className}, wired via the framework factory.
@@ -65,12 +77,7 @@ import type { ${className} } from '${ctx.config.dbEntitiesImport}/${name}';
  * before the server has it, the collection would need a handler for each write,
  * and it has none.
  */
-export const ${camelName}Hooks = createEntityHooks<${typeArgs}>({
-\tname: '${name}',
-\tcollection: ${camelName}Collection,
-\tapi: ${camelName}Api,
-\tlocalFirst: false,
-});
+export const ${camelName}Hooks = ${live ? `withFeedProblem('${plural}', ${hooks})` : hooks};
 
 // Per-entity hook re-exports for direct imports.
 export const {

@@ -16,6 +16,7 @@
 import { join } from 'node:path';
 import type { FrontendEmitContext } from './types';
 import { sortEntities } from './types';
+import { LIVE_MODULE } from './emit-live';
 import { withBanner, writeFile, type WriteFile } from './emit-utils';
 import { FRONTEND_DEP_OVERRIDES, FRONTEND_EMITTED_DEPS } from './deps';
 
@@ -55,13 +56,19 @@ ${rows}
 ${overrideRows}`;
 }
 
+/** What not every project has: the graph needs an edge, `sync/live.ts` a live collection. */
+export interface OptionalModules {
+	graph?: boolean;
+	live?: boolean;
+}
+
 /**
  * `index.ts` — the root barrel. Section comments + `export *` of each sub-barrel,
  * prefixed by the version-pairing comment.
  */
 export function buildRootIndexFile(
 	ctx: FrontendEmitContext,
-	withGraph = false,
+	has: OptionalModules = {},
 ): string {
 	const entities = sortEntities(ctx.entities);
 	const entityList = entities
@@ -89,7 +96,14 @@ export * from './api/index';
 // TanStack DB collections (per-entity sync mode)
 export * from './collections/index';
 
-// Entity hooks (createEntityHooks wiring)
+${
+	has.live
+		? `// What is wrong with a live feed
+export { FeedProblem, feedProblem, useFeedProblem, type FeedId } from './${LIVE_MODULE}';
+
+`
+		: ''
+}// Entity hooks (createEntityHooks wiring)
 export * from './entities/index';
 
 // Field metadata (DataGrid / forms / admin)
@@ -105,7 +119,7 @@ export * from './providers';
 // Unified store (entities + collections + resolvers + lookups)
 export * from './store/module-index';
 ${
-	withGraph
+	has.graph
 		? `
 // The client relation graph + typed traversal accessors (ADR-044 §5)
 export * from './graph/index';
@@ -118,17 +132,15 @@ export * from './graph/index';
 /**
  * Emit the root `index.ts` into `<outDir>`. Returns the written path.
  *
- * `withGraph` adds the graph exports — passed by `emitFrontendSet` from what
- * the graph step actually wrote, so the barrel never exports a module that was
- * not emitted.
+ * `has` comes from what the other steps actually wrote, so the barrel never exports a module that was not emitted.
  */
 export function emitIndex(
 	ctx: FrontendEmitContext,
 	outDir: string,
-	withGraph = false,
+	has: OptionalModules = {},
 	write: WriteFile = writeFile,
 ): string[] {
 	const indexPath = join(outDir, 'index.ts');
-	write(indexPath, buildRootIndexFile(ctx, withGraph));
+	write(indexPath, buildRootIndexFile(ctx, has));
 	return [indexPath];
 }

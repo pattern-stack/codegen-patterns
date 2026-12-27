@@ -8,6 +8,7 @@ import { emailCollection } from '../collections/email';
 import { emailThreadCollection } from '../collections/email-thread';
 import { meetingCollection } from '../collections/meeting';
 
+import { type FeedProblem, useFeedProblem } from '../sync/live';
 import type { Communication } from '@repo/db/entities/communication';
 import type { Email } from '@repo/db/entities/email';
 import type { EmailThread } from '@repo/db/entities/email_thread';
@@ -56,7 +57,10 @@ export type CommunicationGraph<I extends CommunicationInclude> = Communication &
 export interface CommunicationGraphResult<I extends CommunicationInclude> {
 	data: CommunicationGraph<I> | undefined;
 	isLoading: boolean;
+	/** True while there is a `problem`, too. */
 	isError: boolean;
+	/** What is wrong with a feed this reads, so that rows are missing or may be old. */
+	problem: FeedProblem | null;
 }
 
 /**
@@ -102,11 +106,21 @@ export function useCommunicationGraph<const I extends CommunicationInclude>(
 
 
 
-	const isLoading = root.isLoading;
-	const isError = root.isError;
+	// What is wrong with a feed these queries read. A hop nobody asked for counts until it has loaded: the query waits for it.
+	const problem = useFeedProblem(
+		...(id === null || id === undefined
+			? []
+			: ([
+					'communications',
+					(inc.email || !emailCollection.isReady()) && 'emails',
+					(inc.meeting || !meetingCollection.isReady()) && 'meetings',
+				] as const)),
+	);
+	const isLoading = problem === null && root.isLoading;
+	const isError = problem !== null || root.isError;
 
 	const rootRow = root.data?.[0];
-	if (!rootRow) return { data: undefined, isLoading, isError };
+	if (!rootRow) return { data: undefined, isLoading, isError, problem };
 
 	const out: globalThis.Record<string, unknown> = { ...rootRow.row };
 	if (inc.email) out.email = rootRow.email;
@@ -117,5 +131,5 @@ export function useCommunicationGraph<const I extends CommunicationInclude>(
 	// from the include at runtime, and `CommunicationGraph<I>` is the same
 	// shape derived from it at compile time. Every property put on `out` above is
 	// guarded by the same `inc.<rel>` check the type branches on.
-	return { data: out as CommunicationGraph<I>, isLoading, isError };
+	return { data: out as CommunicationGraph<I>, isLoading, isError, problem };
 }

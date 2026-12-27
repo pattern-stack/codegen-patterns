@@ -108,11 +108,28 @@ describe('emit-index — whole-set emission', () => {
 				'fields/person.ts',
 				'fields/task.ts',
 				'fields/index.ts',
+				'sync/live.ts',
 			];
 			for (const f of expected) {
 				expect(found.has(f)).toBe(true);
 			}
 			expect(found.size).toBe(expected.length);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	// What talks to a feed is only for a project that reads one: without a live entity the tree has no trace of it.
+	it('writes no sync/live.ts and names it nowhere when nothing is live', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'fe3-rest-'));
+		try {
+			const live = twoEntityCtx();
+			emitFrontendSet({ ...live, config: { ...live.config, globalSyncMode: 'api' } }, dir);
+			const found = Array.from(new Glob('**/*.ts').scanSync({ cwd: dir }));
+			expect(found).toContain('entities/task.ts');
+			expect(found).not.toContain('sync/live.ts');
+			const naming = found.filter((path) => /sync\/live|feedOptions|withFeedProblem|useFeedProblem|FeedProblem|FeedId/.test(readFileSync(join(dir, path), 'utf8')));
+			expect(naming).toEqual([]);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

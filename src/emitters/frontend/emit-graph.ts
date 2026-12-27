@@ -52,6 +52,7 @@ import { join } from 'node:path';
 import type { FrontendEmitContext } from './types';
 import { type FlatChild, flatChild, withBanner, writeFile, type WriteFile } from './emit-utils';
 import { emittedStem } from '../../config/file-naming.js';
+import { LIVE_MODULE } from './emit-live';
 import { resolvedBehaviorNames } from '../../patterns/implied-behaviors.js';
 import {
 	accessorNodes,
@@ -154,6 +155,8 @@ interface TargetNaming {
 	/** The emitted collection export. */
 	collectionVar: string;
 	collectionFile: string;
+	/** Its feed's name. */
+	feed: string;
 }
 
 function targetNaming(
@@ -173,6 +176,7 @@ function targetNaming(
 			// #695/#684 naming rule. `entityFile` above is a CONSUMER-owned
 			// `dbEntities` module and deliberately keeps the raw name.
 			collectionFile: emittedStem(entity.name),
+			feed: entity.plural,
 		};
 	}
 	if (node?.junction) {
@@ -182,6 +186,7 @@ function targetNaming(
 			entityFile: node.junction.name,
 			collectionVar: `${node.junction.camelName}Collection`,
 			collectionFile: emittedStem(node.junction.name),
+			feed: node.junction.plural,
 		};
 	}
 	return null;
@@ -232,6 +237,37 @@ function baseIsSoftDeleted(baseEntityName: string, ctx: FrontendEmitContext): bo
 	return resolvedBehaviorNames(parsed.behaviors, { pattern: parsed.pattern, patterns: parsed.patterns }).includes(
 		'soft_delete',
 	);
+}
+
+/**
+ * The feeds an accessor's queries read, each with when a problem of it is the accessor's: `null` is always, else any of the
+ * conditions. Always: the root, and an inner hop, without which there is no row. A to-one hop is in its query whether it was
+ * included or not, so until it has loaded the query waits for it, and its problem is why there is nothing to show. After
+ * that, or refused, a hop nobody asked for is nobody's problem.
+ */
+function feedsRead(node: ClientGraphNode, naming: Map<string, TargetNaming>, graph: ClientGraph): Map<string, Set<string> | null> {
+	const read = new Map<string, Set<string> | null>([[node.entity!.plural, null]]);
+	const add = (feed: string | undefined, ...when: string[]): void => {
+		if (feed === undefined || read.get(feed) === null) return;
+		read.set(feed, new Set([...(read.get(feed) ?? []), ...when]));
+	};
+	const waits = (t: TargetNaming): string => `!${t.collectionVar}.isReady()`;
+
+	for (const rel of node.relations) {
+		const t = naming.get(rel.key);
+		if (!t) continue;
+		if (isInnerHop(rel)) read.set(t.feed, null);
+		else if (rel.kind === 'one') add(t.feed, `inc.${rel.key}`, waits(t));
+		else {
+			add(graph.junctions.find((j) => j.collectionKey === rel.through?.collection)?.plural, `inc.${rel.key}`);
+			add(t.feed, `inc.${rel.key}`);
+			for (const nested of toOneRelations(graph.nodes.find((n) => n.collection === rel.target))) {
+				const nt = targetNaming(nested, graph);
+				if (nt) add(nt.feed, `inc.${rel.key} && (withOf(inc.${rel.key}).${nested.key} === true || ${waits(nt)})`);
+			}
+		}
+	}
+	return read;
 }
 
 /** The to-one relations of a node — the ones joinable into an existing query. */
@@ -484,6 +520,10 @@ ${nestedJoins ? `${nestedJoins}\n` : ''}${select}
 		.join('\n');
 
 	const loadingRefs = ['root', ...manys.map((r) => `${r.key}Branch`)];
+	const anyOf = (of: string[]): string => (of.length > 1 ? `(${of.join(' || ')})` : of.join());
+	const problemArgs = [...feedsRead(node, naming, graph)]
+		.map(([feed, when]) => `\t\t\t\t\t${when === null ? '' : `${anyOf([...when])} && `}'${feed}',`)
+		.join('\n');
 
 	const withOfHelper =
 		manys.some((rel) => toOneRelations(graph.nodes.find((n) => n.collection === rel.target)).length > 0)
@@ -511,6 +551,7 @@ function withOf(value: unknown): globalThis.Record<string, unknown> {
 
 ${collectionImports}
 
+import { type FeedProblem, useFeedProblem } from '../${LIVE_MODULE}';
 ${typeImports}
 ${withBaseTypeImport}
 /**
@@ -552,7 +593,10 @@ ${resultClauses.join(' &\n')};
 export interface ${entity.className}GraphResult<I extends ${entity.className}Include> {
 	data: ${entity.className}Graph<I> | undefined;
 	isLoading: boolean;
+	/** True while there is a \`problem\`, too. */
 	isError: boolean;
+	/** What is wrong with a feed this reads, so that rows are missing or may be old. */
+	problem: FeedProblem | null;
 }
 ${withOfHelper}${withBase}
 /**
@@ -592,11 +636,19 @@ ${rootJoins ? `${rootJoins}\n` : ''}${rootSelect}
 
 ${branchHooks}
 
-	const isLoading = ${loadingRefs.map((r) => `${r}.isLoading`).join(' || ')};
-	const isError = ${loadingRefs.map((r) => `${r}.isError`).join(' || ')};
+	// What is wrong with a feed these queries read. A hop nobody asked for counts until it has loaded: the query waits for it.
+	const problem = useFeedProblem(
+		...(id === null || id === undefined
+			? []
+			: ([
+${problemArgs}
+				] as const)),
+	);
+	const isLoading = problem === null && ${anyOf(loadingRefs.map((r) => `${r}.isLoading`))};
+	const isError = problem !== null || ${loadingRefs.map((r) => `${r}.isError`).join(' || ')};
 
 	const rootRow = root.data?.[0];
-	if (!rootRow) return { data: undefined, isLoading, isError };
+	if (!rootRow) return { data: undefined, isLoading, isError, problem };
 
 	const out: globalThis.Record<string, unknown> = { ...rootRow.row };
 ${assembleOnes}
@@ -606,7 +658,7 @@ ${assembleManys}
 	// from the include at runtime, and \`${entity.className}Graph<I>\` is the same
 	// shape derived from it at compile time. Every property put on \`out\` above is
 	// guarded by the same \`inc.<rel>\` check the type branches on.
-	return { data: out as ${entity.className}Graph<I>, isLoading, isError };
+	return { data: out as ${entity.className}Graph<I>, isLoading, isError, problem };
 }
 `;
 	return withBanner(`entities/${entity.name}.yaml`, body);
@@ -664,14 +716,17 @@ export function use${classNamePlural}WithBase(): {
 	data: ${type}[];
 	isLoading: boolean;
 	isError: boolean;
+	problem: FeedProblem | null;
 } {
 	const result = useLiveQuery((q) =>
 		${fragment}(q).select(({ row, base }) => ({ row, base })),
 	);
+	const problem = useFeedProblem('${entity.plural}', '${base.feed}');
 	return {
 		data: (result.data ?? []).map((r): ${type} => (${merged})),
-		isLoading: result.isLoading,
-		isError: result.isError,
+		isLoading: problem === null && result.isLoading,
+		isError: problem !== null || result.isError,
+		problem,
 	};
 }
 
@@ -680,6 +735,7 @@ export function use${className}WithBase(id: string | null | undefined): {
 	data: ${type} | undefined;
 	isLoading: boolean;
 	isError: boolean;
+	problem: FeedProblem | null;
 } {
 	const result = useLiveQuery(
 		(q) =>
@@ -690,11 +746,13 @@ export function use${className}WithBase(id: string | null | undefined): {
 				: undefined,
 		[id],
 	);
+	const problem = useFeedProblem(...(id === null || id === undefined ? [] : (['${entity.plural}', '${base.feed}'] as const)));
 	const first = result.data?.[0];
 	return {
 		data: first ? ((r): ${type} => (${merged}))(first) : undefined,
-		isLoading: result.isLoading,
-		isError: result.isError,
+		isLoading: problem === null && result.isLoading,
+		isError: problem !== null || result.isError,
+		problem,
 	};
 }
 `;

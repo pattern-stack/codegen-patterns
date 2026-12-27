@@ -7,6 +7,7 @@ import { accountCollection } from '../collections/account';
 import { noteCollection } from '../collections/note';
 import { opportunityCollection } from '../collections/opportunity';
 
+import { type FeedProblem, useFeedProblem } from '../sync/live';
 import type { Account } from '@repo/db/entities/account';
 import type { Note } from '@repo/db/entities/note';
 import type { Opportunity } from '@repo/db/entities/opportunity';
@@ -51,7 +52,10 @@ export type NoteGraph<I extends NoteInclude> = Note &
 export interface NoteGraphResult<I extends NoteInclude> {
 	data: NoteGraph<I> | undefined;
 	isLoading: boolean;
+	/** True while there is a `problem`, too. */
 	isError: boolean;
+	/** What is wrong with a feed this reads, so that rows are missing or may be old. */
+	problem: FeedProblem | null;
 }
 
 /**
@@ -94,11 +98,20 @@ export function useNoteGraph<const I extends NoteInclude>(
 
 
 
-	const isLoading = root.isLoading;
-	const isError = root.isError;
+	// What is wrong with a feed these queries read. A hop nobody asked for counts until it has loaded: the query waits for it.
+	const problem = useFeedProblem(
+		...(id === null || id === undefined
+			? []
+			: ([
+					'notes',
+					(inc.opportunity || !opportunityCollection.isReady()) && 'opportunities',
+				] as const)),
+	);
+	const isLoading = problem === null && root.isLoading;
+	const isError = problem !== null || root.isError;
 
 	const rootRow = root.data?.[0];
-	if (!rootRow) return { data: undefined, isLoading, isError };
+	if (!rootRow) return { data: undefined, isLoading, isError, problem };
 
 	const out: globalThis.Record<string, unknown> = { ...rootRow.row };
 	if (inc.opportunity) out.opportunity = rootRow.opportunity;
@@ -108,5 +121,5 @@ export function useNoteGraph<const I extends NoteInclude>(
 	// from the include at runtime, and `NoteGraph<I>` is the same
 	// shape derived from it at compile time. Every property put on `out` above is
 	// guarded by the same `inc.<rel>` check the type branches on.
-	return { data: out as NoteGraph<I>, isLoading, isError };
+	return { data: out as NoteGraph<I>, isLoading, isError, problem };
 }

@@ -14,6 +14,7 @@ import { messageCommunicationPartCollection } from '../collections/message-commu
 import { partyCollection } from '../collections/party';
 import { transcriptCommunicationPartCollection } from '../collections/transcript-communication-part';
 
+import { type FeedProblem, useFeedProblem } from '../sync/live';
 import type { Communication } from '@repo/db/entities/communication';
 import type { CommunicationPart } from '@repo/db/entities/communication_part';
 import type { CommunicationParticipant } from '@repo/db/entities/communication_participant';
@@ -72,7 +73,10 @@ export type TranscriptCommunicationPartGraph<I extends TranscriptCommunicationPa
 export interface TranscriptCommunicationPartGraphResult<I extends TranscriptCommunicationPartInclude> {
 	data: TranscriptCommunicationPartGraph<I> | undefined;
 	isLoading: boolean;
+	/** True while there is a `problem`, too. */
 	isError: boolean;
+	/** What is wrong with a feed this reads, so that rows are missing or may be old. */
+	problem: FeedProblem | null;
 }
 
 /**
@@ -99,14 +103,17 @@ export function useTranscriptCommunicationPartsWithBase(): {
 	data: TranscriptCommunicationPartWithBase[];
 	isLoading: boolean;
 	isError: boolean;
+	problem: FeedProblem | null;
 } {
 	const result = useLiveQuery((q) =>
 		transcriptCommunicationPartsWithBase(q).select(({ row, base }) => ({ row, base })),
 	);
+	const problem = useFeedProblem('transcript_communication_parts', 'communication_parts');
 	return {
 		data: (result.data ?? []).map((r): TranscriptCommunicationPartWithBase => ({ ...r.base, ...r.row })),
-		isLoading: result.isLoading,
-		isError: result.isError,
+		isLoading: problem === null && result.isLoading,
+		isError: problem !== null || result.isError,
+		problem,
 	};
 }
 
@@ -115,6 +122,7 @@ export function useTranscriptCommunicationPartWithBase(id: string | null | undef
 	data: TranscriptCommunicationPartWithBase | undefined;
 	isLoading: boolean;
 	isError: boolean;
+	problem: FeedProblem | null;
 } {
 	const result = useLiveQuery(
 		(q) =>
@@ -125,11 +133,13 @@ export function useTranscriptCommunicationPartWithBase(id: string | null | undef
 				: undefined,
 		[id],
 	);
+	const problem = useFeedProblem(...(id === null || id === undefined ? [] : (['transcript_communication_parts', 'communication_parts'] as const)));
 	const first = result.data?.[0];
 	return {
 		data: first ? ((r): TranscriptCommunicationPartWithBase => ({ ...r.base, ...r.row }))(first) : undefined,
-		isLoading: result.isLoading,
-		isError: result.isError,
+		isLoading: problem === null && result.isLoading,
+		isError: problem !== null || result.isError,
+		problem,
 	};
 }
 
@@ -180,11 +190,22 @@ export function useTranscriptCommunicationPartGraph<const I extends TranscriptCo
 
 
 
-	const isLoading = root.isLoading;
-	const isError = root.isError;
+	// What is wrong with a feed these queries read. A hop nobody asked for counts until it has loaded: the query waits for it.
+	const problem = useFeedProblem(
+		...(id === null || id === undefined
+			? []
+			: ([
+					'transcript_communication_parts',
+					'communication_parts',
+					(inc.participant || !communicationParticipantCollection.isReady()) && 'communication_participants',
+					(inc.transcript || !meetingTranscriptCollection.isReady()) && 'meeting_transcripts',
+				] as const)),
+	);
+	const isLoading = problem === null && root.isLoading;
+	const isError = problem !== null || root.isError;
 
 	const rootRow = root.data?.[0];
-	if (!rootRow) return { data: undefined, isLoading, isError };
+	if (!rootRow) return { data: undefined, isLoading, isError, problem };
 
 	const out: globalThis.Record<string, unknown> = { ...rootRow.row };
 	if (inc.communicationPart) out.communicationPart = rootRow.communicationPart;
@@ -196,5 +217,5 @@ export function useTranscriptCommunicationPartGraph<const I extends TranscriptCo
 	// from the include at runtime, and `TranscriptCommunicationPartGraph<I>` is the same
 	// shape derived from it at compile time. Every property put on `out` above is
 	// guarded by the same `inc.<rel>` check the type branches on.
-	return { data: out as TranscriptCommunicationPartGraph<I>, isLoading, isError };
+	return { data: out as TranscriptCommunicationPartGraph<I>, isLoading, isError, problem };
 }

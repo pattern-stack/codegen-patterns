@@ -28,8 +28,9 @@
  *  6. `bunx tsc --noEmit` over the emitted tree, scoped through
  *     `_consumer-errors.ts` BY LOCATION ONLY. No message filters, no directory
  *     carve-outs, no predicate added to that helper (charter I9, GATE-2).
- *  7. Run what types can't show (`fixtures-frontend/run/`): the emitted write hooks of a live entity, mounted with the
- *     real packages over a fake server. They once compiled and sent nothing.
+ *  7. Run what types can't show (`fixtures-frontend/run/`), mounted with the real packages: the write hooks of a live
+ *     entity, over a fake server (they once compiled and sent nothing), and what a page says of a live feed that is
+ *     refused or can't be reached, over the real gateway and a fake Electric.
  *  8. Clean up unless KEEP_SMOKE_DIR=1.
  *
  * FE-REL (#589) added the second half of step 6. Compiling the emitted tree
@@ -62,7 +63,7 @@ const KEEP = process.env.KEEP_SMOKE_DIR === '1';
  * Deps the emitted frontend does NOT import but the toolchain needs: React (a
  * peer of the sync layer and of `@tanstack/react-db`), `zod` (the consumer's
  * `@repo/db` schemas are Zod, as they are in every pattern-stack app), and
- * TypeScript itself; and `happy-dom`, the page the write hooks are run on. The emitted-tree deps come from `FRONTEND_EMITTED_DEPS`
+ * TypeScript itself; and `happy-dom`, the page `fixtures-frontend/run/` is run on. The emitted-tree deps come from `FRONTEND_EMITTED_DEPS`
  * via `mergeFrontendDeps` — they are NOT duplicated here, so this harness can
  * never drift from the contract it is gating.
  */
@@ -228,6 +229,7 @@ async function main(): Promise<number> {
 			'graph/index.ts',
 			'graph/meeting.ts', // RFC-0006 §3.4: the inner-joined child-to-base hop + <Child>WithBase
 			'graph/communication.ts', // the base's edge to each child
+			'sync/live.ts', // the one talker to a feed: what is wrong with one
 			'entities/communication-part.ts', // a base whose every kind has a child: no create route
 		]) {
 			if (!fs.existsSync(path.join(frontendDir, required))) {
@@ -375,17 +377,24 @@ async function main(): Promise<number> {
 			log('tsc OK (the emitted frontend tree compiles against the real install)');
 		}
 
-		// 7. Run the emitted write hooks.
+		// 7. Run what types can't show. Each file ends with one line that says what held.
 		const runDir = path.join(tmpDir, 'run');
 		fs.cpSync(path.join(FIXTURES, 'run'), runDir, { recursive: true });
-		log('running the emitted write hooks of a live entity');
-		const hooks = spawnSync('bun', ['--tsconfig-override=tsconfig.frontend.json', 'run/write-hooks.ts'], { cwd: tmpDir, encoding: 'utf-8', timeout: 60_000 });
-		if (hooks.status === 0) {
-			log(hooks.stdout.trim().split('\n').at(-1) ?? '');
-		} else {
-			console.error(`${hooks.stdout}${hooks.stderr}`);
-			logError(`the emitted write hooks don't write (exit ${hooks.status ?? hooks.signal})`);
-			exitCode = 1;
+		for (const file of fs.readdirSync(runDir).sort()) {
+			log(`running run/${file}`);
+			const ran = spawnSync('bun', ['--tsconfig-override=tsconfig.frontend.json', `run/${file}`], {
+				cwd: tmpDir,
+				encoding: 'utf-8',
+				timeout: 60_000,
+				env: { ...process.env, CODEGEN_ROOT: REPO_ROOT },
+			});
+			if (ran.status === 0) {
+				log(ran.stdout.trim().split('\n').at(-1) ?? '');
+			} else {
+				console.error(`${ran.stdout}${ran.stderr}`);
+				logError(`run/${file} fails over the emitted frontend (exit ${ran.status ?? ran.signal})`);
+				exitCode = 1;
+			}
 		}
 	} catch (err: unknown) {
 		logError(err instanceof Error ? err.message : String(err));

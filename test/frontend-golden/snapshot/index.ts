@@ -41,6 +41,9 @@ export * from './api/index';
 // TanStack DB collections (per-entity sync mode)
 export * from './collections/index';
 
+// What is wrong with a live feed
+export { FeedProblem, feedProblem, useFeedProblem, type FeedId } from './sync/live';
+
 // Entity hooks (createEntityHooks wiring)
 export * from './entities/index';
 

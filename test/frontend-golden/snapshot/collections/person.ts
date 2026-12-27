@@ -4,6 +4,7 @@
 import { electricCollectionOptions } from '@tanstack/electric-db-collection';
 import { createCollection } from '@tanstack/react-db';
 import { snakeCamelMapper } from '@electric-sql/client';
+import { feedOptions } from '../sync/live';
 import { personSchema } from '@repo/db/entities/person';
 
 export const personCollection = createCollection(
@@ -21,6 +22,7 @@ export const personCollection = createCollection(
 				timestamptz: (date: string) => new Date(date),
 			},
 			columnMapper: snakeCamelMapper(),
+			...feedOptions('persons'),
 		},
 		schema: personSchema,
 		getKey: (item) => item.id,
