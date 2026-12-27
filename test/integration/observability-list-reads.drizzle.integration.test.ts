@@ -20,12 +20,8 @@
  * `IEventReadPort`) and the REAL `ObservabilityService` composing it — all pointed at an ephemeral
  * `postgres:16` spun up via testcontainers.
  *
- * Self-contained / CI-friendly: does NOT depend on the shared `just db-up`
- * docker-compose Postgres. Skips gracefully (not fails) when Docker is
- * unavailable, so it never breaks a Docker-less `bun test` / `just test-unit`.
- *
- * NOT part of `just test-unit` (which globs `src/__tests__/`). Run via
- * `just test-obs-integration`.
+ * It starts its own Postgres, not the shared `just db-up` one. `just test-obs-integration`, in CI's `test-integration`
+ * job; without Docker it fails rather than skip, because a gate that can't run can't fail.
  */
 import {
   describe,
@@ -48,37 +44,9 @@ import type { EventSummary } from '../../runtime/subsystems/observability/observ
 import { OBS_LIST_DDL } from './obs-list-schema.sql';
 
 // ────────────────────────────────────────────────────────────────────────────
-// Docker availability probe → skip gracefully when absent.
-// ────────────────────────────────────────────────────────────────────────────
-
-async function dockerIsAvailable(): Promise<boolean> {
-  try {
-    const proc = Bun.spawn(['docker', 'info'], {
-      stdout: 'ignore',
-      stderr: 'ignore',
-    });
-    const code = await proc.exited;
-    return code === 0;
-  } catch {
-    return false;
-  }
-}
-
-const DOCKER_OK = await dockerIsAvailable();
-if (!DOCKER_OK) {
-  // Visible reason in the run output rather than a silent skip.
-  // eslint-disable-next-line no-console
-  console.warn(
-    '[obs-list integration] Docker not available — skipping testcontainers Postgres suite.',
-  );
-}
-
-// ────────────────────────────────────────────────────────────────────────────
 // Container + clients — created once for the whole suite.
 // ────────────────────────────────────────────────────────────────────────────
 
-// Imported lazily so a Docker-less environment never even loads
-// @testcontainers/postgresql.
 let container: import('@testcontainers/postgresql').StartedPostgreSqlContainer;
 let pool: Pool;
 let db: DrizzleClient;
@@ -112,8 +80,6 @@ const ROOT_A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const ROOT_B = 'bbbbbbbb-0000-4000-8000-000000000002';
 
 beforeAll(async () => {
-  if (!DOCKER_OK) return;
-
   const { PostgreSqlContainer } = await import('@testcontainers/postgresql');
   // Use the Docker healthcheck (queried via the Docker API) rather than the
   // default log-message / host-port-socket wait strategy: the latter hangs
@@ -132,7 +98,9 @@ beforeAll(async () => {
   // Apply the schema (domain_events + CHECK).
   await pool.query(OBS_LIST_DDL);
 
-  eventBus = new DrizzleEventBus(db, testAccess());
+  // The table has a `tenant_id`, as an app's does with `events.multi_tenant` on. Without the option the bus has no such
+  // column to filter on, and leaves a tenant filter out.
+  eventBus = new DrizzleEventBus(db, testAccess(), { multiTenant: true });
   // Combiner composing the real events read port.
   // Order matches the constructor: (bridge, integrationRuns, cursors, events)
   obs = new ObservabilityService(undefined, undefined, undefined, eventBus);
@@ -220,7 +188,6 @@ beforeAll(async () => {
 }, 180_000);
 
 afterAll(async () => {
-  if (!DOCKER_OK) return;
   // Stop the bus poll timer if it ever started (we never call onModuleInit,
   // but be defensive) and tear the container down.
   await eventBus?.onModuleDestroy?.();
@@ -250,13 +217,11 @@ async function drainPages<TItem>(
   return all;
 }
 
-const d = describe.skipIf(!DOCKER_OK);
-
 // ════════════════════════════════════════════════════════════════════════════
 // DrizzleEventBus.listEvents (IEventReadPort)
 // ════════════════════════════════════════════════════════════════════════════
 
-d('DrizzleEventBus.listEvents (real Postgres)', () => {
+describe('DrizzleEventBus.listEvents (real Postgres)', () => {
   it('returns all events newest-first with the id tie-break', async () => {
     const { items } = await eventBus.listEvents({ limit: 100 });
     expect(items.map((e) => e.id)).toEqual([
@@ -337,7 +302,7 @@ d('DrizzleEventBus.listEvents (real Postgres)', () => {
 // ObservabilityService.getCorrelationTimeline (composes the real events backend)
 // ════════════════════════════════════════════════════════════════════════════
 
-d('ObservabilityService.getCorrelationTimeline (real Postgres)', () => {
+describe('ObservabilityService.getCorrelationTimeline (real Postgres)', () => {
   it('lists ROOT_A\'s events in ascending order', async () => {
     const timeline = await obs.getCorrelationTimeline(ROOT_A);
 
@@ -372,7 +337,7 @@ d('ObservabilityService.getCorrelationTimeline (real Postgres)', () => {
 
 // A sanity check that the raw JSON path even reads back what we wrote — guards
 // against a metadata column mis-type masking the rootRunId filter result.
-d('schema sanity (real Postgres)', () => {
+describe('schema sanity (real Postgres)', () => {
   it('domain_events.metadata round-trips the rootRunId json key', async () => {
     const rows = await db.execute(
       sql`select id, metadata->>'rootRunId' as root from domain_events where id = ${ID.ev1}`,
