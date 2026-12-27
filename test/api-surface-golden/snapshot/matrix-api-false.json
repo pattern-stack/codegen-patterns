@@ -207,6 +207,57 @@
 						}
 					},
 					{
+						"name": "get",
+						"kind": "get",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "read"
+							}
+						],
+						"returns": "one",
+						"delegatesTo": {
+							"entity": "audit_entry",
+							"layer": "repository",
+							"method": "findById"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
+						"name": "page",
+						"kind": "page",
+						"emitted": true,
+						"params": [
+							{
+								"name": "listQuery"
+							},
+							{
+								"name": "listOptions"
+							}
+						],
+						"returns": "many",
+						"delegatesTo": {
+							"entity": "audit_entry",
+							"layer": "repository",
+							"method": "list"
+						},
+						"alsoCalls": [
+							{
+								"entity": "audit_entry",
+								"layer": "repository",
+								"method": "count"
+							}
+						],
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
 						"name": "count",
 						"kind": "inherited",
 						"emitted": false,
@@ -270,7 +321,7 @@
 					"calls": {
 						"entity": "audit_entry",
 						"layer": "service",
-						"method": "findById"
+						"method": "get"
 					},
 					"origin": {
 						"from": "base"
@@ -282,7 +333,7 @@
 					"calls": {
 						"entity": "audit_entry",
 						"layer": "service",
-						"method": "list"
+						"method": "page"
 					},
 					"origin": {
 						"from": "base"
@@ -661,6 +712,57 @@
 						}
 					},
 					{
+						"name": "get",
+						"kind": "get",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "read"
+							}
+						],
+						"returns": "one",
+						"delegatesTo": {
+							"entity": "sync_cursor",
+							"layer": "repository",
+							"method": "findById"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
+						"name": "page",
+						"kind": "page",
+						"emitted": true,
+						"params": [
+							{
+								"name": "listQuery"
+							},
+							{
+								"name": "listOptions"
+							}
+						],
+						"returns": "many",
+						"delegatesTo": {
+							"entity": "sync_cursor",
+							"layer": "repository",
+							"method": "list"
+						},
+						"alsoCalls": [
+							{
+								"entity": "sync_cursor",
+								"layer": "repository",
+								"method": "count"
+							}
+						],
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
 						"name": "count",
 						"kind": "inherited",
 						"emitted": false,
@@ -724,7 +826,7 @@
 					"calls": {
 						"entity": "sync_cursor",
 						"layer": "service",
-						"method": "findById"
+						"method": "get"
 					},
 					"origin": {
 						"from": "base"
@@ -736,7 +838,7 @@
 					"calls": {
 						"entity": "sync_cursor",
 						"layer": "service",
-						"method": "list"
+						"method": "page"
 					},
 					"origin": {
 						"from": "base"

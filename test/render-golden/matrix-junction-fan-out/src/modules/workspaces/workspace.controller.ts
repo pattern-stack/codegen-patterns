@@ -2,7 +2,7 @@
 import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
-import type { Page } from '@shared/http/page';
+import type { Page as RuntimePage } from '@shared/http/page';
 import { ListWorkspacesQuerySchema } from './dto/list-workspaces.query';
 import type { ListWorkspacesQueryDto } from './dto/list-workspaces.query';
 import { FindWorkspaceByIdUseCase } from './use-cases/find-workspace-by-id.use-case';
@@ -99,7 +99,7 @@ export class WorkspaceController {
   async getAll(
     @Query(new ZodValidationPipe(ListWorkspacesQuerySchema)) query: ListWorkspacesQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<WorkspaceApiSummary>> {
+  ): Promise<RuntimePage<WorkspaceApiSummary>> {
     // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
     // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
@@ -124,7 +124,7 @@ export class WorkspaceController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('include') include?: string,
   ): Promise<WorkspaceApiResult> {
-    // Use case throws NotFoundException on null/undefined (D2)
+    // The service's API read throws NotFoundException on a missing row (LAYER-2).
     // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
     // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(

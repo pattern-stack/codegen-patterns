@@ -279,6 +279,57 @@
 						}
 					},
 					{
+						"name": "get",
+						"kind": "get",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "read"
+							}
+						],
+						"returns": "one",
+						"delegatesTo": {
+							"entity": "lead",
+							"layer": "repository",
+							"method": "findById"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
+						"name": "page",
+						"kind": "page",
+						"emitted": true,
+						"params": [
+							{
+								"name": "listQuery"
+							},
+							{
+								"name": "listOptions"
+							}
+						],
+						"returns": "many",
+						"delegatesTo": {
+							"entity": "lead",
+							"layer": "repository",
+							"method": "list"
+						},
+						"alsoCalls": [
+							{
+								"entity": "lead",
+								"layer": "repository",
+								"method": "count"
+							}
+						],
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
 						"name": "findByIdWithFields",
 						"kind": "eav_read",
 						"emitted": true,
@@ -416,7 +467,7 @@
 					"calls": {
 						"entity": "lead",
 						"layer": "service",
-						"method": "findById"
+						"method": "get"
 					},
 					"origin": {
 						"from": "base"
@@ -428,7 +479,7 @@
 					"calls": {
 						"entity": "lead",
 						"layer": "service",
-						"method": "list"
+						"method": "page"
 					},
 					"origin": {
 						"from": "base"

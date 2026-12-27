@@ -286,7 +286,7 @@ analytics: { ... }              # composite metrics: ratio | derived | cumulativ
 
 Full field reference: `consumer-skills/entities/yaml-reference.md`.
 
-**EAV.** `eav: true` gives the service `findByIdWithFields` / `listWithFields`, and
+**EAV.** `eav: true` gives the service `findByIdWithFields` (throws not-found on a missing row) / `listWithFields`, and
 create/update use cases accept a `fields` bag written through
 `FieldValueService.upsertFieldsTransactional` inside one transaction. The service
 never injects the value repository directly. `eav_value_table: true` gives the
@@ -408,12 +408,21 @@ derives the same manifest. A caller column key goes through `hasColumn` (own key
 alias shapes), and `just test-baseline`'s second typecheck against Drizzle rc.5 via the
 `drizzle-orm-rc5` alias. A generated repository's constructor calls
 `requireRelationalQuery('<plural>')` and `claimGeneratedReads(<Class>)`; the generated
-service's calls `claimGeneratedReads(<Class>)` too (`runtime/base-classes/read-surface.ts`).
-The generated class defines `findById` / `findByIds` / `list` itself, so an override of
+service's calls `claimGeneratedReads(<Class>, ['get', 'page'])` too, plus `'search'` when it has one
+(`runtime/base-classes/read-surface.ts`).
+The generated class defines `findById` / `findByIds` / `list` itself (a service, those API reads too), so an override of
 one on a class between it and the base (a pattern base class, a capability mixin) could
-never run: construction THROWS, naming the method and the class (READ-1 §3.4). `count`
-is exempt (the generated one calls `super`); a subclass of the generated class is not
+never run: construction THROWS, naming the method and the class (READ-1 §3.4). A
+repository's `count` is exempt (the generated one calls `super`); a service base's is
+refused, because `page` counts through the repository. A subclass of the generated class is not
 checked. To narrow every read, override `scopeAndOn`.
+Those three forwarders stay plain (no options → the plain row, missing → `null`). The
+read routes and commands go through the service's **API reads** (LAYER-2,
+`docs/specs/LAYER-2.md`): `get(id, read?)` (`detailed`, throws not-found),
+`page(listQuery?, { read?, where? })` (`summary`, paging, sort, count) and, with a
+`queries: - name: search`, `search(input, { read? })` (`summary`). A family child's take its include tree instead.
+The read use cases call them in one line; to change what `GET /:id` returns, override
+`get`, not `findById`.
 `withRequester` awaits its callback inside the ALS, so a lazy thenable builds in
 context. `<Entity>Result<TWith, TColumns>` (both defaulted — REL-2's
 `<Entity>Result<W>` keeps its meaning); `ResultOf<T, W, C?>`.
@@ -461,8 +470,7 @@ table). Each line says what holds today and what changes, and when.
   *Today* an `eav: true` entity's repository also takes `FieldValueService` (until LAYER-4).
 - **Service** — its public methods are the entity's API. Calls its own repository and the ports its own operations
   need (event bus, job starter, mail, an external system); never another service or another entity's repository.
-  *Today:* a service takes the repository of each `belongs_to` or `has_many` target (and a to-one role's) for its
-  relation methods (until LAYER-1); an
+  *Today:* an
   EAV entity's service takes `FieldValueService` and an `eav_value_table` entity's service the definition's
   repository (until LAYER-4); a parent's service calls its junction's service (until ADR-048 step 5).
 - **Events** — *today* the generated create / update / delete use cases publish the typed event in a transaction
@@ -472,9 +480,8 @@ table). Each line says what holds today and what changes, and when.
   (`this.access.require('<entity>.<action>')`). Until then an app's own authorization stays where it is written
   today, in a use case or a controller (ADR-043); it moves into the service's check at ACCESS-2.
 - **Use case / query** — only for two or more service calls; injects services only and orders their calls. *Today*
-  every operation has a generated use case: the list ones page (`list` + `count`), search calls the list use case,
-  find-by-id adds the default shape and the 404, a write publishes its event. LAYER-2 to LAYER-4 move those bodies
-  into the service, and LAYER-5 deletes the files.
+  every operation has a generated use case: a read one is one line onto the service (LAYER-2), a write publishes its
+  event. LAYER-3 and LAYER-4 move the write bodies into the service, and LAYER-5 deletes the files.
 - **Controller / routes / commands** — one call. *Today* that call is the operation's use case; from LAYER-5 it is
   the service method (or an app-written use case). Until LAYER-5 a new generated operation goes through a one-line
   use case, because a route or command binds only to a use case (`Route.useCase`, `EntityCommand.useCaseKey`).

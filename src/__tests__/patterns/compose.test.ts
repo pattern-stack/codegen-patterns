@@ -10,6 +10,7 @@
 import { describe, test, expect } from 'bun:test';
 
 import {
+	apiReadVocabulary,
 	composePatterns,
 	declaredPatternNames,
 	detectMethodCollisions,
@@ -214,6 +215,35 @@ describe('detectMethodCollisions (ADR-041 §4)', () => {
 			generated('`queries:`', ['findByEmail']),
 		]);
 		expect(errors).toEqual([]);
+	});
+
+	const spineService = (methods: string[]) => ({ ...generated("the spine 'Keyed' (service)", methods), layer: 'service' as const });
+	const spineRepository = (methods: string[]) => ({ ...generated("the spine 'Keyed' (repository)", methods), layer: 'repository' as const });
+
+	test("a pattern's service method named like an API read is reported, with no capability involved (LAYER-2)", () => {
+		const errors = detectMethodCollisions([spineService(['findByKey', 'get']), apiReadVocabulary(false)]);
+		expect(errors.map((e) => e.message)).toEqual([
+			"Method 'get' is contributed by the spine 'Keyed' (service) and the generated service's own API reads. Rename the pattern's — the generated class defines that name itself, so the pattern's would never run.",
+		]);
+	});
+
+	test('a capability forwarder named like an API read is reported', () => {
+		const errors = detectMethodCollisions([cap("capability 'Paging'", ['page']), apiReadVocabulary(false)]);
+		expect(errors).toHaveLength(1);
+		expect(errors[0]?.message).toContain("capability 'Paging'");
+	});
+
+	test('`search` is the service\'s only where the entity declares one', () => {
+		expect(detectMethodCollisions([spineService(['search']), apiReadVocabulary(false)])).toEqual([]);
+		expect(detectMethodCollisions([spineService(['search']), apiReadVocabulary(true)])).toHaveLength(1);
+	});
+
+	test("a pattern's REPOSITORY method of that name is another class's, so it is free", () => {
+		expect(detectMethodCollisions([spineRepository(['get', 'search']), apiReadVocabulary(true)])).toEqual([]);
+		// Named on both classes, only the service's clashes, so only it is named.
+		const [error] = detectMethodCollisions([spineRepository(['get']), spineService(['get']), apiReadVocabulary(true)]);
+		expect(error?.message).toContain('(service)');
+		expect(error?.message).not.toContain('(repository)');
 	});
 
 	test('one name colliding across three vocabularies reports once, naming all', () => {

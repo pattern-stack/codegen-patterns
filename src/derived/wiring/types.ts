@@ -28,8 +28,6 @@ export type ClassEdgeReason =
 	| 'eav_field_values'
 	/** An `eav_value_table: true` entity's service takes its definition entity's repository. */
 	| 'eav_definition'
-	/** A search use case pages through the list use case (#744). */
-	| 'list_use_case'
 	/** A controller takes the use cases its routes call. */
 	| 'route';
 

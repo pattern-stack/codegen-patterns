@@ -571,13 +571,49 @@ abstract class CachedServiceBase extends BaseService<WidgetRepository, Widget> {
 class OverCachedService extends CachedServiceBase {
 	constructor(repository: WidgetRepository) {
 		super(repository);
-		this.claimGeneratedReads(OverCachedService);
+		this.claimGeneratedReads(OverCachedService, ['get', 'page']);
 	}
 }
 class PlainWidgetService extends BaseService<WidgetRepository, Widget> {
 	constructor(repository: WidgetRepository) {
 		super(repository);
-		this.claimGeneratedReads(PlainWidgetService);
+		this.claimGeneratedReads(PlainWidgetService, ['get', 'page']);
+	}
+}
+/** A pattern's service base with its own `get`, which the generated service defines (LAYER-2). */
+abstract class KeyedServiceBase extends BaseService<WidgetRepository, Widget> {
+	async get(key: string): Promise<string> {
+		return key;
+	}
+}
+class OverKeyedService extends KeyedServiceBase {
+	constructor(repository: WidgetRepository) {
+		super(repository);
+		this.claimGeneratedReads(OverKeyedService, ['get', 'page']);
+	}
+}
+/** A pattern's service base with its own `search`, under a service that has none, and under one that does. */
+abstract class FullTextServiceBase extends BaseService<WidgetRepository, Widget> {
+	async search(term: string): Promise<string> {
+		return term;
+	}
+}
+class OverFullTextService extends FullTextServiceBase {
+	constructor(repository: WidgetRepository, apiReads: string[]) {
+		super(repository);
+		this.claimGeneratedReads(OverFullTextService, apiReads);
+	}
+}
+/** A pattern's service base with its own `count`, which the generated `page` never reads. */
+abstract class EstimatedCountBase extends BaseService<WidgetRepository, Widget> {
+	override count(): Promise<number> {
+		return Promise.resolve(0);
+	}
+}
+class OverEstimatedCount extends EstimatedCountBase {
+	constructor(repository: WidgetRepository) {
+		super(repository);
+		this.claimGeneratedReads(OverEstimatedCount, ['get', 'page']);
 	}
 }
 
@@ -617,6 +653,23 @@ describe('READ-1 §3.4 — a base-class or mixin override of a generated read is
 			/OverCachedService: CachedServiceBase\.findById overrides a read the generated OverCachedService defines itself/,
 		);
 		expect(() => new PlainWidgetService(repo)).not.toThrow();
+	});
+
+	it('the service: a service base with a method named like an API read throws, naming it (LAYER-2)', () => {
+		const repo = new WidgetRepository(fakeDb().db);
+		expect(() => new OverKeyedService(repo)).toThrow(
+			/OverKeyedService: KeyedServiceBase\.get overrides a read the generated OverKeyedService defines itself.*findById \/ findByIds \/ list \/ get \/ page own those names/,
+		);
+		// `search` is claimed only by a service that has one.
+		expect(() => new OverFullTextService(repo, ['get', 'page', 'search'])).toThrow(/FullTextServiceBase\.search overrides a read/);
+		expect(() => new OverFullTextService(repo, ['get', 'page'])).not.toThrow();
+	});
+
+	it("the service: a service base overriding `count` throws, naming the repository as its place: `page` counts there", () => {
+		const repo = new WidgetRepository(fakeDb().db);
+		expect(() => new OverEstimatedCount(repo)).toThrow(
+			/OverEstimatedCount: EstimatedCountBase\.count would not decide a page's total.*Override `count` on the pattern's repository base instead/,
+		);
 	});
 });
 

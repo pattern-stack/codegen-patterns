@@ -1,8 +1,8 @@
 
-import { BadRequestException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
-import type { Page } from '@shared/http/page';
+import type { Page as RuntimePage } from '@shared/http/page';
 import { ListTasksQuerySchema } from './dto/list-tasks.query';
 import type { ListTasksQueryDto } from './dto/list-tasks.query';
 import { FindTaskByIdUseCase } from './use-cases/find-task-by-id.use-case';
@@ -89,7 +89,7 @@ export class TaskController {
   async getAll(
     @Query(new ZodValidationPipe(ListTasksQuerySchema)) query: ListTasksQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<TaskApiSummary>> {
+  ): Promise<RuntimePage<TaskApiSummary>> {
     // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
     // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
@@ -114,7 +114,7 @@ export class TaskController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('include') include?: string,
   ): Promise<TaskApiResult> {
-    // Use case throws NotFoundException on null/undefined (D2)
+    // The service's API read throws NotFoundException on a missing row (LAYER-2).
     // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
     // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(

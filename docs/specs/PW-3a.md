@@ -37,7 +37,8 @@ CLI, hook and MCP apps.
   constructors:
   - `create<Entity>Repository(db[, baseRepository])`;
   - `create<Entity>Services({ repository, <entity>Repo… })`, which returns `{ service, useCases: { findById, list,
-    create, update, delete, <query method>…, search } }`. A search takes the list use case.
+    create, update, delete, <query method>…, search } }`. A search takes the list use case. *(2026-11-29, LAYER-2:
+    it takes the service, whose `search` pages through `page`; every use case is built the same way.)*
   - The service-deps keys are `repositoryPropertyName(entity)` (`src/derived/api/names.ts`), the one rule the
     service's constructor parameters also use. The two factory names are `repositoryFactoryName` /
     `servicesFactoryName` there too, which the template and the composition both print, and the file's path is

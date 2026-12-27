@@ -2,7 +2,7 @@
 import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
-import type { Page } from '@shared/http/page';
+import type { Page as RuntimePage } from '@shared/http/page';
 import { ListFieldValuesQuerySchema } from './dto/list-field-values.query';
 import type { ListFieldValuesQueryDto } from './dto/list-field-values.query';
 import { FindFieldValueByIdUseCase } from './use-cases/find-field-value-by-id.use-case';
@@ -99,7 +99,7 @@ export class FieldValueController {
   async getAll(
     @Query(new ZodValidationPipe(ListFieldValuesQuerySchema)) query: ListFieldValuesQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<FieldValueApiSummary>> {
+  ): Promise<RuntimePage<FieldValueApiSummary>> {
     // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
     // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
@@ -124,7 +124,7 @@ export class FieldValueController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('include') include?: string,
   ): Promise<FieldValueApiResult> {
-    // Use case throws NotFoundException on null/undefined (D2)
+    // The service's API read throws NotFoundException on a missing row (LAYER-2).
     // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
     // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(

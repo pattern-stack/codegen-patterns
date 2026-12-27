@@ -484,6 +484,15 @@ describe('ADR-041 composition rules', () => {
 			// Redeclares a method every spine inherits (#688).
 			forwarderMethods: ['findById'],
 		});
+		registerLibraryPattern({
+			name: 'VcKeyed',
+			extends: ['Base'],
+			repositoryClass: 'BaseRepository',
+			serviceClass: 'VcKeyedService',
+			// A repository method may be named `search`; a service one may not, once the entity declares a search.
+			repositoryInheritedMethods: ['search, get'],
+			serviceInheritedMethods: ['findByKey, search'],
+		});
 	});
 
 	test('two config-bearing bases is an error — ADR-041 §2 worked example', () => {
@@ -534,6 +543,16 @@ describe('ADR-041 composition rules', () => {
 		);
 		expect(collisions).toHaveLength(1);
 		expect(collisions[0]?.message).toContain("the spine 'Integrated'");
+	});
+
+	test("a pattern's service method named like an API read is an error at validation, not only at generation (LAYER-2)", () => {
+		const entity = makeEntity({ name: 'page', patterns: ['VcKeyed'] });
+		expect(errors(validatePatternComposition(entity))).toEqual([]);
+		const collisions = errors(validatePatternComposition({ ...entity, searchQueries: [{ filters: ['title'] }] }));
+		expect(collisions.map((i) => i.type)).toEqual(['pattern_method_collision']);
+		expect(collisions[0]?.message).toContain(
+			"Method 'search' is contributed by the spine 'VcKeyed' (service) and the generated service's own API reads.",
+		);
 	});
 
 	test('a capability is never reported as an unknown pattern', () => {

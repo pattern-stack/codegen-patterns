@@ -21,7 +21,8 @@ have:
 
 - `types.ts`: a `ClassNode` is `{ id (the class name), owner, ownerKind, role, useCaseKind?, systems }`, and a
   `ClassEdge` is `{ from, to, toOwner, toOwnerKind, reason }`. Reasons: `own`, `composes`, `inherits`,
-  `junction_fan_out`, `junction_end`, `eav_field_values`, `eav_definition`, `list_use_case`, `route`. The system
+  `junction_fan_out`, `junction_end`, `eav_field_values`, `eav_definition`, `list_use_case` (deleted by LAYER-2),
+  `route`. The system
   dependencies are `db` and `typed_event_bus`. Names and reasons only, with no import paths
   (ADR-046 §4).
 - `classes.ts`, `entityClassGraph(input, surface)`. It reads the entity's **API surface** and its derivation input,
@@ -36,8 +37,9 @@ have:
     entity (a child's flat reads onto its base) go through its own repository and are not edges (narrowed in
     PW-3a, so that a service's edges are exactly its constructor arguments). Nest's optional `EVENT_BUS` property
     is not a constructor argument, so it is not an edge;
-  - the use cases come from `surface.useCases`. Each takes the service, except search, which takes the list use case
-    (#744). Create and update take `FieldValueService` under EAV. A write takes `db` when it opens a transaction (to
+  - the use cases come from `surface.useCases`. Each takes the service (search took the list use case until LAYER-2
+    moved its body into the service's `search`, 2026-11-29; the `list_use_case` edge is gone). Create and update
+    take `FieldValueService` under EAV. A write takes `db` when it opens a transaction (to
     publish its `emits:` event, or for EAV) and the typed bus when it publishes;
   - the controllers come from `surface.http.routes`. Each takes the use cases its routes call.
 - `junctionClassGraph({ name, left, right })`: the junction's repository takes `db`, and its service takes its

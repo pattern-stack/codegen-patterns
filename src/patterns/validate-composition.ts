@@ -11,6 +11,7 @@
  *   | Two inheritable spine bases on one entity                  | error (ADR-041)        |
  *   | `roles:` without `Communication`, or the reverse           | error (CAP-2)          |
  *   | Method-name conflict between two capabilities              | error (ADR-041)        |
+ *   | A pattern's service method named like an API read          | error (LAYER-2)        |
  *   | Method-name conflict against an opaque base                | (TS compile error)     |
  *   | Same implied behavior across patterns                      | silent dedup           |
  *   | Pattern referenced in YAML but not in the registry         | error                  |
@@ -38,6 +39,7 @@ import { resolveBehaviorFields } from '../behaviors/index.js';
 import { ACTOR_CAPABILITY } from '../roles/derive.js';
 import { validateRolesCommunicationPairing } from '../roles/validate-roles.js';
 import {
+	apiReadVocabulary,
 	composePatterns,
 	declaredPatternNames,
 	detectMethodCollisions,
@@ -210,15 +212,18 @@ export function validatePatternComposition(
 					source: `the spine '${composed.spineName}' (repository)`,
 					methods: splitMethods(composed.spine.repositoryInheritedMethods),
 					capability: false,
+					layer: 'repository' as const,
 				},
 				{
 					source: `the spine '${composed.spineName}' (service)`,
 					methods: splitMethods(composed.spine.serviceInheritedMethods),
 					capability: false,
+					layer: 'service' as const,
 				},
 			]
 		: [];
-	for (const err of detectMethodCollisions([...capabilityVocabs, ...spineVocab])) {
+	const apiReads = apiReadVocabulary((entity.searchQueries ?? []).length > 0);
+	for (const err of detectMethodCollisions([...capabilityVocabs, ...spineVocab, apiReads])) {
 		issues.push({
 			severity: 'error',
 			type: err.code,

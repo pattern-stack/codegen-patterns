@@ -114,8 +114,7 @@ export function entityClassGraph(input: EntityApiInput, surface: EntityApiSurfac
 		g.add({ from: service, ...targetOf(to, junctions), reason: 'junction_fan_out' });
 	}
 
-	// ── The use cases ──
-	const listUseCase = surface.useCases.find((u) => u.kind === 'list')?.className;
+	// ── The use cases ── (each takes its own service; a search calls the service's `search`, LAYER-2)
 	for (const u of surface.useCases) {
 		const publishes = publishedWriteEvent(self, u.kind, definition.emits) !== null;
 		// A write takes `db` when it opens a transaction: to publish its event in it, or (create / update) to write
@@ -123,10 +122,6 @@ export function entityClassGraph(input: EntityApiInput, surface: EntityApiSurfac
 		const transactional = publishes || (eav && (u.kind === 'create' || u.kind === 'update'));
 		const systems: SystemDependency[] = transactional ? ['db', ...(publishes ? (['typed_event_bus'] as const) : [])] : [];
 		node(u.className, 'use_case', systems, u.kind);
-		if (u.kind === 'search' && listUseCase) {
-			g.add({ from: u.className, ...local(listUseCase), reason: 'list_use_case' });
-			continue;
-		}
 		g.add({ from: u.className, ...local(service), reason: 'own' });
 		if (eav && (u.kind === 'create' || u.kind === 'update')) {
 			g.add({ from: u.className, ...fieldValues, reason: 'eav_field_values' });

@@ -42,10 +42,11 @@ const _summary = (kind) => apiSurface.commands.find((c) => c.kind === kind).summ
 const _docs = (kind) => openApiDocs.nestDecorators(openApiOperations.find((o) => o.command.kind === kind).items);
 _%>
 <% if (_list) { -%>
-import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_writes) { %>, Patch, Delete, Body<% } %>, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_writes) { %>, Patch, Delete, Body, NotFoundException<% } %>, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, <% if (_writes) { %>ApiBody, <% } %>ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
-import type { Page } from '<%= paginationImport %>';
+<%_ /* Aliased: an entity named `page` declares a class `Page`, imported below */ _%>
+import type { Page as RuntimePage } from '<%= paginationImport %>';
 import { <%= classNames.listQuerySchema %> } from './dto/list-<%= entityPluralFileStem %>.query';
 import type { <%= classNames.listQueryDto %> } from './dto/list-<%= entityPluralFileStem %>.query';
 import { <%= classNames.findByIdUseCase %> } from './use-cases/find-<%= entityFileStem %>-by-id.use-case';
@@ -145,7 +146,7 @@ export class <%= _list.controller %> {
   async <%= _list.handler %>(
     @Query(new ZodValidationPipe(<%= classNames.listQuerySchema %>)) query: <%= classNames.listQueryDto %>,
     @Query('include') include?: string,
-  ): Promise<Page<<%= classNames.entity %><%= isInheritanceChild ? 'ApiResult' : 'ApiSummary' %>>> {
+  ): Promise<RuntimePage<<%= classNames.entity %><%= isInheritanceChild ? 'ApiResult' : 'ApiSummary' %>>> {
 <% if (isInheritanceChild) { -%>
     return this.listUseCase.execute(query, {
       include: this.resolveInclude(include, <%- _allow(_list) %>),
@@ -171,7 +172,7 @@ export class <%= _list.controller %> {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('include') include?: string,
   ): Promise<<%= classNames.entity %>ApiResult> {
-    // Use case throws NotFoundException on null/undefined (D2)
+    // The service's API read throws NotFoundException on a missing row (LAYER-2).
 <% if (isInheritanceChild) { -%>
     return this.findByIdUseCase.execute(
       id,
@@ -192,9 +193,8 @@ export class <%= _list.controller %> {
   async <%= _findByIdWithFields.handler %>(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<<%= classNames.entity %> & { fields: globalThis.Record<string, unknown> }> {
-    const entity = await this.findByIdWithFieldsUseCase.execute(id);
-    if (!entity) throw new NotFoundException(`<%= apiSurface.notFoundMessage.before %>${id}<%= apiSurface.notFoundMessage.after %>`);
-    return entity;
+    // The service throws NotFoundException on a missing row (LAYER-2).
+    return this.findByIdWithFieldsUseCase.execute(id);
   }
 <% } %>
 <%_ const _W = isInheritanceChild ? `${classNames.entity}Flat` : classNames.entity; _%>

@@ -89,17 +89,11 @@ export interface <%= classNames.entity %>ServiceDeps {
 /** Builds <%= classNames.entity %>'s service and its use cases. */
 export function <%= patternStackWiringParts.servicesFactory %>(deps: <%= classNames.entity %>ServiceDeps) {
   const service = new <%= classNames.service %>(<%= patternStackWiringParts.serviceArgs.join(', ') %>);
-<%_ const _list = patternStackWiringParts.useCases.find((u) => u.kind === 'list'); _%>
-  const <%= _list.key %> = new <%= _list.className %>(<%= _list.args.join(', ') %>);
   return {
     service,
     useCases: {
 <%_ patternStackWiringParts.useCases.forEach((u) => { _%>
-<%_ if (u.kind === 'list') { _%>
-      <%= u.key %>,
-<%_ } else { _%>
       <%= u.key %>: new <%= u.className %>(<%= u.args.join(', ') %>),
-<%_ } _%>
 <%_ }) _%>
     },
   };

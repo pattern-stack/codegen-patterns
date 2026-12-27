@@ -531,6 +531,57 @@
 						}
 					},
 					{
+						"name": "get",
+						"kind": "get",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "read"
+							}
+						],
+						"returns": "one",
+						"delegatesTo": {
+							"entity": "parcel",
+							"layer": "repository",
+							"method": "findById"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
+						"name": "page",
+						"kind": "page",
+						"emitted": true,
+						"params": [
+							{
+								"name": "listQuery"
+							},
+							{
+								"name": "listOptions"
+							}
+						],
+						"returns": "many",
+						"delegatesTo": {
+							"entity": "parcel",
+							"layer": "repository",
+							"method": "list"
+						},
+						"alsoCalls": [
+							{
+								"entity": "parcel",
+								"layer": "repository",
+								"method": "count"
+							}
+						],
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
 						"name": "count",
 						"kind": "inherited",
 						"emitted": false,
@@ -594,7 +645,7 @@
 					"calls": {
 						"entity": "parcel",
 						"layer": "service",
-						"method": "findById"
+						"method": "get"
 					},
 					"origin": {
 						"from": "base"
@@ -606,7 +657,7 @@
 					"calls": {
 						"entity": "parcel",
 						"layer": "service",
-						"method": "list"
+						"method": "page"
 					},
 					"origin": {
 						"from": "base"
@@ -1442,6 +1493,67 @@
 						}
 					},
 					{
+						"name": "get",
+						"kind": "get",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "include"
+							}
+						],
+						"returns": "one",
+						"delegatesTo": {
+							"entity": "crate",
+							"layer": "repository",
+							"method": "findWithBase"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
+						"name": "page",
+						"kind": "page",
+						"emitted": true,
+						"params": [
+							{
+								"name": "listQuery"
+							},
+							{
+								"name": "listOptions"
+							}
+						],
+						"returns": "many",
+						"delegatesTo": {
+							"entity": "crate",
+							"layer": "repository",
+							"method": "list"
+						},
+						"alsoCalls": [
+							{
+								"entity": "crate",
+								"layer": "repository",
+								"method": "count"
+							},
+							{
+								"entity": "crate",
+								"layer": "repository",
+								"method": "listFlat"
+							},
+							{
+								"entity": "crate",
+								"layer": "repository",
+								"method": "countFlat"
+							}
+						],
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
 						"name": "count",
 						"kind": "inherited",
 						"emitted": false,
@@ -1472,7 +1584,7 @@
 					"calls": {
 						"entity": "crate",
 						"layer": "service",
-						"method": "findWithBase"
+						"method": "get"
 					},
 					"origin": {
 						"from": "base"
@@ -1484,25 +1596,8 @@
 					"calls": {
 						"entity": "crate",
 						"layer": "service",
-						"method": "list"
+						"method": "page"
 					},
-					"alsoCalls": [
-						{
-							"entity": "crate",
-							"layer": "service",
-							"method": "count"
-						},
-						{
-							"entity": "crate",
-							"layer": "service",
-							"method": "listFlat"
-						},
-						{
-							"entity": "crate",
-							"layer": "service",
-							"method": "countFlat"
-						}
-					],
 					"origin": {
 						"from": "base"
 					}

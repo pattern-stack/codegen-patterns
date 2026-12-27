@@ -13,7 +13,7 @@ import type { EmailThreadColumns, EmailThreadInclude, EmailThreadNoInclude, Emai
  *  - `detailed`: every column, each referred entity as its reference, and the parts in full.
  *  - `http`: the same, minus any hop to an entity with no HTTP data plane (`api: false`), for the HTTP defaults.
  *
- * A repository read with no options is still the plain row; the use cases pass these as their defaults.
+ * A repository read with no options is still the plain row; the service's `get` and `page` default to these.
  */
 export const EmailThreadShapes = {
   reference: EmailThreadReference,

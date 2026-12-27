@@ -10,3 +10,8 @@ fields:
   first_name:
     type: string
     required: true
+
+queries:
+  # A child's search (LAYER-2): its own column filters, and a sort on the base's is the `sort_not_combinable` 400.
+  - name: search
+    filters: [first_name]

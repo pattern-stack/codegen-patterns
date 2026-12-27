@@ -81,7 +81,10 @@ await accounts.list({
   such an override could never run — construction throws, naming the method and your
   class. To narrow which rows every read sees, override `scopeAndOn`; to wrap a read,
   give the wrapper its own name, or override it on a subclass of the generated class.
-  (`count` is fine to override: the generated one calls `super`.)
+- **On a service base, the same goes for `get`, `page`, `search` (when the entity declares
+  one) and `count`.** `page` counts through the repository, so a service's own `count`
+  would not change a page's `total`: override `count` on the repository base, where the
+  generated one calls `super`.
 
 **Reading outside a repository.** A hand-written `db.query.<table>` read gets every
 HOP scoped by the generated relations manifest, but its ROOT is scoped by nobody.
@@ -146,13 +149,14 @@ queries:
     search: name                  # ilike column for free-text
 ```
 
-A `name: search` query generates a search use case and a `GET /<plural>/search`
-route. Search is the list endpoint with filters: the route takes the list's
+A `name: search` query generates the service's `search(input, { read? })` method, a search
+use case that calls it, and a `GET /<plural>/search` route. Search is the list endpoint with filters: the route takes the list's
 query (`page`, `pageSize`, `cursor`, `sort_by`, `sort_order`) plus one optional
 param per filter (and `search`), and returns the same `Page<T>` envelope as
 `GET /<plural>` (`{ items, page, pageCount, total, pageSize, nextCursor }`). The
-use case ANDs the filters into a `where` and pages through the list use case, so
-paging defaults, the page-size clamp and sort are the list's. There is no
+service's `search` ANDs the filters into a `where` and pages through its `page`
+(the list's read), so paging defaults, the page-size clamp and sort are the
+list's. There is no
 `paginate:` or `order:` key on a search — either is a validation error.
 
 ## Non-obvious rules

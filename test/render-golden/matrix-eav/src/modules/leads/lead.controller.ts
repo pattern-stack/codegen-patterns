@@ -2,7 +2,7 @@
 import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
-import type { Page } from '@shared/http/page';
+import type { Page as RuntimePage } from '@shared/http/page';
 import { ListLeadsQuerySchema } from './dto/list-leads.query';
 import type { ListLeadsQueryDto } from './dto/list-leads.query';
 import { FindLeadByIdUseCase } from './use-cases/find-lead-by-id.use-case';
@@ -103,7 +103,7 @@ export class LeadController {
   async getAll(
     @Query(new ZodValidationPipe(ListLeadsQuerySchema)) query: ListLeadsQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<LeadApiSummary>> {
+  ): Promise<RuntimePage<LeadApiSummary>> {
     // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
     // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
@@ -139,7 +139,7 @@ export class LeadController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('include') include?: string,
   ): Promise<LeadApiResult> {
-    // Use case throws NotFoundException on null/undefined (D2)
+    // The service's API read throws NotFoundException on a missing row (LAYER-2).
     // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
     // widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
@@ -160,9 +160,8 @@ export class LeadController {
   async getByIdWithFields(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<Lead & { fields: globalThis.Record<string, unknown> }> {
-    const entity = await this.findByIdWithFieldsUseCase.execute(id);
-    if (!entity) throw new NotFoundException(`Lead ${id} not found`);
-    return entity;
+    // The service throws NotFoundException on a missing row (LAYER-2).
+    return this.findByIdWithFieldsUseCase.execute(id);
   }
 
 

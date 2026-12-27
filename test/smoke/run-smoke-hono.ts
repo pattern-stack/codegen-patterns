@@ -24,7 +24,11 @@ import { tscGateErrors } from './_consumer-errors';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI = `bun ${path.join(REPO_ROOT, 'src', 'cli', 'index.ts')}`;
-const FIXTURES = ['account.yaml', 'contact.yaml'].map((f) => path.join(import.meta.dirname, 'fixtures-pattern-stack', f));
+const FIXTURES = [
+	...['account.yaml', 'contact.yaml'].map((f) => path.join(import.meta.dirname, 'fixtures-pattern-stack', f)),
+	// The default smoke's own file: an entity whose class is named like the runtime's `Page` compiles on this wiring too.
+	path.join(import.meta.dirname, 'fixtures', 'page.yaml'),
+];
 const USAGE_FILE = path.join(import.meta.dirname, 'fixtures-hono-usage', 'http-check.ts');
 const POSTGRES_URL = (() => {
 	const i = process.argv.indexOf('--postgres');

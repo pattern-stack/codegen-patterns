@@ -13,10 +13,10 @@
  * UI (jump-to-page) works while `nextCursor` stays contract-stable for the
  * later keyset upgrade.
  *
- * ENGINE NOTE (v1): the list use-case fetches by OFFSET (page-based). The
+ * ENGINE NOTE (v1): the generated service's `page` fetches by OFFSET (page-based). The
  * `nextCursor` is computed from the last row and emitted from day one so the
  * contract never changes, but cursor-REQUEST honoring (keyset seek) is a
- * DEFERRED seam — see the TODO in the generated list use-case / the repository
+ * DEFERRED seam — see the KEYSET SEAM in the generated service's `page` / the repository
  * query branch. `ListQuery.cursor` is ACCEPTED (no validation error) even
  * though v1 ignores it for fetching.
  */
@@ -87,7 +87,7 @@ export type ListQuery = z.infer<typeof ListQuerySchema>;
 /**
  * Normalized pagination options resolved from a raw {@link ListQuery}: clamped
  * `page`/`pageSize`, computed `offset`, and a defaulted sort. The generated
- * list use-case feeds these straight into `service.list({ limit, offset, ... })`.
+ * service's `page` feeds these straight into `repository.list({ limit, offset, ... })`.
  */
 export interface ResolvedListQuery {
   page: number;

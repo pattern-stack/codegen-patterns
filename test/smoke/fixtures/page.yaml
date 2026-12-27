@@ -1,0 +1,19 @@
+# Smoke fixture: page (LAYER-2)
+# An entity whose class (`Page`) has the name of a runtime type the generated service and Nest controller import
+# (`Page<T>`, the list envelope). It compiles only while they import that type under an alias. The search covers the
+# service's `search` too. `run-smoke-hono.ts` generates this same file, so both wirings compile it.
+entity:
+  name: page
+  plural: pages
+
+fields:
+  title:
+    type: string
+    required: true
+
+behaviors:
+  - timestamps
+
+queries:
+  - name: search
+    filters: [title]

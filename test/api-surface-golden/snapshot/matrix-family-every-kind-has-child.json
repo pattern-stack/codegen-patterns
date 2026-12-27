@@ -531,6 +531,57 @@
 						}
 					},
 					{
+						"name": "get",
+						"kind": "get",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "read"
+							}
+						],
+						"returns": "one",
+						"delegatesTo": {
+							"entity": "shipment",
+							"layer": "repository",
+							"method": "findById"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
+						"name": "page",
+						"kind": "page",
+						"emitted": true,
+						"params": [
+							{
+								"name": "listQuery"
+							},
+							{
+								"name": "listOptions"
+							}
+						],
+						"returns": "many",
+						"delegatesTo": {
+							"entity": "shipment",
+							"layer": "repository",
+							"method": "list"
+						},
+						"alsoCalls": [
+							{
+								"entity": "shipment",
+								"layer": "repository",
+								"method": "count"
+							}
+						],
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
 						"name": "count",
 						"kind": "inherited",
 						"emitted": false,
@@ -594,7 +645,7 @@
 					"calls": {
 						"entity": "shipment",
 						"layer": "service",
-						"method": "findById"
+						"method": "get"
 					},
 					"origin": {
 						"from": "base"
@@ -606,7 +657,7 @@
 					"calls": {
 						"entity": "shipment",
 						"layer": "service",
-						"method": "list"
+						"method": "page"
 					},
 					"origin": {
 						"from": "base"
@@ -1403,6 +1454,67 @@
 						}
 					},
 					{
+						"name": "get",
+						"kind": "get",
+						"emitted": true,
+						"params": [
+							{
+								"name": "id"
+							},
+							{
+								"name": "include"
+							}
+						],
+						"returns": "one",
+						"delegatesTo": {
+							"entity": "air_freight",
+							"layer": "repository",
+							"method": "findWithBase"
+						},
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
+						"name": "page",
+						"kind": "page",
+						"emitted": true,
+						"params": [
+							{
+								"name": "listQuery"
+							},
+							{
+								"name": "listOptions"
+							}
+						],
+						"returns": "many",
+						"delegatesTo": {
+							"entity": "air_freight",
+							"layer": "repository",
+							"method": "list"
+						},
+						"alsoCalls": [
+							{
+								"entity": "air_freight",
+								"layer": "repository",
+								"method": "count"
+							},
+							{
+								"entity": "air_freight",
+								"layer": "repository",
+								"method": "listFlat"
+							},
+							{
+								"entity": "air_freight",
+								"layer": "repository",
+								"method": "countFlat"
+							}
+						],
+						"origin": {
+							"from": "base"
+						}
+					},
+					{
 						"name": "count",
 						"kind": "inherited",
 						"emitted": false,
@@ -1433,7 +1545,7 @@
 					"calls": {
 						"entity": "air_freight",
 						"layer": "service",
-						"method": "findWithBase"
+						"method": "get"
 					},
 					"origin": {
 						"from": "base"
@@ -1445,25 +1557,8 @@
 					"calls": {
 						"entity": "air_freight",
 						"layer": "service",
-						"method": "list"
+						"method": "page"
 					},
-					"alsoCalls": [
-						{
-							"entity": "air_freight",
-							"layer": "service",
-							"method": "count"
-						},
-						{
-							"entity": "air_freight",
-							"layer": "service",
-							"method": "listFlat"
-						},
-						{
-							"entity": "air_freight",
-							"layer": "service",
-							"method": "countFlat"
-						}
-					],
 					"origin": {
 						"from": "base"
 					}

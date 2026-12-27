@@ -2,7 +2,7 @@
 import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
-import type { Page } from '@shared/http/page';
+import type { Page as RuntimePage } from '@shared/http/page';
 import { ListBinsQuerySchema } from './dto/list-bins.query';
 import type { ListBinsQueryDto } from './dto/list-bins.query';
 import { FindBinByIdUseCase } from './use-cases/find-bin-by-id.use-case';
@@ -96,7 +96,7 @@ export class BinController {
   async getAll(
     @Query(new ZodValidationPipe(ListBinsQuerySchema)) query: ListBinsQueryDto,
     @Query('include') include?: string,
-  ): Promise<Page<BinApiResult>> {
+  ): Promise<RuntimePage<BinApiResult>> {
     return this.listUseCase.execute(query, {
       include: this.resolveInclude(include, undefined),
     });
@@ -119,7 +119,7 @@ export class BinController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('include') include?: string,
   ): Promise<BinApiResult> {
-    // Use case throws NotFoundException on null/undefined (D2)
+    // The service's API read throws NotFoundException on a missing row (LAYER-2).
     return this.findByIdUseCase.execute(
       id,
       this.resolveInclude(include, undefined),

@@ -25,7 +25,7 @@ import {
   buildChangeEvents,
   emitSafely,
 } from './lifecycle-events';
-import { assertGeneratedReadsOwned } from './read-surface';
+import { assertGeneratedReadsOwned, GENERATED_READS, overrideBetween } from './read-surface';
 
 // ============================================================================
 // IBaseRepository interface
@@ -99,15 +99,30 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
   /**
    * Fail at CONSTRUCTION when a class between this base and the generated
    * service `owner` — a pattern's service base, a mixin — overrides `findById` /
-   * `findByIds` / `list`. The generated service forwards those three straight to
-   * the repository with their typed options, so such an override would never
-   * run; this makes that loud instead of silent (READ-1 §3.4). Called by the
-   * generated constructor with its own class.
+   * `findByIds` / `list`, or has a method named like one of the service's API
+   * reads. The generated service forwards those three straight to the repository
+   * with their typed options, and defines the API reads itself, so such a method
+   * would never run; this makes that loud instead of silent (READ-1 §3.4).
+   * `count` is refused too: `page` counts through the repository, so an override
+   * here would not decide its total. Called by the generated constructor with its
+   * own class and its API reads' names (`get`, `page`, and `search` where the
+   * entity declares one; LAYER-2).
    */
-  protected claimGeneratedReads(owner: abstract new (...args: never[]) => unknown): void {
+  protected claimGeneratedReads(
+    owner: abstract new (...args: never[]) => unknown,
+    apiReads: readonly string[],
+  ): void {
+    const counts = overrideBetween(owner, BaseService, ['count']);
+    if (counts) {
+      throw new Error(
+        `${owner.name}: ${counts.by}.count would not decide a page's total, because the generated ${owner.name} ` +
+          "counts through its repository (READ-1 §3.4). Override `count` on the pattern's repository base instead.",
+      );
+    }
     assertGeneratedReadsOwned(
       owner,
       BaseService,
+      [...GENERATED_READS, ...apiReads],
       'To wrap a read, give the wrapper its own name or override it on a subclass of the generated service; ' +
         "to narrow which rows it returns, do it on the repository's `scopeAndOn`.",
     );
