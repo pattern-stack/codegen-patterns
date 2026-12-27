@@ -215,7 +215,7 @@ indexes:
   - { fields: [organization_id] }          # for reading from the other end
 ```
 
-The finder on `person_id` needs no `queries:` entry: every `belongs_to` generates one. It has no order (below).
+The finder on `person_id` needs no `queries:` entry: every `belongs_to` generates one. Write an entry only to give it an `order:` (below).
 
 | The old key | Write |
 |---|---|
@@ -227,7 +227,7 @@ The finder on `person_id` needs no `queries:` entry: every `belongs_to` generate
 | `temporal: true` (the default) | `valid_from`, `valid_to`; read `valid_to IS NULL` instead of the stored `is_current`, once every ended row has a `valid_to` (below). If a link can end on a day still to come, read `valid_to IS NULL OR valid_to > now()`. A finder on `is_current` needs the column: then declare it, `{ type: boolean, default: true }`, and don't drop it below |
 | `sourced: true` (the default) | `source`, an enum of `manual`, `system`, `import`, `integration`, `ai`, and `confidence`, a decimal from 0 to 1 |
 | `unique_on:` | the `fields:` of the natural key. With a string, a number or a moment among them, the entity is no link to the generator, and gets no warning about whose it is: check that yourself |
-| `queries:` | the same, but for one by a single end's key (`by: [person_id]`): the end's own finder has that name, so an `order:` on the entry is lost without a word. Where the order matters, call the repository's `list({ where: (t) => eq(t.personId, id), sort: [{ column: 'validFrom', direction: 'desc' }] })`, which takes a `limit` too. An entry by two columns keeps its order |
+| `queries:` | the same. One by a single end's key (`by: [person_id]`) is the end's own finder, which takes the entry's `order:`, with `id` settling ties, and a `limit` |
 | `on_delete_from:` / `on_delete_to:` | `part_of` for the side that owns it, else `on_delete:` on the `belongs_to`. Not `set_null`: a link's key can't be empty, so in the old kind such a delete failed |
 | a field with no `type:` | `type: string`, which is what it was |
 | a field with `foreign_key:` | a `belongs_to` with that `foreign_key:`, and `nullable: true` unless the field was `required: true`: a `belongs_to` is required by default |

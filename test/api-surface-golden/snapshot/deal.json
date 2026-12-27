@@ -247,6 +247,10 @@
 							]
 						}
 					]
+				},
+				"order": {
+					"column": "close_date",
+					"direction": "desc"
 				}
 			},
 			{

@@ -224,17 +224,17 @@ it('the refusal and the warnings it shows are the generator’s own, word for wo
 	expect(said.map((i) => i.severity)).toEqual(['error', 'warning', 'warning']);
 });
 
-it('says what becomes of an `order:` on one end’s finder: it is lost, and kept on a finder by two columns', () => {
+it('says what becomes of an `order:` on one end’s finder: the end’s own finder takes it, as a finder by two columns keeps it', () => {
 	const link = block('entities/person_organization.yaml');
 	const order = 'valid_from desc';
 	const queries = [{ by: ['person_id'], order }, { by: ['person_id', 'type'], order }];
 	const entities = [...ENDS.slice(3), { ...link, queries }].map((doc) => EntityDefinitionSchema.parse(doc));
 	const { methods } = deriveProjectFromSet({ entities, junctions: [] }).entities.person_organization!.repository;
 	expect(Object.fromEntries(methods.filter((m) => m.name.startsWith('findByPersonId')).map((m) => [m.name, m.order]))).toEqual({
-		findByPersonId: undefined,
+		findByPersonId: { column: 'valid_from', direction: 'desc' },
 		findByPersonIdAndType: { column: 'valid_from', direction: 'desc' },
 	});
-	expect(PAGE).toMatch(/^\| `queries:` \|.*`order:` on the entry is lost/m);
+	expect(PAGE).toMatch(/^\| `queries:` \|.*the end's own finder, which takes the entry's `order:`/m);
 });
 
 it('the file it moves a `relationship:` file to is the one the smoke compiles and the scaffold runs', () => {

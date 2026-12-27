@@ -37,6 +37,7 @@ import { validateReferences } from '../../parser/validate-references.js';
 import { validateTenancy } from '../../parser/validate-tenancy.js';
 import { validateVersions } from '../../parser/validate-versions.js';
 import { TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
+import { finderIssues } from '../../derived/api/entity.js';
 import { projectSyncMode } from '../../derived/sync/index.js';
 import {
 	loadProviderSet,
@@ -308,6 +309,9 @@ export async function preflightEntityTargets(
 	// and a role or `patterns:` entry naming it would resolve against the
 	// wrong registry (#664, from the #660 audit).
 	runRejections.push(...patternLoadRejections(await loadAppPatternsForCli(ctx), ctx.cwd));
+	// #903: a `queries:` entry no finder can carry. Before the class graph, whose refusal of the two use cases that two
+	// queries of one name would make names neither of them.
+	runRejections.push(...finderRejections(ctx, entitiesDirForEmits));
 	// PW-1: the whole set's class graph has no cycle (needs the app patterns, which shape each surface).
 	if (runRejections.length === 0) {
 		runRejections.push(
@@ -506,6 +510,15 @@ export async function preflightEntityTargets(
 	);
 
 	return { validated, invalid, runRejections, modelWarnings, emitsErrors, emitsWarnings, input, plan: runRejections.length === 0 ? plan : null };
+}
+
+/** What an entity's `queries:` says that would be lost (`finderIssues`). Tables and nothing else have no finder. */
+function finderRejections(ctx: Context, entitiesDir: string): RunRejection[] {
+	if (targetPairRow(configOrDefaults(ctx.config).target).layers === 'storage') return [];
+	const { successes } = loadEntitiesFromYaml(listEntityYamls(entitiesDir, projectLayout(ctx.cwd, ctx.config).nonEntityDirs));
+	return successes.flatMap(({ definition, filePath }) =>
+		finderIssues(definition).map(({ message, instead }): RunRejection => ({ file: filePath, message, details: [...instead] })),
+	);
 }
 
 /**

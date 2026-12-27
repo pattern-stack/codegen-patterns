@@ -102,6 +102,25 @@ nobody, and got a 401. Worse, in the callback that finishes connecting an accoun
 went unseen, and the connect was finished in spite of them. The lines are now joined, as Node does, before the app's
 sign-in or any middleware reads them. On Node, and on Hono, nothing changes. No code of yours changes; run
 `codegen update` where the runtime is vendored.
+### A declared query keeps its order (#903)
+
+#### Fixed
+
+- **`order:` on a query over a `belongs_to`'s key is applied.** `by: [account_id]` with `order: created_at desc` is the
+  same `findByAccountId` the reference prints, and it came out without the order, saying nothing. It now orders by that
+  column, then `id`, with or without a `limit`.
+
+#### Upgrading
+
+- That finder now returns its rows in the declared order.
+- `entity validate` and `entity new` refuse two `by:` queries that take one finder name, naming both: keep one. `entity new`
+  already stopped on them, with a message about two use cases.
+- They also refuse an `order:` on any `by:` query of an entity that is not one column and then `asc`, `desc` or nothing (`DESC`,
+  `desc nulls last`, two columns). Before, it was dropped, in whole or in part, or the generated file did not compile.
+  Write `order: created_at desc`.
+- They also refuse an `order:` on a `unique:` query. That finder gives one row and never used it: leave it out.
+- A misspelt column in the `order:` of a query on a `belongs_to`'s key used to be dropped with the order. Now your app's
+  type check stops on it: fix the name.
 
 ### A link is an entity: the `relationship:` kind is deleted (PART-3)
 
@@ -180,7 +199,7 @@ and how to move a file: the `entities` skill's new `links.md`.
    know which rows belong together.
 
 - A rewritten link's reads change too: its list is a page, not an array; an unknown id is a 404, not `null`; a date is a
-  `Date`; a finder by one end's key has no order, whatever `order:` its old entry had (`links.md` says what to call). Its
+  `Date`. Its
   table export is its `plural:` as written, and its enums carry its name.
 - **Any entity that declares `valid_from`, `valid_to` or `is_active`** now takes it in its create and update bodies. One
   that is `required: true` must be sent, even with a `default:`; write `nullable: false` with the `default:` to let the

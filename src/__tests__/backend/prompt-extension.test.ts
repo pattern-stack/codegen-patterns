@@ -251,8 +251,6 @@ describe('buildBackendLocals', () => {
     expect(locals.processedQueries[1].isUnique).toBe(true);
     expect(locals.processedQueries[1].returnType).toBe('Contact | null');
     expect(locals.processedQueries[2].hasOrder).toBe(true);
-    expect(locals.processedQueries[2].orderBy).toBe('createdAt');
-    expect(locals.processedQueries[2].orderDirection).toBe('desc');
     expect(locals.processedQueries[3].hasMultipleParams).toBe(true);
     expect(queryUseCases(locals)[3].calls.method).toBe('findByUserIdAndAccountId');
   });

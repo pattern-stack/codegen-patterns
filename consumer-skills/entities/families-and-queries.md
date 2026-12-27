@@ -103,7 +103,8 @@ await accounts.list({
 - **Root and every hop are scoped** (tenant, soft-delete, user) on every method;
   `findByIds([])` still runs the scope's boundary check (under `strict`, a missing
   context throws).
-- A `belongs_to` finder takes `limit` (ordered by `id`); there is no `cursor`.
+- A `belongs_to` finder takes `limit` and has no `cursor`. It is ordered by `id`, or by the `order:` of a plain `queries:`
+  entry on the same key, then `id`.
 - Hoist a mask or include into a `const` **without** a type annotation (or with
   `as const`) — annotating it with `<Entity>Columns` / `<Entity>Include` widens it.
 - **Naming a result type:** `<Entity>Result<TWith, TColumns>` — the include first, the
@@ -212,8 +213,13 @@ Shapes:
 - **`unique: true`** — returns a single row (or null) instead of an array. A
   finder hint only: it emits no DDL. Declare the constraint with field
   `unique: true` or `unique_indexes:`.
-- **`order: <col> <dir>`** — default ordering for the finder (e.g. `created_at
-  desc`).
+- **`order: <col> <dir>`** — the order a plain, `select:` or `via:` finder returns its rows in (e.g. `created_at
+  desc`). It is one column, then `asc`, `desc` or nothing, which is ascending; anything else is refused. So is an
+  `order:` on a `unique:` finder, which gives one row.
+
+A `belongs_to` on `account_id` prints `findByAccountId` itself, with a `limit`. A plain `by: [account_id]` query is that
+same finder, so its `order:` is the finder's, with `id` settling ties. Two queries that take one name, such as a plain
+and a `unique:` one on the same columns, are refused: keep one.
 
 ### Filtered search
 

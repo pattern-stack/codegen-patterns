@@ -152,7 +152,7 @@ const category = def({
 });
 
 // ── The queries: × belongs_to precedence collision (PLAN §3.4) ──────────────
-// `queries[0]` is a plain ordered finder on the FK column: the FK finder wins and the order is lost.
+// `queries[0]` is a plain ordered finder on the FK column: the FK finder wins and takes its order.
 // `queries[1]` is unique on the other FK column: the finder wins and the FK finder is not emitted.
 const ticket = def({
 	entity: { name: 'ticket', plural: 'tickets' },

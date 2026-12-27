@@ -1165,14 +1165,6 @@ function processQueries(queriesBlock, processedFields, entityNamePascal) {
       tsType: fieldTypeMap[f] || fieldTypeMap[camelCase(f)] || 'string',
     }));
 
-    let orderBy = null;
-    let orderDirection = null;
-    if (q.order) {
-      const parts = q.order.trim().split(/\s+/);
-      orderBy = camelCase(parts[0]);
-      orderDirection = parts[1] || 'asc';
-    }
-
     let returnType;
     if (isUnique) {
       returnType = `${entityNamePascal} | null`;
@@ -1195,8 +1187,6 @@ function processQueries(queriesBlock, processedFields, entityNamePascal) {
       returnType,
       params,
       isUnique,
-      orderBy,
-      orderDirection,
       viaTable,
       viaTableCamel: viaTable ? camelCase(viaTable) : null,
       selectFields: selectFields.map((f) => camelCase(f)),
@@ -3420,16 +3410,15 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   }
 
   // The TS text a `queries:` finder prints beside the derivation's names (PLAN
-  // §4.3), keyed by the DERIVED method name: per `by:` column its param type, the
-  // return type, and the `order:` the body sorts by. Type text, not names —
-  // slice 2 absorbs it.
+  // §4.3), keyed by the DERIVED method name: per `by:` column its param type and the
+  // return type. Type text, not names — slice 2 absorbs it. The order a finder sorts
+  // by is the derivation's (`m.order`).
   const queryTypes = Object.fromEntries(
     processedQueries.map((q) => [
       finderName(q),
       {
         params: q.params.map((p) => ({ tsType: p.tsType })),
         returnType: q.returnType,
-        order: q.hasOrder ? { property: q.orderBy, direction: q.orderDirection } : null,
       },
     ]),
   );
@@ -3647,6 +3636,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     apiSurface,
     shapes,
     queryTypes,
+    // The property a column the derivation names is read by (`m.order.column`), as a plain finder's is.
+    columnProperty: camelCase,
 
     // RFC-0006 (#875) S3: a family member's scope. Its read surface is `apiSurface.repository.methods` /
     // `.service.methods` (the derivation), not a flag here; the base-edge and kind-union text is keyed below.
