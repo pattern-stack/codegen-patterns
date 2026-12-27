@@ -1,0 +1,17 @@
+# USER-1: a user-tracked family base. A child's row belongs to whoever its base row does (R5: the behavior is the base's).
+entity:
+  name: card
+  plural: cards
+
+discriminator: kind
+
+behaviors: [user_tracking]
+
+fields:
+  kind:
+    type: enum
+    choices: [photo, plain]
+    required: true
+  title:
+    type: string
+    required: true

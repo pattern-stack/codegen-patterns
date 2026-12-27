@@ -6,8 +6,8 @@
  * `provider` / `external_id`. Before the fix its generated config resolved `household` on those columns, so every
  * write threw. Now the write carries `householdId`, the parent's local id, as given (`integrationConfig.localFks`).
  *
- * The repository under test extends the REAL `IntegratedEntityRepository` and takes `behaviors`, `scopeEnforcement`
- * and `integrationConfig` from the GENERATED `SmartLightRepository`, so what runs is what codegen emitted (as
+ * The repository under test extends the REAL `IntegratedEntityRepository` and takes `behaviors` and
+ * `integrationConfig` from the GENERATED `SmartLightRepository`, so what runs is what codegen emitted (as
  * tenancy-column.test.ts does).
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
@@ -31,6 +31,7 @@ let scenes: any;
 let scenesEmitted: any;
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
+const OWNER = '33333333-3333-4333-8333-333333333333';
 
 beforeAll(async () => {
   if (!SHOULD_RUN_SCAFFOLD) return;
@@ -53,7 +54,6 @@ beforeAll(async () => {
     class Real extends (IntegratedEntityRepository as any) {
       readonly table = table;
       protected readonly behaviors = generated.behaviors;
-      protected readonly scopeEnforcement = generated.scopeEnforcement;
       protected readonly integrationConfig = generated.integrationConfig;
     }
     return { generated, repo: new Real(getTestDb() as any) };
@@ -177,7 +177,7 @@ d('a tenant-scoped Integrated entity under a parent that is not integrated', () 
 
   test('the write carries the region as its local id, and the row is stamped with the caller\'s tenant', async () => {
     expect(beaconsEmitted.integrationConfig.localFks).toEqual([{ column: 'regionId', strict: true }]);
-    const [north] = await getTestDb().insert(schema.regions).values({ name: 'north', tenantId: TENANT_A }).returning();
+    const [north] = await getTestDb().insert(schema.regions).values({ name: 'north', tenantId: TENANT_A, userId: OWNER }).returning();
     const beacon = await asTenant(() =>
       beacons.integrationUpsertOne({ externalId: 'beacon-1', name: 'Gate', regionId: north.id }, 'home_assistant'),
     );

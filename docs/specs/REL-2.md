@@ -407,6 +407,9 @@ export function tenantAxisPredicate(table, cfg, owner): SQL | undefined;
 export function tenantPredicateFor(table, tenantId, owner, tenantColumn: string): SQL | undefined;
 ```
 
+*Revised 2026-12-23 (USER-1):* `ScopeConfig` has no `enforcement`, and `userScopePredicateFor(table, owner)` and
+`getTenantId(owner)` take none. A hop into a table with a tenant or a user axis throws without a requester.
+
 Three call sites, one implementation:
 
 1. `BaseRepository.scopeAnd()` — root, core builder: `scopeFilter(this.tableRef, this.scopeConfigFor(opts), owner)`
@@ -806,6 +809,8 @@ The user axis has always filtered `user_id`, and the `user_tracking` behavior ha
 
 Worked around in the fixtures the same way the existing harness tables do (an explicit `user_id` field) and filed as
 **#712**, because the fix is an emitted-column decision that belongs with the behavior contract, not with this PR.
+
+*Closed 2026-12-23 (USER-1): the behavior adds `user_id`; `created_by` / `updated_by` left it.*
 
 ### Found #6 — the known-red `clean` gate is 143, and 25 of them are REL-1's
 

@@ -59,8 +59,8 @@ tenant_scoped: { column: organization_id } # scope on this column instead
   integration write surface (the repository stamps it), and is the column the hop scope in the relations manifest
   filters on.
 - **Collisions are refused.** The column may not be `id`, nor a column the entity's behaviors emit (`created_at`,
-  `updated_at`, `deleted_at`, `created_by`, `updated_by`, `provider`, `external_id`, `provider_metadata`, including
-  the ones `pattern: Integrated` implies). The error names the entity, the column and what owns it.
+  `updated_at`, `deleted_at`, `user_id`, `provider`, `external_id`, `provider_metadata`, including the ones
+  `pattern: Integrated` implies). The error names the entity, the column and what owns it.
 - **Not listed in `fields:` of a unique entry.** The tenant column is prefixed automatically; listing it is an error.
 - A NOT NULL adopted column (a `required: true` field, or a `belongs_to` FK without `nullable: true`) leaves the
   NULL-tenant partition: a request with no tenant writes NULL into it
@@ -172,10 +172,30 @@ Type notes:
 behaviors:
   - timestamps             # createdAt, updatedAt (auto-managed; timestamptz)
   - soft_delete            # deletedAt; queries auto-filter deleted rows; GET :id 404s on deleted
-  - user_tracking          # createdBy, updatedBy
+  - user_tracking          # userId; the row belongs to a user, and is read and written as one
 ```
 
 Behaviors compose — list any subset.
+
+**`user_tracking`: whose row it is.** It adds `user_id` (uuid, NOT NULL, indexed, no foreign key: the users table is
+yours). Declare the column yourself, as a `uuid` or `string` field or as a `belongs_to`'s `foreign_key`, and it keeps your
+type, key and nullability.
+
+- **Every read and write needs a requester** (`withRequester`), or throws `No requester context active`, naming the
+  repository or the include. `scope: 'user'` (the default) sees its own rows, `'org'` the rows of `orgUserIds` (list
+  the requester too, or their own rows aren't theirs to read or write), and
+  `'superuser'` everyone's. The auth middleware sets it for a request; a seed, a script, a timer or a webhook does it itself:
+  `withRequester(systemActor(null), fn)` for the app's own work, `systemActor(tenantId)` for one
+  tenant's. An unscoped entity that includes a user-tracked one needs a requester for that read too.
+- **A create stamps it** from the requester. It is in the response, and in no create or update body. Code may name it
+  (`create({ userId })`) only for a user the requester reads as; anyone else is `CrossUserWriteError`. A job acts for
+  nobody, so it names the owner of each row it creates (`MissingUserIdError` if it doesn't).
+- **Not with `eav_value_table: true`.**
+- **A part follows its owner** (`part_of`): creating one under an owner the caller can't read, or moving it there, is a 422.
+- Who created or last changed a row is another fact. `created_by` / `updated_by` are ordinary fields: declare one, and write
+  it yourself.
+- Adding the behavior to a table with rows: declare `user_id: { type: uuid, nullable: true }`, backfill, then delete the
+  declaration. Only a superuser reads the rows still NULL.
 
 **Behavior columns over a host's naive timestamps.** `timestamps` and `soft_delete` emit
 `timestamp with time zone`. When you adopt tables whose `created_at` / `updated_at` / `deleted_at`
@@ -289,7 +309,7 @@ relationships:
   nothing to the parts, but hides them on every read: the part's own reads and counts, and every include that reaches
   it. Restoring the owner brings them back. The same goes for an owner the reader may not see (`user_tracking`), and
   down a chain of parts. A reference from another entity to such a part can therefore read back `null`; a part's own
-  edge to its owner never does.
+  edge to its owner never does. A create under such an owner, or an update that names one that isn't yours, is a 422.
 - **The owner gets the edge.** `inverse: lines` gives the owner `with: { lines: true }` (and its typed include),
   though the owner's YAML never mentions the part. Do not also declare a `has_many` onto the part over the same key.
 - **The rules across files** (`entity validate`, `entity new`): one `part_of` per entity, an owner that exists and
@@ -424,7 +444,7 @@ already exists under another kind throws `KindMismatchError` and writes nothing.
 ## `api:` — HTTP surface + include allowlist
 
 ```yaml
-api: false            # no HTTP data plane (no controller routes) for this entity
+api: false            # no HTTP data plane for this entity: no controller routes, no OpenAPI schema
 ```
 
 or an object that opens `?include=` on chosen read routes:
@@ -654,7 +674,7 @@ either end is another tenant's, another user's or soft-deleted, and has it again
 table, every tenant's included. Don't count on either to keep tenants apart.
 
 - Reading or writing a link needs what reading its entities needs: a requester (`withRequester`) when one is
-  `tenant_scoped`, with a `userId` in it when one is `user_tracking`.
+  `tenant_scoped` or `user_tracking`.
 - A sync (`integrationUpsertOne`, `findByExternalIdProjected`, `softDeleteByExternalId`) is the exception. It finds both
   rows by external id in the requester's tenant, whoever owns them and soft-deleted or not, so it needs a tenant and no
   user.
@@ -677,12 +697,12 @@ Two independent flags:
 # On a normal entity (e.g. opportunity): opt into custom fields
 eav: true
 fields:
-  user_id: { type: uuid, required: true }   # required: each custom-field value is stamped with its owner
+  user_id: { type: uuid, required: true }   # required: each custom-field value is stamped with the row's owner
 ```
 
-An `eav: true` entity with writes needs `user_id` required on create (a `required: true` field, or a NOT NULL
-`belongs_to` whose foreign key is `user_id`); a value table needs the column. `entity new` refuses one without it, by
-name.
+An `eav: true` entity with writes needs a NOT NULL `user_id`: the one `user_tracking` adds, a field, or a `belongs_to`
+whose foreign key it is. A value table declares the column itself, without `user_tracking`. `entity new` refuses one
+without it, by name.
 
 When `eav: true`:
 - Service gains **paired reads**: `findById` (typed entity) and

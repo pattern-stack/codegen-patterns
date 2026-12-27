@@ -362,6 +362,41 @@ describe("generateSinkBase — json copy-through field", () => {
   });
 });
 
+describe("generateSinkBase — a user-tracked entity's record names its owner (USER-1)", () => {
+  const sinkOf = (def: Record<string, unknown>) =>
+    generateSinkBase(
+      buildSinkInput(
+        { entity: { name: "lead", pattern: "Integrated" }, fields: { name: { type: "string" } }, ...def } as never,
+        "crm",
+        "hubspot",
+        "../lead.repository",
+        "tenant_id",
+        (name) => ({ entity: { name, pattern: name === "member" ? "Integrated" : "Base" } }) as never,
+      ),
+    );
+  const filled = "const owned = { ...write, userId: write.userId === undefined ? userId : write.userId };";
+
+  it("writes the record's owner, and the run's user for a record that leaves it out", () => {
+    const out = sinkOf({ behaviors: ["user_tracking"] });
+    expect(out).toContain("userId: record.userId,");
+    expect(out).toContain("userId: row.userId,");
+    expect(out).toContain(filled);
+    expect(out).toContain("this.repo.integrationUpsertOne(owned, this.provider)");
+  });
+
+  it("a belongs_to onto a synced user names the owner by that user's external id, so the sink fills nothing", () => {
+    const owner = { type: "belongs_to", target: "member", foreign_key: "user_id" };
+    const out = sinkOf({ behaviors: ["user_tracking"], relationships: { owner } });
+    expect(out).toContain("ExternalId: null,");
+    expect(out).not.toContain(filled);
+  });
+
+  it("an entity that is not user-tracked writes what its record says, user_id or not", () => {
+    expect(sinkOf({})).toContain("this.repo.integrationUpsertOne(this.buildWrite(record), this.provider)");
+    expect(sinkOf({ fields: { user_id: { type: "uuid" } } })).not.toContain(filled);
+  });
+});
+
 describe("generateSinkBase — FK + json + userId together", () => {
   const out = generateSinkBase(
     contactInput({

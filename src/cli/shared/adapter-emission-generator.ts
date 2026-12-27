@@ -68,6 +68,7 @@ import { integrationImportFor, subsystemCoreImport, subsystemsImport, type Runti
 import type { TargetWiring } from "../../targets/apps.js";
 import { emittedStem } from '../../config/file-naming.js';
 import { resolveTenancy, type TenantScopedDeclaration } from '../../schema/tenancy.js';
+import { fieldsWithUserColumn, userColumnOf } from '../../schema/user-column.js';
 import {
   fieldColumnNullable,
   foreignKeyColumnNullable,
@@ -1353,7 +1354,8 @@ export function buildSinkInput(
   tenancyColumn: string,
   definitionOf: (name: string) => ParentDefinition | null,
 ): SinkEmitInput {
-  const fields = def.fields ?? {};
+  // USER-1: `user_tracking`'s `user_id` is a field like any other, declared or not; the write names the row's owner in it.
+  const fields = fieldsWithUserColumn(def.entity.name, def);
   const relationships = def.relationships ?? {};
 
   // #791 — the tenant column the repository stamps. When the entity ADOPTS one
@@ -1436,6 +1438,13 @@ export function buildSinkInput(
     .filter(({ key }) => key.lookup === null)
     .map(({ relName, rel }) => ({ camelName: snakeToCamel(rel.foreign_key ?? `${relName}_id`) }));
 
+  // USER-1: a user-tracked entity's write names the owner as `userId`, unless a belongs_to onto a synced user names it by
+  // that user's external id. The sink fills it from the run when the record leaves it out.
+  const user = userColumnOf(def);
+  const ownerFromRun =
+    user !== null &&
+    !writtenParents.some(({ rel, key }) => rel.foreign_key === user.column && key.lookup !== null);
+
   // Local FK columns — the projection carries the FK column itself (e.g.
   // `accountId`), NOT the external key. Mirrors `projectionFields` in
   // `buildIntegrationSurface` (`prompt-extension.js:940-943`): `rel.camelField`
@@ -1480,6 +1489,7 @@ export function buildSinkInput(
     viewCopyThroughFields,
     fkExternalKeys,
     localFkWrites,
+    ownerFromRun,
     localFkColumns,
     hasTimestamps,
     repoImportSpecifier,

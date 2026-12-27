@@ -61,7 +61,6 @@ beforeAll(async () => {
   class MeetingRepository extends WithCommunication(ActivityEntityRepository<CapMeeting, typeof capMeetings>) {
     readonly table = capMeetings;
     protected override readonly behaviors = { timestamps: true, softDelete: false, userTracking: true };
-    protected override readonly scopeEnforcement = 'strict' as const;
     override readonly communicationConfig = {
       roles: {
         host: { cardinality: 'one', target: 'contact', column: 'hostContactId' },
@@ -80,12 +79,11 @@ beforeAll(async () => {
     tenantScoped: false,
     softDelete: false,
     userTracking: false,
-    enforcement: 'lenient',
     ends: [
       {
         table: tenantEntities,
         key: 'guestId',
-        scope: { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: false, enforcement: 'strict' },
+        scope: { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: false },
       },
     ],
   });
@@ -111,7 +109,7 @@ beforeAll(async () => {
     readonly table = capAccounts;
     override readonly actorConfig = {
       kind: 'group',
-      members: { table: capContacts, foreignKey: 'capAccountId' },
+      members: { scope: tableScope(capContacts, UNSCOPED), foreignKey: 'capAccountId' },
     } as const;
   }
 

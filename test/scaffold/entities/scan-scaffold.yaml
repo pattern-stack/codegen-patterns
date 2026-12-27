@@ -1,0 +1,19 @@
+# USER-1: a family child that is a part of a user-tracked owner. Its upsert goes through its base's natural key, and a conflict
+# on it must not take a part of another user's memo.
+entity:
+  name: scan
+  plural: scans
+
+inherits: { base: attachment, as: scan }
+
+fields:
+  url:
+    type: string
+    required: true
+
+relationships:
+  memo:
+    type: part_of
+    target: memo
+    foreign_key: memo_id
+    inverse: scans

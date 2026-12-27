@@ -5,6 +5,9 @@
 - **Builds on:** [ADR-0001](./0001-ambient-tenant-scoping.md)
 - **Affects:** `runtime/subsystems/auth/protocols/user-context.ts`, new `runtime/subsystems/auth/middleware/requester-context.ts`, `src/cli/shared/init-scaffold.ts`
 
+> **Superseded in part, 2026-12-23 (USER-1, `docs/specs/USER-1.md`).** There are no lenient repositories: with no
+> requester, a repository with a tenant or a user axis throws.
+
 ## Context
 
 ADR-0001 made `BaseRepository` scope reads/writes by the **ambient**

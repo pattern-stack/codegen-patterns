@@ -25,7 +25,7 @@ import { connections } from './modules/connections/connection.entity';
 import { memberships } from './modules/identity/memberships/membership.entity';
 import { IDENTITY_REQUESTER_CHANNEL, PostgresRequesterCache, requestFacts, type RequesterOutcome } from './shared/subsystems/identity/core';
 import { PgNotifyListener, listenerPoolOf } from './shared/subsystems/events/pg-notify';
-import { withRequester } from './shared/base-classes/tenant-context';
+import { SYSTEM_ACTOR_ID, withRequester } from './shared/base-classes/tenant-context';
 import { BadRequestError, ConflictError, ForbiddenError, errorBody, isAppError } from './shared/errors';
 import { composeApp } from './compose';
 import { registerOpenApiSchemas } from './generated/openapi';
@@ -56,6 +56,9 @@ export async function openApiCheck(): Promise<void> {
   for (const name of ['CreateAccountDto', 'UpdateAccountDto', 'AccountOutputDto', 'PersonOutputDto', 'NoteOutputDto']) {
     assert(name in schemas, `openapi.ts registers ${name}: ${Object.keys(schemas).join(', ')}`);
   }
+  // The sign-in starter's connection holds the encrypted tokens: no schema, no command (USER-1).
+  assert(!/connection|TokenEncrypted/i.test(JSON.stringify(doc)), 'nothing in the document mentions a connection');
+  assert(!COMMANDS.some((c) => c.name.startsWith('connection ')), 'no command reaches a connection');
   const dangling = danglingRefs(doc);
   assert(dangling.length === 0, `every $ref resolves: ${dangling.join(', ')}`);
   // Each request DTO's prefill is one its own schema accepts, as the Nest gate holds Try it out to.
@@ -543,7 +546,8 @@ class SmokeOAuthStrategy extends OAuth2RefreshStrategy {
  * Auth (S-2) on the `auth` and `connections` systems: an OAuth connect is finished once, by the browser that started it
  * (AUTH-1, the calls an OAuth route makes), over the state table in Postgres; a grant is stored
  * encrypted and read back decrypted; a refresh through a strategy built on the store's reader and writer persists the
- * rotated tokens; the callback URL is the redirect base's.
+ * rotated tokens; the callback URL is the redirect base's. A connection belongs to a user (USER-1): the store writes it as
+ * somebody, another user can't reach it, and the refresh runs as a job does.
  */
 async function authCheck(
   auth: SystemApis['auth'],
@@ -575,8 +579,18 @@ async function authCheck(
     `the callback URL is the redirect base's: ${auth.callbackUrl('smoke')}`,
   );
 
-  await store.grantSink.createOrUpdateFromOAuthGrant({ userId, provider: 'smoke', accessToken: 'a1', refreshToken: 'r1' });
-  const row = await store.connections.findByUserAndProvider(userId, 'smoke');
+  const grant = () =>
+    store.grantSink.createOrUpdateFromOAuthGrant({ userId, provider: 'smoke', accessToken: 'a1', refreshToken: 'r1' });
+  let unscoped: unknown;
+  try {
+    await grant();
+  } catch (err) {
+    unscoped = err;
+  }
+  assert(String(unscoped).includes('No requester context active'), `a grant with no requester is refused: ${unscoped}`);
+  const asOwner = <T>(fn: () => Promise<T>) => withRequester({ userId }, fn);
+  await asOwner(grant);
+  const row = await asOwner(() => store.connections.findByUserAndProvider(userId, 'smoke'));
   assert(row?.accessToken === 'a1' && row.refreshToken === 'r1', 'the grant reads back decrypted');
   const [raw] = await db.select().from(connections).where(eq(connections.id, row!.id));
   assert(raw?.accessTokenEncrypted && raw.accessTokenEncrypted !== 'a1', 'the stored token is ciphertext');
@@ -590,11 +604,19 @@ async function authCheck(
       return new Response(JSON.stringify({ access_token: 'a2', refresh_token: 'r2', expires_in: 60 }), { status: 200 });
     },
   });
-  const creds = await strategy.resolve(row!.id);
+  await withRequester({ userId: '00000000-0000-4000-8000-000000000003' }, async () => {
+    assert((await store.connections.findByUserAndProvider(userId, 'smoke')) === null, "another user can't read a connection");
+    assert((await store.connections.listByUser(userId)).length === 0, "another user can't list a user's connections");
+    assert((await store.reader.findByIdDecrypted(row!.id)) === null, "another user can't call out with its tokens");
+    await store.connections.disconnect(row!.id);
+  });
+  assert((await asOwner(() => store.reader.findByIdDecrypted(row!.id)))?.accessToken === 'a1', "nor disconnect it");
+  const asJob = <T>(fn: () => Promise<T>) => withRequester({ userId: SYSTEM_ACTOR_ID, scope: 'superuser' }, fn);
+  const creds = await asJob(() => strategy.resolve(row!.id));
   assert(creds.accessToken === 'a2' && calls.length === 1 && calls[0]!.includes('refresh_token=r1'), 'an expired grant refreshes');
-  const after = await store.reader.findByIdDecrypted(row!.id);
+  const after = await asJob(() => store.reader.findByIdDecrypted(row!.id));
   assert(after?.accessToken === 'a2' && after.refreshToken === 'r2', 'the refreshed and rotated tokens are persisted');
-  await store.connections.disconnect(row!.id);
+  await asOwner(() => store.connections.disconnect(row!.id));
   await db.delete(connections).where(eq(connections.id, row!.id));
 }
 

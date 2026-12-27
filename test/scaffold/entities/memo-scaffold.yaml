@@ -1,0 +1,23 @@
+# USER-1 (#617, #712): `user_tracking` and nothing else. The behavior adds `user_id`, a create stamps it from the requester,
+# and no request body carries it.
+entity:
+  name: memo
+  plural: memos
+
+behaviors: [user_tracking]
+
+fields:
+  body:
+    type: string
+    required: true
+
+relationships:
+  memo_book:
+    type: belongs_to
+    target: memo_book
+    foreign_key: memo_book_id
+    nullable: true
+
+queries:
+  - by: [body]
+  - by: [user_id]

@@ -35,7 +35,7 @@ export class CreateLeadUseCase {
         await this.fields.upsertFieldsTransactional(
           'lead',
           entity.id,
-          core.userId,
+          entity.userId,
           fields,
           tx,
         );

@@ -1,49 +1,31 @@
 /**
  * User Tracking Behavior
  *
- * Adds created_by and updated_by fields to track which user
- * created and last modified an entity.
- * These fields are automatically managed by BaseRepository when
- * a RepositoryContext with userId is provided.
+ * The row belongs to a user. The behavior adds `user_id` unless the entity
+ * declares it (`src/schema/user-column.ts`), BaseRepository stamps it on a
+ * create, and every read and write is scoped to it (USER-1). Who created or
+ * last changed a row is another fact: declare an ordinary field for it.
  */
 
 import type { BehaviorDefinition } from './types';
 
 export const userTrackingBehavior: BehaviorDefinition = {
 	name: 'user_tracking',
-	description: 'Adds created_by and updated_by user reference fields',
+	description: 'The row belongs to a user: adds user_id, stamps it on create, and scopes every read and write to it',
 
 	fields: [
 		{
-			name: 'created_by',
-			camelName: 'createdBy',
+			name: 'user_id',
+			camelName: 'userId',
 			type: 'uuid',
-			tsType: 'string | null',
+			tsType: 'string',
 			drizzleType: 'uuid',
 			drizzleImports: ['uuid'],
-			zodType: 'z.string().uuid().nullable()',
-			nullable: true,
-			foreignKey: 'users.id',
+			zodType: 'z.guid()',
+			nullable: false,
+			declarable: true,
 			ui: {
-				label: 'Created By',
-				type: 'reference',
-				importance: 'tertiary',
-				group: 'metadata',
-				visible: false,
-			},
-		},
-		{
-			name: 'updated_by',
-			camelName: 'updatedBy',
-			type: 'uuid',
-			tsType: 'string | null',
-			drizzleType: 'uuid',
-			drizzleImports: ['uuid'],
-			zodType: 'z.string().uuid().nullable()',
-			nullable: true,
-			foreignKey: 'users.id',
-			ui: {
-				label: 'Updated By',
+				label: 'User',
 				type: 'reference',
 				importance: 'tertiary',
 				group: 'metadata',
@@ -53,8 +35,6 @@ export const userTrackingBehavior: BehaviorDefinition = {
 	],
 
 	drizzleImports: ['uuid'],
-
-	methods: ['applyUserTrackingOnCreate', 'applyUserTrackingOnUpdate'],
 
 	configKey: 'userTracking',
 };

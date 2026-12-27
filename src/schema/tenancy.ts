@@ -213,12 +213,11 @@ export function lifecycleBehaviorsDeclared(def: TenancyEntityInput): string[] {
 	return [...new Set([...explicit, ...implied])].filter((n) => BASE_ONLY_BEHAVIORS.includes(n));
 }
 
-/** What a child's tenancy resolves to: always the base's column, always strict. */
+/** What a child's tenancy resolves to: always the base's column. */
 export interface ChildTenancy {
 	column: string;
 	prop: string;
 	tenantScoped: true;
-	scopeEnforcement: 'strict';
 	/** The base the column and the scoping are read from. */
 	base: string;
 }
@@ -227,7 +226,7 @@ export interface ChildTenancy {
  * A child's tenancy, derived from its base — the ONE place a later slice reads
  * it from (RFC-0006 §2.3). `tenant_scoped:` is declared on the base only (R5);
  * the child carries a copy of the base's column, pinned by a composite FK, and
- * is scoped on it with strict enforcement. `null` when the base is not
+ * is scoped on it. `null` when the base is not
  * `tenant_scoped`. Throws as {@link resolveTenancy} does for the base.
  */
 export function resolveChildTenancy(
@@ -241,7 +240,6 @@ export function resolveChildTenancy(
 		column: base.column,
 		prop: base.prop,
 		tenantScoped: true,
-		scopeEnforcement: 'strict',
 		base: baseName,
 	};
 }

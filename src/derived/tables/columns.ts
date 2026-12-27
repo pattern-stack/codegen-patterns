@@ -4,7 +4,8 @@
  * and reads this list for every column lookup (`entity-locals.js`'s `tableColumns`); the SQLite DDL renders it whole.
  *
  * Order (the Postgres template's, `entity.ejs.t`): `id`; a child's inherited kind / tenant copies; `belongs_to` foreign
- * keys; `match:`-derived columns; declared fields; `external_id_tracking`'s three; an emitted tenant column; `timestamps`;
+ * keys; `match:`-derived columns; declared fields (a `user_id` that `user_tracking` adds is the last of them, USER-1);
+ * `external_id_tracking`'s three; an emitted tenant column; `timestamps`;
  * `soft_delete`.
  *
  * Pure, and hygen-safe (reached from `entity-locals.js`): it imports only shipped `src/` modules.

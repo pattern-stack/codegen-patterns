@@ -217,6 +217,19 @@ export function inTransaction<T>(
 }
 
 /**
+ * {@link inTransaction}, on a savepoint when the caller has a transaction: a
+ * refusal thrown after the first row is written leaves nothing behind, also for
+ * a caller that catches it and goes on.
+ */
+export function inSavepoint<T>(
+  db: DrizzleClient,
+  tx: DrizzleTx | undefined,
+  fn: (tx: DrizzleTx) => Promise<T>,
+): Promise<T> {
+  return (tx ?? db).transaction((t) => fn(t as unknown as DrizzleTx));
+}
+
+/**
  * The `SET` of an upsert's `DO UPDATE` (RFC-0006 §4.2): the columns the input
  * carries, minus the ones an upsert never rewrites (`id`, the kind, the tenant
  * column, the natural key's columns, `created_at`). An absent key

@@ -98,7 +98,6 @@ beforeAll(async () => {
       tenantColumn: 'tenantId',
     };
     // Exactly what the template emits for `tenant_scoped: true`.
-    protected readonly scopeEnforcement = 'strict' as const;
   }
   repo = new TenantScopedRepository(getTestDb() as any);
 
@@ -112,7 +111,6 @@ beforeAll(async () => {
       tenantScoped: true,
       tenantColumn: 'tenantId',
     };
-    protected readonly scopeEnforcement = 'strict' as const;
   }
   userRepo = new TenantAndUserScopedRepository(getTestDb() as any);
 
@@ -126,7 +124,6 @@ beforeAll(async () => {
       tenantScoped: true,
       tenantColumn: 'tenantId',
     };
-    protected readonly scopeEnforcement = 'strict' as const;
     protected readonly integrationConfig = {
       // What the generator emits for a tenant-scoped Integrated entity.
       conflictTarget: ['tenantId', 'provider', 'externalId'],
@@ -151,7 +148,6 @@ beforeAll(async () => {
       tenantScoped: true,
       tenantColumn: 'tenantId',
     };
-    protected readonly scopeEnforcement = 'strict' as const;
   }
   metadataRepo = new TenantMetadataRepository(getTestDb() as any);
 });
@@ -333,7 +329,6 @@ d('writes are tenant-scoped', () => {
         tenantScoped: true,
         tenantColumn: 'tenantId',
       };
-      protected readonly scopeEnforcement = 'strict' as const;
     }
     const hard = new HardDeleteRepo(getTestDb() as any);
     const b = await asTenant(TENANT_B, () => hard.create({ name: 'b-hard' }));

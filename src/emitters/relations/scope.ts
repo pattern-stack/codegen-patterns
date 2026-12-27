@@ -31,7 +31,6 @@ export interface ScopeConfigLiteral {
 	tenantColumn?: string;
 	softDelete: boolean;
 	userTracking: boolean;
-	enforcement: 'lenient' | 'strict';
 	/**
 	 * `inherits:` (RFC-0006 §2.3): the BASE's scope, on a child — `table` the base's schema export, `scope` the base's
 	 * whole scope with its tenant axis off (the child's tenant column is pinned to the base's). Present only when that
@@ -80,6 +79,16 @@ export function isUnscopedConfig(cfg: ScopeConfigLiteral): boolean {
 		cfg.ownerScope === undefined &&
 		cfg.ends === undefined
 	);
+}
+
+/**
+ * Whether a requester can be refused a row for whose it is, at any level: the entity's own user column, or that of a row it
+ * follows (a child's base, a part's owner, a link's end). An upsert of such an entity guards its conflict (USER-1).
+ */
+export function hasUserAxis(cfg: ScopeConfigLiteral | null): boolean {
+	if (cfg === null) return false;
+	const follows = [cfg.baseScope, cfg.ownerScope, ...(cfg.ends ?? [])];
+	return cfg.userTracking || follows.some((row) => row !== undefined && hasUserAxis(row.scope));
 }
 
 /**
@@ -143,10 +152,9 @@ function behaviorNames(def: EntityDefinition): Set<string> {
  * already says, which is the I1 violation this project exists to remove (and the
  * exact thing TEN-1 §8 asks REL-2 not to do).
  *
- * `enforcement` follows TEN-1 §3.4: a tenant-scoped entity is `strict`, so a
- * traversal into it with no ambient boundary throws at query BUILD rather than
- * reading the union of every tenant. A `user_tracking`-only entity stays
- * `lenient`, which is the posture it has today.
+ * There is no posture to choose (USER-1): a traversal into a table with a tenant
+ * or a user axis and no ambient requester throws at query BUILD rather than
+ * reading everyone's rows.
  *
  * Returns `null` when nothing is declared, so the manifest for an unscoped graph
  * is byte-identical to REL-1's.
@@ -189,7 +197,6 @@ export function entityScope(
 			...(tenancy ? { tenantColumn: tenancy.prop } : {}),
 			softDelete: false,
 			userTracking: false,
-			enforcement: tenancy !== null ? 'strict' : 'lenient',
 			// A tenant-only family emits nothing here: the child's own tenant column
 			// carries the scope.
 			...(baseScope === null ? {} : { baseScope }),
@@ -204,7 +211,6 @@ export function entityScope(
 		...(tenancy ? { tenantColumn: tenancy.prop } : {}),
 		softDelete: names.has('soft_delete'),
 		userTracking: names.has('user_tracking'),
-		enforcement: tenancy !== null ? 'strict' : 'lenient',
 		...ownerScopeOf(owner ?? null),
 	};
 	return isUnscopedConfig(cfg) ? null : cfg;
@@ -292,7 +298,7 @@ export function scopeOfLink(
 ): ScopeConfigLiteral | null {
 	const scoped = ends.flatMap(({ table, key, scope }) => (scope === null ? [] : [{ table, key, scope }]));
 	if (scoped.length === 0) return null;
-	return { tenantScoped: false, softDelete: false, userTracking: false, enforcement: 'lenient', ends: scoped };
+	return { tenantScoped: false, softDelete: false, userTracking: false, ends: scoped };
 }
 
 /**

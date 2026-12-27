@@ -715,7 +715,7 @@ export type RolesBlock = z.infer<typeof RolesSchema>;
  * Built-in behaviors:
  * - timestamps: Adds created_at, updated_at fields
  * - soft_delete: Adds deleted_at field, filters deleted records
- * - user_tracking: Adds created_by, updated_by fields
+ * - user_tracking: Adds user_id (unless declared), stamps it on create, scopes reads and writes to it
  * - temporal_validity: Adds valid_from, valid_to, is_active fields
  *   with deactivate() method and validity-aware query filtering
  *
@@ -1474,11 +1474,9 @@ export const EntityDefinitionSchema = z
     //       DTOs). Otherwise it emits a nullable `uuid` column under that name.
     //       Either way the column gets a `<table>_<column>_idx` index. One rule,
     //       `src/schema/tenancy.ts`.
-    //   (b) sets `tenantScoped: true` (and `tenantColumn`, when it is not
-    //       `tenantId`) in the generated `BehaviorConfig` AND
-    //       `scopeEnforcement: 'strict'` on the generated repository, so a
-    //       missing ambient tenant THROWS rather than reading the union of
-    //       every tenant (charter I3 — there is no lenient opt-down),
+    //   (b) sets `tenantScoped: true` and `tenantColumn` in the generated
+    //       `BehaviorConfig`, so a missing ambient tenant THROWS rather than
+    //       reading the union of every tenant (charter I3),
     //   (c) prefixes the tenant column onto every field `unique: true` and
     //       `unique_indexes:` entry and onto the `external_id_tracking` conflict
     //       target, so two tenants may hold the same natural key.

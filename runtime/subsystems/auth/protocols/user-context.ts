@@ -32,7 +32,8 @@ export interface IUserContext {
    * Implement this when the app supports org-shared (`'org'`) or admin
    * (`'superuser'`) data visibility — resolve `organizationId` + the
    * `orgUserIds` member list here, at the trust boundary, so repositories stay
-   * single-table. AUTHORIZATION (which scope a requester may claim) is the
+   * single-table. The list includes the requester: it says whose rows they read
+   * and write, their own among them. AUTHORIZATION (which scope a requester may claim) is the
    * implementation's responsibility; the repo trusts what this returns.
    *
    * It may name the requester's access `roles` too (ADR-049): leaving them out

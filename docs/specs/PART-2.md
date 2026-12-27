@@ -99,7 +99,9 @@ ownerScope?: {
    read the owner. It follows from "in scope exactly when its owner is", the recursion gives it for free, and it closes
    a read path that leaked.
 2. **Refusing a part's create under a soft-deleted owner is a follow-up**, recorded in PART-1. Today the key accepts
-   it, the create returns the row, and the part reads as missing until the owner is restored.
+   it, the create returns the row, and the part reads as missing until the owner is restored. *Done 2026-12-23
+   (USER-1): `BaseRepository.assertFollowedReadable` refuses it with a 422, as it does a part put under another user's
+   owner.*
 3. **The wider reference types are accepted.** A reference to a part of a soft-delete owner is optional, the rule
    every soft-delete target already follows. No fixture had such a reference.
 
@@ -167,12 +169,12 @@ ownerScope?: {
   and recorded as a follow-up beside refusing the create.
 - **`upsertByNaturalKey`'s conflict guard checks only the user axis**, not `baseScope` or `ownerScope`
   (`repository.ejs.t`, the `onConflictDoUpdate` `setWhere`). This was already the case before PART-2 and is recorded
-  as a follow-up.
+  as a follow-up. *Closed 2026-12-23 (USER-1): the conflict carries the entity's whole scope, lifecycle off.*
 - **The SQLite target gets none of this.** Its row emits storage only (the table module, the DDL, the schema barrel):
   no repository and no relations manifest, so there is no scope to carry.
 
 ## Not in this PR
 
-- Refusing a part's create under a soft-deleted owner (open question 2).
+- Refusing a part's create under a soft-deleted owner (open question 2; done in USER-1).
 - The frontend's soft-delete filtering, for any entity.
 - `belongs_to` referrers. ADR-021's opt-in `activeParentFilter` stays theirs.

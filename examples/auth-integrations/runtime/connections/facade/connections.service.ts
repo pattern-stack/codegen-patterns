@@ -99,14 +99,15 @@ export class ConnectionsService {
 
   /**
    * Flips status to `requires_reauth`. Called from `withAuthRetry`'s
-   * broken-connection handler.
+   * broken-connection handler. An id the caller can't read changes nothing.
    */
   async markRequiresReauth(connectionId: string): Promise<void> {
     await this.markReauthUseCase.execute(connectionId);
   }
 
   /**
-   * User-initiated disconnect. Status → 'revoked', tokens cleared.
+   * User-initiated disconnect. Status → 'revoked', tokens cleared. Another
+   * user's id is answered as one that names no row: nothing changes.
    */
   async disconnect(connectionId: string): Promise<void> {
     await this.disconnectUseCase.execute(connectionId);

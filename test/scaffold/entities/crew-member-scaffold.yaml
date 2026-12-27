@@ -1,0 +1,10 @@
+# USER-1: a synced user, whom a `shift` names as its owner by external id.
+entity:
+  name: crew_member
+  plural: crew_members
+  pattern: Integrated
+
+fields:
+  name:
+    type: string
+    required: true

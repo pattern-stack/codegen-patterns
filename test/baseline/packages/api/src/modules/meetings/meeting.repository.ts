@@ -110,16 +110,6 @@ export class MeetingRepository extends BaseRepository<Meeting, typeof meetings, 
     tenantColumn: 'tenantId',
   };
 
-  // ADR-042 / TEN-1 — a tenant-scoped entity enforces STRICTLY, with no
-  // opt-down: a missing ambient tenant throws rather than reading the union of
-  // every tenant (charter I3). Install the boundary that supplies `tenantId`
-  // BEFORE flipping `tenant_scoped: true`; see the ADR's rollout section.
-  //
-  // The same knob governs the user axis, so a tenant-scoped entity that also
-  // declares `user_tracking` is strict for that too. Both axes read the same
-  // ambient context, and a missing boundary is a missing boundary.
-  protected override readonly scopeEnforcement = 'strict' as const;
-
   constructor(
     @Inject(DRIZZLE) db: DrizzleClient<Relations>,
     // The pair write goes through the base's OWN repository, so its tenant stamp and timestamps apply (RFC-0006 §4.1).

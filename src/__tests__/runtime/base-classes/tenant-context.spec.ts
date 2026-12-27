@@ -2,8 +2,8 @@
  * TEN-1 (#585) — the tenant axis of the requester ALS (ADR-042).
  *
  * The three-state contract is the load-bearing part, and it is the part
- * ADR-042's sketch got wrong: a context that carries NO tenant must throw under
- * strict, not return `undefined`. `undefined` would flow into the predicate,
+ * ADR-042's sketch got wrong: a context that carries NO tenant must throw, not
+ * return `undefined`. `undefined` would flow into the predicate,
  * produce no filter, and read the union of every tenant — the exact failure the
  * feature exists to prevent, arriving silently.
  */
@@ -31,81 +31,49 @@ import { tenantRunScope } from '../../../../runtime/subsystems/jobs/tenant-run-s
 
 const OWNER = 'WidgetRepository';
 
-describe('getTenantId — three states × two enforcement modes', () => {
-  describe('lenient', () => {
-    it('no context at all → undefined (unscoped, pre-scoping behaviour)', () => {
-      expect(getTenantId('lenient', OWNER)).toBeUndefined();
-    });
+describe('getTenantId — three states', () => {
+  it('no context at all → throws (missing boundary)', () => {
+    expect(() => getTenantId(OWNER)).toThrow(
+      /No requester context active/,
+    );
+  });
 
-    it('a context with no tenantId → undefined', async () => {
-      await withRequester({ userId: 'u1', organizationId: null }, async () => {
-        expect(getTenantId('lenient', OWNER)).toBeUndefined();
-      });
-    });
-
-    it('a tenant string passes through', async () => {
-      await withRequester(
-        { userId: 'u1', organizationId: null, tenantId: 't-a' },
-        async () => {
-          expect(getTenantId('lenient', OWNER)).toBe('t-a');
-        },
-      );
-    });
-
-    it('an explicit null passes through — it is a partition, not an absence', async () => {
-      await withRequester(
-        { userId: 'u1', organizationId: null, tenantId: null },
-        async () => {
-          expect(getTenantId('lenient', OWNER)).toBeNull();
-        },
-      );
+  it('a context with no tenantId → MissingTenantIdError, NOT undefined', async () => {
+    await withRequester({ userId: 'u1', organizationId: null }, async () => {
+      expect(() => getTenantId(OWNER)).toThrow(MissingTenantIdError);
     });
   });
 
-  describe('strict', () => {
-    it('no context at all → throws (missing boundary)', () => {
-      expect(() => getTenantId('strict', OWNER)).toThrow(
-        /No requester context active/,
-      );
+  it('the error names the repository that raised it', async () => {
+    await withRequester({ userId: 'u1', organizationId: null }, async () => {
+      try {
+        getTenantId(OWNER);
+        throw new Error('expected a throw');
+      } catch (err) {
+        expect(err).toBeInstanceOf(MissingTenantIdError);
+        expect((err as MissingTenantIdError).owner).toBe(OWNER);
+        expect((err as Error).message).toContain(OWNER);
+        expect((err as Error).name).toBe('MissingTenantIdError');
+      }
     });
+  });
 
-    it('a context with no tenantId → MissingTenantIdError, NOT undefined', async () => {
-      await withRequester({ userId: 'u1', organizationId: null }, async () => {
-        expect(() => getTenantId('strict', OWNER)).toThrow(MissingTenantIdError);
-      });
-    });
+  it('a tenant string passes', async () => {
+    await withRequester(
+      { userId: 'u1', organizationId: null, tenantId: 't-a' },
+      async () => {
+        expect(getTenantId(OWNER)).toBe('t-a');
+      },
+    );
+  });
 
-    it('the error names the repository that raised it', async () => {
-      await withRequester({ userId: 'u1', organizationId: null }, async () => {
-        try {
-          getTenantId('strict', OWNER);
-          throw new Error('expected a throw');
-        } catch (err) {
-          expect(err).toBeInstanceOf(MissingTenantIdError);
-          expect((err as MissingTenantIdError).owner).toBe(OWNER);
-          expect((err as Error).message).toContain(OWNER);
-          expect((err as Error).name).toBe('MissingTenantIdError');
-        }
-      });
-    });
-
-    it('a tenant string passes', async () => {
-      await withRequester(
-        { userId: 'u1', organizationId: null, tenantId: 't-a' },
-        async () => {
-          expect(getTenantId('strict', OWNER)).toBe('t-a');
-        },
-      );
-    });
-
-    it('an explicit null passes — cross-tenant background work is legal', async () => {
-      await withRequester(
-        { userId: 'u1', organizationId: null, tenantId: null },
-        async () => {
-          expect(getTenantId('strict', OWNER)).toBeNull();
-        },
-      );
-    });
+  it('an explicit null passes — cross-tenant background work is legal', async () => {
+    await withRequester(
+      { userId: 'u1', organizationId: null, tenantId: null },
+      async () => {
+        expect(getTenantId(OWNER)).toBeNull();
+      },
+    );
   });
 });
 
@@ -132,7 +100,7 @@ describe('escape hatches', () => {
       { userId: 'u1', organizationId: null, tenantId: 't-a' },
       async () => {
         await withTenantScope(null, async () => {
-          expect(getTenantId('strict', OWNER)).toBeNull();
+          expect(getTenantId(OWNER)).toBeNull();
         });
       },
     );

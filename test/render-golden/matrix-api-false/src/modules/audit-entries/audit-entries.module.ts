@@ -1,16 +1,9 @@
 
-import { Inject, Module } from '@nestjs/common';
-import { OPENAPI_REGISTRY, type OpenApiRegistry } from '@shared/openapi';
+import { Module } from '@nestjs/common';
 import { DatabaseModule } from '@shared/database/database.module';
 
 import { AuditEntryRepository } from './audit-entry.repository';
 import { AuditEntryService } from './audit-entry.service';
-// OPENAPI-2: Zod schemas registered with OpenApiRegistry at module init.
-import { CreateAuditEntrySchema } from './dto/create-audit-entry.dto';
-import { UpdateAuditEntrySchema } from './dto/update-audit-entry.dto';
-import { AuditEntryOutputSchema } from './dto/audit-entry-output.dto';
-import { AuditEntrySummarySchema } from './audit-entry.shapes';
-import { AuditEntryDetailedSchema } from './audit-entry.shapes';
 import { FindAuditEntryByIdUseCase } from './use-cases/find-audit-entry-by-id.use-case';
 import { ListAuditEntriesUseCase } from './use-cases/list-audit-entries.use-case';
 import { CreateAuditEntryUseCase } from './use-cases/create-audit-entry.use-case';
@@ -40,19 +33,4 @@ import { DeleteAuditEntryUseCase } from './use-cases/delete-audit-entry.use-case
   // such a repo elsewhere can't satisfy those deps. Use-case internals stay unexported.
   exports: [AuditEntryService, AuditEntryRepository],
 })
-export class AuditEntriesModule {
-  // OPENAPI-2: register this entity's Zod schemas when Nest constructs the
-  // module (in `NestFactory.create`), so they are in the registry before
-  // main.ts builds /docs-json. A lifecycle hook (`onModuleInit`) runs too late.
-  constructor(@Inject(OPENAPI_REGISTRY) openApi: OpenApiRegistry) {
-    openApi.registerSchema('CreateAuditEntryDto', CreateAuditEntrySchema);
-    openApi.registerSchema('UpdateAuditEntryDto', UpdateAuditEntrySchema);
-    // The response schema is named <Entity>OutputDto (matches
-    // classNames.outputDto); the OPENAPI-2 spec sketch uses "ResponseDto"
-    // but the generated code publishes OutputDto everywhere, so we
-    // keep consistency. OPENAPI-3 decorators reference the same name.
-    openApi.registerSchema('AuditEntryOutputDto', AuditEntryOutputSchema);
-    openApi.registerSchema('AuditEntrySummaryDto', AuditEntrySummarySchema);
-    openApi.registerSchema('AuditEntryDetailedDto', AuditEntryDetailedSchema);
-  }
-}
+export class AuditEntriesModule {}

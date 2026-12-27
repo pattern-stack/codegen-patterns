@@ -18,6 +18,7 @@ import {
 	buildRelationsManifest,
 	emptyRelationsManifest,
 } from '../../../emitters/relations/emit-manifest';
+import { hasUserAxis } from '../../../emitters/relations/scope';
 import {
 	RelationKeyCollisionError,
 	type EntityRegistryEntry,
@@ -649,7 +650,6 @@ describe('entityScope', () => {
 				tenantScoped: false,
 				softDelete: true,
 				userTracking: false,
-				enforcement: 'lenient',
 			});
 		} finally {
 			// The registry is process-wide: leave it as the test found it.
@@ -674,7 +674,6 @@ describe('entityScope', () => {
 			tenantScoped: false,
 			softDelete: true,
 			userTracking: false,
-			enforcement: 'lenient',
 		});
 		expect(
 			entityScope(definition('a', 'as', {}, {}, { behaviors: ['user_tracking'] }), 'tenant_id'),
@@ -682,7 +681,6 @@ describe('entityScope', () => {
 			tenantScoped: false,
 			softDelete: false,
 			userTracking: true,
-			enforcement: 'lenient',
 		});
 	});
 
@@ -694,17 +692,28 @@ describe('entityScope', () => {
 			)?.softDelete,
 		).toBe(true);
 	});
+});
 
-	// TEN-1 §3.4: a tenant-scoped entity is STRICT, so a traversal into it with no
-	// ambient boundary throws at query build rather than reading every tenant.
-	it('a tenant-scoped entity is strict; a user_tracking-only one stays lenient', () => {
-		expect(
-			entityScope(definition('a', 'as', {}, {}, { tenant_scoped: true }), 'tenant_id')?.enforcement,
-		).toBe('strict');
-		expect(
-			entityScope(definition('a', 'as', {}, {}, { behaviors: ['user_tracking'] }), 'tenant_id')
-				?.enforcement,
-		).toBe('lenient');
+describe('hasUserAxis — whether a row can be somebody else\'s (USER-1)', () => {
+	const none = { tenantScoped: false, softDelete: false, userTracking: false };
+	const user = { ...none, userTracking: true };
+	it('is true for the entity\'s own user column, or a followed row\'s, however far up', () => {
+		const part = { ...none, ownerScope: { table: 'orders', key: 'orderId', scope: user } };
+		for (const scope of [
+			user,
+			part,
+			{ ...none, baseScope: { table: 'bases', scope: user } },
+			{ ...none, baseScope: { table: 'bases', scope: part } },
+			{ ...none, ends: [{ table: 'contacts', key: 'contactId', scope: user }] },
+		]) {
+			expect(hasUserAxis(scope)).toBe(true);
+		}
+	});
+	it('is false for a tenant or a soft delete, and for no scope', () => {
+		const deleted = { ...none, softDelete: true };
+		expect(hasUserAxis(null)).toBe(false);
+		expect(hasUserAxis({ ...deleted, tenantScoped: true, tenantColumn: 'tenantId' })).toBe(false);
+		expect(hasUserAxis({ ...none, ownerScope: { table: 'orders', key: 'orderId', scope: deleted } })).toBe(false);
 	});
 });
 
@@ -741,14 +750,12 @@ describe('every edge carries its TARGET\'s scope', () => {
 			tenantColumn: 'tenantId',
 			softDelete: false,
 			userTracking: false,
-			enforcement: 'strict',
 		});
 		// contacts.account targets ACCOUNTS, which declares soft_delete.
 		expect(byTable.get('contacts')?.[0]?.targetScope).toEqual({
 			tenantScoped: false,
 			softDelete: true,
 			userTracking: false,
-			enforcement: 'lenient',
 		});
 	});
 
@@ -757,8 +764,8 @@ describe('every edge carries its TARGET\'s scope', () => {
 // LINK-1 — a link is in scope exactly when both its ends are. A link declares nothing: its scope is derived from the
 // two entities `between:` names.
 describe('buildRelationGraph — a link follows both its ends (LINK-1)', () => {
-	const off = { tenantScoped: false, softDelete: false, userTracking: false, enforcement: 'lenient' };
-	const tenant = { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false, enforcement: 'strict' };
+	const off = { tenantScoped: false, softDelete: false, userTracking: false };
+	const tenant = { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false };
 	const softDelete = { ...off, softDelete: true };
 	const entity = (name: string, plural: string, relationships: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({
 		entry: registryEntry(name, plural),
@@ -877,7 +884,6 @@ describe('the tenant column travels with the scope (#791)', () => {
 			tenantColumn: 'tenantId',
 			softDelete: false,
 			userTracking: false,
-			enforcement: 'strict',
 		});
 		expect(entityScope(account!.def, 'organization_id')?.tenantColumn).toBe('organizationId');
 		// The entity's own column wins over the project default.
@@ -889,17 +895,17 @@ describe('the tenant column travels with the scope (#791)', () => {
 			buildRelationGraph({ ...context(entries()), tenancyColumn: 'organization_id' }),
 		);
 		expect(out).toContain(
-			"const ACCOUNTS_SCOPE = tableScope(schema.accounts, { tenantScoped: true, tenantColumn: 'organizationId', softDelete: false, userTracking: false, enforcement: 'strict' });",
+			"const ACCOUNTS_SCOPE = tableScope(schema.accounts, { tenantScoped: true, tenantColumn: 'organizationId', softDelete: false, userTracking: false });",
 		);
 		expect(out).toContain(
-			"const CONTACTS_SCOPE = tableScope(schema.contacts, { tenantScoped: true, tenantColumn: 'teamId', softDelete: false, userTracking: false, enforcement: 'strict' });",
+			"const CONTACTS_SCOPE = tableScope(schema.contacts, { tenantScoped: true, tenantColumn: 'teamId', softDelete: false, userTracking: false });",
 		);
 	});
 
 	it('a default project renders tenantColumn too — it is never omitted', () => {
 		const out = buildRelationsManifest(buildRelationGraph(context(entries())));
 		expect(out).toContain(
-			"const ACCOUNTS_SCOPE = tableScope(schema.accounts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false, enforcement: 'strict' });",
+			"const ACCOUNTS_SCOPE = tableScope(schema.accounts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });",
 		);
 	});
 });
@@ -970,14 +976,13 @@ describe('buildRelationGraph — a part follows its owner (PART-2)', () => {
 	};
 	const ctx = context([order, line, note, ticket]);
 	const scopes = () => new Map(buildRelationGraph(ctx).tableScopes.map((e) => [e.table, e.scope]));
-	const orderScope = { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'lenient' };
+	const orderScope = { tenantScoped: false, softDelete: true, userTracking: false };
 
 	it("a part's scope carries its owner's, and a part of a part nests it", () => {
 		const lineScope = {
 			tenantScoped: false,
 			softDelete: false,
 			userTracking: false,
-			enforcement: 'lenient',
 			ownerScope: { table: 'orders', key: 'orderId', scope: orderScope },
 		};
 		expect(scopes().get('order_lines')).toEqual(lineScope);
@@ -985,7 +990,6 @@ describe('buildRelationGraph — a part follows its owner (PART-2)', () => {
 			tenantScoped: false,
 			softDelete: false,
 			userTracking: false,
-			enforcement: 'lenient',
 			ownerScope: { table: 'order_lines', key: 'orderLineId', scope: lineScope },
 		});
 	});
@@ -1021,8 +1025,8 @@ describe('buildRelationGraph — a part follows its owner (PART-2)', () => {
 		const manifest = buildRelationsManifest(buildRelationGraph(ctx));
 		expect(manifest).toContain(
 			"export const ORDER_LINES_SCOPE = tableScope(schema.order_lines, { tenantScoped: false, softDelete: false, " +
-				"userTracking: false, enforcement: 'lenient', ownerScope: { table: schema.orders, key: 'orderId', " +
-				"scope: { tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'lenient' } } });",
+				"userTracking: false, ownerScope: { table: schema.orders, key: 'orderId', " +
+				"scope: { tenantScoped: false, softDelete: true, userTracking: false } } });",
 		);
 	});
 
@@ -1044,7 +1048,7 @@ describe('buildRelationGraph — a part follows its owner (PART-2)', () => {
 			(e) => e.table === 'order_lines',
 		)?.scope;
 		expect(scope?.tenantScoped).toBe(true);
-		expect(scope?.ownerScope?.scope).toEqual({ ...orderScope, enforcement: 'strict' });
+		expect(scope?.ownerScope?.scope).toEqual({ ...orderScope });
 	});
 
 	it('a part given no owner throws, as a child given no base does', () => {
@@ -1075,7 +1079,6 @@ describe('buildRelationGraph — a part follows its owner (PART-2)', () => {
 				tenantScoped: false,
 				softDelete: false,
 				userTracking: false,
-				enforcement: 'lenient',
 				ownerScope: { table: 'orders', key: 'orderId', scope: orderScope },
 			},
 		});

@@ -31,7 +31,7 @@ twice:
    built — and the manifest's hop callbacks read the ALS — only when `.then` is called. `withRequester` is
    `als.run(ctx, fn)`; when `fn` returns the builder un-awaited, `als.run` returns first and the caller's `await` builds
    the statement outside the context. Under `strict` that throws `No requester context active`; under `lenient` it
-   reads unscoped.
+   reads unscoped (that mode is gone since USER-1).
 5. **The generated service drops `opts` on declarative finders** — `findByX(x)` forwards only `x`, so a typed include
    on a `queries:` finder is unreachable from the service layer.
 
@@ -447,7 +447,8 @@ await db.query.accounts.findMany({
 
 `scopedRoot` is `hopScope` shaped as a filter — the same `scopeFilter`, so the root a loader applies is the root a
 repository applies (§3.2's one function). Repositories do **not** read `SCOPES`: their posture is the emitted
-`behaviors` + `scopeEnforcement`, both from the same YAML declaration (I1 is "derive from the declaration", REL-2 §3).
+`behaviors` + `scopeEnforcement` (gone since USER-1), both from the same YAML declaration (I1 is "derive from the declaration",
+REL-2 §3).
 
 ### 5.3 Raw `db.query` — the rule, and how far it is enforced
 

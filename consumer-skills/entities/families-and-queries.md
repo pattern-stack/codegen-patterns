@@ -171,8 +171,8 @@ list's. There is no
 - **Family methods assume their columns exist.** `Integrated` expects the
   external-id + provider shape (its implied `external_id_tracking` behavior
   emits it). It adds **no** user-ownership finder — a global integrated table
-  (reference data) has no `user_id`. If yours is user-owned, declare the
-  `user_id` field and a `queries: [{ by: [user_id] }]` finder; `Activity`'s subject finders expect the subject FK
+  (reference data) has no `user_id`. If yours is user-owned, add
+  `behaviors: [user_tracking]` and a `queries: [{ by: [user_id] }]` finder; `Activity`'s subject finders expect the subject FK
   named by its `config:` (`subject: person` → `person_id`, or an explicit
   `subjectColumn`) plus a recency column (`occurred_at` by default, or
   `config.occurredAt`). If your table doesn't fit, pick `Base` and add explicit

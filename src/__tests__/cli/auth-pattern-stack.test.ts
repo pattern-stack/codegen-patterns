@@ -23,6 +23,7 @@ import { providerSettings } from '../../derived/settings';
 import { findYamlFiles } from '../../utils/find-yaml-files';
 import { loadProvidersFromYaml } from '../../utils/yaml-loader';
 import type { ActiveProviderDefinition } from '../../schema/provider-definition.schema';
+import { BaseService } from '../../../runtime/base-classes/base-service';
 import { EnvEncryptionKey, oauthCallbackUrl } from '../../../runtime/subsystems/auth/core';
 import { createConnectionStore } from '../../../examples/auth-integrations/runtime/connections/connection-store';
 import type { ConnectionRows } from '../../../examples/auth-integrations/runtime/connections/connection-rows';
@@ -276,5 +277,20 @@ describe('runtime', () => {
 		await s.connections.disconnect(row.id);
 		expect(rows.get(row.id)).toMatchObject({ status: 'revoked', accessTokenEncrypted: null });
 		expect((await s.connections.listByUser('u1'))[0]).not.toHaveProperty('accessTokenEncrypted');
+	});
+
+	it('createConnectionStore over a service with an event bus: an id the caller cannot read writes and publishes nothing (USER-1)', async () => {
+		const calls: string[] = [];
+		// What a repository answers for a row out of scope, as for one that isn't there: nothing found, nothing updated.
+		const repository = { findById: async () => null, update: async () => void calls.push('update') };
+		class ConnectionService extends BaseService<never, never> {
+			protected override readonly entityName = 'connection';
+			protected override eventBus = { publish: async () => void calls.push('publish'), publishMany: async () => void calls.push('publish') } as never;
+		}
+		const rows = new ConnectionService(repository as never) as unknown as ConnectionRows;
+		const s = createConnectionStore(rows, new EnvEncryptionKey({ key: KEY }));
+		await s.connections.disconnect('another-users');
+		await s.connections.markRequiresReauth('another-users');
+		expect(calls).toEqual([]);
 	});
 });

@@ -28,10 +28,9 @@ import { ScaffoldContactsModule } from './contacts/scaffold-contacts.module';
  *     ignoring it, even for a relation that exists.
  *
  * Both are deliberately UNSCOPED entities. The tenant-scoped graph
- * (region/site/sensor) is emitted `scopeEnforcement: 'strict'` by TEN-1, so a
- * plain read of it over HTTP throws without an ambient requester context — this
- * harness installs no auth boundary, and its leak tests drive `db.query` directly
- * where a context is trivial to establish.
+ * (region/site/sensor) is read with a requester or refused, and this harness
+ * installs no auth boundary, so a plain read of it over HTTP throws. Its leak
+ * tests drive `db.query` directly, where a context is trivial to establish.
  *
  * Both generated modules register their Zod DTOs with the shared OpenApiRegistry
  * at `onModuleInit`, so the token has to be bound — one line, the same registry

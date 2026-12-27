@@ -66,14 +66,12 @@ const OWNERS_SCOPE = tableScope(owners, {
 	tenantColumn: 'tenantId',
 	softDelete: true,
 	userTracking: false,
-	enforcement: 'strict',
 });
 const WIDGETS_SCOPE = tableScope(widgets, {
 	tenantScoped: true,
 	tenantColumn: 'tenantId',
 	softDelete: true,
 	userTracking: false,
-	enforcement: 'strict',
 });
 
 const relations = defineRelations(schema, (r) => ({
@@ -145,7 +143,6 @@ class WidgetRepository extends BaseRepository<Widget, typeof widgets, Relations>
 		tenantScoped: true,
 		tenantColumn: 'tenantId',
 	};
-	protected override readonly scopeEnforcement = 'strict' as const;
 
 	constructor(db: ConstructorParameters<typeof BaseRepository<Widget, typeof widgets, Relations>>[0]) {
 		super(db);

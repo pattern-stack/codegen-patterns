@@ -35,7 +35,7 @@ export class CreateContactUseCase {
 
           contactId: entity.id,
 
-          createdBy: null as unknown as string, // TODO: supply created_by (not on DTO — wire from auth context)
+          createdBy: null as unknown as string, // TODO: supply created_by
 
         },
         {

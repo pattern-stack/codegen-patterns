@@ -261,10 +261,9 @@ describe('behavior-contributed columns (SEM-3)', () => {
 		const model = buildSemanticModel(withBehaviors(['soft_delete', 'user_tracking']));
 		const fields = model.entities[0]!.fields;
 		expect(fields.deleted_at!.role).toBe('dimension');
-		// created_by / updated_by are uuids — registered so they resolve in a
-		// filter, but not derived to dimensions.
-		expect(fields.created_by).toEqual({ key: 'created_by', type: 'uuid', column: 'created_by' });
-		expect(fields.updated_by!.role).toBeUndefined();
+		// Whose row it is, is what a report groups by (USER-1).
+		expect(fields.user_id).toEqual({ key: 'user_id', type: 'uuid', role: 'dimension', column: 'user_id' });
+		expect(fields.created_by).toBeUndefined();
 	});
 
 	it('never derives `time` — which column is THE time axis is the author\'s call', () => {

@@ -10,8 +10,10 @@ import { describe, expect, it } from 'bun:test';
 import { alias, PgDialect, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import {
+	assertUserInScope,
 	hopScope,
 	isUnscoped,
+	ownerOfNew,
 	scopeFilter,
 	tenantPredicateFor,
 	userScopePredicateFor,
@@ -19,13 +21,16 @@ import {
 	type ScopeConfig,
 } from '../../../../runtime/base-classes/scope-filters';
 import {
+	CrossUserWriteError,
 	MissingTenantIdError,
 	MissingUserIdError,
+	SYSTEM_ACTOR_ID,
 	withAllTenants,
 	withOrgScope,
 	withRequester,
 	withSuperuserScope,
 	withTenantScope,
+	type RequesterContext,
 } from '../../../../runtime/base-classes/tenant-context';
 
 const widgets = pgTable('widgets', {
@@ -45,12 +50,11 @@ const bare = pgTable('bare', {
 // `tenantColumn` is required whenever `tenantScoped` (the union); the helper names
 // the default key so a test only spells it when it is the subject.
 const cfg = (
-	over: { tenantScoped?: boolean; tenantColumn?: string; softDelete?: boolean; userTracking?: boolean; enforcement?: 'lenient' | 'strict' } = {},
+	over: { tenantScoped?: boolean; tenantColumn?: string; softDelete?: boolean; userTracking?: boolean } = {},
 ): ScopeConfig => {
 	const rest = {
 		softDelete: over.softDelete ?? false,
 		userTracking: over.userTracking ?? false,
-		enforcement: over.enforcement ?? 'lenient',
 	};
 	return over.tenantScoped
 		? { tenantScoped: true, tenantColumn: over.tenantColumn ?? 'tenantId', ...rest }
@@ -76,17 +80,9 @@ describe('isUnscoped', () => {
 		expect(isUnscoped(cfg({ userTracking: true }))).toBe(false);
 		expect(isUnscoped(cfg({ tenantScoped: true }))).toBe(false);
 	});
-
-	it('ignores `enforcement` — it is a posture, not an axis', () => {
-		expect(isUnscoped(cfg({ enforcement: 'strict' }))).toBe(true);
-	});
 });
 
 describe('tenantPredicateFor', () => {
-	it('an ABSENT tenant means "do not scope", not "match nothing"', () => {
-		expect(tenantPredicateFor(widgets, undefined, 'T', 'tenantId')).toBeUndefined();
-	});
-
 	it('an EXPLICIT null is the null-tenant partition — IS NULL, not a wildcard', () => {
 		const p = tenantPredicateFor(widgets, null, 'T', 'tenantId');
 		expect(p).toBeDefined();
@@ -107,19 +103,15 @@ describe('tenantPredicateFor', () => {
 });
 
 describe('userScopePredicateFor', () => {
-	it('is undefined with no ambient context under lenient', () => {
-		expect(userScopePredicateFor(widgets, 'lenient', 'T')).toBeUndefined();
-	});
-
-	it('throws with no ambient context under strict', () => {
-		expect(() => userScopePredicateFor(widgets, 'strict', 'T')).toThrow(
-			/No requester context active/,
+	it('throws with no ambient context, naming the owner', () => {
+		expect(() => userScopePredicateFor(widgets, 'WidgetRepository')).toThrow(
+			/^WidgetRepository: No requester context active/,
 		);
 	});
 
 	it("'superuser' drops the filter entirely", async () => {
 		await withSuperuserScope('u1', async () => {
-			expect(userScopePredicateFor(widgets, 'lenient', 'T')).toBeUndefined();
+			expect(userScopePredicateFor(widgets, 'T')).toBeUndefined();
 		});
 	});
 
@@ -127,7 +119,7 @@ describe('userScopePredicateFor', () => {
 		await withRequester(
 			{ userId: 'u1', organizationId: 'o1', scope: 'org', orgUserIds: [] },
 			async () => {
-				const p = userScopePredicateFor(widgets, 'lenient', 'T');
+				const p = userScopePredicateFor(widgets, 'T');
 				expect(p).toBeDefined();
 				expect(render(p).sql).toContain('false');
 			},
@@ -136,7 +128,7 @@ describe('userScopePredicateFor', () => {
 
 	it("'org' with members filters by user_id IN (…)", async () => {
 		await withOrgScope('u1', 'o1', ['u1', 'u2'], async () => {
-			const p = userScopePredicateFor(widgets, 'lenient', 'T');
+			const p = userScopePredicateFor(widgets, 'T');
 			expect(render(p).sql).toContain('user_id');
 		});
 	});
@@ -147,8 +139,10 @@ describe('scopeFilter', () => {
 		expect(scopeFilter(widgets, cfg(), 'T')).toBeUndefined();
 	});
 
-	it('is undefined for a declared-but-inert config (lenient, no context)', () => {
-		expect(scopeFilter(widgets, cfg({ userTracking: true }), 'T')).toBeUndefined();
+	it('is undefined for a config that filters nothing at runtime (a superuser on the user axis)', async () => {
+		await withSuperuserScope('u1', async () => {
+			expect(scopeFilter(widgets, cfg({ userTracking: true }), 'T')).toBeUndefined();
+		});
 	});
 
 	it('combines soft-delete, the user axis and the tenant axis in that order', async () => {
@@ -168,17 +162,17 @@ describe('scopeFilter', () => {
 		);
 	});
 
-	it('a STRICT tenant-scoped config with a context but no tenant throws', async () => {
+	it('a tenant-scoped config with a context but no tenant throws', async () => {
 		await withRequester({ userId: 'u1', organizationId: null }, async () => {
 			expect(() =>
-				scopeFilter(widgets, cfg({ tenantScoped: true, enforcement: 'strict' }), 'accounts'),
+				scopeFilter(widgets, cfg({ tenantScoped: true }), 'accounts'),
 			).toThrow(MissingTenantIdError);
 		});
 	});
 
-	it('a STRICT tenant-scoped config with NO context at all throws', () => {
+	it('a tenant-scoped config with NO context at all throws', () => {
 		expect(() =>
-			scopeFilter(widgets, cfg({ tenantScoped: true, enforcement: 'strict' }), 'accounts'),
+			scopeFilter(widgets, cfg({ tenantScoped: true }), 'accounts'),
 		).toThrow(/No requester context active/);
 	});
 
@@ -218,11 +212,12 @@ describe('scopeFilter', () => {
 });
 
 describe('hopScope', () => {
-	it('renders `true` rather than nothing when a config resolves to no predicate', () => {
+	it('renders `true` rather than nothing when a config resolves to no predicate (a superuser)', async () => {
 		// A relation `where` takes a SQL, not SQL | undefined. Returning nothing
 		// would drop the relation's own join condition.
-		const text = render(hopScope(widgets, cfg({ userTracking: true }), 'a.b')).sql;
-		expect(text).toBe('true');
+		await withSuperuserScope('u1', async () => {
+			expect(render(hopScope(widgets, cfg({ userTracking: true }), 'a.b')).sql).toBe('true');
+		});
 	});
 
 	it('is the SAME predicate the root uses — not a second implementation', async () => {
@@ -238,9 +233,8 @@ describe('hopScope', () => {
 	});
 
 	it('names the relation when a scoped target has no tenant column', async () => {
-		// Only reachable once a tenant is actually resolvable: with no ambient
-		// context under `lenient` the predicate is skipped before the column is
-		// touched, which is why this needs a context to surface the misdeclaration.
+		// Only reachable once a tenant is actually resolvable: with no context the
+		// missing boundary is what throws, before the column is touched.
 		await withRequester(
 			{ userId: 'u1', organizationId: null, tenantId: 'T1' },
 			async () => {
@@ -257,56 +251,107 @@ describe('a requester with no userId — a tenant-only boundary (#853)', () => {
 
 	it('needs no userId when nothing reads the user axis', async () => {
 		await withRequester(tenantOnly, async () => {
-			const { sql } = render(scopeFilter(widgets, cfg({ tenantScoped: true, enforcement: 'strict' }), 'W'));
+			const { sql } = render(scopeFilter(widgets, cfg({ tenantScoped: true }), 'W'));
 			expect(sql).toContain('"tenant_id" = $1');
 			expect(sql).not.toContain('user_id');
 		});
 	});
 
-	it("strict 'user' scope on a user_tracking table throws MissingUserIdError, naming the owner", async () => {
-		await withRequester(tenantOnly, async () => {
-			expect(() => userScopePredicateFor(widgets, 'strict', 'WidgetRepository')).toThrow(MissingUserIdError);
-			expect(() => userScopePredicateFor(widgets, 'strict', 'WidgetRepository')).toThrow(/WidgetRepository/);
-		});
-	});
-
-	it("lenient 'user' scope ALSO throws — lenient relaxes a missing context, not a missing axis", async () => {
+	it("'user' scope on a user_tracking table throws MissingUserIdError, naming the owner", async () => {
 		// Applying no filter here would hand a tenant-only caller every user's rows.
 		await withRequester(tenantOnly, async () => {
-			expect(() => userScopePredicateFor(widgets, 'lenient', 'WidgetRepository')).toThrow(MissingUserIdError);
+			expect(() => userScopePredicateFor(widgets, 'WidgetRepository')).toThrow(MissingUserIdError);
+			expect(() => userScopePredicateFor(widgets, 'WidgetRepository')).toThrow(/WidgetRepository/);
 			expect(() =>
-				scopeFilter(widgets, cfg({ userTracking: true, tenantScoped: true, enforcement: 'lenient' }), 'W'),
+				scopeFilter(widgets, cfg({ userTracking: true, tenantScoped: true }), 'W'),
 			).toThrow(MissingUserIdError);
 		});
 	});
 
-	it('an include hop onto a lenient user_tracking target throws the same error, naming the relation', async () => {
+	it('an include hop onto a user_tracking target throws the same error, naming the relation', async () => {
 		await withRequester(tenantOnly, async () => {
 			expect(() => hopScope(widgets, cfg({ userTracking: true }), 'accounts.widgets')).toThrow(MissingUserIdError);
 			expect(() => hopScope(widgets, cfg({ userTracking: true }), 'accounts.widgets')).toThrow(/accounts\.widgets/);
 		});
 	});
 
-	it('lenient with NO context at all is unchanged: no user filter', () => {
-		expect(userScopePredicateFor(widgets, 'lenient', 'W')).toBeUndefined();
-		expect(render(hopScope(widgets, cfg({ userTracking: true }), 'a.b')).sql).toBe('true');
+	it('with NO context at all a hop onto a user_tracking target throws, naming the relation (USER-1)', () => {
+		expect(() => hopScope(widgets, cfg({ userTracking: true }), 'accounts.widgets')).toThrow(
+			/^accounts\.widgets: No requester context active/,
+		);
 	});
 
-	it("'superuser' scope still needs no userId, under either enforcement", async () => {
+	it("'superuser' scope still needs no userId", async () => {
 		await withRequester({ ...tenantOnly, scope: 'superuser' }, async () => {
-			expect(userScopePredicateFor(widgets, 'strict', 'W')).toBeUndefined();
-			expect(userScopePredicateFor(widgets, 'lenient', 'W')).toBeUndefined();
+			expect(userScopePredicateFor(widgets, 'W')).toBeUndefined();
 		});
 	});
 
-	it("'org' scope still needs no userId, under either enforcement — it filters by the member list", async () => {
+	it("'org' scope still needs no userId — it filters by the member list", async () => {
 		await withRequester({ ...tenantOnly, scope: 'org', orgUserIds: ['u1', 'u2'] }, async () => {
-			for (const enforcement of ['strict', 'lenient'] as const) {
-				const { sql, params } = render(userScopePredicateFor(widgets, enforcement, 'W'));
-				expect(sql).toMatch(/"user_id" in/i);
-				expect(params).toEqual(['u1', 'u2']);
-			}
+			const { sql, params } = render(userScopePredicateFor(widgets, 'W'));
+			expect(sql).toMatch(/"user_id" in/i);
+			expect(params).toEqual(['u1', 'u2']);
 		});
+	});
+});
+
+// USER-1 — whose row a write makes: a user the requester reads as, or refused. Each scope once, for the owner a write
+// names and for the one it leaves out.
+describe('ownerOfNew — whose row a create makes (USER-1)', () => {
+	const said = (named?: string | null): string | null => {
+		try {
+			return ownerOfNew(named, 'W');
+		} catch (err) {
+			return (err as Error).name;
+		}
+	};
+	const cases: Array<[string, RequesterContext, Record<string, string | null>]> = [
+		["'user' writes its own", { userId: 'a' }, { left: 'a', a: 'a', b: 'CrossUserWriteError', none: 'CrossUserWriteError' }],
+		[
+			"'org' writes its members'",
+			{ userId: 'admin', scope: 'org', orgUserIds: ['admin', 'a'] },
+			{ left: 'admin', a: 'a', b: 'CrossUserWriteError', none: 'CrossUserWriteError' },
+		],
+		[
+			"an 'org' with no members writes nothing",
+			{ userId: 'admin', scope: 'org' },
+			{ left: 'CrossUserWriteError', a: 'CrossUserWriteError', b: 'CrossUserWriteError', none: 'CrossUserWriteError' },
+		],
+		["a superuser writes anyone's, and a row nobody owns", { userId: 'admin', scope: 'superuser' }, { left: 'admin', a: 'a', b: 'b', none: null }],
+		[
+			'a job acts for nobody, so it names the owner',
+			{ userId: SYSTEM_ACTOR_ID, scope: 'superuser' },
+			{ left: 'MissingUserIdError', a: 'a', b: 'b', none: null },
+		],
+	];
+	for (const [name, ctx, want] of cases) {
+		it(name, async () => {
+			await withRequester(ctx, async () => {
+				expect({ left: said(), a: said('a'), b: said('b'), none: said(null) }).toEqual(want as never);
+			});
+		});
+	}
+
+	it("the ids that name the app are nobody: the acting user owns the row, or it is refused", async () => {
+		await withRequester({ userId: 'a' }, async () => expect(said('system')).toBe('a'));
+		await withRequester({ userId: SYSTEM_ACTOR_ID, scope: 'superuser' }, async () => {
+			expect(said('system')).toBe('MissingUserIdError');
+			expect(said(SYSTEM_ACTOR_ID)).toBe('MissingUserIdError');
+			expect(() => ownerOfNew(undefined, 'NoteRepository')).toThrow(/^NoteRepository: .*Name the owner with userId/);
+		});
+	});
+
+	it('an update cannot name them either, not even as a superuser', async () => {
+		await withRequester({ userId: SYSTEM_ACTOR_ID, scope: 'superuser' }, async () => {
+			for (const id of ['system', SYSTEM_ACTOR_ID]) expect(() => assertUserInScope(id, 'W')).toThrow(CrossUserWriteError);
+			expect(() => assertUserInScope('a', 'W')).not.toThrow();
+			expect(() => assertUserInScope(null, 'W')).not.toThrow();
+		});
+	});
+
+	it('throws with no requester', () => {
+		expect(() => ownerOfNew('a', 'NoteRepository')).toThrow(/^NoteRepository: No requester context active/);
 	});
 });
 
@@ -321,32 +366,30 @@ describe('baseScope — a user_tracking base (RFC-0006 §2.3)', () => {
 		id: uuid('id').primaryKey(),
 		body: text('body').notNull(),
 	});
-	const child = (enforcement: 'lenient' | 'strict'): ScopeConfig => ({
+	const child: ScopeConfig = {
 		tenantScoped: false,
 		softDelete: false,
 		userTracking: false,
-		enforcement,
-		baseScope: { table: baseRows, scope: { tenantScoped: false, softDelete: false, userTracking: true, enforcement } },
-	});
+		baseScope: { table: baseRows, scope: { tenantScoped: false, softDelete: false, userTracking: true } },
+	};
 	const U1 = '11111111-1111-4111-8111-111111111111';
 
 	it("the EXISTS carries the base's user guard, on the base table, bound to the ambient user", async () => {
 		let out!: ReturnType<typeof render>;
 		await withRequester({ userId: U1, organizationId: null }, async () => {
-			out = render(scopeFilter(childRows, child('strict'), 'child_rows'));
+			out = render(scopeFilter(childRows, child, 'child_rows'));
 		});
 		expect(out.sql).toMatch(/^exists \(select 1 from "base_rows" where \(*"base_rows"\."id" = "child_rows"\."id"\)* and \(*"base_rows"\."user_id" = \$1\)*\)$/);
 		expect(out.params).toEqual([U1]);
 	});
 
-	it('strict with no ambient user throws; lenient with none reads without the user guard (and so no EXISTS)', () => {
-		expect(() => scopeFilter(childRows, child('strict'), 'child_rows')).toThrow();
-		expect(scopeFilter(childRows, child('lenient'), 'child_rows')).toBeUndefined();
+	it('with no requester it throws', () => {
+		expect(() => scopeFilter(childRows, child, 'child_rows')).toThrow(/No requester context active/);
 	});
 
 	it('a superuser carries no user guard', async () => {
 		await withSuperuserScope(U1, async () => {
-			expect(scopeFilter(childRows, child('strict'), 'child_rows')).toBeUndefined();
+			expect(scopeFilter(childRows, child, 'child_rows')).toBeUndefined();
 		});
 	});
 });
@@ -368,12 +411,11 @@ describe('ownerScope — a part follows its owner (PART-2)', () => {
 		lineId: uuid('line_id').notNull(),
 	});
 	const orderScope = (over: Partial<ScopeConfig> = {}): ScopeConfig =>
-		({ tenantScoped: false, softDelete: true, userTracking: false, enforcement: 'lenient', ...over }) as ScopeConfig;
+		({ tenantScoped: false, softDelete: true, userTracking: false, ...over }) as ScopeConfig;
 	const lineScope = (owner: ScopeConfig): ScopeConfig => ({
 		tenantScoped: false,
 		softDelete: false,
 		userTracking: false,
-		enforcement: 'lenient',
 		ownerScope: { table: orders, key: 'orderId', scope: owner },
 	});
 	const existsOnOrders = (part: string) =>
@@ -396,7 +438,6 @@ describe('ownerScope — a part follows its owner (PART-2)', () => {
 			tenantScoped: false,
 			softDelete: false,
 			userTracking: false,
-			enforcement: 'lenient',
 			ownerScope: { table: lines, key: 'lineId', scope: lineScope(orderScope()) },
 		};
 		const out = render(scopeFilter(notes, noteScope, 'notes'));
@@ -411,15 +452,18 @@ describe('ownerScope — a part follows its owner (PART-2)', () => {
 		const U1 = '11111111-1111-4111-8111-111111111111';
 		let out!: ReturnType<typeof render>;
 		await withRequester({ userId: U1, organizationId: null }, async () => {
-			out = render(scopeFilter(lines, lineScope(orderScope({ softDelete: false, userTracking: true, enforcement: 'strict' })), 'lines'));
+			out = render(scopeFilter(lines, lineScope(orderScope({ softDelete: false, userTracking: true })), 'lines'));
 		});
 		expect(out.sql).toMatch(/^exists \(select 1 from "orders" where \(*"orders"\."id" = "lines"\."order_id"\)* and \(*"orders"\."user_id" = \$1\)*\)$/);
 		expect(out.params).toEqual([U1]);
 	});
 
-	it("an owner whose guards resolve to nothing adds no EXISTS (lenient, no ambient user)", () => {
-		const out = scopeFilter(lines, lineScope(orderScope({ softDelete: false, userTracking: true })), 'lines');
-		expect(out).toBeUndefined();
+	it("an owner whose guards resolve to nothing adds no EXISTS (a superuser); with no requester it throws", async () => {
+		const scope = lineScope(orderScope({ softDelete: false, userTracking: true }));
+		await withSuperuserScope('u1', async () => {
+			expect(scopeFilter(lines, scope, 'lines')).toBeUndefined();
+		});
+		expect(() => scopeFilter(lines, scope, 'lines')).toThrow(/^lines: No requester context active/);
 	});
 
 	it('withoutLifecycle (a by-id write) drops the soft delete at every level and keeps the user axis', async () => {
@@ -427,8 +471,7 @@ describe('ownerScope — a part follows its owner (PART-2)', () => {
 			tenantScoped: false,
 			softDelete: true,
 			userTracking: false,
-			enforcement: 'lenient',
-			ownerScope: { table: lines, key: 'lineId', scope: lineScope(orderScope({ userTracking: true, enforcement: 'strict' })) },
+			ownerScope: { table: lines, key: 'lineId', scope: lineScope(orderScope({ userTracking: true })) },
 		};
 		const off = withoutLifecycle(chain);
 		expect(off.softDelete).toBe(false);
@@ -448,7 +491,6 @@ describe('ownerScope — a part follows its owner (PART-2)', () => {
 			tenantScoped: false,
 			softDelete: false,
 			userTracking: false,
-			enforcement: 'lenient',
 			baseScope: { table: lines, scope: lineScope(orderScope()) },
 		};
 		const out = render(scopeFilter(labors, child, 'labors'));
@@ -476,7 +518,7 @@ describe('ends — a link is in scope exactly when both its ends are (LINK-1)', 
 	const link: ScopeConfig = {
 		...cfg(),
 		ends: [
-			{ table: shops, key: 'shopId', scope: cfg({ tenantScoped: true, softDelete: true, enforcement: 'strict' }) },
+			{ table: shops, key: 'shopId', scope: cfg({ tenantScoped: true, softDelete: true }) },
 			{ table: tools, key: 'toolId', scope: cfg({ softDelete: true }) },
 		],
 	};

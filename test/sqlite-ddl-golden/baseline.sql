@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS "catalog_entries" (
   "deleted_at" TEXT,
   CONSTRAINT "catalog_entries_sku_len" CHECK (length("sku") <= 64)
 );
+CREATE INDEX IF NOT EXISTS "catalog_entries_user_id_idx" ON "catalog_entries" ("user_id");
 CREATE UNIQUE INDEX IF NOT EXISTS "catalog_entries_tenant_id_sku_uniq" ON "catalog_entries" (ifnull("tenant_id", X'00'), ifnull("sku", X'00'));
 CREATE INDEX IF NOT EXISTS "catalog_entries_tenant_id_idx" ON "catalog_entries" ("tenant_id");
 CREATE TABLE IF NOT EXISTS "communications" (

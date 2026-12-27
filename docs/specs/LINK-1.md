@@ -91,6 +91,9 @@ transaction. No row, no write. `updateLink` passes the pair it addresses, and an
 link back whole keeps working when its end is soft-deleted, as `guardTenantOnUpdate` allows an unchanged tenant. Moving a link to a
 soft-deleted end is refused.
 
+*Since USER-1 the check is `BaseRepository.assertFollowedReadable`, because a part needs it for its owner too; it is the same read,
+and `create` runs it for both. `enforcement` left every scope literal.*
+
 **The refusal: `runtime/db-constraint-errors.ts`.** `MissingReferenceError(column, value, referencedTable)` carries `code: '23503'` and Postgres's
 `detail`, so `constraintViolationOf` reads it as it reads the driver's error, and the Nest filter and `refusalOf` do not change. Its body has
 `constraint: null`: the write never reached a constraint, and its name can't be guessed (drizzle-kit rc.4 creates `…_workshops_id_fkey`,
@@ -195,9 +198,9 @@ revises, `yaml-reference.md` (junctions), `families-and-queries.md`, the codegen
   the child's scope holds an `EXISTS` on that same base table, which the subquery's own `FROM` would capture, so it would always be true.
 - **A group `Actor`'s members.** `memberPredicate` tests the `has_many` member table with no scope: a caller who holds another tenant's
   contact id can learn which global account it belongs to. The same kind of question as `findByRole`, but over an entity table, not a link.
-  A follow-up.
+  *Done in USER-1: the member is read under its own `SCOPES.<table>`.*
 - **A `via:` finder** (`queries:`). It names a junction and never joins it: what it generates doesn't compile (#680). Built, it must read the
   junction under `SCOPES.<table>`, as `findByRole` does.
 - Electric shapes of link tables (#733), and semantic queries, which don't go through a repository (TEN-1 §11).
-- `relationship:` files, and links as entities (#679, ADR-048 step 5). That step deletes `ends`, `scopeOfLink` and `assertEndsReadable` with
+- `relationship:` files, and links as entities (#679, ADR-048 step 5). That step deletes `ends` and `scopeOfLink` with
   the junction. `via.scope` and `MissingReferenceError` stay.

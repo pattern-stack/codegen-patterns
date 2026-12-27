@@ -177,6 +177,13 @@ async function main(): Promise<void> {
 			fail(`${prefill.length} prefill problem(s):\n  ${prefill.join('\n  ')}`);
 		}
 
+		// The sign-in starter's connection holds the encrypted tokens, so nothing about it is published (USER-1).
+		const published = [...Object.keys(document.paths), ...Object.keys(document.components.schemas)].filter((name) =>
+			/connection/i.test(name),
+		);
+		if (published.length > 0) fail(`the document describes a connection: ${published.join(', ')}`);
+		if (/TokenEncrypted/i.test(JSON.stringify(document))) fail('the document names a column of encrypted tokens');
+
 		// Nest's SwaggerModule.createDocument emits '3.0.0'; our
 		// registry on its own emits '3.0.3'. Accept any 3.0.x — the
 		// locked decision is "3.0", not the patch level.

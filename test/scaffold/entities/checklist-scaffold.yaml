@@ -8,12 +8,6 @@ entity:
 behaviors: [soft_delete, user_tracking]
 
 fields:
-  # The user axis filters `user_id`, which `user_tracking` does not emit (it emits created_by / updated_by, #712), so
-  # it is declared here, as the REL-2 scaffold entities declare it.
-  user_id:
-    type: uuid
-    required: false
-    index: true
   title:
     type: string
     required: true

@@ -38,6 +38,7 @@ import {
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
+import { tryGetRequester, withRequester } from '../../../base-classes/tenant-context';
 import { errorBody, isAppError } from '../../../errors';
 import {
   AUTH_CONNECTION_GRANT_SINK,
@@ -174,16 +175,21 @@ export class AuthController {
       code,
       redirectUri: callbackUrl,
     });
-    await this.grantSink.createOrUpdateFromOAuthGrant({
-      userId,
-      provider: slug,
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      expiresAt: tokens.expiresAt,
-      scope: tokens.scope,
-      externalAccountId: tokens.externalAccountId,
-      providerMetadata: tokens.providerMetadata,
-    });
+    const store = () =>
+      this.grantSink.createOrUpdateFromOAuthGrant({
+        userId,
+        provider: slug,
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        expiresAt: tokens.expiresAt,
+        scope: tokens.scope,
+        externalAccountId: tokens.externalAccountId,
+        providerMetadata: tokens.providerMetadata,
+      });
+    // A connection is written as somebody (USER-1), and the provider's redirect may carry no session. A requester that is
+    // there is kept, and the scope refuses it a grant for anybody else. Who this route may run as belongs to the access
+    // work (ADR-049).
+    await (tryGetRequester() ? store() : withRequester({ userId }, store));
     return res.redirect(
       HttpStatus.FOUND,
       redirect ?? `/settings/connections?connected=${encodeURIComponent(slug)}`,

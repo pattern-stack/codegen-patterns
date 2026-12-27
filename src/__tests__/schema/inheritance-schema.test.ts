@@ -233,6 +233,15 @@ describe('R11 — the natural key', () => {
 		expect(joined(party({}))).toContain("natural_key column 'nickname' is nullable");
 		expect(joined(party({ nulls_not_distinct: false }))).toContain("natural_key column 'nickname' is nullable");
 	});
+	it('R11: the user column `user_tracking` adds may be in the key (USER-1)', () => {
+		const withUser = (behaviors: string[]) =>
+			joined(schemaIssues(rawFixture('communication', (r) => {
+				r.behaviors = behaviors;
+				r.unique_indexes[0].fields = ['source', 'user_id'];
+			})));
+		expect(withUser(['timestamps', 'user_tracking'])).not.toContain("'user_id'");
+		expect(withUser(['timestamps'])).toContain("natural_key column 'user_id' is not a declared field");
+	});
 	it('R11: a key column the entity does not declare', () => {
 		const msg = joined(schemaIssues(rawFixture('communication', (r) => (r.unique_indexes[0].fields = ['source', 'nope']))));
 		expect(msg).toContain("natural_key column 'nope' is not a declared field or foreign key column");

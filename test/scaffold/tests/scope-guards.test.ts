@@ -40,6 +40,7 @@ const USER_A = 'user-scope-a';
 const USER_B = 'user-scope-b';
 
 let withRequester: any;
+let SYSTEM_ACTOR_ID: string;
 let getTestDb: any;
 let truncateAll: any;
 let closeDb: any;
@@ -65,7 +66,7 @@ beforeAll(async () => {
   // `tenant-context` or family bases, so those come from `runtime/`. The ALS is
   // imported through `@gen/` (→ repo root) to make that explicit rather than
   // incidental: this test is meaningless if it feeds a different module's ALS.
-  ({ withRequester } = await import('@gen/runtime/base-classes/tenant-context'));
+  ({ withRequester, SYSTEM_ACTOR_ID } = await import('@gen/runtime/base-classes/tenant-context'));
   ({ IntegratedEntityRepository } = await import(
     '@shared/base-classes/integrated-entity-repository'
   ));
@@ -138,11 +139,16 @@ function asUserA<T>(fn: () => Promise<T>): Promise<T> {
   return withRequester({ userId: USER_A, organizationId: null }, fn);
 }
 
+/** Seeding is the app's own work: it writes rows for both users, naming each row's owner (USER-1). */
+function seeding<T>(fn: () => Promise<T>): Promise<T> {
+  return withRequester({ userId: SYSTEM_ACTOR_ID, scope: 'superuser' }, fn);
+}
+
 /**
  * One live row owned by USER_A, one soft-deleted row owned by USER_A, one live
  * row owned by USER_B. Every assertion below is "only the first one".
  */
-async function seed() {
+const seed = () => seeding(async () => {
   const live = await repo.create({
     name: 'live',
     userId: USER_A,
@@ -163,7 +169,7 @@ async function seed() {
     provider: 'salesforce',
   });
   return { live, deleted, otherUser };
-}
+});
 
 // ============================================================================
 // count() — the site that bypassed scopeAnd() entirely
@@ -187,11 +193,10 @@ d('count()', () => {
     expect(await asUserA(() => repo.count((t) => eq(t.name, 'deleted')))).toBe(0);
   });
 
-  test('without an ambient context the user scope is lenient, soft-delete is not', async () => {
+  test('a superuser counts both users\' rows, never the soft-deleted one; nobody counts none', async () => {
     await seed();
-    // No requester → userTracking unscoped (lenient default); the soft-delete
-    // guard is unconditional. 2 of the 3 rows.
-    expect(await repo.count()).toBe(2);
+    expect(await seeding(() => repo.count())).toBe(2);
+    await expect(repo.count()).rejects.toThrow('ScopedCrmRepository: No requester context active');
   });
 });
 
@@ -204,12 +209,12 @@ d('count()', () => {
 d('finders built on baseQuery(leaf)', () => {
   test('findByExternalId skips a soft-deleted row', async () => {
     const externalId = uniqueExternalId();
-    const row = await repo.create({
+    const row = await seeding(() => repo.create({
       name: 'live', userId: USER_A, externalId, provider: 'salesforce',
-    });
+    }));
     expect(await asUserA(() => repo.findByExternalId(externalId))).not.toBeNull();
 
-    await repo.delete(row.id);
+    await seeding(() => repo.delete(row.id));
     // Pre-fix this still returned the row: `.where(eq(externalId, …))` REPLACED
     // the `deleted_at IS NULL AND user_id = …` predicate baseQuery() applied.
     expect(await asUserA(() => repo.findByExternalId(externalId))).toBeNull();
@@ -217,9 +222,9 @@ d('finders built on baseQuery(leaf)', () => {
 
   test('findByExternalId skips another user\'s row', async () => {
     const externalId = uniqueExternalId();
-    await repo.create({
+    await seeding(() => repo.create({
       name: 'other', userId: USER_B, externalId, provider: 'salesforce',
-    });
+    }));
 
     expect(await asUserA(() => repo.findByExternalId(externalId))).toBeNull();
   });
@@ -270,14 +275,14 @@ const OCCURRED_AT = new Date('2025-01-15T12:00:00Z');
  * same date, userId filter aside): live + owned, soft-deleted + owned, live +
  * another user's. Only the first may come back.
  */
-async function seedActivities() {
+const seedActivities = () => seeding(async () => {
   const base = { opportunityId: SUBJECT, occurredAt: OCCURRED_AT };
   const live = await activityRepo.create({ ...base, name: 'live', userId: USER_A });
   const deleted = await activityRepo.create({ ...base, name: 'deleted', userId: USER_A });
   await activityRepo.delete(deleted.id);
   const otherUser = await activityRepo.create({ ...base, name: 'other', userId: USER_B });
   return { live, deleted, otherUser };
-}
+});
 
 d('ActivityEntityRepository finders keep both guards', () => {
   test('findByDateRange', async () => {
@@ -319,14 +324,14 @@ const ENTITY_ID = 'entity-scope-1';
 const ENTITY_TYPE = 'contact';
 
 /** Same shape as `seedActivities`, for the metadata family. */
-async function seedMetadata() {
+const seedMetadata = () => seeding(async () => {
   const base = { entityId: ENTITY_ID, entityType: ENTITY_TYPE, fieldValue: 'v' };
   const live = await metadataRepo.create({ ...base, fieldName: 'live', userId: USER_A });
   const deleted = await metadataRepo.create({ ...base, fieldName: 'deleted', userId: USER_A });
   await metadataRepo.delete(deleted.id);
   const otherUser = await metadataRepo.create({ ...base, fieldName: 'other', userId: USER_B });
   return { live, deleted, otherUser };
-}
+});
 
 d('MetadataEntityRepository finders keep both guards', () => {
   test('findByEntityIdAndType', async () => {

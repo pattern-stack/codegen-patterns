@@ -347,11 +347,11 @@ describe('JunctionIntegrationRepository with scoped ends (LINK-1)', () => {
           {
             table: orgs,
             key: 'opportunityId',
-            scope: { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, enforcement: 'strict', ...end },
+            scope: { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, ...end },
           },
         ],
       } as never;
-      check = this.assertEndsReadable.bind(this);
+      check = this.assertFollowedReadable.bind(this);
     }
     return new ScopedRepository(db as never, {
       left: { column: 'opportunityId', refTable: orgs },
@@ -418,10 +418,10 @@ describe('JunctionIntegrationRepository with scoped ends (LINK-1)', () => {
   it('an update checks only an end it moves: a link written back whole names no new one', async () => {
     const { repo, sent } = recording([]);
     const pair = { opportunityId: 'o-1', contactId: 'c-1' };
-    await asT1(() => repo.check({ ...pair, role: 'x' }, undefined, pair));
-    await asT1(() => repo.check({ role: 'x' }, undefined, pair));
+    await asT1(() => repo.check({ ...pair, role: 'x' }, undefined, { current: pair }));
+    await asT1(() => repo.check({ role: 'x' }, undefined, { current: pair }));
     expect(sent).toEqual([]);
-    await expect(asT1(() => repo.check({ opportunityId: 'o-2' }, undefined, pair))).rejects.toBeInstanceOf(MissingReferenceError);
+    await expect(asT1(() => repo.check({ opportunityId: 'o-2' }, undefined, { current: pair }))).rejects.toBeInstanceOf(MissingReferenceError);
   });
 
   it('a refused link ends its batch: no other insert is sent, before the rollback or after it', async () => {

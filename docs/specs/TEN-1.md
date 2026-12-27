@@ -365,6 +365,10 @@ no-op — the same "returns null/[] — identical to truly doesn't exist" semant
 
 #### 3.4 `scopeEnforcement: 'strict'` is the default for tenant-scoped entities
 
+> **Superseded 2026-12-23 (USER-1).** There is no `scopeEnforcement` and no lenient mode: any table with a tenant or a
+> user axis throws without a requester. `stampTenant` and `guardTenantOnUpdate` (§3.3) are called by `stampScope` and
+> `guardScopeOnUpdate`, which apply the user's rule after the tenant's.
+
 **This is the one place this spec deliberately goes beyond ADR-042.** The ADR keeps `'lenient'` as the default so that
 flipping `tenant_scoped: true` is non-breaking. Charter I3 overrides that: *"A missing context throws; it never reads
 unscoped."* A lenient tenant-scoped entity is precisely "reads the union of all tenants when the boundary is missing" —

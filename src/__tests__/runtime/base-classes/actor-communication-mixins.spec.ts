@@ -10,7 +10,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { pgTable, text, uuid } from 'drizzle-orm/pg-core';
 import { Pool } from 'pg';
 import { BaseRepository, type BehaviorConfig } from '../../../../runtime/base-classes/base-repository';
-import { tableScope } from '../../../../runtime/base-classes/scope-filters';
+import { tableScope, UNSCOPED } from '../../../../runtime/base-classes/scope-filters';
 import { withRequester } from '../../../../runtime/base-classes/tenant-context';
 import { WithActor } from '../../../../runtime/base-classes/with-actor';
 import { WithCommunication } from '../../../../runtime/base-classes/with-communication';
@@ -34,12 +34,11 @@ const meetingContactsScope = tableScope(meetingContacts, {
 	tenantScoped: false,
 	softDelete: false,
 	userTracking: false,
-	enforcement: 'lenient',
 	ends: [
 		{
 			table: people,
 			key: 'contactId',
-			scope: { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false, enforcement: 'strict' },
+			scope: { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false },
 		},
 	],
 });
@@ -75,7 +74,7 @@ class GroupAccountRepository extends WithActor(BaseRepository<typeof accounts.$i
 	readonly table = accounts;
 	override readonly actorConfig = {
 		kind: 'group',
-		members: { table: contacts, foreignKey: 'accountId' },
+		members: { scope: tableScope(contacts, UNSCOPED), foreignKey: 'accountId' },
 	} as const;
 	constructor() {
 		super(db);
@@ -155,6 +154,26 @@ describe('WithActor.memberPredicate', () => {
 			'select "id" from "accounts" where exists (select 1 from "contacts" where (("contacts"."account_id" = "accounts"."id") and ("contacts"."id" = $1)))',
 		);
 		expect(q.params).toEqual(['c1']);
+	});
+
+	it("group → the member is read under its own scope: a user's, as that user, or refused (USER-1)", async () => {
+		const owned = pgTable('owned_people', { id: text('id').primaryKey(), userId: text('user_id'), accountId: text('account_id') });
+		class OwnedMembersRepository extends WithActor(BaseRepository<typeof accounts.$inferSelect, typeof accounts>) {
+			readonly table = accounts;
+			override readonly actorConfig = {
+				kind: 'group',
+				members: { scope: tableScope(owned, { ...UNSCOPED, userTracking: true }), foreignKey: 'accountId' },
+			} as const;
+			constructor() {
+				super(db);
+			}
+		}
+		const find = () => whereSql(accounts, new OwnedMembersRepository().memberPredicate('p1'));
+		expect(find).toThrow(/^OwnedMembersRepository \(members\): No requester context active/);
+		await withRequester({ userId: 'u1' }, async () => {
+			expect(find().sql).toContain('"owned_people"."id" = $1) and ("owned_people"."user_id" = $2)');
+			expect(find().params).toEqual(['p1', 'u1']);
+		});
 	});
 
 	it('an Actor without config says what to declare', () => {

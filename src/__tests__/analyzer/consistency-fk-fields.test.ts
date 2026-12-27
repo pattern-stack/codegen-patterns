@@ -70,6 +70,14 @@ describe('FK columns the generator emits are not reported missing (#743)', () =>
 		);
 	});
 
+	it('so does the user column `user_tracking` adds (USER-1), and only with the behavior', () => {
+		const user = hasMany('user_id');
+		expect(issueTypes({ 'account.yaml': user, 'contact.yaml': `${LONELY}behaviors: [user_tracking]\n` })).not.toContain(
+			'account:missing_target_fk',
+		);
+		expect(issueTypes({ 'account.yaml': user, 'contact.yaml': LONELY })).toContain('account:missing_target_fk');
+	});
+
 	it('still reports a has_many whose target has neither the field, a belongs_to nor the tenant column', () => {
 		expect(issueTypes({ 'account.yaml': ACCOUNT, 'contact.yaml': LONELY })).toContain(
 			'account:missing_target_fk',

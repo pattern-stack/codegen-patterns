@@ -451,7 +451,7 @@
               },
               {
                 "const": "user_tracking",
-                "description": "Adds created_by and updated_by user reference fields"
+                "description": "The row belongs to a user: adds user_id, stamps it on create, and scopes every read and write to it"
               },
               {
                 "const": "external_id_tracking",
@@ -476,7 +476,7 @@
                   },
                   {
                     "const": "user_tracking",
-                    "description": "Adds created_by and updated_by user reference fields"
+                    "description": "The row belongs to a user: adds user_id, stamps it on create, and scopes every read and write to it"
                   },
                   {
                     "const": "external_id_tracking",

@@ -9,7 +9,7 @@
  *
  * NOT @Injectable — concrete repositories are @Injectable and inject DRIZZLE.
  */
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableName, inArray, sql } from 'drizzle-orm';
 import type {
   AnyPgSelectQueryBuilder,
   PgColumn,
@@ -18,12 +18,16 @@ import type {
 } from 'drizzle-orm/pg-core';
 import type { AnyRelations, InferSelectModel, SQL } from 'drizzle-orm';
 import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
+import { MissingReferenceError } from '../db-constraint-errors';
 import { column } from './table-columns';
 import { assertGeneratedReadsOwned, GENERATED_READS } from './read-surface';
 import {
+  assertUserInScope,
+  ownerOfNew,
   scopeFilter,
   tenantAxisPredicate,
   tenantPredicateFor,
+  USER_KEY,
   userScopePredicateFor,
   withoutLifecycle,
   type BaseScope,
@@ -252,28 +256,6 @@ export abstract class BaseRepository<
   };
 
   /**
-   * Ambient scope enforcement, governing BOTH axes — `userTracking` (see
-   * `scopePredicate`) and `tenantScoped` (see `tenantPredicate`). It has effect
-   * only for the axes the repo actually declares.
-   *
-   * - `'lenient'` (default): when no ambient requester context is active,
-   *   reads/writes are NOT scoped — preserves pre-scoping behavior, so adopting
-   *   ambient scoping is additive. Scoping kicks in automatically once a
-   *   boundary installs `withRequester(...)`.
-   * - `'strict'`: a missing ambient context throws (`requireRequester`), and a
-   *   context that carries no `tenantId` throws `MissingTenantIdError`, so a
-   *   forgotten boundary fails loud instead of silently returning the union of
-   *   every tenant.
-   *
-   * A `tenant_scoped: true` entity is EMITTED strict, with no opt-down
-   * (ADR-042's 2026-09-20 revision note; charter I3 — "a missing context
-   * throws; it never reads unscoped"). One knob over one context governs both
-   * axes deliberately: a missing boundary is a missing boundary, whichever
-   * filter it was meant to supply.
-   */
-  protected readonly scopeEnforcement: 'lenient' | 'strict' = 'lenient';
-
-  /**
    * The Drizzle client, bound to THIS project's relation graph.
    *
    * `TRelations` is the generated `defineRelations()` manifest's type (REL-1),
@@ -368,7 +350,7 @@ export abstract class BaseRepository<
    * generated override keeps on its relational path:
    *
    *   - `[]` returns `[]` and issues no statement — after the scope's boundary
-   *     checks, so under `strict` a missing context throws on `[]` too;
+   *     checks, so a missing context throws on `[]` too;
    *   - duplicate ids are read once and returned once;
    *   - rows come back in INPUT order (first occurrence) — `in (…)` does not
    *     preserve it, so the rows are re-sorted here;
@@ -448,14 +430,17 @@ export abstract class BaseRepository<
   // ============================================================================
 
   /**
-   * Insert a new entity. Timestamps are auto-injected when timestamps=true;
-   * the tenant column is stamped from the ambient tenant when tenantScoped=true.
+   * Insert a new entity. Timestamps are auto-injected when timestamps=true; the
+   * tenant and the user it belongs to are stamped from the ambient requester
+   * ({@link stampScope}). A row that follows another (a part, a link) is refused
+   * when the caller can't read that one ({@link assertFollowedReadable}).
    */
   async create(input: Partial<TEntity>, tx?: DrizzleTx): Promise<TEntity> {
     const data = this.deriveColumns(
-      this.stampTenant(this.withTimestamps(input as Record<string, unknown>, 'create')),
+      this.stampScope(this.withTimestamps(input as Record<string, unknown>, 'create')),
       'create',
     );
+    await this.assertFollowedReadable(data, tx);
     const rows = await this.runner(tx)
       .insert(this.tableRef)
       .values(data)
@@ -465,17 +450,19 @@ export abstract class BaseRepository<
 
   /**
    * Update an existing entity by id. updatedAt is auto-injected when
-   * timestamps=true. On a tenant-scoped repository the SET payload may not
-   * re-parent the row (`guardTenantOnUpdate`), and the call is refused inside
+   * timestamps=true. The SET payload may not move the row to another tenant or
+   * to a user out of scope (`guardScopeOnUpdate`), nor under an owner the caller
+   * can't read, and on a tenant-scoped repository the call is refused inside
    * `withAllTenants()` (`assertTenantWritable`).
    * Returns the updated entity.
    */
   async update(id: string, input: Partial<TEntity>, tx?: DrizzleTx): Promise<TEntity> {
     this.assertTenantWritable('update');
     const data = this.deriveColumns(
-      this.guardTenantOnUpdate(this.withTimestamps(input as Record<string, unknown>, 'update')),
+      this.guardScopeOnUpdate(this.withTimestamps(input as Record<string, unknown>, 'update')),
       'update',
     );
+    await this.assertFollowedReadable(data, tx, { lifecycle: false });
     const rows = await this.runner(tx)
       .update(this.tableRef)
       .set(data)
@@ -513,7 +500,7 @@ export abstract class BaseRepository<
    * link's checks its ends first), and inputs sent side by side would still be
    * inserting after a refused one had rolled the transaction back.
    *
-   * This default delegates to `create()`, so it inherits the tenant stamp.
+   * This default delegates to `create()`, so it inherits the scope stamp.
    * An override that builds its own `INSERT … ON CONFLICT` does NOT: the
    * conflict target must include the tenant column or tenant B's write will update
    * tenant A's row. See `IntegratedEntityRepository.integrationUpsertOne` and
@@ -578,7 +565,6 @@ export abstract class BaseRepository<
     const rest = {
       softDelete: this.behaviors.softDelete,
       userTracking: this.behaviors.userTracking,
-      enforcement: this.scopeEnforcement,
       ...(baseScope === undefined ? {} : { baseScope }),
       ...(ownerScope === undefined ? {} : { ownerScope }),
       ...(ends === undefined ? {} : { ends }),
@@ -592,17 +578,12 @@ export abstract class BaseRepository<
   /**
    * The ambient USER-axis predicate for this repo's table.
    *
-   * Returns `undefined` (no scoping) when:
-   *   - `behaviors.userTracking` is false (repo is not user-owned), or
-   *   - no ambient requester context is active AND `scopeEnforcement` is
-   *     `'lenient'` (the default — preserves pre-scoping behavior).
-   *
-   * When a requester context is active, scopes by `user_id` per the ambient
-   * scope: `'user'` → `user_id = ctx.userId`; `'org'` → `user_id IN
-   * ctx.orgUserIds` (empty list matches nothing — fail-closed); `'superuser'`
-   * → no filter. An active context with no `userId` in `'user'` scope throws
-   * `MissingUserIdError` under either enforcement (#853). See
-   * `tenant-context.ts` for the boundary-install contract.
+   * `undefined` (no filter) when `behaviors.userTracking` is false (the repo is
+   * not user-owned) or the requester is a superuser. Otherwise `user_id` is one
+   * of the users in scope: the requester in `'user'` scope, `ctx.orgUserIds` in
+   * `'org'` (an empty list matches nothing — fail-closed). With no requester, or
+   * one with no `userId` in `'user'` scope, it throws. See `tenant-context.ts`
+   * for the boundary-install contract.
    *
    * One line, because REL-2 (#587) lifted the axis into `scope-filters.ts`: the
    * same function scopes every HOP of an include tree, and a second copy here is
@@ -610,11 +591,7 @@ export abstract class BaseRepository<
    */
   protected scopePredicate(): SQL | undefined {
     if (!this.behaviors.userTracking) return undefined;
-    return userScopePredicateFor(
-      this.tableRef,
-      this.scopeEnforcement,
-      this.constructor.name,
-    );
+    return userScopePredicateFor(this.tableRef, this.constructor.name);
   }
 
   /**
@@ -622,13 +599,11 @@ export abstract class BaseRepository<
    *
    * Returns `undefined` (no tenant filter) when:
    *   - `behaviors.tenantScoped` is false, or
-   *   - `withAllTenants(...)` is in effect (deliberate cross-tenant read), or
-   *   - `scopeEnforcement` is `'lenient'` and no tenant is established.
+   *   - `withAllTenants(...)` is in effect (deliberate cross-tenant read).
    *
-   * Under `'strict'` — which is what a `tenant_scoped: true` entity is emitted
-   * with — there is no third case: `getTenantId` throws rather than returning
-   * `undefined`, so this either filters or raises. It never quietly reads across
-   * tenants. Same lift as `scopePredicate` above.
+   * There is no third case: `getTenantId` throws when no tenant is established,
+   * so this either filters or raises. It never quietly reads across tenants.
+   * Same lift as `scopePredicate` above.
    */
   protected tenantPredicate(): SQL | undefined {
     return tenantAxisPredicate(
@@ -876,6 +851,64 @@ export abstract class BaseRepository<
   }
 
   /**
+   * What an insert writes into the scope columns: the tenant ({@link stampTenant}),
+   * then the user the row belongs to ({@link ownerOfNew}, USER-1). Every insert
+   * goes through here, so no statement can put a row in another tenant or in
+   * another user's name.
+   */
+  protected stampScope(input: Record<string, unknown>): Record<string, unknown> {
+    const data = this.stampTenant(input);
+    if (!this.behaviors.userTracking) return data;
+    // Resolved on the table first: Drizzle drops an insert key the table does not have.
+    this.col(USER_KEY);
+    return { ...data, [USER_KEY]: ownerOfNew(data[USER_KEY] as string | null | undefined, this.constructor.name) };
+  }
+
+  /** Refuse an UPDATE payload that names another tenant, or a user out of the requester's scope. */
+  protected guardScopeOnUpdate(input: Record<string, unknown>): Record<string, unknown> {
+    const data = this.guardTenantOnUpdate(input);
+    if (this.behaviors.userTracking && data[USER_KEY] !== undefined) {
+      assertUserInScope(data[USER_KEY] as string | null, this.constructor.name);
+    }
+    return data;
+  }
+
+  /**
+   * Refuse a write that puts this row under one the caller can't read — a part's owner (PART-2), a link's ends
+   * (LINK-1) — with the answer an id that names no row gets, so the refusal never says that the row exists. One
+   * primary-key read per followed row the write names, none for an entity that follows nothing.
+   *
+   * `lifecycle: false` leaves soft deletes out, as a by-id write does: a part whose owner is soft-deleted can still be
+   * written back whole. `current` is the row a write addresses; a key it leaves as it is isn't checked.
+   */
+  protected async assertFollowedReadable(
+    input: Record<string, unknown>,
+    tx?: DrizzleTx,
+    opts: { lifecycle?: boolean; current?: Record<string, unknown> } = {},
+  ): Promise<void> {
+    const { ownerScope, ends } = this.behaviors;
+    for (const { table, key, scope } of [...(ownerScope ? [ownerScope] : []), ...(ends ?? [])]) {
+      const id = input[key];
+      if (id === undefined || id === null || id === opts.current?.[key]) continue;
+      const owner = `${this.constructor.name}.${key}`;
+      const rowId = column(table, 'id', owner);
+      const rows = await this.runner(tx)
+        .select({ id: rowId })
+        .from(table)
+        .where(
+          and(
+            eq(rowId, id),
+            scopeFilter(table, opts.lifecycle === false ? withoutLifecycle(scope) : scope, owner),
+            // A part's owner scope has its tenant axis off (the key pins it); the owner has the part's tenant column (P5).
+            tenantAxisPredicate(table, this.scopeConfigFor(), owner),
+          ),
+        )
+        .limit(1);
+      if (rows.length === 0) throw new MissingReferenceError(this.col(key).name, String(id), getTableName(table));
+    }
+  }
+
+  /**
    * Stamp the tenant column onto an insert from the ambient tenant. No-op
    * unless `behaviors.tenantScoped`.
    *
@@ -911,15 +944,12 @@ export abstract class BaseRepository<
       return input;
     }
 
-    // Resolved BEFORE the explicit check, so a strict repository still demands
-    // a boundary even when the payload carries a tenant.
-    const tenantId = getTenantId(this.scopeEnforcement, owner);
+    // Resolved BEFORE the explicit check, so a boundary is still demanded when
+    // the payload carries a tenant.
+    const tenantId = getTenantId(owner);
 
     if (explicit !== undefined) {
-      // `tenantId === undefined` is lenient-with-no-tenant-established: nothing
-      // is scoped in that mode, so there is no ambient value to disagree with
-      // and the explicit one is the only source there is.
-      if (tenantId !== undefined && explicit !== tenantId) {
+      if (explicit !== tenantId) {
         throw new CrossTenantWriteError(
           owner,
           `create() was given ${dbColumn} ${describeTenant(explicit)} while ` +
@@ -929,7 +959,7 @@ export abstract class BaseRepository<
       return input;
     }
 
-    return { ...input, [key]: tenantId ?? null };
+    return { ...input, [key]: tenantId };
   }
 
   /**
@@ -954,8 +984,8 @@ export abstract class BaseRepository<
     const explicit = input[key];
     if (explicit === undefined) return input;
 
-    const tenantId = getTenantId(this.scopeEnforcement, owner);
-    if (tenantId !== undefined && explicit !== tenantId) {
+    const tenantId = getTenantId(owner);
+    if (explicit !== tenantId) {
       throw new CrossTenantWriteError(
         owner,
         `update() was given ${dbColumn} ${describeTenant(explicit)} while ` +
@@ -1019,9 +1049,8 @@ export abstract class BaseRepository<
   }
 
   /**
-   * Run the scope's boundary checks without building a statement: under
-   * `strict`, a missing requester / tenant throws here exactly as it would on a
-   * read. For a read that short-circuits before issuing one (`findByIds([])`), so
+   * Run the scope's boundary checks without building a statement: a missing
+   * requester / tenant throws here exactly as it would on a read. For a read that short-circuits before issuing one (`findByIds([])`), so
    * a forgotten boundary fails the same way whatever the input.
    */
   protected assertReadScope(): void {
@@ -1035,7 +1064,7 @@ export abstract class BaseRepository<
    * repository whose entity has such a column overrides it and returns the data
    * with each derived column set to a scalar subquery on the parent's primary key.
    *
-   * Runs after the tenant stamp / timestamps (create) or the tenant guard
+   * Runs after the scope stamp / timestamps (create) or the scope guard
    * (update), so it sees the final payload. `mode` is 'update' for an `update()`:
    * the override re-derives a column only when the payload changes a foreign key
    * it is derived from, and refuses a payload that names the column itself.

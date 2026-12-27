@@ -440,10 +440,6 @@ class ScopingTestRepo extends BaseRepository<{ id: string; userId: string }, typ
   }
 }
 
-class StrictScopingTestRepo extends ScopingTestRepo {
-  protected readonly scopeEnforcement = 'strict' as const;
-}
-
 describe('BaseRepository — ambient tenant scoping', () => {
   describe('scopePredicate gating', () => {
     it('returns undefined when userTracking is off (even inside a context)', async () => {
@@ -453,14 +449,9 @@ describe('BaseRepository — ambient tenant scoping', () => {
       });
     });
 
-    it('returns undefined when userTracking is on but no context is active (lenient default)', () => {
+    it('throws, naming the repository, when userTracking is on and no context is active', () => {
       const repo = new ScopingTestRepo();
-      expect(repo.pred()).toBeUndefined();
-    });
-
-    it('throws when userTracking is on, strict, and no context is active', () => {
-      const repo = new StrictScopingTestRepo();
-      expect(() => repo.pred()).toThrow(/No requester context active/);
+      expect(() => repo.pred()).toThrow(/^ScopingTestRepo: No requester context active/);
     });
 
     it('does not scope superuser reads', async () => {
@@ -532,9 +523,8 @@ describe('BaseRepository — ambient tenant scoping', () => {
 
 /**
  * #853 — a requester context that IS present but carries no `userId` (a
- * tenant-only boundary). `lenient` relaxes a MISSING context only; a present
- * context lacking the user axis a `user_tracking` repo needs is a programming
- * error under either enforcement. One owner (`userScopePredicateFor`), so the
+ * tenant-only boundary): it lacks the user axis a `user_tracking` repo needs, a
+ * programming error like a missing context. One owner (`userScopePredicateFor`), so the
  * read path (`baseQuery`) and the by-id write paths (`update` / `delete`, via
  * `scopeAnd`) throw from the same line. The include hop is pinned in
  * `scope-filters.spec.ts` and `hop-scope-sql.spec.ts`.
@@ -551,7 +541,7 @@ class MockDbScopingRepo extends BaseRepository<{ id: string; userId: string }, t
 describe('BaseRepository — a tenant-only context on a user_tracking repo (#853)', () => {
   const tenantOnly = { tenantId: 't-1' };
 
-  it('lenient read throws MissingUserIdError, naming the repository', async () => {
+  it('a read throws MissingUserIdError, naming the repository', async () => {
     const repo = new ScopingTestRepo();
     await withRequester(tenantOnly, async () => {
       expect(() => repo.renderFindById('w1')).toThrow(MissingUserIdError);
@@ -559,7 +549,7 @@ describe('BaseRepository — a tenant-only context on a user_tracking repo (#853
     });
   });
 
-  it('lenient count / findById / list all throw — no read reaches the db unfiltered', async () => {
+  it('count / findById / list all throw — no read reaches the db unfiltered', async () => {
     const db = makeMockDb([]);
     const repo = new MockDbScopingRepo(db);
     await withRequester(tenantOnly, async () => {
@@ -569,7 +559,7 @@ describe('BaseRepository — a tenant-only context on a user_tracking repo (#853
     });
   });
 
-  it('lenient update and delete (hard and soft) throw before a statement is sent', async () => {
+  it('update and delete (hard and soft) throw before a statement is sent', async () => {
     for (const softDelete of [false, true]) {
       const db = makeMockDb([{ id: 'w1' }]);
       const repo = new MockDbScopingRepo(db, { softDelete });
@@ -581,20 +571,22 @@ describe('BaseRepository — a tenant-only context on a user_tracking repo (#853
     }
   });
 
-  it('strict throws the same error', async () => {
-    const repo = new StrictScopingTestRepo();
-    await withRequester(tenantOnly, async () => {
-      expect(() => repo.renderFindById('w1')).toThrow(MissingUserIdError);
-    });
-  });
-
-  it('lenient with NO context at all is unchanged: reads and writes unfiltered', async () => {
-    const repo = new ScopingTestRepo();
-    expect(repo.renderFindById('w1')).not.toMatch(/"user_id"\s*(=|in)/i);
+  it('with NO context at all, reads and writes throw before a statement is sent (USER-1)', async () => {
     const db = makeMockDb([{ id: 'w1' }]);
-    const writer = new MockDbScopingRepo(db);
-    await expect(writer.update('w1', {})).resolves.toEqual({ id: 'w1' });
-    await expect(writer.delete('w1')).resolves.toBeUndefined();
+    const repo = new MockDbScopingRepo(db);
+    for (const call of [
+      () => repo.list(),
+      () => repo.count(),
+      () => repo.findByIds([]),
+      () => repo.create({ id: 'w1' }),
+      () => repo.update('w1', {}),
+      () => repo.delete('w1'),
+    ]) {
+      await expect(call()).rejects.toThrow(/^MockDbScopingRepo: No requester context active/);
+    }
+    const spy = db as unknown as Record<'where' | 'values', ReturnType<typeof mock>>;
+    expect(spy.where).not.toHaveBeenCalled();
+    expect(spy.values).not.toHaveBeenCalled();
   });
 
   it("'superuser' and 'org' scopes need no userId", async () => {
@@ -602,7 +594,7 @@ describe('BaseRepository — a tenant-only context on a user_tracking repo (#853
     await withRequester({ ...tenantOnly, scope: 'superuser' }, async () => {
       expect(repo.renderFindById('w1')).not.toMatch(/"user_id"\s*(=|in)/i);
     });
-    await withRequester({ ...tenantOnly, scope: 'org', orgUserIds: ['u1'] }, async () => {
+    await withRequester({ ...tenantOnly, scope: 'org', orgUserIds: ['u1', 'u2'] }, async () => {
       expect(repo.renderFindById('w1')).toMatch(/"user_id"\s+in\s*\(/i);
     });
   });
@@ -644,12 +636,8 @@ class TenantTestRepo extends BaseRepository<
 > {
   readonly table = tenantWidgets;
   protected readonly behaviors: BehaviorConfig;
-  protected readonly scopeEnforcement: 'lenient' | 'strict';
 
-  constructor(
-    behaviors: Partial<BehaviorConfig> = {},
-    enforcement: 'lenient' | 'strict' = 'strict',
-  ) {
+  constructor(behaviors: Partial<BehaviorConfig> = {}) {
     super(new QueryBuilder() as unknown as DrizzleClient);
     this.behaviors = {
       timestamps: false,
@@ -659,7 +647,6 @@ class TenantTestRepo extends BaseRepository<
       tenantColumn: 'tenantId',
       ...behaviors,
     };
-    this.scopeEnforcement = enforcement;
   }
 
   // Expose protected members for assertions.
@@ -696,7 +683,6 @@ class MisdeclaredTenantRepo extends BaseRepository<
     tenantScoped: true,
     tenantColumn: 'tenantId',
   };
-  protected readonly scopeEnforcement = 'strict' as const;
   constructor() {
     super(new QueryBuilder() as unknown as DrizzleClient);
   }
@@ -709,10 +695,6 @@ const asTenant = <T>(tenantId: string | null, fn: () => Promise<T>): Promise<T> 
   withRequester({ userId: 'u1', organizationId: null, tenantId }, fn);
 
 describe('tenantPredicateFor — the per-hop primitive REL-2 consumes', () => {
-  it('undefined → no predicate', () => {
-    expect(tenantPredicateFor(tenantWidgets, undefined, 'X', 'tenantId')).toBeUndefined();
-  });
-
   it('null → IS NULL (the partition, not a wildcard)', () => {
     const sql = new QueryBuilder()
       .select()
@@ -761,24 +743,12 @@ describe('BaseRepository.tenantPredicate — gating', () => {
     });
   });
 
-  it('lenient + no context → undefined (unscoped)', () => {
-    const repo = new TenantTestRepo({}, 'lenient');
-    expect(repo.pred()).toBeUndefined();
-  });
-
-  it('lenient + a context with no tenant → undefined', async () => {
-    const repo = new TenantTestRepo({}, 'lenient');
-    await withRequester({ userId: 'u1', organizationId: null }, async () => {
-      expect(repo.pred()).toBeUndefined();
-    });
-  });
-
-  it('strict + no context → throws', () => {
+  it('no context → throws', () => {
     const repo = new TenantTestRepo();
     expect(() => repo.pred()).toThrow(/No requester context active/);
   });
 
-  it('strict + a context with no tenant → MissingTenantIdError, never an unscoped read', async () => {
+  it('a context with no tenant → MissingTenantIdError, never an unscoped read', async () => {
     const repo = new TenantTestRepo();
     await withRequester({ userId: 'u1', organizationId: null }, async () => {
       expect(() => repo.pred()).toThrow(MissingTenantIdError);
@@ -920,16 +890,6 @@ describe('BaseRepository.stampTenant', () => {
     });
   });
 
-  it('lenient + no tenant established → an explicit value is the only source', async () => {
-    // Nothing is scoped in this mode, so there is no ambient value to disagree
-    // with. Forbidding the explicit one would make the repo unwritable.
-    const repo = new TenantTestRepo({}, 'lenient');
-    expect(repo.stamp({ name: 'w', tenantId: 't-b' })).toEqual({
-      name: 'w',
-      tenantId: 't-b',
-    });
-  });
-
   it('the ambient null partition stamps null', async () => {
     const repo = new TenantTestRepo();
     await asTenant(null, async () => {
@@ -937,7 +897,7 @@ describe('BaseRepository.stampTenant', () => {
     });
   });
 
-  it('strict + a context with no tenant throws rather than writing an orphan row', async () => {
+  it('a context with no tenant throws rather than writing an orphan row', async () => {
     const repo = new TenantTestRepo();
     await withRequester({ userId: 'u1', organizationId: null }, async () => {
       expect(() => repo.stamp({ name: 'w' })).toThrow(MissingTenantIdError);
@@ -1068,7 +1028,6 @@ class OrgTenantRepo extends BaseRepository<
     tenantScoped: true,
     tenantColumn: 'organizationId',
   };
-  protected readonly scopeEnforcement = 'strict' as const;
   constructor() {
     super(new QueryBuilder() as unknown as DrizzleClient);
   }

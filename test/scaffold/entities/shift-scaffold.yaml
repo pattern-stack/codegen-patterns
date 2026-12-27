@@ -1,0 +1,19 @@
+# USER-1: a user-tracked entity whose user column is a belongs_to onto a synced user, so a record can arrive before its owner.
+entity:
+  name: shift
+  plural: shifts
+  pattern: Integrated
+
+behaviors: [user_tracking]
+
+fields:
+  title:
+    type: string
+    required: true
+
+relationships:
+  crew_member:
+    type: belongs_to
+    target: crew_member
+    foreign_key: user_id
+    nullable: true

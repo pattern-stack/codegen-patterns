@@ -19,10 +19,9 @@
  * link a row the caller can't read. A sync follows the tenant alone: it finds, writes
  * and deletes a link whoever owns the rows it joins, a soft-deleted one included.
  */
-import { and, eq, getTableName } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { AnyRelations } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
-import { MissingReferenceError } from '../db-constraint-errors';
 import type { DrizzleTx } from '../types/drizzle';
 import { BaseRepository, type BehaviorConfig } from './base-repository';
 import { scopeFilter, tenantAxisPredicate, type LinkEnd } from './scope-filters';
@@ -64,40 +63,10 @@ export abstract class JunctionIntegrationRepository<
    */
   protected abstract readonly integrationConfig: JunctionIntegrationConfig;
 
-  /** Insert a link, refused when it names an end the caller can't read ({@link assertEndsReadable}). */
+  /** Insert a link, refused when it names an end the caller can't read (`assertFollowedReadable`). */
   override async create(input: Partial<TEntity>, tx?: DrizzleTx): Promise<TEntity> {
     this.assertTenantWritable('create');
-    await this.assertEndsReadable(input as Record<string, unknown>, tx);
     return super.create(input, tx);
-  }
-
-  /**
-   * Refuse a write that links a row the caller can't read (another tenant's, another user's, a soft-deleted one) with
-   * the answer an id that names no row gets, so the refusal never says that the row exists. One primary-key read per
-   * scoped end the write names.
-   *
-   * `pair` is the link an update addresses. An end the update leaves where it is isn't checked, so a link whose end is
-   * soft-deleted can still be written back whole.
-   */
-  protected async assertEndsReadable(
-    input: Record<string, unknown>,
-    tx?: DrizzleTx,
-    pair: Record<string, unknown> = {},
-  ): Promise<void> {
-    for (const end of this.behaviors.ends ?? []) {
-      const id = input[end.key];
-      if (id === undefined || id === null || id === pair[end.key]) continue;
-      const owner = `${this.constructor.name}.${end.key}`;
-      const endId = column(end.table, 'id', owner);
-      const rows = await this.runner(tx)
-        .select({ id: endId })
-        .from(end.table)
-        .where(and(eq(endId, id), scopeFilter(end.table, end.scope, owner)))
-        .limit(1);
-      if (rows.length === 0) {
-        throw new MissingReferenceError(this.col(end.key).name, String(id), getTableName(end.table));
-      }
-    }
   }
 
   /**

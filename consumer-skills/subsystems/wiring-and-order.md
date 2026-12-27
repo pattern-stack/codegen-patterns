@@ -142,7 +142,8 @@ tenant-less / cross-tenant work).
   ports of whatever siblings exist, via optional DI. Register it last so those
   ports are already bound; missing siblings are simply omitted from its output.
 - **auth-integrations → auth.** The integration adapters need the encryption key
-  + token provided by `AuthModule`.
+  + token provided by `AuthModule`. A connection belongs to its user: it has no route of
+  its own, and each read of one runs as somebody (the starter's README has the table).
 
 Until the CLI enforces this graph, treat this file as the source of truth and
 keep `app.module.ts` in the order above.

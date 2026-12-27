@@ -7,18 +7,24 @@
 # provider keys ('hubspot-crm', 'salesforce-crm', 'google', …) without
 # forking the entity YAML. Strategy lookup happens in code via
 # STRATEGY_REGISTRY.
+#
+# A connection belongs to a user (`user_tracking`: `user_id`), so every read and write of it runs as one, or throws. It
+# has no way in from outside: no route, no command, no OpenAPI schema, no Electric shape. Only `createConnectionStore`
+# writes it, because only the store encrypts; the app reads it through `ConnectionsService`, which leaves the encrypted
+# tokens out.
 
 entity:
   name: connection
   plural: connections
   pattern: Base
+  sync: api
+
+api: false
+generate:
+  writes: false
+  commands: false
 
 fields:
-  user_id:
-    type: uuid
-    required: true
-    index: true
-
   # Provider slug — matches the strategy.provider in STRATEGY_REGISTRY.
   # Stays string (not enum) so adding a new provider is a code change,
   # not a YAML/migration change. See README.
@@ -78,6 +84,7 @@ fields:
 
 behaviors:
   - timestamps
+  - user_tracking
 
 queries:
   # Primary lookup: "does this user already have a connection to this

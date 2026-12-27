@@ -11,16 +11,19 @@
 import { describe, it, expect, mock } from 'bun:test';
 import { IntegratedEntityRepository } from '../../../../runtime/base-classes/integrated-entity-repository';
 import type { IntegrationUpsertConfig } from '../../../../runtime/base-classes/integration-upsert-config';
+import { OutOfScopeWriteError } from '../../../../runtime/base-classes/inheritance';
 import type { DrizzleClient, DrizzleTx } from '../../../../runtime/types/drizzle';
+import type { SQL } from 'drizzle-orm';
 import { UNSCOPED, tableScope } from '../../../../runtime/base-classes/scope-filters';
 import {
   CrossTenantWriteError,
   MissingTenantIdError,
+  SYSTEM_ACTOR_ID,
   withAllTenants,
   withRequester,
 } from '../../../../runtime/base-classes/tenant-context';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { pgTable, text, timestamp, type PgTable } from 'drizzle-orm/pg-core';
+import { PgDialect, pgTable, text, timestamp, type PgTable } from 'drizzle-orm/pg-core';
 
 // ============================================================================
 // Test entity / table / config
@@ -262,12 +265,12 @@ describe('IntegratedEntityRepository.integrationUpsertOne — EAV seam', () => {
     repo.writeCustomFields = spy;
 
     await repo.integrationUpsertOne(
-      { externalId: 'ext-1', userId: 'user-1', name: 'Acme', domain: null, fields: { tier: 'gold' } },
+      { externalId: 'ext-1', userId: 'user-2', name: 'Acme', domain: null, fields: { tier: 'gold' } },
       'hubspot',
     );
 
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy.mock.calls[0][2]).toBe('user-1'); // userId
+    expect(spy.mock.calls[0][2]).toBe('user-1'); // the saved row's owner, whoever the record names (USER-1)
     expect(spy.mock.calls[0][3]).toEqual({ tier: 'gold' });
   });
 
@@ -446,7 +449,6 @@ describe('IntegratedEntityRepository — tenantColumn (#791)', () => {
       tenantScoped: true,
       tenantColumn: 'organizationId',
     };
-    protected override readonly scopeEnforcement = 'strict' as const;
   }
 
   it('stamps, prefixes the conflict target with, and never `set`s the configured column', async () => {
@@ -471,6 +473,51 @@ describe('IntegratedEntityRepository — tenantColumn (#791)', () => {
     };
     expect(conflict.target.map((c) => c.name)).toEqual(['organization_id', 'provider', 'external_id']);
     expect('organizationId' in conflict.set).toBe(false);
+  });
+});
+
+// ============================================================================
+// USER-1 — a synced row belongs to a user
+// ============================================================================
+
+describe('IntegratedEntityRepository.integrationUpsertOne — a user-tracked entity (USER-1)', () => {
+  class OwnedAccountRepository extends AccountRepository {
+    protected override readonly behaviors = { timestamps: true, softDelete: false, userTracking: true, tenantScoped: false };
+  }
+  const job = { userId: SYSTEM_ACTOR_ID, scope: 'superuser' } as const;
+  const write = (userId?: string) =>
+    ({ externalId: 'ext-1', userId, name: 'Acme', domain: null }) as unknown as AccountIntegrationWrite;
+  const conflictOf = (m: MockHandle) => m.capture.conflict[0] as { set: Record<string, unknown>; setWhere?: SQL };
+
+  it('inserts the owner the record names; a conflict sets it only where the row has none', async () => {
+    const m = makeMock();
+    m.enqueue([row()]);
+    await withRequester(job, () => new OwnedAccountRepository(m.db).integrationUpsertOne(write('user-1'), 'hubspot'));
+    expect((m.capture.values[0] as Record<string, unknown>).userId).toBe('user-1');
+    const owner = new PgDialect().sqlToQuery(conflictOf(m).set.userId as SQL).sql;
+    expect(owner).toMatch(/^coalesce\("\w+"\."user_id", excluded\."user_id"\)$/);
+    expect(conflictOf(m).setWhere).toBeUndefined();
+  });
+
+  it("a request's conflict carries its own user, and a row it can't write is refused", async () => {
+    const m = makeMock();
+    const upsert = withRequester({ userId: 'user-2' }, () =>
+      new OwnedAccountRepository(m.db).integrationUpsertOne(write(), 'hubspot'),
+    );
+    await expect(upsert).rejects.toThrow(OutOfScopeWriteError);
+    expect((m.capture.values[0] as Record<string, unknown>).userId).toBe('user-2');
+    const where = new PgDialect().sqlToQuery(conflictOf(m).setWhere!);
+    expect(where.sql).toMatch(/"user_id" = \$1/);
+    expect(where.params).toEqual(['user-2']);
+  });
+
+  it('in a job, a record that names nobody is refused by name before any statement', async () => {
+    for (const nobody of [undefined, 'system']) {
+      const m = makeMock();
+      const upsert = withRequester(job, () => new OwnedAccountRepository(m.db).integrationUpsertOne(write(nobody), 'hubspot'));
+      await expect(upsert).rejects.toThrow(/^OwnedAccountRepository: .*Name the owner with userId/);
+      expect((m.db as unknown as { transaction: ReturnType<typeof mock> }).transaction).not.toHaveBeenCalled();
+    }
   });
 });
 
@@ -679,7 +726,6 @@ describe('IntegratedEntityRepository.integrationUpsertOne — the parent lookup 
     tenantColumn: 'tenantId',
     softDelete: true,
     userTracking: true,
-    enforcement: 'strict',
   });
   const resolvers = {
     parent: { column: 'supplierId', writeKey: 'supplierExternalId', lookup: 'parent', ref: SUPPLIERS, strict: true },
@@ -705,7 +751,6 @@ describe('IntegratedEntityRepository.integrationUpsertOne — the parent lookup 
     class PurchaseRepository extends IntegratedEntityRepository<any, PgTable, any, any, any> {
       readonly table = purchases as unknown as PgTable;
       protected readonly behaviors = behaviors as any;
-      protected override readonly scopeEnforcement = behaviors.tenantScoped ? ('strict' as const) : ('lenient' as const);
       protected readonly integrationConfig: IntegrationUpsertConfig = {
         conflictTarget: behaviors.tenantScoped ? ['tenantId', 'provider', 'externalId'] : ['provider', 'externalId'],
         writeColumns: ['name'],

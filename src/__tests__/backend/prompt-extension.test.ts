@@ -1264,11 +1264,10 @@ describe('library capability configs (CAP-3, ADR-041.1)', () => {
     );
     expect(configOf(locals, 'Actor')).toEqual({
       kind: 'group',
-      members: { table: identifierRef('contacts'), foreignKey: 'accountId' },
+      members: { scope: identifierRef('SCOPES.contacts'), foreignKey: 'accountId' },
     });
-    expect(locals.capabilityConfigImports).toEqual([
-      { name: 'contacts', importPath: '../contacts/contact.entity' },
-    ]);
+    // The member's scope carries its table, so the member's own entity file is not imported (USER-1).
+    expect(locals.capabilityConfigImports).toEqual([{ name: 'SCOPES', importPath: locals.relationsImport }]);
   });
 
   it("Actor group → the member's irregular plural: comes from ITS YAML, never re-pluralized", () => {
@@ -1283,22 +1282,8 @@ describe('library capability configs (CAP-3, ADR-041.1)', () => {
     );
     expect(configOf(locals, 'Actor')).toEqual({
       kind: 'group',
-      members: { table: identifierRef('personnel'), foreignKey: 'accountId' },
+      members: { scope: identifierRef('SCOPES.personnel'), foreignKey: 'accountId' },
     });
-    expect(locals.capabilityConfigImports).toEqual([
-      { name: 'personnel', importPath: '../personnel/person.entity' },
-    ]);
-  });
-
-  it("Actor group → a context-nested member entity's module folder comes from its YAML", () => {
-    restoreLibrary();
-    const locals = buildBackendLocals(
-      account({ kind: 'group', members: 'contacts' }, hasManyContacts),
-      withLookup({ name: 'contact', plural: 'contacts', context: 'crm' }),
-    );
-    expect(locals.capabilityConfigImports).toEqual([
-      { name: 'contacts', importPath: '../crm/contacts/contact.entity' },
-    ]);
   });
 
   it('Actor group whose member entity has no YAML is a generation error', () => {
@@ -1311,7 +1296,7 @@ describe('library capability configs (CAP-3, ADR-041.1)', () => {
     ).toThrow(/targets 'contact', which has no entity YAML/);
   });
 
-  it('Actor group over a self-referential has_many uses its own table and adds no import', () => {
+  it('Actor group over a self-referential has_many reads its own scope', () => {
     restoreLibrary();
     const locals = buildBackendLocals(
       account(
@@ -1322,11 +1307,8 @@ describe('library capability configs (CAP-3, ADR-041.1)', () => {
     );
     expect(configOf(locals, 'Actor')).toEqual({
       kind: 'group',
-      members: { table: identifierRef('accounts'), foreignKey: 'parentAccountId' },
+      members: { scope: identifierRef('SCOPES.accounts'), foreignKey: 'parentAccountId' },
     });
-    // The repository already imports `accounts` from './account.entity' — a
-    // second import would be TS2300.
-    expect(locals.capabilityConfigImports).toEqual([]);
   });
 
   it("an app config value shaped like the old marker is rendered as data, not code", () => {

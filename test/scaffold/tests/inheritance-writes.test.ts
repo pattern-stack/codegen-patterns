@@ -697,9 +697,12 @@ d('#780 — upsertByNaturalKey on a plain natural_key entity (tenant-scoped, sof
     expect(await count('catalog_entries')).toBe(1);
   });
 
-  test('the owner\'s own upsert never rewrites the user column', async () => {
+  test('naming another user is refused, and a superuser\'s upsert never rewrites the user column (USER-1)', async () => {
     await asOwner(() => repo().upsertByNaturalKey(entry(USER)));
-    await asOwner(() => repo().upsertByNaturalKey(entry(USER, { userId: USER_B, title: 'again' })));
+    const handOver = () => repo().upsertByNaturalKey(entry(USER, { userId: USER_B, title: 'again' }));
+    await expect(asOwner(handOver)).rejects.toThrow(/refusing to write a row that belongs to user/);
+    expect(await count('catalog_entries', `title = 'again'`)).toBe(0);
+    await withRequester({ userId: USER, scope: 'superuser', tenantId: TENANT_A }, handOver);
     expect(await count('catalog_entries', `title = 'again' AND user_id = '${USER}'`)).toBe(1);
   });
 

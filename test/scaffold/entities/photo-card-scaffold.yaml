@@ -1,0 +1,11 @@
+# USER-1: the child of a user-tracked base.
+entity:
+  name: photo_card
+  plural: photo_cards
+
+inherits: { base: card, as: photo }
+
+fields:
+  url:
+    type: string
+    required: true

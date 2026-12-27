@@ -23,8 +23,10 @@ _%>
  * root AppModule (global) so these tokens resolve at runtime.
  */
 <% } -%>
-import { Inject, Module<% if (wiring.moduleImports.length > 0) { %>, forwardRef<% } %> } from '@nestjs/common';
+import { <% if (openApiSchemas.length > 0) { %>Inject, <% } %>Module<% if (wiring.moduleImports.length > 0) { %>, forwardRef<% } %> } from '@nestjs/common';
+<% if (openApiSchemas.length > 0) { -%>
 import { OPENAPI_REGISTRY, type OpenApiRegistry } from '<%= openApiImport %>';
+<% } -%>
 import { DatabaseModule } from '@shared/database/database.module';
 <%_ /* PW-1 — the module of every class this module's classes take (the class graph's `moduleImports`): the base's, each
    composed entity's (ADR-002: its home module exports its repository), each fanned-out junction's (JUNC-0), the EAV blocks' */ _%>
@@ -37,7 +39,9 @@ import { <%= classNames.service %> } from './<%= entityFileStem %>.service';
 <% if (_api) { -%>
 import { <%= classNames.controller %> } from './<%= entityFileStem %>.controller';
 <% } -%>
+<% if (openApiSchemas.length > 0) { -%>
 // OPENAPI-2: Zod schemas registered with OpenApiRegistry at module init.
+<% } -%>
 <% openApiSchemas.forEach((s) => { -%>
 import { <%= s.schemaName %> } from '<%= s.importFile %>';
 <% }) -%>
@@ -97,6 +101,9 @@ import { <%= classNames.searchController %> } from './<%= entityFileStem %>-sear
   // such a repo elsewhere can't satisfy those deps. Use-case internals stay unexported.
   exports: [<%= classNames.service %>, <%= classNames.repository %>],
 })
+<% if (openApiSchemas.length === 0) { -%>
+export class <%= classNames.module %> {}
+<% } else { -%>
 export class <%= classNames.module %> {
   // OPENAPI-2: register this entity's Zod schemas when Nest constructs the
   // module (in `NestFactory.create`), so they are in the registry before
@@ -113,3 +120,4 @@ export class <%= classNames.module %> {
 <% }) -%>
   }
 }
+<% } -%>

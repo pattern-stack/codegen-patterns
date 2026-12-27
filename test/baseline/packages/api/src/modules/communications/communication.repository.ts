@@ -170,16 +170,6 @@ export class CommunicationRepository extends ActivityEntityRepository<Communicat
     tenantColumn: 'tenantId',
   };
 
-  // ADR-042 / TEN-1 — a tenant-scoped entity enforces STRICTLY, with no
-  // opt-down: a missing ambient tenant throws rather than reading the union of
-  // every tenant (charter I3). Install the boundary that supplies `tenantId`
-  // BEFORE flipping `tenant_scoped: true`; see the ADR's rollout section.
-  //
-  // The same knob governs the user axis, so a tenant-scoped entity that also
-  // declares `user_tracking` is strict for that too. Both axes read the same
-  // ambient context, and a missing boundary is a missing boundary.
-  protected override readonly scopeEnforcement = 'strict' as const;
-
   constructor(@Inject(DRIZZLE) db: DrizzleClient<Relations>) {
     super(db);
     // Every read runs on db.query.communications — fail HERE, naming the cause,
@@ -400,7 +390,7 @@ export class CommunicationRepository extends ActivityEntityRepository<Communicat
   ): Promise<{ row: Communication; created: boolean }> {
     assertBaseOnlyKind('communication', input.kind, COMMUNICATION_CHILD_CREATE_PATH, via);
     const carried = input as globalThis.Record<string, unknown>;
-    const values = this.deriveColumns(this.stampTenant(this.withTimestamps(carried, 'create')), 'create');
+    const values = this.deriveColumns(this.stampScope(this.withTimestamps(carried, 'create')), 'create');
     const set = this.deriveColumns(this.withTimestamps(upsertSet(carried, COMMUNICATION_UPSERT_NEVER), 'update'), 'update');
     const conflictWhere = and(
       eq(this.col('kind'), sql`excluded.${sql.identifier(this.col('kind').name)}`),

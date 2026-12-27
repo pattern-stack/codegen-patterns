@@ -21,7 +21,7 @@ fields:
     max_length: 255
 
 # REL-2: a PARTIALLY scoped entity — `soft_delete` alone, so its hop predicate
-# is one conjunct and its enforcement stays `lenient` (no tenant axis).
+# is one conjunct.
 behaviors:
   - timestamps
   - soft_delete

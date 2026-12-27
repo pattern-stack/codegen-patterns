@@ -149,14 +149,15 @@ This desugars to an `EventDefinition` with `direction: change` and `aggregate: c
 - **EVT-Q4** (`emits:` required vs. optional): optional, three-valued.
   Absence → warning + fallback. `[]` → silent opt-out. Non-empty → typed.
 - **EVT-Q9** (pool inheritance for triggered jobs): unchanged — not gated by EVT-7.
-- **Payload mapping**: five-rule fallback resolved inline in `prompt.js`'s
-  `resolveEmitsEvents()`:
+- **Payload mapping**: a three-rule fallback resolved inline in `prompt.js`'s
+  `resolveEmitsEvents()` (USER-1 removed the two that read the request body: an update's
+  is partial and a delete has none, #830):
   1. `<entity>_id` or `<camelName>Id` → `entity.id`.
-  2. `created_by` / `updated_by` → `dto.createdBy` / `dto.updatedBy` if
-     present; else `null as unknown as T` with a TODO.
-  3. Any other key present on the just-created entity → `entity.<camelKey>`.
-  4. Else, if present on the DTO → `dto.<camelKey>`.
-  5. Otherwise `null as unknown as T` with a TODO comment on the generated line.
+  2. Any other column of the entity's table, whatever made it (a field, a foreign key, a
+     behavior, the tenancy) → `entity.<camelKey>`, on a create, an update and a delete alike.
+     A nullable column needs `nullable: true` on the key. A family child's base columns are
+     not in its table, so they fall to rule 3.
+  3. Otherwise `null as unknown as T` with a TODO comment on the generated line.
   Every generated `publish()` block is preceded by a
   `// TODO: verify payload mapping against events/<type>.yaml` comment so
   the developer is nudged to audit before shipping.

@@ -13,7 +13,7 @@
  *
  * The repository under test extends the REAL `IntegratedEntityRepository`
  * (through `@gen/runtime/…`, not the scaffold's `@shared/` stub — #608) and
- * takes `behaviors`, `scopeEnforcement` and `integrationConfig` from the
+ * takes `behaviors` and `integrationConfig` from the
  * GENERATED `OrgLeadRepository`, so what runs is what codegen emitted.
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
@@ -51,7 +51,6 @@ beforeAll(async () => {
   class OrgLeadRealRepository extends (IntegratedEntityRepository as any) {
     readonly table = org_leads;
     protected readonly behaviors = emitted.behaviors;
-    protected readonly scopeEnforcement = emitted.scopeEnforcement;
     protected readonly integrationConfig = emitted.integrationConfig;
   }
   repo = new OrgLeadRealRepository(getTestDb() as any);

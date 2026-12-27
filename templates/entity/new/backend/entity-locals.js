@@ -51,7 +51,7 @@ import { resolvePatternComposition } from '../../../../src/patterns/resolve-comp
 import '../../../../src/patterns/library/index.js';
 import { deriveEntityApiSurface } from '../../../../src/derived/api/entity.js';
 import { deriveEntityShapes } from '../../../../src/derived/shapes/index.js';
-import { belongsToOptional, scopeConstName, scopeOfEntity } from '../../../../src/emitters/relations/scope.js';
+import { belongsToOptional, hasUserAxis, scopeConstName, scopeOfEntity } from '../../../../src/emitters/relations/scope.js';
 import { shapesLocals } from '../../../_shared/shapes.mjs';
 import {
   constructorParts,
@@ -110,6 +110,7 @@ import { resolvedBehaviorNames as resolveBehaviorNames } from '../../../../src/p
 import { foreignKeyColumnNullable } from '../../../../src/schema/field-nullability.js';
 import { behaviorWithTimezone } from '../../../../src/schema/field-timestamp.js';
 import { resolveTenancy } from '../../../../src/schema/tenancy.js';
+import { fieldsWithUserColumn, userColumnOf } from '../../../../src/schema/user-column.js';
 import { parentKeyOf } from '../../../../src/derived/integration/parent-keys.js';
 import { holdsKey, onDeleteOf, ownsTarget, relationshipKind } from '../../../../src/schema/relationship-kinds.js';
 import { keyPairsOf, partsOf } from '../../../../src/schema/parts.js';
@@ -212,8 +213,8 @@ function _renderLiteral(value, baseIndent, currentIndent) {
  *     (`junctionNaming`, `templates/_shared/junction-fan-out.mjs` — table
  *     `camelCase(pluralize(via))`, FK columns `<entity>_id`), which has no YAML
  *     override.
- *   - `Actor` → `{ kind }`, plus for a group the member table + FK of the
- *     `has_many` that `members:` names.
+ *   - `Actor` → `{ kind }`, plus for a group the FK of the `has_many` that
+ *     `members:` names, and the member entity's `SCOPES.<table>`.
  *
  * Returns `null` for any other capability (its config stays verbatim), else
  * `{ config, imports }`. Throws — a generation error, ADR-041 §4's posture — on
@@ -225,19 +226,13 @@ function _renderLiteral(value, baseIndent, currentIndent) {
 export function resolveLibraryCapabilityConfig(cap, ctx) {
   const {
     entityName,
-    entityNamePlural,
     definition,
     relationships,
     belongsTo,
-    repositoryDir,
     modulesDir,
     entityLookup,
     relationsImport,
   } = ctx;
-  const importFrom = (target) => {
-    const rel = path.posix.relative(repositoryDir, target);
-    return rel.startsWith('.') ? rel : `./${rel}`;
-  };
 
   if (cap.name === COMMUNICATION_CAPABILITY) {
     const declared = definition.roles || {};
@@ -295,31 +290,24 @@ export function resolveLibraryCapabilityConfig(cap, ctx) {
           `its has_many relationships.`,
       );
     }
-    const foreignKey = camelCase(members.foreign_key);
-    // A self-referential group (members of an account are accounts): the
-    // table is this entity's own, already imported by the repository.
-    if (members.target === entityName) {
-      return {
-        config: { kind: 'group', members: { table: identifierRef(entityNamePlural), foreignKey } },
-        imports: [],
-      };
-    }
-    // The member entity's table export and module folder come from ITS YAML
-    // (`plural:`, `context:`) — never re-pluralized here (charter I1).
-    const target = entityLookup ? entityLookup(members.target) : null;
+    // The member entity's table export comes from ITS YAML (`plural:`) — never
+    // re-pluralized here (charter I1). A group's members may be its own kind.
+    const target = members.target === entityName ? definition.entity : entityLookup ? entityLookup(members.target) : null;
     if (!target) {
       throw new Error(
         `[codegen] '${entityName}' ${ACTOR_CAPABILITY} members: '${config.members}' targets ` +
           `'${members.target}', which has no entity YAML in the entities directory.`,
       );
     }
-    const naming = entityModuleNaming(target, modulesDir);
     return {
       config: {
         kind: 'group',
-        members: { table: identifierRef(naming.plural), foreignKey },
+        members: {
+          scope: identifierRef(`SCOPES.${entityModuleNaming(target, modulesDir).plural}`),
+          foreignKey: camelCase(members.foreign_key),
+        },
       },
-      imports: [{ name: naming.plural, importPath: importFrom(naming.entityFile) }],
+      imports: [{ name: 'SCOPES', importPath: relationsImport }],
     };
   }
 
@@ -384,8 +372,6 @@ const BEHAVIOR_MANAGED_FIELDS = new Set([
   'created_at',
   'updated_at',
   'deleted_at',
-  'created_by',
-  'updated_by',
   'valid_from',
   'valid_to',
   'is_active',
@@ -1248,13 +1234,16 @@ const PARENT_KEY_RESOLVERS = {
  *   export resolved for a `base_external_id` parent. Required for an Integrated entity.
  * @param {boolean} [noTenantIndex]   the identity has a second unique index, for the rows with no tenant (IDENT-1).
  *   Required with `tenancy`: read as "it has none", an absent one would aim an upsert with no tenant at the wrong index.
+ * @param {{ prop: string } | null} [userColumn]   `userColumnOf`'s result (USER-1) — the write may name the row's owner,
+ *   and a conflict never moves the row to another user, so it is no copy-through column.
  */
-export function buildIntegrationSurface(patternName, processedFields, belongsTo, hasTimestamps, eavEnabled, hasSoftDelete, sinkPolicy, tenancy = null, parentKeyFor = null, noTenantIndex) {
+export function buildIntegrationSurface(patternName, processedFields, belongsTo, hasTimestamps, eavEnabled, hasSoftDelete, sinkPolicy, tenancy = null, parentKeyFor = null, noTenantIndex, userColumn = null) {
   if (patternName !== 'Integrated') return null;
   if (tenancy && typeof noTenantIndex !== 'boolean') {
     throw new Error('buildIntegrationSurface: a tenant-scoped surface must be told whether the identity has an index for the rows with no tenant.');
   }
   const tenantProp = tenancy ? tenancy.prop : null;
+  const isStamped = (prop) => prop === tenantProp || prop === userColumn?.prop;
 
   // Per-field exclusion (#490): drop declared-excluded fields from copy-through.
   // Exclusion targets copy-through scalars only (FK columns and user_id are
@@ -1269,7 +1258,7 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
   // Excluded fields (#490) are also dropped here — they are removed from the
   // copy-through write surface so integrationUpsertOne never clobbers them.
   const writeColumns = processedFields
-    .filter((f) => !excludeSet.has(f.name) && f.camelName !== tenantProp)
+    .filter((f) => !excludeSet.has(f.name) && !isStamped(f.camelName))
     .map((f) => f.camelName);
 
   // Each belongs_to's parent key (docs/specs/integration-local-parent-keys.md): an integrated parent (or a family
@@ -1299,7 +1288,7 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
       importPath: rel.importPath,
     }));
   const localFks = parents
-    .filter(({ key }) => key.lookup === null)
+    .filter(({ rel, key }) => key.lookup === null && !isStamped(rel.camelField))
     .map(({ rel }) => ({ column: rel.camelField, strict: !rel.nullable }));
 
   // Projection columns: id + externalId + ALL copy-through columns + local FK
@@ -1333,21 +1322,6 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
     softDelete: resolveSoftDeleteBoolean(sinkPolicy?.delete, hasSoftDelete),
   };
 
-  // TIntegrationWrite fields: externalId:string, copy-through (typed, nullable-aware),
-  // one `<writeKey>?: string | null` per FK, fields?: Record<string, unknown>.
-  // Excluded fields (#490) are dropped from writeFields too — same exclusion set
-  // as writeColumns. The projection keeps them (projectionFields below).
-  const writeFields = processedFields
-    .filter((f) => !excludeSet.has(f.name) && f.camelName !== tenantProp)
-    .map((f) => ({
-      camelName: f.camelName,
-      tsType: f.nullable ? `${f.tsType} | null` : f.tsType,
-    }));
-  const writeFkFields = [
-    ...fkResolvers.map((fk) => ({ name: fk.writeKey, tsType: 'string | null' })),
-    ...localFks.map((fk) => ({ name: fk.column, tsType: 'string | null' })),
-  ];
-
   // TIntegrationProjection fields: id + externalId + copy-through (typed) + each local
   // FK column (typed string, nullable per rel) + createdAt/updatedAt.
   const projectionFields = [
@@ -1366,6 +1340,26 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
           { camelName: 'createdAt', tsType: 'Date' },
           { camelName: 'updatedAt', tsType: 'Date' },
         ]
+      : []),
+  ];
+
+  // TIntegrationWrite fields: externalId:string, copy-through (typed, nullable-aware),
+  // one `<writeKey>?: string | null` per FK, fields?: Record<string, unknown>.
+  // Excluded fields (#490) are dropped from writeFields too — same exclusion set
+  // as writeColumns. The projection keeps them (projectionFields below).
+  const writeFields = processedFields
+    .filter((f) => !excludeSet.has(f.name) && !isStamped(f.camelName))
+    .map((f) => ({
+      camelName: f.camelName,
+      tsType: f.nullable ? `${f.tsType} | null` : f.tsType,
+    }));
+  const writeFkFields = [
+    ...fkResolvers.map((fk) => ({ name: fk.writeKey, tsType: 'string | null' })),
+    ...localFks.map((fk) => ({ name: fk.column, tsType: 'string | null' })),
+    // USER-1: the row's owner, named by the record. Left out, the acting user (or the sink's run) is the owner. A
+    // `belongs_to` onto a synced user names it by that user's external id instead (its resolver, above).
+    ...(userColumn !== null && !fkResolvers.some((fk) => fk.column === userColumn.prop)
+      ? [{ name: userColumn.prop, tsType: projectionFields.find((f) => f.camelName === userColumn.prop).tsType }]
       : []),
   ];
 
@@ -1498,7 +1492,10 @@ export function resolveServiceConstructorParams(graph, ctx) {
 
 export function buildBackendLocals(definition, baseLocals) {
   const entity = definition.entity;
-  const fields = definition.fields || {};
+  // USER-1: `user_tracking`'s `user_id` is a field like any other from here on, declared or not; what must not write it
+  // asks `userColumn`.
+  const userColumn = userColumnOf(definition);
+  const fields = fieldsWithUserColumn(entity.name, definition);
   const relationships = definition.relationships || {};
   const behaviors = definition.behaviors || [];
   const queriesBlock = definition.queries || null;
@@ -1783,8 +1780,8 @@ export function buildBackendLocals(definition, baseLocals) {
 
   // ==========================================================================
   // Tenant scoping (ADR-042 / TEN-1). One YAML flag drives the column, the
-  // index, the uniqueness prefix, the BehaviorConfig field and the repository's
-  // strict enforcement — one declaration, five emissions (charter I1).
+  // index, the uniqueness prefix and the BehaviorConfig field — one declaration,
+  // four emissions (charter I1).
   //
   // #791: the column is configurable (`tenancy.column` in codegen.config.yaml,
   // or `tenant_scoped: { column }`), and a column the entity already declares —
@@ -1819,6 +1816,13 @@ export function buildBackendLocals(definition, baseLocals) {
         'an author-declared conflict target, which cannot carry the tenant column, so ' +
         "one tenant's batch would update another tenant's rows. Drop one of " +
         'the two flags. See ADR-042 and docs/specs/TEN-1.md §5.2.',
+    );
+  }
+  if (userColumn !== null && eavValueTable) {
+    throw new Error(
+      `Entity '${entityName}': user_tracking is not supported with eav_value_table: true. The generated ` +
+        "upsertCurrentValues() rewrites `user_id` on a conflict, so one user's batch would take another user's rows. " +
+        'Drop one of the two; a value belongs to the entity it describes. See docs/specs/USER-1.md.',
     );
   }
 
@@ -1897,11 +1901,9 @@ export function buildBackendLocals(definition, baseLocals) {
   for (const cap of capabilityMixins) {
     const resolved = resolveLibraryCapabilityConfig(cap, {
       entityName,
-      entityNamePlural,
       definition,
       relationships,
       belongsTo,
-      repositoryDir: moduleDir,
       modulesDir,
       entityLookup,
       relationsImport,
@@ -2062,8 +2064,8 @@ export function buildBackendLocals(definition, baseLocals) {
   // The write half's input (S4): a child's base — the natural-key upsert it writes through. The derivation
   // (`apiSurface.repository.methods` / `.service.methods`) decides which writes exist; nothing here does.
   const inheritanceBase = inheritanceBaseOf(definition, entityLookup?.definitions ? entityLookup.definitions() : []);
-  // The scope a child's repository declares: its tenant column (the base's, carried as a copy) with strict
-  // enforcement, plus the base's lifecycle scope. A plain entity's is its own `tenantScoped`.
+  // The scope a child's repository declares: its tenant column (the base's, carried as a copy), plus
+  // the base's lifecycle scope. A plain entity's is its own `tenantScoped`.
   const scopeTenantColumn = tenantScoped ? tenancy.prop : isChild && inheritedChild.tenant ? inheritedChild.tenant.prop : null;
   const scopeTenantScoped = scopeTenantColumn !== null;
   // REL-1's scope derivation over the whole set (`scopeOfEntity`, `src/emitters/relations/scope.ts`): the shapes'
@@ -2084,6 +2086,8 @@ export function buildBackendLocals(definition, baseLocals) {
   const followedScopes = ownScope?.baseScope || ownScope?.ownerScope
     ? { scopeConst: scopeConstName(entityNamePlural), baseScope: !!ownScope.baseScope, ownerScope: !!ownScope.ownerScope }
     : null;
+  // USER-1: whether an upsert's conflict can find a row that belongs to somebody else, by any level of the scope.
+  const scopeHasUserAxis = hasUserTracking || hasUserAxis(ownScope);
 
   // The columns a child carries from its base, right after `id`: the kind (the
   // base's own pgEnum, fixed by DEFAULT + CHECK) and the tenant column (NOT
@@ -2499,8 +2503,7 @@ export function buildBackendLocals(definition, baseLocals) {
   // EAV stamps every custom-field value with its owner, read from this entity's `user_id`. Where the generated code
   // reads it, its type must hold a string, or the use case fails to compile far from the cause: refused here, by
   // name, for exactly the code that is emitted.
-  //   - `eav: true` create passes the create DTO's `userId`: `user_id` must be required on create (NOT NULL, no default);
-  //   - `eav: true` update passes the row's `userId`: `user_id` must be NOT NULL;
+  //   - `eav: true` create and update pass the saved row's `userId`: `user_id` must be NOT NULL;
   //   - `eav_value_table: true` writes the column in its upsert: `user_id` must exist.
   // (A family member can't be EAV: the schema refuses it, R9.)
   const eavReadsUserId = eavValueTable || (eavEnabled && (hasUseCase('create') || hasUseCase('update')));
@@ -2509,15 +2512,14 @@ export function buildBackendLocals(definition, baseLocals) {
     const flag = eavEnabled ? '`eav: true`' : '`eav_value_table: true`';
     const why = !userId
       ? 'it has none'
-      : eavEnabled && hasUseCase('create') && (userId.nullable || userId.default !== null)
-        ? `its create use case passes the create body's userId, and \`user_id\` is ${userId.nullable ? 'nullable' : 'optional on create (it has a default)'}`
-        : eavEnabled && hasUseCase('update') && userId.nullable
-          ? "its update use case passes the row's userId, and `user_id` is nullable"
-          : null;
+      : eavEnabled && userId.nullable
+        ? "its use cases pass the row's userId, and `user_id` is nullable"
+        : null;
     if (why) {
       throw new Error(
         `[codegen] '${entityName}': ${flag} stamps each custom-field value with its owner's \`user_id\`, and ${why}. ` +
-          `Declare \`user_id: { type: uuid, required: true }\` under fields: (or a required belongs_to whose foreign key is user_id).`,
+          (eavEnabled ? 'Declare the `user_tracking` behavior, or ' : 'Declare ') +
+          `\`user_id: { type: uuid, required: true }\` under fields: (or a required belongs_to whose foreign key is user_id).`,
       );
     }
   }
@@ -2845,8 +2847,9 @@ export function buildBackendLocals(definition, baseLocals) {
   });
   // PW-3b: the DTO schemas the entity registers with the OpenAPI registry, in registration order, one row each. The
   // Nest module's constructor and `<entity>.wiring.ts`'s register function both print this list; the create DTO is
-  // left out when the derivation removed the base's create (`createDisabledBy`).
-  const openApiSchemas = [
+  // left out when the derivation removed the base's create (`createDisabledBy`). None for an `api: false` entity: it
+  // has no route to describe, and a registered schema would publish every column it has.
+  const openApiSchemas = !apiSurface.http.enabled ? [] : [
     ...(apiSurface.createDisabledBy
       ? []
       : [{ kind: 'create', dtoName: classNames.createDto, schemaName: classNames.createSchema, importFile: `./dto/${dtoFileStem(entityName, 'create')}.dto` }]),
@@ -2867,13 +2870,13 @@ export function buildBackendLocals(definition, baseLocals) {
   }
 
   // Fields for create DTO: exclude id, behavior-managed fields, and FK fields
-  // An adopted tenant column (#791) is stamped by the repository from the
-  // ambient tenant, exactly as an emitted one is — it is never a DTO input.
-  const isTenantColumn = (name) => tenantScoped && name === tenancy.column;
+  // The tenant column (#791) and the user column (USER-1) are stamped by the
+  // repository from the ambient requester, declared or emitted: never a DTO input.
+  const isStampedColumn = (name) => (tenantScoped && name === tenancy.column) || name === userColumn?.column;
   const createDtoFields = nonFkFields.filter(
     (f) => !BEHAVIOR_MANAGED_FIELDS.has(f.name)
         && !(hasExternalIdTracking && EXTERNAL_ID_TRACKING_FIELDS.has(f.name))
-        && !isTenantColumn(f.name),
+        && !isStampedColumn(f.name),
   );
 
   // FK fields from belongs_to for the entity's output DTO (every belongs_to)
@@ -2888,8 +2891,10 @@ export function buildBackendLocals(definition, baseLocals) {
     nullable: rel.nullable,
   }));
 
-  // ...and for the create DTO: an adopted tenant FK (#791) is stamped, not input.
-  const createFkFields = belongsToFkFields.filter((fk) => !(tenantScoped && fk.camelName === tenancy.prop));
+  // ...and for the create DTO: an adopted tenant or user FK is stamped, not input.
+  const createFkFields = belongsToFkFields.filter(
+    (fk) => !(tenantScoped && fk.camelName === tenancy.prop) && fk.camelName !== userColumn?.prop,
+  );
 
   // The kinds with no child table — the only ones a base's own create accepts (RFC-0006 §4.1, §5).
   const baseOnlyKinds = family.base === null ? [] : family.base.baseOnlyKinds;
@@ -3007,6 +3012,7 @@ export function buildBackendLocals(definition, baseLocals) {
       };
     },
     uniqueIndexExpressions.some((u) => u.source === 'external_id_tracking' && u.noTenant),
+    userColumn,
   );
 
   // ── ADR-041 emission ──────────────────────────────────────────────────────
@@ -3339,6 +3345,7 @@ export function buildBackendLocals(definition, baseLocals) {
     childTenantProp: isChild && inheritedChild.tenant ? inheritedChild.tenant.prop : null,
     scopeTenantScoped,
     followedScopes,
+    scopeHasUserAxis,
     scopeTenantColumn,
 
     // Declarative queries

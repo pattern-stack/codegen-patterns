@@ -124,7 +124,11 @@ column name in a template or emitter. Runtime reads `BehaviorConfig.tenantColumn
 (camelCase; **required** when `tenantScoped: true` and always emitted, `tenantId` included — there is no default key);
 never write the literal `'tenantId'` against a table. The ambient context field stays `tenantId` — it names the value,
 not a column. A wrong `tenantColumn` throws on writes (`stampTenant` / `guardTenantOnUpdate` resolve it on the table)
-as well as reads. **An adopted `required: true` column takes the entity out of the null-tenant partition:** a requester
+as well as reads. **The user column** (`user_tracking`, USER-1) is `src/schema/user-column.ts`:
+`fieldsWithUserColumn` puts `user_id` among the entity's fields (declared or not), so a reader starts from it and
+needs no rule of its own; `userColumnOf` is for what must not write it (the request bodies, the columns a sync
+copies through). `stampScope` stamps both columns; `USERS_IN_SCOPE` (`scope-filters.ts`) is the one table of whose rows each
+requester scope reads and writes. **An adopted `required: true` column takes the entity out of the null-tenant partition:** a requester
 with no tenant makes `create()` stamp `null` into a NOT NULL column, and Postgres raises 23502 (a 500). So does an
 adopted `belongs_to` FK without `nullable: true` (#850). Declare the adopted column nullable if null-tenant writes
 must work.
@@ -447,9 +451,10 @@ context. `<Entity>Result<TWith, TColumns>` (both defaulted — REL-2's
   `RequesterContext` **carrying a `userId`** returns 401. A tenant-only context
   (`withRequester({ tenantId }, fn)`, #853) does not authenticate a route, and
   reaching a `user_tracking` repository in `'user'` scope it throws
-  `MissingUserIdError` under `strict` **and** `lenient`: `lenient` relaxes only a
-  missing context, never a present one without the user axis. Background work
-  that touches user-owned rows claims `'superuser'` / `'org'` scope instead.
+  `MissingUserIdError`. With no context at all, any repository with a tenant or a
+  user axis throws (USER-1): there is no lenient mode. Background work that touches
+  user-owned rows claims `'superuser'` / `'org'` scope instead.
+- `api: false` emits no controller and registers no OpenAPI schema.
 - The generated `main.ts` calls `installRequesterContext(app)` and refuses to
   `listen()` when no `IUserContext` is bound under `AUTH_USER_CONTEXT`, unless
   `auth.devAllowAnonymous: true` (read as the generated `authConfig`, CFG-1).

@@ -94,14 +94,18 @@ function checkEntityConsistency(entity: ParsedEntity): AnalysisIssue[] {
  *     `cardinality: one` role derives, whose `foreignKey` the parser took from
  *     `roleForeignKey` (so a custom `column:` / `foreign_key:` is honoured);
  *   - the target's tenant column (`tenantColumnName`, #791), which the tenant
- *     block emits when no field or belongs_to adopts it.
+ *     block emits when no field or belongs_to adopts it;
+ *   - its user column (`user_tracking`'s `user_id`, USER-1), likewise.
  */
 function emitsFkColumn(target: ParsedEntity, column: string, tenancyColumn: string): boolean {
 	if (target.fields.has(column)) return true;
 	for (const r of target.relationships.values()) {
 		if (holdsKey(r) && r.foreignKey === column) return true;
 	}
-	return tenantColumnName(target.tenantScoped, tenancyColumn) === column;
+	return (
+		tenantColumnName(target.tenantScoped, tenancyColumn) === column ||
+		resolveBehaviorFields(target.behaviors).some((f) => f.declarable && f.name === column)
+	);
 }
 
 /**
