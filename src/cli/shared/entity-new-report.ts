@@ -317,7 +317,13 @@ const nest: TargetReport<ResultsOf<'nest'>> = {
 const frontendJson = (frontend: ResultsOf<'nest'>['frontend']): Payload | null =>
 	frontend === null || frontend.skip !== undefined
 		? null
-		: { outDir: frontend.outDir, written: frontend.written, fileCount: frontend.written.length };
+		: {
+				outDir: frontend.outDir,
+				written: frontend.written,
+				fileCount: frontend.written.length,
+				// The graph's drops, as the text output prints them.
+				warnings: frontend.graph?.warnings ?? [],
+			};
 
 function printFrontend(ctx: Context, frontend: ResultsOf<'nest'>['frontend']): void {
 	if (frontend === null) return;

@@ -4,6 +4,8 @@
 # Outbound: `account` (belongs_to) is a to-one that nests INTO that branch's
 # own query (`{ opportunities: { with: { account: true } } }`) — the depth-2
 # case, still one query.
+# Not live: `primary_contact` (a `belongs_to`) and `junctions/opportunity_contact.yaml` (a link) reach `contact`, which
+# is `sync: api`, so neither is in the client graph.
 # Junction: `junctions/opportunity_tag.yaml` adds the `through` hop and the
 # row-level hop to the link table.
 entity:
@@ -18,6 +20,12 @@ fields:
     index: true
     foreign_key: accounts.id
 
+  primary_contact_id:
+    type: uuid
+    nullable: true
+    index: true
+    foreign_key: contacts.id
+
   name:
     type: string
     required: true
@@ -31,3 +39,8 @@ relationships:
     type: belongs_to
     target: account
     foreign_key: account_id
+  primary_contact:
+    type: belongs_to
+    target: contact
+    foreign_key: primary_contact_id
+    nullable: true

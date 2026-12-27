@@ -179,11 +179,11 @@ describe('following a refusal’s message generates', () => {
 
 	const CASES: Record<string, { entities: Doc[]; config?: Doc; junctions?: [string, string][]; told: string[]; still: string[] }> = {
 		'a personal entity that says it syncs': { entities: [doc('view', E, MINE), doc('tag', E)], told: ['view'], still: ['tags'] },
-		'one that syncs by the project’s default, with what refers to it': {
+		'one that syncs by the project’s default, and not what refers to it': {
 			entities: [doc('view', {}, MINE), doc('pin', {}, edge('belongs_to', 'view')), doc('mark', E, edge('part_of', 'pin', 'marks')), doc('tag')],
 			config: FRONTEND,
-			told: ['mark', 'pin', 'view'],
-			still: ['tags'],
+			told: ['view'],
+			still: ['marks', 'pins', 'tags'],
 		},
 		'a part of a personal owner that is itself `api`': {
 			entities: [doc('view', { sync: 'api' }, MINE), doc('pin', E, edge('part_of', 'view', 'pins')), doc('tag', E)],
@@ -194,14 +194,14 @@ describe('following a refusal’s message generates', () => {
 			entities: [doc('view', {}, MINE), doc('tag'), doc('person')],
 			config: FRONTEND,
 			junctions: [['tag', 'view']],
-			told: ['tag', 'view'],
-			still: ['persons'],
+			told: ['view'],
+			still: ['persons', 'tags'],
 		},
-		'a family whose base is personal, and what refers to a kind': {
+		'a family whose base is personal, and not what refers to a kind': {
 			entities: [...family({}, MINE), doc('task', {}, edge('belongs_to', 'image')), doc('tag')],
 			config: FRONTEND,
-			told: ['asset', 'image', 'scan', 'task'],
-			still: ['tags'],
+			told: ['asset', 'image', 'scan'],
+			still: ['tags', 'tasks'],
 		},
 		'a base with no API that says it syncs': {
 			entities: [...family(E, { api: false }), doc('tag', E)],
@@ -300,10 +300,15 @@ describe('nothing is a live feed until the project, or an entity, says so', () =
 		}
 	});
 
-	test('one that does and one that does not, joined by a link: refused, naming the entity to write it on', async () => {
-		const { code, out } = await run(NEW, linked(mkProject([note({ sync: 'electric' }), tag()], FRONTEND)));
-		expect(code).toBe(1);
-		expect(out).toContain("writing `sync: electric` on 'tag' too, or `sync: api` on 'note'");
+	test('one that does and one that does not, joined by a link: the one, without the link, naming the entity to write it on', async () => {
+		const root = linked(mkProject([note({ sync: 'electric' }), tag()], FRONTEND));
+		const { code, out } = await run(NEW, root);
+		expect(code).toBe(0);
+		expect(out).toMatch(/sync: live feeds: notes$/m);
+		expect(out).toContain("note.noteTags: the link 'note_tag' is not live");
+		expect(out).toContain("To bring it in, write 'sync: electric' on 'tag'");
+		expect(collection(root, 'note')).toContain('electricCollectionOptions');
+		expect(fs.existsSync(path.join(root, 'apps/frontend/src/generated/collections/note-tag.ts'))).toBe(false);
 	});
 
 	test('a link and an entity whose feeds would have one name: refused before anything is written, naming both', async () => {

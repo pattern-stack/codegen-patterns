@@ -296,17 +296,6 @@ const FAULTS: Record<string, Fault> = {
 		names: 'note.yaml',
 		why: "'note' is insert_only: soft_delete marks a row that is there",
 	},
-	'an electric hop to an `api` entity': {
-		project: {
-			config: ELECTRIC,
-			files: {
-				'entities/note.yaml': entity('note', 'notes', `fields:\n${ref('author_id', 'people')}relationships:\n  author: { type: belongs_to, target: person, foreign_key: author_id }\n`),
-				'entities/person.yaml': entity('person', 'people', TITLE, '  sync: api\n'),
-			},
-		},
-		names: "cross-mode relation 'author'",
-		why: "'note' syncs 'electric' but 'person' syncs 'api'",
-	},
 	'a relation keyed `link` on an electric entity': {
 		project: {
 			config: ELECTRIC,

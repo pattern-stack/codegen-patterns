@@ -92,7 +92,7 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 	};
 	const readsTables = (rows: readonly ReadRow[]) => [...new Set(rows.map((r) => r.table))].sort();
 
-	const together = togetherInput(input.relations, projectMode, frontend ? graph : null);
+	const together = togetherInput(input.relations, projectMode);
 
 	const feeds: Feed[] = [];
 	const issues: SyncIssue[] = [];
@@ -138,7 +138,7 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 		const { name, plural, tableVar } = junctionIdentity(junction);
 		const { live, keptOutBy } = linkFeed(junction.between, (entity) => feedOf.has(entity));
 		if (!live) {
-			const why = keptOutBy.flatMap((end) => linkKeptOut(end, definitions.get(end), refusedFeed.has(end), frontend) ?? []);
+			const why = keptOutBy.flatMap((end) => linkKeptOut(end, definitions.get(end), refusedFeed.has(end)) ?? []);
 			if (why.length > 0) {
 				issues.push(syncIssue('junction_rows', name, `its links are not a live feed, because ${list(why)}. A link is live when both the entities it joins are.`));
 			}
@@ -201,14 +201,13 @@ function personalRows(rows: readonly ReadRow[]): string | null {
 
 /**
  * Why an end that is no live feed keeps its link out, for a warning; `null` when generation refuses the set for it anyway:
- * the end asked for a feed and can't have one, or, with a browser, it is read over HTTP by what syncs, which the frontend
- * refuses (`CrossSyncModeHopError`).
+ * the end asked for a feed and can't have one.
  */
-function linkKeptOut(end: string, definition: EntityDefinition | undefined, refused: boolean, frontend: boolean): string | null {
+function linkKeptOut(end: string, definition: EntityDefinition | undefined, refused: boolean): string | null {
 	if (definition === undefined) return `${end} has no entity YAML`;
 	if (refused) return null;
 	if (!exposure(definition, 'sync').exposed) return `${end} is not one ('api:' is off on it, which leaves no way to it over the network)`;
-	return frontend ? null : `${end} is not one`;
+	return `${end} is not one`;
 }
 
 /** Why an entity cannot have a feed, each with everything to write instead. None: it can. */
@@ -233,6 +232,6 @@ function refusals(
 	const fix =
 		(sync.declared ? '' : 'It syncs because frontend.sync.mode is electric. ') +
 		`Write 'sync: api' on ${list(changed)}.` +
-		(changed.length > 1 ? ' They change together: a base and its kinds sync the same way, and what syncs may only refer to what does.' : '');
+		(changed.length > 1 ? ' They change together: a base and its kinds sync the same way.' : '');
 	return reasons.map(([rule, reason]) => syncIssue(rule, name, `${reason} ${fix}`));
 }

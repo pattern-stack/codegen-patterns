@@ -13,7 +13,7 @@ import { junctionsDirFor } from '../../config/junctions-dir.js';
 import { encryptedIssues } from '../../derived/api/encrypted.js';
 import { exposureIssues, type ExposureIssue } from '../../derived/api/neighbours.js';
 import { searchIssues } from '../../derived/api/searches.js';
-import { emitsFrontend, projectSyncMode } from '../../derived/sync/index.js';
+import { projectSyncMode } from '../../derived/sync/index.js';
 import { loadRelationsEmitContext, type RelationsConfigInput } from '../../emitters/relations/load-context.js';
 import type { RelationsEmitContext } from '../../emitters/relations/types.js';
 import type { WayIn } from '../../schema/expose.js';
@@ -47,7 +47,7 @@ function columnRejections(ctx: Context, relations: RelationsEmitContext, ways: W
 	const generated = { relations, ways, commands: isPatternStackWiring(target) };
 	try {
 		return [
-			...encryptedIssues({ ...generated, projectMode: projectSyncMode(ctx.config), frontend: emitsFrontend(ctx.config) }).map(
+			...encryptedIssues({ ...generated, projectMode: projectSyncMode(ctx.config) }).map(
 				({ on, name, message, edits }): RunRejection => ({ file: on === 'entity' ? sourceOf(name) : null, message, details: [...edits] }),
 			),
 			...searchIssues(generated).map(({ entity, message, instead }): RunRejection => ({ file: sourceOf(entity), message, details: [...instead] })),

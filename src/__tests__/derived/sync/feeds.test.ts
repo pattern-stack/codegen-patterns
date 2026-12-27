@@ -181,7 +181,7 @@ describe('an entity that cannot have a feed', () => {
 		// FAM-2: a base row is seen by whoever sees its kind's owner. The other kind could have a feed; the family shares one mode.
 		const kind = await refused([entity('a', { sync: 'api' }, MINE), baseOf('file', ['image', 'sound'], E), kindOf('image', 'file', E, PART_OF_A), kindOf('sound', 'file', E)]);
 		expect(kind.issues).toEqual(family.issues);
-		expect(kind.messages[0]).toEndWith("Write 'sync: api' on file, image and sound. They change together: a base and its kinds sync the same way, and what syncs may only refer to what does.");
+		expect(kind.messages[0]).toEndWith("Write 'sync: api' on file, image and sound. They change together: a base and its kinds sync the same way.");
 	});
 
 	it('one that says `sync: electric` on a database Electric cannot follow is refused; by default nothing syncs there, for it has no frontend', async () => {
@@ -207,23 +207,13 @@ describe('what has to change with it', () => {
 		return Object.fromEntries(issues.filter((i) => i.severity === 'error').map((i) => [i.name, /Write 'sync: api' on ([^.]+)\./.exec(i.message)![1]]));
 	};
 
-	it('without a frontend, is its family and nothing that refers to it', async () => {
+	it('is its family and nothing that refers to it, with a frontend or without', async () => {
 		const docs = [baseOf('file', ['image', 'scan'], E), kindOf('image', 'file', E), kindOf('scan', 'file', E), refersTo('task', 'image', E), entity('view', E, MINE), refersTo('pin', 'view', E)];
-		expect(await told(docs)).toEqual({ view: 'view' });
 		const personal = [baseOf('file', ['image'], E, MINE), kindOf('image', 'file', E), refersTo('task', 'image', E)];
-		expect(await told(personal)).toEqual({ file: 'file and image', image: 'image and file' });
-	});
-
-	it('with one, is everything that reaches it and syncs, and what reaches that', async () => {
-		// task → view (personal), comment is a part of task, person is referred to and refers to nothing.
-		const docs = [entity('view', {}, MINE), refersTo('task', 'view'), partOf('comment', 'task'), entity('person'), refersTo('note', 'person')];
-		expect(await told(docs, withFrontend())).toEqual({ view: 'view, comment and task' });
-	});
-
-	it('goes through a junction, and stops at what already is `api` or has no way in', async () => {
-		const docs = [entity('view', {}, MINE), entity('tag'), refersTo('a', 'view', { sync: 'api' }), refersTo('b', 'view', {}, { api: false }), refersTo('c', 'a')];
-		// c → a is a hop from what syncs to what does not, refused before this step; it does not reach view through a.
-		expect(await told(docs, withFrontend(), [['tag', 'view']])).toEqual({ view: 'view and tag' });
+		for (const config of [undefined, withFrontend()]) {
+			expect(await told(docs, config)).toEqual({ view: 'view' });
+			expect(await told(personal, config)).toEqual({ file: 'file and image', image: 'image and file' });
+		}
 	});
 });
 
@@ -266,9 +256,8 @@ describe('a junction', () => {
 		}
 		expect(await feedsOf({}, {}, withFrontend('electric'))).toEqual(both);
 		expect(await feedsOf({}, {}, SAYS_NOTHING)).toEqual({ feeds: [], said: [], tables: [] });
-		// One of each. With a browser generation refuses the set, so there is nothing to add; without one the link is named.
-		expect(await feedsOf(E, API, SAYS_NOTHING)).toEqual({ feeds: ['notes'], said: [], tables: ['notes'] });
-		for (const config of [{}, HONO]) expect(await feedsOf(E, API, config)).toEqual({ feeds: ['notes'], said: ['junction_rows'], tables: ['notes'] });
+		// One of each: the link is named, with a browser or without.
+		for (const config of [{}, HONO, SAYS_NOTHING]) expect(await feedsOf(E, API, config)).toEqual({ feeds: ['notes'], said: ['junction_rows'], tables: ['notes'] });
 	});
 
 	it('is asked for by the project when one of its ends is, and by the YAML when both say so', async () => {

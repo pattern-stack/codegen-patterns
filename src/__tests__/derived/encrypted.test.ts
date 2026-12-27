@@ -27,7 +27,7 @@ const CLOSED: Doc = { api: false, generate: { commands: false } };
 const NEST: Partial<EncryptedInput> = { ways: ['rest'], commands: false };
 const HONO: Partial<EncryptedInput> = { ways: ['rest', 'trpc', 'mcp'], commands: true };
 const NO_HTTP: Partial<EncryptedInput> = { ways: [], commands: true };
-const ELECTRIC: Partial<EncryptedInput> = { ...NEST, projectMode: 'electric', frontend: true };
+const ELECTRIC: Partial<EncryptedInput> = { ...NEST, projectMode: 'electric' };
 
 function load(set: Doc[], links: Doc[] = []) {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'encrypted-'));
@@ -41,7 +41,7 @@ function load(set: Doc[], links: Doc[] = []) {
 	});
 }
 const issuesOf = (project: Partial<EncryptedInput>, set: Doc[], links: Doc[] = []): EncryptedIssue[] =>
-	encryptedIssues({ ways: [], commands: false, projectMode: 'api', frontend: false, ...project, relations: load(set, links).relations });
+	encryptedIssues({ ways: [], commands: false, projectMode: 'api', ...project, relations: load(set, links).relations });
 
 describe('an encrypted column stops the set for every way that would give it out', () => {
 	const CASES: Record<string, { project: Partial<EncryptedInput>; over?: Doc; block?: Doc; through: string | null; edits?: string[] }> = {
@@ -72,7 +72,7 @@ describe('an encrypted column stops the set for every way that would give it out
 			through: 'a live feed',
 			edits: ["set 'api: false' at the top level", "set 'sync: api' under 'entity:' of 'grant'"],
 		},
-		closed: { project: { ...HONO, projectMode: 'electric', frontend: true }, over: CLOSED, through: null },
+		closed: { project: { ...HONO, projectMode: 'electric' }, over: CLOSED, through: null },
 		'closed, on a target with no commands': { project: ELECTRIC, over: { api: { enabled: false } }, through: null },
 		'open, in a project that generates none of it': { project: {}, through: null },
 	};
@@ -91,7 +91,7 @@ describe('an encrypted column stops the set for every way that would give it out
 		const link = (type: string): Doc => ({ pattern: 'Junction', between: ['note', 'tag'], ...field(type) });
 		const typed = (type: string) => [
 			issuesOf(NEST, [entity('grant', {}, field(type))]).length,
-			issuesOf({ projectMode: 'electric', frontend: true }, [entity('note'), entity('tag')], [link(type)]).length,
+			issuesOf({ projectMode: 'electric' }, [entity('note'), entity('tag')], [link(type)]).length,
 		];
 		for (const type of ['string', 'json', 'string_array', 'uuid', 'enum']) expect([type, ...typed(type)]).toEqual([type, 1, 1]);
 		for (const type of ['boolean', 'integer', 'decimal', 'date', 'datetime']) expect([type, ...typed(type)]).toEqual([type, 0, 0]);
@@ -118,7 +118,7 @@ describe('through a neighbour', () => {
 	});
 
 	it("a kind's feed streams its own table, so its base's columns are not in it", () => {
-		expect(issuesOf({ projectMode: 'electric', frontend: true }, [party(CLOSED), kindOf('person', 'party')])).toEqual([]);
+		expect(issuesOf({ projectMode: 'electric' }, [party(CLOSED), kindOf('person', 'party')])).toEqual([]);
 	});
 
 	it("a base is read without its kinds' columns: a closed kind under an open base is no leak", () => {
@@ -132,7 +132,7 @@ describe('through a neighbour', () => {
 		expect(issuesOf(HONO, [vault, box()]).map((i) => [i.name, i.message.split('. ')[0]])).toEqual([
 			['box', "'box' would give out pin_encrypted through REST, tRPC, MCP and the commands table"],
 		]);
-		expect(issuesOf({ projectMode: 'electric', frontend: true }, [vault, box()])).toEqual([]);
+		expect(issuesOf({ projectMode: 'electric' }, [vault, box()])).toEqual([]);
 	});
 
 	it('a closed entity is in no default read: neither as a part nor as a reference that lists the column', () => {
@@ -180,7 +180,7 @@ describe('a link', () => {
 		const [issue, ...more] = issuesOf(ELECTRIC, set, [link]);
 		expect(more).toEqual([]);
 		expect(issue).toMatchObject({ on: 'link', name: 'note_tag', message: expect.stringContaining("The link 'note_tag' would give out seal_encrypted through a live feed. ") });
-		expect(issue!.edits).toEqual(["set 'sync: api' under 'entity:' of 'note' and 'tag'"]);
+		expect(issue!.edits).toEqual(["set 'sync: api' under 'entity:' of 'note'"]);
 		expect(issuesOf(ELECTRIC, applyEdits(set, issue!), [link])).toEqual([]);
 		expect(issuesOf(NEST, set, [link])).toEqual([]);
 	});
@@ -231,8 +231,8 @@ describe('a link that is an entity', () => {
 describe('the edits, made', () => {
 	const own = secret('token_encrypted');
 
-	it('take `sync: electric` out of its family too, and not out of what refers to it: a closed entity is not in the browser', () => {
-		const project = { ...NEST, frontend: true };
+	it('take `sync: electric` out of its family too, and not out of what refers to it', () => {
+		const project = { ...NEST };
 		const synced = (doc: Doc): Doc => ({ ...doc, entity: { ...(doc.entity as Doc), sync: 'electric' } });
 		const set = [baseOf('party', ['person']), kindOf('person', 'party', {}, own), refersTo('box', 'person')].map(synced);
 		expect(issuesOf(project, set).map((i) => i.edits)).toEqual([["set 'api: false' at the top level", "set 'sync: api' under 'entity:' of 'person' and 'party'"]]);
@@ -254,11 +254,11 @@ describe('the edits, made', () => {
 		'every key in the way': { project: HONO, set: [entity('grant', { expose: ['rest', 'mcp'] }, { ...own, generate: { writes: false } })] },
 		"an 'api:' block": { project: NEST, set: [entity('pad'), refersTo('grant', 'pad', {}, { ...own, relationships: { pad: { type: 'belongs_to', target: 'pad', foreign_key: 'pad_id' } }, api: { includes: { find_by_id: { max_depth: 1, paths: ['pad'] } } } })] },
 		'a family that syncs by its own word': {
-			project: { ...NEST, frontend: true },
+			project: { ...NEST },
 			set: [baseOf('party', ['person'], { sync: 'electric' }), kindOf('person', 'party', { sync: 'electric' }, own)],
 		},
 		'one that something else in the browser refers to': {
-			project: { ...NEST, frontend: true },
+			project: { ...NEST },
 			set: [entity('grant', { sync: 'electric' }, own), refersTo('box', 'grant', { sync: 'electric' })],
 		},
 		'a base and its open kind': {
