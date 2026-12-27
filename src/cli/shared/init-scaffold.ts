@@ -209,6 +209,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'base-classes/scope-filters.ts', target: 'base-classes/scope-filters.ts' },
 	// The scoped Drizzle client (SCOPE-1) — what the app's own database file wraps its client with.
 	{ runtime: 'base-classes/scoped-client.ts', target: 'base-classes/scoped-client.ts' },
+	// Imported by scoped-client.ts: a cut database connection is logged, not fatal.
+	{ runtime: 'base-classes/pool-errors.ts', target: 'base-classes/pool-errors.ts' },
 	{ runtime: 'base-classes/table-columns.ts', target: 'base-classes/table-columns.ts' },
 	// USER-1: what an encrypted column is; table-columns.ts asks it for a write's events.
 	{ runtime: 'base-classes/encrypted.ts', target: 'base-classes/encrypted.ts' },

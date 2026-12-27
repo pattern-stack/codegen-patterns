@@ -64,6 +64,7 @@ interface TouchesNoEntity {
 }
 
 const CENSUS: Readonly<Record<string, Acts | TouchesNoEntity>> = {
+  'runtime/base-classes/pool-errors.ts': { starts: 'acquire, error, error', because: 'writes a log line when a database connection is cut' },
   'runtime/subsystems/events/event-bus.drizzle-backend.ts': {
     starts: 'onApplicationBootstrap, PgNotifyListener, setTimeout',
     sets: 'this.access.runAs(eventActor(event)',

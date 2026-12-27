@@ -34,8 +34,17 @@ return scopedClient(drizzle({ client: pool, relations }), SCOPES);
   `withUserScope` and a missing context under strict behave the same in both.
 - **A generated repository's SQL holds the scope once**, and no repository template changes.
 
-It uses only Drizzle's public surface: `query.<table>.find*(config)`, `transaction(run, config)`, and `where`'s `RAW`
-and `AND` keys.
+It uses only Drizzle's public surface: `query.<table>.find*(config)`, `transaction(run, config)`, `where`'s `RAW`
+and `AND` keys, and `$client`.
+
+**It also keeps a cut connection from ending the process.** `scopedClient` is the one call an app's database file makes, so
+it is where the pool under the client (`$client`; in a replica set, the primary's and each replica's) gets its `error`
+listeners: one on the pool, for an idle connection, and one on each connection from its first `acquire`, for one a
+transaction or `pool.connect()` holds. An app is covered once its client is wrapped. A cut is logged at most once
+(`runtime/base-classes/pool-errors.ts`): a cut while a single query is running rejects the query, and logs nothing when
+the server announces the cut (the pool then closes the connection itself) or one line when the connection just drops
+(a killed host, a proxy, a reset). Nothing reconnects or retries. A client over anything that is not a `pg` pool is left
+alone.
 
 ```ts
 // before: a leak if the second half is forgotten
@@ -51,7 +60,7 @@ where (("d0"."status" = $1) and (("d0"."deleted_at" is null) and ("d0"."tenant_i
 
 (Drizzle prints a few more brackets.) An unscoped table's config is passed through untouched, with no `… and true`.
 
-### What was measured (drizzle-orm 1.0.0-rc.4 on real Postgres 16; the SQL tests pass on rc.5 too, which the peer range allows)
+### What was measured (drizzle-orm 1.0.0-rc.4 on real Postgres 16; the SQL tests pass on rc.5 too, now the only version the peer range allows)
 
 | Question | Result |
 |---|---|

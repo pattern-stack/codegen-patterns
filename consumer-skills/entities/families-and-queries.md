@@ -170,6 +170,8 @@ What the scoped client refuses, each with a message that says what to write:
 - **`prepare()`**: it would keep the tenant it was prepared under. Await the query instead. `getSQL()`
   and `$with(…).as(db.query…)` fix the tenant in the same way when they are called.
 
+Over a `pg` pool, `scopedClient` also keeps a connection the server cuts from ending the process.
+
 With read replicas, wrap the set and never its members:
 `scopedClient(withReplicas(primary, replicas), SCOPES)`. Every read goes to the primary, a repository's too; a read of your own that may be
 a little behind says `db.$replica.query.…`.
