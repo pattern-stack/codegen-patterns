@@ -206,9 +206,10 @@ export class DealService extends WithAnalytics(
     // handle its executing path holds — the aliased root on the relational path
     // (READ-1 §4). Built from `t`, never from the imported table.
     const rowFilter = (t: typeof deals): SQL | undefined => {
+      // Every filter that is given is applied, 0 and empty text included: only `undefined` means there is none.
       const whereTerms: SQL[] = [];
-      if (searchInput.stage) whereTerms.push(eq(t.stage, searchInput.stage));
-      if (searchInput.ownerId) whereTerms.push(eq(t.ownerId, searchInput.ownerId));
+      if (searchInput.stage !== undefined) whereTerms.push(eq(t.stage, searchInput.stage));
+      if (searchInput.ownerId !== undefined) whereTerms.push(eq(t.ownerId, searchInput.ownerId));
       if (searchInput.search) whereTerms.push(ilike(t.name, `%${searchInput.search}%`));
 
       return and(...whereTerms);
@@ -218,8 +219,8 @@ export class DealService extends WithAnalytics(
     // closure, and a child's list routes on whether a `where` is present (RFC-0006 §8): an empty search must read
     // as the plain list, with its default order, not as a filtered one.
     const hasFilter = [
-      globalThis.Boolean(searchInput.stage),
-      globalThis.Boolean(searchInput.ownerId),
+      searchInput.stage !== undefined,
+      searchInput.ownerId !== undefined,
       globalThis.Boolean(searchInput.search),
     ].some(globalThis.Boolean);
 

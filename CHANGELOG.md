@@ -149,6 +149,23 @@ Spec: `docs/specs/DDL-1.md`; the author's view is `indexes:`, `checks:` and "Raw
   (the run goes on).
 - The CHECK behind an optional `match:` reference is renamed for its key column (`<table>_<key column>_match_check`), so the
   next migration drops and adds it.
+### A search filter is applied whenever it is given
+
+`GET /<plural>/search` and the search command. **Two filters answered with rows nobody asked for:**
+
+- `size=0`, or empty text for a text filter, was no filter at all: every row came back. Now only a filter that isn't sent
+  is no filter.
+- `is_closed=false` was read as true, so asking for the open rows returned the closed ones. `true`, `false`, `1` and `0`
+  are taken, and a real boolean in a command.
+
+A value that can't be read as its field's type is a 400 that names the filter: a whole number of the column's size, a decimal
+(plain digits: `1200.50`, not `1e3` or `.5`), a boolean, a day (`2027-03-12`) or a moment (`2027-03-12T09:30:00Z`), empty ones
+included. An app with a date filter compiles now; it did not.
+The free-text `search` is as it was: an empty one is no search.
+
+In an app: regenerate. A caller that sent `size=`, `price=` or `due_on=` for "any" leaves the filter out. `is_closed=` and
+`is_closed=on` (what an HTML checkbox sends) are a 400: send `true` or `false`. On a kind of a base, an empty text filter now
+counts as a filter, so it can't be combined with a sort on the base's fields.
 
 ### `@pattern-stack/jobs` 0.3.0: agents as steps of workflow jobs (J-3 Part 1)
 

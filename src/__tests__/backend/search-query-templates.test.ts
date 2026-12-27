@@ -18,6 +18,7 @@ import { describe, it, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ejs from 'ejs';
+import { z } from 'zod';
 import { buildBackendLocals } from '../../../templates/entity/new/backend/entity-locals.js';
 import { withEntities } from './_entity-lookup';
 import { EntityDefinitionSchema } from '../../schema/entity-definition.schema';
@@ -107,14 +108,6 @@ describe('backend search templates — prompt-extension wiring', () => {
     expect(enumFilter.choices).toContain('qualifying');
   });
 
-  it('resolves boolean filter (isBoolean flag set)', () => {
-    const locals = buildBackendLocals(baseEntity, withEntities());
-    const isClosedFilter = locals.searchQuery.filters.find((f: any) => f.camelName === 'isClosed');
-
-    expect(isClosedFilter).toBeDefined();
-    expect(isClosedFilter.isBoolean).toBe(true);
-  });
-
   it('exposes search use-case + controller output paths', () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
 
@@ -179,19 +172,23 @@ describe('backend search templates — service and use-case rendering', () => {
     expect(output).toContain('if (searchInput.search) whereTerms.push(ilike(t.name,');
   });
 
-  it('emits boolean-aware filter guard (`!== undefined`) for boolean columns', () => {
-    const locals = buildBackendLocals(baseEntity, withEntities());
-    const output = render('service.ejs.t', locals);
+  it('applies every filter that is given: 0, false and empty text are values, and only undefined means no filter', () => {
+    const withNumber = {
+      ...baseEntity,
+      fields: { ...baseEntity.fields, size: { type: 'integer' } },
+      queries: [{ name: 'search', filters: ['user_id', 'canonical_state', 'is_closed', 'provider', 'size'], search: 'name' }],
+    };
+    const output = render('service.ejs.t', buildBackendLocals(withNumber, withEntities()));
 
-    expect(output).toContain('if (searchInput.isClosed !== undefined) whereTerms.push(eq(t.isClosed, searchInput.isClosed));');
-  });
-
-  it('emits truthy-check filter guard for non-boolean columns', () => {
-    const locals = buildBackendLocals(baseEntity, withEntities());
-    const output = render('service.ejs.t', locals);
-
-    expect(output).toContain('if (searchInput.userId) whereTerms.push(eq(t.userId, searchInput.userId));');
-    expect(output).toContain('if (searchInput.accountId) whereTerms.push(eq(t.accountId, searchInput.accountId));');
+    for (const filter of ['userId', 'canonicalState', 'isClosed', 'provider', 'size']) {
+      expect(output).toContain(`if (searchInput.${filter} !== undefined) whereTerms.push(eq(t.${filter}, searchInput.${filter}));`);
+      expect(output).toContain(`searchInput.${filter} !== undefined,`);
+      // By truth, `size: 0` would be no filter at all, and the caller would get every row.
+      expect(output).not.toContain(`if (searchInput.${filter})`);
+      expect(output).not.toContain(`Boolean(searchInput.${filter})`);
+    }
+    // The free text is the exception: an empty search box is no search.
+    expect(output).toContain('if (searchInput.search) whereTerms.push(');
   });
 
   it('an entity with no search has no search method and imports no drizzle operators', () => {
@@ -231,13 +228,78 @@ describe('backend search templates — controller rendering', () => {
     expect(output).toContain('accountId: z.guid().optional()');
     // Enum with choices
     expect(output).toContain("canonicalState: z.enum(['qualifying', 'developing', 'proposing', 'negotiating', 'closed_won', 'closed_lost']).optional()");
-    // Boolean with coerce
-    expect(output).toContain('isClosed: z.coerce.boolean().optional()');
-    expect(output).toContain('isWon: z.coerce.boolean().optional()');
     // Plain string
     expect(output).toContain('provider: z.string().optional()');
     // Search field
     expect(output).toContain('search: z.string().optional()');
+  });
+
+  // The emitted lines, run: a filter that is misread answers with rows nobody asked for.
+  describe('the filters a caller sends, as text in a URL or as values in a command', () => {
+    const { filtersSchemaFields } = buildBackendLocals(
+      {
+        ...baseEntity,
+        fields: {
+          ...baseEntity.fields,
+          size: { type: 'integer' },
+          price: { type: 'decimal' },
+          due_on: { type: 'date' },
+          opens_at: { type: 'datetime' },
+        },
+        queries: [{ name: 'search', filters: ['is_closed', 'size', 'provider', 'price', 'due_on', 'opens_at'] }],
+      },
+      withEntities(),
+    ).searchQuery;
+    const emitted = new Bun.Transpiler({ loader: 'ts' }).transformSync(`export default z.object({\n${filtersSchemaFields.join('\n')}\n});`);
+    const schema = new Function('z', emitted.replace('export default', 'return'))(z) as z.ZodType;
+
+    it.each([
+      ['isClosed', 'false', false],
+      ['isClosed', '0', false],
+      ['isClosed', 'true', true],
+      ['isClosed', false, false],
+      ['size', '0', 0],
+      ['size', '12', 12],
+      ['size', 0, 0],
+      ['size', '-4', -4],
+      ['provider', '', ''],
+      ['price', '12.50', '12.50'],
+      ['price', '-3', '-3'],
+      ['price', 0, '0'],
+      ['dueOn', '2027-03-12', new Date('2027-03-12T00:00:00.000Z')],
+      ['opensAt', '2027-03-12T09:30:00+01:00', new Date('2027-03-12T08:30:00.000Z')],
+    ])('%s: %p is read as %p', (name, sent, read) => {
+      expect(schema.parse({ [name]: sent })).toEqual({ [name]: read });
+    });
+
+    it.each([
+      ['isClosed', '', 'expected true or false'],
+      ['isClosed', 'open', 'expected true or false'],
+      ['isClosed', null, 'expected true or false'],
+      ['size', '', 'expected a whole number'],
+      ['size', ' ', 'expected a whole number'],
+      ['size', 'large', 'expected a whole number'],
+      ['size', null, 'expected a whole number'],
+      ['size', '5.5', 'expected a whole number'],
+      ['size', 5.5, 'expected a whole number'],
+      ['size', '99999999999', 'Too big: expected number to be <=2147483647'],
+      // Postgres can't read these as the column's type: past the schema they would be a 500.
+      ['price', '', 'expected a number'],
+      ['price', 'abc', 'expected a number'],
+      ['price', null, 'expected a number'],
+      ['dueOn', '', 'expected a date'],
+      ['dueOn', 'friday', 'expected a date'],
+      ['dueOn', '1', 'expected a date'],
+      ['dueOn', '2027-02-30', 'expected a date'],
+      ['opensAt', '', 'expected a date'],
+      ['opensAt', null, 'expected a date'],
+    ])('%s: %p is refused, never read as something else', (name, sent, message) => {
+      expect(schema.safeParse({ [name]: sent }).error?.issues.map((i) => i.message)).toEqual([message]);
+    });
+
+    it('says what it takes in a JSON Schema', () => {
+      expect(z.toJSONSchema(schema, { io: 'input' }).properties).toMatchObject({ isClosed: { type: ['boolean', 'string'] }, provider: { type: 'string' } });
+    });
   });
 });
 

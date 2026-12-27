@@ -1159,6 +1159,7 @@ function processSearchQueries(queriesBlock, processedFields, belongsTo, entityNa
       hasChoices: pf.hasChoices,
       choices: pf.choices,
       isUuid: pf.type === 'uuid',
+      isDecimal: pf.type === 'decimal',
     };
     fieldTypeMap[pf.name] = entry;
     fieldTypeMap[pf.camelName] = entry;
@@ -1177,9 +1178,7 @@ function processSearchQueries(queriesBlock, processedFields, belongsTo, entityNa
       hasChoices: !!info.hasChoices,
       choices: info.choices,
       isUuid: !!info.isUuid,
-      // Booleans + numbers need z.coerce.* in the querystring schema.
-      isBoolean: info.tsType === 'boolean',
-      isNumber: info.tsType === 'number',
+      isDecimal: !!info.isDecimal,
     };
   });
 
@@ -1187,18 +1186,24 @@ function processSearchQueries(queriesBlock, processedFields, belongsTo, entityNa
 
   // The filters schema's fields, one line each: the Nest search controller and the pattern-stack search command (H-1)
   // both print the schema from these lines, so they can't drift.
-  // One row per filter kind (a querystring carries strings: numbers and booleans are coerced). An id is any uuid; an
-  // enum its choices; otherwise the field's TypeScript type picks the row, and a type with none is refused by name.
+  // One row per filter kind. An id is any uuid; an enum its choices; a decimal is text that is a number; otherwise the
+  // field's TypeScript type picks the row, and a type with none is refused by name.
+  // A querystring carries strings and a command's caller may send the value itself, so numbers and booleans take both.
+  // Not a bare `z.coerce`: it reads the text 'false' as true and an empty one as 0, and a filter that is misread answers
+  // with rows nobody asked for. And what a row lets through reaches the database, which answers a text it can't read as
+  // the column's type with an error, a 500: so a row refuses what its column can't hold.
   const FILTER_CHAINS = {
     uuid: () => 'z.guid()',
     enum: (f) => `z.enum([${f.choices.map((c) => `'${c}'`).join(', ')}])`,
-    boolean: () => 'z.coerce.boolean()',
-    number: () => 'z.coerce.number()',
+    boolean: () => "z.union([z.boolean(), z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0'] })], 'expected true or false')",
+    // The one number type is `integer`, a 32-bit column.
+    number: () => "z.union([z.int32(), z.string().regex(/^-?\\d+$/).transform(globalThis.Number).pipe(z.int32())], 'expected a whole number')",
     string: () => 'z.string()',
-    // A date filter arrives as an ISO string.
-    Date: () => 'z.string()',
+    decimal: () => "z.coerce.string<string | number>().regex(/^-?\\d+(\\.\\d+)?$/, 'expected a number')",
+    // A day, or a moment with its offset: never what `new Date` makes of any other text ('1' is a day in 2001).
+    Date: () => "z.union([z.iso.date(), z.iso.datetime({ offset: true })], 'expected a date').pipe(z.coerce.date())",
   };
-  const filterKind = (f) => (f.isUuid ? 'uuid' : f.hasChoices ? 'enum' : f.tsType);
+  const filterKind = (f) => (f.isUuid ? 'uuid' : f.hasChoices ? 'enum' : f.isDecimal ? 'decimal' : f.tsType);
   const filterChain = (f) => rowFor(`'${entityName}' search filter '${f.camelName}': type`, FILTER_CHAINS, filterKind(f))(f);
   const filtersSchemaFields = [
     ...resolvedFilters.map((f) => `  ${f.camelName}: ${filterChain(f)}.optional(),`),

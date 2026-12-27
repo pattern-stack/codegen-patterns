@@ -205,8 +205,9 @@ export class TaskService extends WithAnalytics(
     // handle its executing path holds — the aliased root on the relational path
     // (READ-1 §4). Built from `t`, never from the imported table.
     const rowFilter = (t: typeof tasks): SQL | undefined => {
+      // Every filter that is given is applied, 0 and empty text included: only `undefined` means there is none.
       const whereTerms: SQL[] = [];
-      if (searchInput.projectId) whereTerms.push(eq(t.projectId, searchInput.projectId));
+      if (searchInput.projectId !== undefined) whereTerms.push(eq(t.projectId, searchInput.projectId));
       if (searchInput.search) whereTerms.push(ilike(t.title, `%${searchInput.search}%`));
 
       return and(...whereTerms);
@@ -216,7 +217,7 @@ export class TaskService extends WithAnalytics(
     // closure, and a child's list routes on whether a `where` is present (RFC-0006 §8): an empty search must read
     // as the plain list, with its default order, not as a filtered one.
     const hasFilter = [
-      globalThis.Boolean(searchInput.projectId),
+      searchInput.projectId !== undefined,
       globalThis.Boolean(searchInput.search),
     ].some(globalThis.Boolean);
 
