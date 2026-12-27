@@ -103,6 +103,10 @@ Spec: `docs/specs/DATABASE-1.md`; an app's view is "What the schema can't say" i
   file that `drizzle.config.ts`'s `schema` reads.
 - Replace a bare `drizzle-kit push` in your scripts with `codegen project database --push`. It is for a development database: a deploy
   migrates, runs `--apply`, and ends with `--check`.
+### A description no longer hides a decimal's range
+
+A decimal field with `min:` or `max:` and a `description:` lost the sentence that says its range: the API document
+showed only your text. The create and update fields now say both, your text first. Run `codegen entity new --all`.
 
 ### An app on Hono gets the generated frontend
 

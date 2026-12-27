@@ -452,16 +452,16 @@ function decimalRangeWords(min, max) {
 }
 
 /**
- * The Zod checks a numeric field's range adds to its write-DTO value (DDL-1), by field type. What they pass, the
- * database takes:
+ * What a numeric field's range adds to its write-DTO value (DDL-1), by field type: the checks, and what the API docs must
+ * be told in words (null where JSON Schema already says it). What the checks pass, the database takes:
  * - an integer with one bound gets the column's own limit as the other, so a value no Postgres `integer` holds is a 400;
  * - a decimal is a string in the DTO, so it must read as a number (`DECIMAL_TEXT`), and only the comparison is a float.
  *   Rounding never reorders two numbers, so a value inside the range is never refused; one past a bound by less than a
- *   float can tell is refused by the CHECK, which is exact. The API docs drop a `.refine`, so the range is also the
+ *   float can tell is refused by the CHECK, which is exact. The API docs drop a `.refine`, so the range is also in the
  *   field's description there.
  */
 const ZOD_RANGE = {
-  integer: ({ min, max }) => `.min(${min ?? INTEGER_LIMITS.min}).max(${max ?? INTEGER_LIMITS.max})`,
+  integer: ({ min, max }) => ({ checks: `.min(${min ?? INTEGER_LIMITS.min}).max(${max ?? INTEGER_LIMITS.max})`, sentence: null }),
   decimal: ({ min, max }) => {
     const tests = [
       `${DECIMAL_TEXT}.test(v)`,
@@ -469,13 +469,32 @@ const ZOD_RANGE = {
       ...(max == null ? [] : [`globalThis.Number(v) <= ${max}`]),
     ];
     const words = decimalRangeWords(min, max);
-    return `.refine((v) => ${tests.join(' && ')}, { error: 'must be a ${words}' }).meta({ description: 'A ${words}.' })`;
+    return { checks: `.refine((v) => ${tests.join(' && ')}, { error: 'must be a ${words}' })`, sentence: `A ${words}.` };
   },
 };
 
-export function zodRangeChecks({ name, type, min, max }) {
-  if (min == null && max == null) return '';
+function zodRange({ name, type, min, max }) {
+  if (min == null && max == null) return { checks: '', sentence: null };
   return rowFor(`field '${name}' range on type`, ZOD_RANGE, type)({ min, max });
+}
+
+/**
+ * The range's checks, described by its own sentence where the author wrote no `description:`. A schema keeps one
+ * description, so beside an author's the two are joined (`zodWriteDescription`).
+ */
+export function zodRangeChecks(field) {
+  const { checks, sentence } = zodRange(field);
+  return sentence === null || field.description != null ? checks : `${checks}.meta({ description: '${sentence}' })`;
+}
+
+/** The text a write DTO's field ends its chain with: the author's `description:`, then the range's sentence. */
+function zodWriteDescription(field) {
+  const { description } = field;
+  const { sentence } = zodRange(field);
+  if (description === null || sentence === null) return description;
+  // A full stop, unless the text already ends a sentence (inside a bracket or a quote too).
+  const stop = /[.!?…]["'”’)\]]*$/.test(description) ? '' : '.';
+  return `${description}${stop} ${sentence}`;
 }
 
 /**
@@ -3210,8 +3229,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         ? baseOnlyKinds.length === 0
           ? 'z.never()'
           : `z.enum([${baseOnlyKinds.map((k) => `'${k}'`).join(', ')}])`
-        : zodChainForCreate(f)) + describedAs(f.description),
-    zodChainUpdate: zodChainForUpdate(f) + describedAs(f.description),
+        : zodChainForCreate(f)) + describedAs(zodWriteDescription(f)),
+    zodChainUpdate: zodChainForUpdate(f) + describedAs(zodWriteDescription(f)),
     createAppliesDefault: createChainAppliesDefault(f),
   }));
 

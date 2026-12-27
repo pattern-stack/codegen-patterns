@@ -224,7 +224,10 @@ versions. The states are `VERSION_STATES` (`runtime/base-classes/version-states.
 An entity with `custom_fields:` has two tables of values, `<entity>_field_values` and `_field_choices`, written to
 `<module>/<entity>.custom-fields.ts`. They are **facts** (`src/derived/tables/custom-fields.ts`), never entities of the set, so
 no way in, feed or manifest has them. The one entity with `defines_custom_fields:` and its options entity get columns added in
-every loader of a set (`withCustomFieldColumns`). The four are rendered together. Nothing reads or writes a value yet.
+every loader of a set (`withCustomFieldColumns`). The four are rendered together. `CustomFieldStore`
+(`runtime/base-classes/custom-fields.ts`) holds every statement on the two tables, called by the record's own repository in the
+write's transaction (FIELDS-2, `docs/specs/FIELDS-2.md`); what each type takes and answers is a row of `CUSTOM_FIELD_VALUES`.
+Not yet: filters and sorting, syncs, live feeds.
 
 ### Shapes (`shapes:`, ADR-048 §3, `docs/specs/SHAPES-1.md`)
 
