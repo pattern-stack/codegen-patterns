@@ -3,7 +3,7 @@
 
 import type { PersonReference } from './person';
 
-/** A row of this table: what its live feed carries, and what a write answers. */
+/** A row of this table: what a write answers. */
 export type User = {
 	id: string;
 	personId: string;

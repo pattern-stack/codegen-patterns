@@ -4,7 +4,8 @@
  * (which is UTC) and a day (its midnight in UTC). The process is five hours off UTC, where `new Date` of a text with no
  * zone gives another moment. A feed's columns arrive under the row's property names.
  *
- * The server's answers are the generated routes' and Electric's own texts.
+ * The server's answers are the generated routes' and Electric's own texts: over REST a day is a `Date`'s JSON, its
+ * midnight in UTC.
  */
 import { Window } from 'happy-dom';
 
@@ -18,10 +19,10 @@ for (const name of ['document', 'navigator', 'localStorage', 'HTMLElement', 'Ele
 Object.defineProperty(globalThis, 'window', { value: page, configurable: true, writable: true });
 
 // ---- The server. REST answers in JSON's text, the feed in Postgres's.
-const rest = { id: '1', name: 'one', renewsOn: '2026-01-31', checkedAt: '2026-01-31T23:30:00.500Z', createdAt: '2026-01-31T23:30:00.500Z' };
+const rest = { id: '1', name: 'one', renewsOn: '2026-01-31T00:00:00.000Z', checkedAt: '2026-01-31T23:30:00.500Z', createdAt: '2026-01-31T23:30:00.500Z' };
 const fed = { id: '1', name: 'one', address_line_2: 'Unit 2', renews_on: '2026-01-31', checked_at: '2026-01-31 23:30:00.5', created_at: '2026-01-31 23:30:00.5+00', updated_at: '2026-02-01 05:00:00.5+05:30' };
-const parent = { id: '2', name: 'two', renewsOn: '2026-03-01' };
-const note = { id: 'n', accountId: '1', body: '2026-01-31', notedOn: '2026-04-01' };
+const parent = { id: '2', name: 'two', renewsOn: '2026-03-01T00:00:00.000Z' };
+const note = { id: 'n', accountId: '1', body: '2026-01-31', notedOn: '2026-04-01T00:00:00.000Z' };
 const answers: Record<string, unknown> = {
 	'GET /api/accounts': { items: [{ ...rest, parentAccount: parent }, { ...rest, id: '3', renewsOn: null, parentAccount: null }], page: 1, pageCount: 1, total: 2, pageSize: 50, nextCursor: null },
 	'GET /api/accounts/1': { ...rest, parentAccount: parent, notes: [note] },

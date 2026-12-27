@@ -179,7 +179,8 @@ consumer today.
 ## §3 The client-side graph (charter I1)
 
 `generated/graph/descriptor.ts`, emitted by the frontend emitter from **`src/emitters/relations/build-graph.ts`** —
-REL-1's builder, called a second time. Same declaration, same edges, same registry-resolved names; no second traversal
+REL-1's builder, called a second time. Same declaration, same edges (less the ones said below), same registry-resolved
+names; no second traversal
 of the YAML and no re-pluralization anywhere (item 4 of the brief).
 
 > **Path corrected during implementation.** The draft put the descriptor at `generated/graph.ts` beside a
@@ -210,6 +211,11 @@ Keys are the **plural** collection names the store already uses (`store.persons`
 relationship names camelCased — the same keys REL-1 emits and REL-2/REL-3 expose, so one name works on both sides of
 the wire. That is ADR-044 §5's "both sides project from the same declared graph", made literal — and §6.2's test
 asserts it edge-for-edge against `buildRelationGraph`, so it cannot quietly stop being true.
+
+A relation the projection leaves out is not in the descriptor. Where it is left out because its target isn't live (§4.4),
+the descriptor's header names it, one line each, and no longer says that both key sets match exactly. One to an entity the
+frontend doesn't have is named nowhere in browser code. A link that isn't live is listed with no edges and a comment
+saying so.
 
 **What the projection drops, and why it says so.** REL-1 also emits the junction table's own two `belongs_to` edges,
 so the server can run `db.query.opportunityContacts.findMany({ with: … })`. The client store has no entry for a
@@ -291,9 +297,9 @@ inner-joins the target — one query, still, because each link row yields at mos
 link whose target is missing is not a member). That means the link rows have to be in the browser, so the emitter now
 writes a **junction collection** per junction alongside the entity collections (since SYNC-2, for each junction whose two
 entities both sync: SYNC-4 § 3). Two things differ from an entity
-collection, both forced by `templates/junction/new/entity.ejs.t`: there is no surrogate `id` (the primary key is the
-composite of the two FK columns), so `getKey` is that pair; and the row type is consumer-owned in
-`locations.dbEntities` like every other, because no template writes there (ADR-038). Junction collections are
+collection, both forced by `templates/junction/new/entity.ejs.t`: there is no surrogate `id` (the primary key is composite: the two FK
+columns, and `role` when the role has `choices:`, as `junctionTable` says), so `getKey` is every column of it; and the
+row type is the link's whole table (`rows/<link>.ts`, `SYNC-3.md`). Junction collections are
 **electric-only** — `junction new` emits no controller, so junction rows have no REST surface to back a
 `queryCollectionOptions` branch.
 
@@ -455,7 +461,8 @@ sharing them is what makes the next assertion meaningful rather than circular.
 
 That assertion is the **mechanical proof of I1**: the client descriptor is compared edge-for-edge — key, cardinality,
 target, both columns, `optional`, and all three `through` fields — against what `buildRelationGraph` produces for the
-same context, with the junction-rooted edges §3 drops accounted for explicitly. A snapshot diff alone would not give
+same context, with the junction-rooted edges §3 drops accounted for explicitly. That holds for a set where nothing is
+left out; where a relation is because its target isn't live (§3), the descriptor's header names it. A snapshot diff alone would not give
 this: it would pass just as happily if someone re-derived the edges in the frontend and happened to agree. This fails
 the moment the two stop being one declaration.
 
@@ -554,7 +561,7 @@ empty).
    include shape. Both halves are now in §4.1.
 3. **A junction hop needs a junction collection, and junctions are not entities.** The frontend set is the entity
    registry, so junctions had no client presence at all. They now get a collection — electric-only, composite
-   `getKey`, consumer-owned row type — and their own `belongs_to` edges are dropped from the client projection with a
+   `getKey`, its own row type — and their own `belongs_to` edges are dropped from the client projection with a
    warning, because a junction has no store entry to root a traversal on (§3, §4.2).
 4. **The separate junction branch of the cross-mode check was unreachable.** REL-1 emits the row-level edge to the
    link table alongside every `through` hop, and it sorts first, so the general rule always fires first. Deleted

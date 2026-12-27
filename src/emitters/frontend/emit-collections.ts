@@ -178,8 +178,9 @@ export const ${camelName}Collection = createCollection(
  * Two things differ from an entity collection, both forced by the junction's
  * own shape (`templates/junction/new/entity.ejs.t`):
  *
- *  - **no surrogate `id`.** The table's primary key is the composite of its two
- *    FK columns, so `getKey` is that pair rather than `item.id`.
+ *  - **no surrogate `id`.** The table's primary key is composite (its two FK
+ *    columns, and `role` when the role has `choices:`), so `getKey` is every
+ *    column of it rather than `item.id`.
  *  - **the row type is the link's whole table** (`rows/<link>.ts`).
  */
 export function buildJunctionCollectionFile(
@@ -229,7 +230,7 @@ export function buildJunctionCollectionFile(
 \t\t\t},`
 		: '';
 
-	const [leftKey, rightKey] = junction.keyColumns;
+	const key = junction.keyColumns.map((prop) => `\${item.${prop}}`).join(':');
 	const body = `${imports.join('\n')}
 
 export const ${camelName}Collection = createCollection(
@@ -240,7 +241,7 @@ ${urlBlock}${headersBlock}${dates.parser}${columns.block}
 \t\t\t...feedOptions('${plural}'),
 \t\t},
 \t\t// Composite primary key — a junction table carries no surrogate \`id\`.
-\t\tgetKey: (item) => \`\${item.${leftKey}}:\${item.${rightKey}}\`,
+\t\tgetKey: (item) => \`${key}\`,
 \t}),
 );
 `;

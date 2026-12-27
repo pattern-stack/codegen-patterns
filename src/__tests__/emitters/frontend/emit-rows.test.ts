@@ -8,7 +8,9 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 
-import { buildEntityHooksFile, emitFrontendSet, emitRows, loadFrontendEmitContext, type FrontendEmitContext } from '../../../emitters/frontend/index';
+import { camelCase } from '../../../config/file-naming.js';
+import { junctionTable } from '../../../derived/tables/junction.js';
+import { buildClientGraph, buildEntityHooksFile, emitFrontendSet, emitRows, loadFrontendEmitContext, type FrontendEmitContext } from '../../../emitters/frontend/index';
 
 const FIXTURES = resolve(import.meta.dir, '../../../../test/smoke/fixtures-frontend');
 
@@ -109,6 +111,28 @@ describe('the row types', () => {
 		expect(hooks('notice', 'electric')).not.toContain(said);
 	});
 
+	it('names a feed, a write and a route in a comment only where the entity has one', () => {
+		const comment = (path: string, name: string, from = files): string => {
+			const found = new RegExp(`/\\*\\* ((?:(?!\\*/)[\\s\\S])*) \\*/\\nexport type ${name} =`).exec(from.get(path)!);
+			if (!found) throw new Error(`${path} has no comment on ${name}`);
+			return found[1]!;
+		};
+		expect(comment('rows/account.ts', 'Account')).toBe('A row of this table: what its live feed carries, and what a write answers.');
+		expect(comment('rows/contact.ts', 'Contact')).toBe('A row of this table: what a write answers.');
+		expect(comment('rows/audit-entry.ts', 'AuditEntry')).toBe('A row of this table: what its live feed carries.');
+		expect(comment('rows/audit-entry.ts', 'AuditEntryCached')).not.toContain('write');
+		// A child's write answers with its flat row.
+		expect(comment('rows/email.ts', 'Email')).toBe('A row of this table: what its live feed carries.');
+		for (const name of ['Notice', 'NoticeSummary', 'NoticeDetailed', 'NoticeCached']) {
+			expect(comment('rows/notice.ts', name)).not.toMatch(/write|list|`get`|REST/);
+		}
+		const closed = emitWith({ 'entities/communication.yaml': 'api: false' });
+		expect(comment('rows/communication.ts', 'Communication', closed)).toBe('A row of this table.');
+		for (const name of ['CommunicationSummary', 'CommunicationDetailed', 'CommunicationCached']) {
+			expect(comment('rows/communication.ts', name, closed)).not.toMatch(/feed|write|list|`get`|REST/);
+		}
+	});
+
 	it('keeps the flat row of a family child composed', () => {
 		expect(type('rows/email.ts', 'EmailSummary')).toBe("globalThis.Omit<Communication, 'kind'> & Email");
 	});
@@ -125,6 +149,17 @@ describe('the row types', () => {
 		emitRows({ ...ctx }, '/', null, (_path, text) => void written.push(text));
 		expect(written.join('\n')).toContain('export type Account = {');
 		expect(written.join('\n')).not.toMatch(/encrypted/i);
+	});
+
+	it("never names an encrypted column of a link", () => {
+		const ctx = load();
+		const junctions = ctx.junctions!.map((j) => ({ ...j, fields: { ...j.fields, token_encrypted: { type: 'string' } } })) as typeof ctx.junctions;
+		const changed = { ...ctx, junctions };
+		const written = new Map<string, string>();
+		emitRows(changed, '/', buildClientGraph(changed), (path, text) => void written.set(path, text));
+		const link = written.get('/rows/opportunity-tag.ts');
+		expect(link).toContain('export type OpportunityTag = {');
+		expect(link).not.toMatch(/encrypted/i);
 	});
 });
 
@@ -168,6 +203,25 @@ describe('the dates', () => {
 		const out = emitWith({ 'junctions/opportunity_tag.yaml': '  due_on:\n    type: date\n  seen_at:\n    type: datetime\n    timezone: false' });
 		expect(out.get('rows/opportunity-tag.ts')).toContain('dueOn: Date');
 		expect(out.get('collections/opportunity-tag.ts')).toContain('timestamptz: zonedDate,\n\t\t\t\ttimestamp: zonelessDate,\n\t\t\t\tdate: dayDate,');
+	});
+});
+
+describe("a link's key in the browser", () => {
+	/** The row properties `getKey` puts together. */
+	const printed = (collection: string): string[] => {
+		const key = /getKey: \(item\) => `([^`]*)`/.exec(collection)?.[1] ?? '';
+		return [...key.matchAll(/\$\{item\.(\w+)\}/g)].map((m) => m[1]!);
+	};
+	const tableKey = (): string[] => junctionTable(load().junctions!.find((j) => j.between[1] === 'tag')!).primaryKey.map(camelCase);
+
+	it('names every column of the table key, the role with `choices:` among them', () => {
+		expect(tableKey()).toEqual(['opportunityId', 'tagId', 'role']);
+		expect(printed(file('collections/opportunity-tag.ts'))).toEqual(tableKey());
+	});
+
+	it('is the two ends where the role is no part of it', () => {
+		const out = emitChanged({ 'junctions/opportunity_tag.yaml': (yaml) => yaml.replace(/fields:\n[\s\S]*$/, '') });
+		expect(printed(out.get('collections/opportunity-tag.ts')!)).toEqual(['opportunityId', 'tagId']);
 	});
 });
 
