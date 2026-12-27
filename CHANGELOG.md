@@ -241,6 +241,72 @@ Regenerate entities (`entity new --all`) and make a migration. Spec: `docs/specs
 - A value table whose `entity_type`, `entity_id` or `field_definition_id` is missing or can be empty is refused.
 - **A value table that is `user_tracking` is refused.** The second user to save a field would lose the whole save. Drop the behavior and keep the `user_id`
   field. Its reads are then not narrowed to whoever saved last, so filter in your own read if you relied on that.
+
+### Live feeds: one key says what syncs, and Electric sits behind the app (SYNC-0, 1, 2, 4: part of #733)
+
+An entity with `sync: electric` is a live feed. A browser asks the app for feeds by name (`POST /sync/tokens`), gets a signed token for each it may
+read, and opens it through the app (`/sync/shape`), on Nest and on Hono. Electric is asked only for what the token says: the rows the
+repository would give that person, parts, kinds of a base and links included. The guides are `docs/consumer/sync.md` and `sync-gateway.md`.
+
+**Not yet: the generated browser collections don't use this.** By default they still ask `/v1/shape` on the page's own
+address for a whole table. Don't answer that with a plain route to Electric: it would give every workspace's rows to anybody who asks.
+
+#### Upgrading
+
+- **If you already run Electric behind a route of your own:** the generated collections of an entity that syncs still ask that route, as before, so keep it until they
+  move to the new one. Check that it adds the workspace's filter itself. An entity with `sync: electric` now needs `jose`, `ELECTRIC_URL` and
+  `SYNC_TOKEN_SECRET` even if you use only your own route.
+- **Before you apply `electric.sql`, look at who owns `electric_publication_default`.** Where it is another login, Electric's own for one, the file can't add a table:
+  `ALTER PUBLICATION electric_publication_default OWNER TO <the login that runs your migrations>`. Then connect Electric as `electric_user`.
+- **Breaking: live feeds are off until you ask.** `frontend.sync.mode` is `api` by default; it was `electric`. A project that relied on that asks over HTTP
+  after its next `entity new`. For what the old default did: `frontend: { sync: { mode: electric } }`; for one entity, `sync: electric` on it.
+- **Breaking: `expose: [electric]` and `integration.electric` are errors.** Write `sync: electric` on the entity. With
+  `integration.electric: false`, delete the line. In `expose: [rest, electric]`, take only `electric` out. A junction has no key: it is a feed exactly
+  when both the entities it joins are. After turning on both, run `entity new --all`, then `junction new --all`.
+- **An entity that becomes `api` loses its `use<Entity>Graph` hook, and a kind of a base its `…WithBase` hooks. A junction loses its collection** unless both the entities it
+  joins sync. The old files stay in `graph/` and `collections/`, and the barrels no longer export them: delete them. To keep the hooks, write `sync: electric` on
+  the entity and on every entity it refers to.
+- **Breaking: `integration:` refuses a key it doesn't know.** It used to ignore one.
+- **A feed runs none of your use cases, controllers or guards. Every signed-in member of the workspace can read all of it.** If one of those decides who
+  may see an entity, write `sync: api` on it.
+- **Breaking: an app with HTTP routes and an entity that syncs needs `jose` (`bun add jose@^6.2.3`), `ELECTRIC_URL` and `SYNC_TOKEN_SECRET` to start.** `entity new`
+  says when `jose` is missing, and `codegen project settings --check` names a missing variable. `SYNC_TOKEN_SECRET` is 32 bytes or more. Set `ELECTRIC_SECRET` too when
+  your Electric has one.
+- **Breaking: the app doesn't start when the repository of an entity or a link that syncs decides itself which rows it reads** (it overrides `scopeAndOn`, `scopeAnd`,
+  `rootFilter`, `scopeConfigFor` or `baseQuery`, or sets `behaviors`). The feed can't see that and would give more rows. Say the rule in the YAML, or write
+  `sync: api`. **An override of a single read, such as `list`, is not noticed, and the feed ignores it.** A link's repository is checked only once
+  `junction new --all` has run.
+- **Set the database up with `<generated>/sync/electric.sql`,** after the migrations, each time. It makes the login Electric connects as, whose password a person sets
+  once, and gives it the tables the feeds read. `codegen project sync --check --database-url …` says what a database is missing, and what
+  that login may read that no feed needs. Run Electric with `ELECTRIC_MANUAL_TABLE_PUBLISHING=true`, and Postgres with `wal_level = logical`.
+- **An `api: false` entity is no longer in the frontend.** Delete its files in the generated frontend folder: `api/`, `fields/`, `entities/` and
+  `collections/<entity>.ts`, and `graph/<entity>.ts` if it is there. Nothing generates or removes them any more, and the one in `entities/` doesn't compile.
+- **An entity whose rows belong to one person can't be a feed.** `entity new` stops and lists every entity to write `sync: api` on.
+
+**If you write your own browser client:** use `@tanstack/electric-db-collection` 0.3.15 with `@tanstack/db` 0.6.17, the pair we ran, in a package apart from the generated
+frontend, which pins older ones. With 0.2.41 a row stays on the page after its owner, or either end of a link, is hidden or deleted, though the reader may no longer see it. Loading on demand has that fault in every version tried. And empty a
+collection yourself when its token is refused or not renewed: the library keeps the rows.
+
+### On Hono, who is asking is settled before anything runs (WAYS-1)
+
+- **Breaking: with identity installed, every route of an entity or a command is a 401 until `<backend_src>/identity/principal-source.ts` says who is signed in.** The file that
+  `subsystem install identity` wrote returns nobody, and nothing called it before.
+- **Breaking: with `workspace_from: path`, the entities' routes are under `/w/<workspace id>/`.** `/tasks` is a 404 now: call `/w/<workspace id>/tasks`. With `header` the
+  addresses stay, and the workspace's id goes in the `X-Workspace` header.
+
+A read of a tenant's entity was a 500, and the workspace and member routes were not mounted.
+
+| A request | Now |
+|---|---|
+| Nobody signed in | 401 |
+| A workspace the person is not in | 403 |
+| A malformed workspace | 400, saying how to name one |
+| No workspace, for something that lives in one | 400 `workspace_required` |
+| `POST /workspaces` and the member routes, with identity installed | mounted, and in the OpenAPI document |
+
+**Breaking: an app that can't say who is asking doesn't start** when it has a live feed, or an entity requests can reach whose rows belong to a tenant or a user,
+its own or its base's or owner's. Install identity, or without it pass your own port: `createApp(app, { requester })`. The error names them.
+
 ### An MCP server over the commands (MCP-1)
 
 `generate: { mcp: true }`, under `target: { wiring: pattern-stack, http: hono }`, mounts an MCP server at `/mcp`: an AI client reads
