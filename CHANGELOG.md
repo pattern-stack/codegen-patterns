@@ -183,6 +183,11 @@ On the first run after you upgrade there is no record yet, so output you haven't
 A request for a subset of an on-demand feed that named no filter, `POST {}` among them, could come back with no rows and no
 error. It now means every row the feed has for the caller.
 
+### A refused live feed is kept by nothing, behind an app of your own too (Hono)
+
+With an app of your own in front of `createApp`'s that adds `cors()`, a feed's 401 or 500 went out without
+`cache-control: no-store`, and a stop didn't close its connection. Both are there now.
+
 ### A live feed's waiting request has a limit of its own
 
 A request that waits for the next change is ended after 30 seconds if Electric hasn't answered it by then. The caller gets
