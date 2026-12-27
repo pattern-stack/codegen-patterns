@@ -572,6 +572,49 @@
       },
       "additionalProperties": false
     },
+    "permissions": {
+      "description": "Actions beyond read / create / update / delete: each gives the permission <entity>.<action> (ADR-049)",
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "about": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What the action lets someone do, in plain words"
+              }
+            },
+            "required": [
+              "name",
+              "about"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "access": {
+      "description": "Access rules of a base entity (ADR-049)",
+      "type": "object",
+      "properties": {
+        "grant_children_automatically": {
+          "default": true,
+          "description": "true (default): a grant on this base also covers the same action on each of its kinds",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
     "api": {
       "default": true,
       "anyOf": [

@@ -1,0 +1,19 @@
+# A part that declares one action of its own: removing a note is its own permission, the rest follow the invoice.
+entity:
+  name: invoice_note
+  plural: invoice_notes
+  context: billing
+
+fields:
+  body:
+    type: string
+    required: true
+
+relationships:
+  invoice:
+    type: part_of
+    target: invoice
+    foreign_key: invoice_id
+    inverse: notes
+
+permissions: [delete]

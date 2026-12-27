@@ -16,3 +16,59 @@ paths:
 
 generate:
   frontend: false
+
+# ACCESS-1 (ADR-049): who can do what in the baseline app. The fixture entities declare no `context:`, so every grant
+# names its entity; `communication` is a base, so a grant on it also covers `email` and `meeting`.
+access:
+  default_role: viewer
+  grant_sets:
+    see_everything:
+      about: Read every record.
+      grants:
+        - { entity: account, actions: [read] }
+        - { entity: catalog_entry, actions: [read] }
+        - { entity: communication, actions: [read] }
+        - { entity: contact, actions: [read] }
+        - { entity: deal, actions: [read] }
+        - { entity: deal_state, actions: [read] }
+        - { entity: email_thread, actions: [read] }
+        - { entity: meeting_transcript, actions: [read] }
+        - { entity: opportunity, actions: [read] }
+        - { entity: organization, actions: [read] }
+        - { entity: person, actions: [read] }
+        - { entity: tenant, actions: [read] }
+        - { entity: user, actions: [read] }
+    work_the_pipeline:
+      about: Add and change accounts, contacts, deals and what was said to them.
+      grants:
+        - { entity: account, actions: [create, update] }
+        - { entity: contact, actions: [create, update] }
+        - { entity: person, actions: [create, update] }
+        - { entity: deal, actions: [create, update] }
+        - { entity: opportunity, actions: [create, update] }
+        - { entity: communication, actions: [create, update, delete] }
+        - { entity: email_thread, actions: [create, update, delete] }
+        - { entity: meeting_transcript, actions: [create, update, delete] }
+  roles:
+    viewer:
+      about: Signed in, with no role of their own. Reads, and changes nothing.
+      grants: [see_everything]
+    member:
+      about: Does the selling. Cannot remove a customer record or change how the app is set up.
+      includes: [viewer]
+      grants: [work_the_pipeline]
+    admin:
+      about: Runs the app. Removes records, and manages the catalog, the deal states, people and organizations.
+      includes: [member]
+      grants:
+        - { entity: account, actions: [delete] }
+        - { entity: contact, actions: [delete] }
+        - { entity: person, actions: [delete] }
+        - { entity: deal, actions: [delete] }
+        - { entity: opportunity, actions: [delete] }
+        - { entity: catalog_entry, actions: [create, update, delete] }
+        - { entity: deal_state, actions: [create, update, delete] }
+        - { entity: organization, actions: [create, update, delete] }
+        - { entity: user, actions: [create, update, delete] }
+  # Tenants are made by a deploy step, never through the app.
+  nobody: [tenant.create, tenant.update, tenant.delete]

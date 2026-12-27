@@ -1,0 +1,14 @@
+# A capability's forwarders (`findByRole`, `participants`) have no action yet: the catalog lists them as not gated.
+entity:
+  name: meeting
+  plural: meetings
+  context: work
+  patterns: [Activity, Communication]
+
+fields:
+  title:
+    type: string
+    required: true
+
+roles:
+  host: { target: contact, cardinality: one }

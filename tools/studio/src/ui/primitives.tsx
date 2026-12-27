@@ -159,7 +159,16 @@ export function Tabs<Id extends string>({ tabs, active, onSelect, trailing }: Ta
 
 // ── Counter badge ───────────────────────────────────────────────────────────
 
-export function CountBadge({ count, tone = 'default' }: { count: number; tone?: 'default' | 'danger' }) {
+/** Each badge tone's tokens, so both themes follow. */
+const BADGE_TONES = {
+  default: { background: 'var(--s-raised)', color: 'var(--t-secondary)' },
+  warn: { background: 'var(--warn-soft)', color: 'var(--warn)' },
+  danger: { background: 'var(--danger-soft)', color: 'var(--danger)' },
+} as const;
+
+export type BadgeTone = keyof typeof BADGE_TONES;
+
+export function CountBadge({ count, tone = 'default' }: { count: number; tone?: BadgeTone }) {
   if (count <= 0) return null;
   return (
     <span
@@ -170,8 +179,7 @@ export function CountBadge({ count, tone = 'default' }: { count: number; tone?: 
         fontSize: 10,
         fontWeight: 600,
         textAlign: 'center',
-        background: tone === 'danger' ? 'var(--danger-soft)' : 'var(--s-raised)',
-        color: tone === 'danger' ? 'var(--danger)' : 'var(--t-secondary)',
+        ...BADGE_TONES[tone],
       }}
     >
       {count}

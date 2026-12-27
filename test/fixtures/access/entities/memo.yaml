@@ -1,0 +1,12 @@
+# A kind of document. It has its own permissions; a grant on `document` reaches them.
+entity:
+  name: memo
+  plural: memos
+  context: work
+
+inherits: document
+
+fields:
+  body:
+    type: string
+    required: true

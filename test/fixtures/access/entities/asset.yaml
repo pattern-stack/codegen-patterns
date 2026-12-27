@@ -1,0 +1,19 @@
+# A base that does not pass a grant on to its kinds: each kind is granted by name.
+entity:
+  name: asset
+  plural: assets
+  context: files
+
+discriminator: kind
+
+access:
+  grant_children_automatically: false
+
+fields:
+  kind:
+    type: enum
+    choices: [image, upload]
+    required: true
+  name:
+    type: string
+    required: true

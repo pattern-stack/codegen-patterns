@@ -37,6 +37,7 @@ import { theme } from '../ui/theme.js';
 import { icons } from '../ui/icons.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
 import { regenerateRelationsManifest } from '../shared/relations-generator.js';
+import { runAccessPostStep } from '../shared/project-access.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
 import { reportRegenerationFailure } from '../shared/generated-file.js';
 import type { PaneOutput } from '../ui/pane.js';
@@ -286,6 +287,14 @@ export class JunctionNewCommand extends Command {
 		}
 
 		if (this.dryRun) {
+			// ACCESS-1: the access step the real run ends with, so the dry run predicts its exit code.
+			const accessPlan = await runAccessPostStep({
+				ctx,
+				entitiesDir: projectLayout(ctx.cwd, ctx.config).entities,
+				junctionsDir,
+				generatedDir: projectLayout(ctx.cwd, ctx.config).generated,
+				dryRun: true,
+			});
 			if (isJsonMode()) {
 				printJson({
 					command: 'junction new',
@@ -294,6 +303,7 @@ export class JunctionNewCommand extends Command {
 					parents: parentNamesToRender,
 					...(patternStackWiring ? { composition: plannedComposition } : {}),
 					totals: { planned: validated.length },
+					access: accessPlan.report,
 				});
 			} else {
 				printInfo(`Dry run — ${validated.length} junctions would be generated:`);
@@ -303,7 +313,7 @@ export class JunctionNewCommand extends Command {
 				printInfo(`and ${parentNamesToRender.length} parent entities re-rendered: ${parentNamesToRender.join(', ')}`);
 				for (const f of plannedComposition) printInfo(`[dry run] composition: ${path.relative(ctx.cwd, f)}`);
 			}
-			return 0;
+			return accessPlan.ok ? 0 : 1;
 		}
 
 		// Invoke Hygen for each validated target.
@@ -382,6 +392,9 @@ export class JunctionNewCommand extends Command {
 			printError(`relations manifest generation failed — ${msg}`);
 		}
 
+		// Access (ACCESS-1): a junction's fan-out adds methods to its parents' services, and each needs a permission.
+		const accessStep = await runAccessPostStep({ ctx, entitiesDir, junctionsDir, generatedDir });
+
 		// PW-3c: under pattern-stack wiring the composition holds each junction in its ends' module, so it is rewritten too.
 		let patternStackResult: ReturnType<typeof writePatternStackComposition> | null = null;
 		// A failed relations manifest skips it and falls through to the summary, as the Nest path does.
@@ -411,6 +424,7 @@ export class JunctionNewCommand extends Command {
 					schema: barrelResult.schemaBarrel,
 					entityCount: barrelResult.entityCount,
 				},
+				access: accessStep.report,
 			});
 		} else {
 			const total = validated.length;
@@ -441,7 +455,7 @@ export class JunctionNewCommand extends Command {
 			}
 		}
 
-		return failed.length === 0 && parentResult.failed.length === 0 && !relationsFailed
+		return failed.length === 0 && parentResult.failed.length === 0 && !relationsFailed && accessStep.ok
 			? 0
 			: 1;
 	}

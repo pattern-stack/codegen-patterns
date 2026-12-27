@@ -351,6 +351,14 @@ auth:
   devAllowAnonymous: false        # strict block; localhost-only escape hatch
 ```
 
+`access:` and `contexts:` (ADR-049 §4, ACCESS-1) declare who can do what: roles, grant sets, `default_role`, `nobody`,
+and which contexts a grant may name. `project init` writes member / admin / owner over a `work` context. They are read
+by one derivation, `src/derived/access/` (`deriveProjectAccess`), which `codegen project access`,
+`<generated>/permissions.ts`, `<generated>/ACCESS.md` and Studio's Access tab print. The built-in actions are the
+`ACTIONS` table (`src/access/actions.ts`); a new generated service method kind must be placed in a row or in
+`UNGATED_SERVICE_KINDS`, or `tsc` fails. Nothing checks a permission at runtime until ACCESS-2. Spec:
+`docs/specs/ACCESS-1.md`.
+
 Every `paths.*` key has ONE default, declared in `PathsConfigSchema` (PATH-0):
 `backend_src: src`, `entities`, `events_dir: events`, `jobs_dir`, `providers`,
 `frontend_src: apps/frontend/src`; `generated` / `modules_dir` /

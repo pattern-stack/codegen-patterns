@@ -1,0 +1,14 @@
+# A plain entity in a context a grant covers, with one action of its own.
+entity:
+  name: project
+  plural: projects
+  context: work
+
+fields:
+  name:
+    type: string
+    required: true
+
+permissions:
+  - name: archive
+    about: Put a finished project away, out of every list.

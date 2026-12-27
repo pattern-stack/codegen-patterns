@@ -1,0 +1,17 @@
+# A part: it has no permission of its own. Reading it checks invoice.read; any write checks invoice.update.
+entity:
+  name: invoice_line
+  plural: invoice_lines
+  context: billing
+
+fields:
+  description:
+    type: string
+    required: true
+
+relationships:
+  invoice:
+    type: part_of
+    target: invoice
+    foreign_key: invoice_id
+    inverse: lines

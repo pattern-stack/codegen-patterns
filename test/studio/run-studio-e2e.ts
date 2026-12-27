@@ -8,6 +8,7 @@
  *   1. GET  /api/health                     server is up, pointed at the demo
  *   2. GET  /api/graph                      3 entities, 4 edges, no relationships
  *  2b. GET  /api/surface                    contact's generated API, by exact value
+ *  2c. GET  /api/access                     the demo's permissions and the scaffold's roles, by exact value
  *   3. GET  /api/files                      the demo's YAML is listed
  *   4. GET  /api/files/entities%2Fcontact.yaml
  *   5. PUT  same path, deliberate schema error  → 422 with the exact Zod issue
@@ -66,6 +67,7 @@ import type {
 	RelationshipWriteResponse,
 	RunEvent,
 	RunStepName,
+	AccessResponse,
 	SurfaceResponse,
 } from '../../src/studio/shared/api.js';
 
@@ -458,6 +460,38 @@ async function main(): Promise<number> {
 		);
 		assertDeepEqual(surface.warnings, [], 'the surface has no warnings');
 		assertDeepEqual(surface.unmodelled, [], 'the surface has nothing unmodelled');
+
+		// ── 2c. who can do what ──────────────────────────────────────────────
+		// The demo is `project init` plus three entities in no context. So the scaffold's roles are there, every
+		// entity has its four permissions, and none is granted yet: the scaffold's grant covers the `work` context
+		// only, which no demo entity is in, and each problem is named in the payload, not a failed request.
+		step('GET /api/access — the demo set');
+		const access = (await expectApi<AccessResponse>('GET', '/api/access', 200)).access;
+		assertDeepEqual(
+			access.catalog.permissions.map((p) => p.name),
+			['account', 'contact', 'opportunity'].flatMap((e) => ['read', 'create', 'update', 'delete'].map((a) => `${e}.${a}`)),
+			'the catalog is the four built-in permissions of account, contact and opportunity',
+		);
+		assertDeepEqual(
+			access.table.roles.map((r) => [r.name, r.default, r.includes]),
+			[
+				['member', true, []],
+				['admin', false, ['member']],
+				['owner', false, ['admin']],
+			],
+			"the roles are the scaffold's: member (the default), admin, owner",
+		);
+		assertDeepEqual(access.table.ticks, [], 'no role is granted anything yet: no demo entity is in the work context');
+		assertDeepEqual(
+			access.issues.map((i) => `${i.severity} ${i.rule} ${i.at}`),
+			['warning unused contexts.work', ...access.catalog.permissions.map((p) => `warning coverage ${p.name}`)],
+			"the scaffold's `work` context is reported as reaching nothing, and each of the 12 permissions as granted to no one, by name: warnings, not errors",
+		);
+		assertDeepEqual(
+			access.table.contexts,
+			[{ name: 'work', grantChildrenAutomatically: true, declared: true, entities: [] }],
+			'the one context is the scaffold\'s `work`, with its flag on and no entity in it',
+		);
 
 		// ── 3. the file list ─────────────────────────────────────────────────
 		step('GET /api/files');

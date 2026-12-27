@@ -1,0 +1,12 @@
+# The other kind of document.
+entity:
+  name: report
+  plural: reports
+  context: work
+
+inherits: document
+
+fields:
+  period:
+    type: string
+    required: true

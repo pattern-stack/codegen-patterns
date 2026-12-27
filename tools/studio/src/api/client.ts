@@ -7,6 +7,7 @@
  * production the server serves this bundle and handles `/api` itself.
  */
 import type {
+  AccessResponse,
   DiffResponse,
   FileListResponse,
   FileReadResponse,
@@ -142,6 +143,9 @@ export const api = {
    * load), and that failure belongs in the API tab, not on the canvas.
    */
   surface: () => request<SurfaceResponse>('/api/surface'),
+
+  /** Who can do what (ACCESS-1). Its own request: a bad grant shows in the Access tab, not on the canvas. */
+  access: () => request<AccessResponse>('/api/access'),
 
   listFiles: () => request<FileListResponse>('/api/files'),
 

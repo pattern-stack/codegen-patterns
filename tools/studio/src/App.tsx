@@ -17,6 +17,8 @@ import { InspectorRail } from './inspector/InspectorRail';
 import type { InspectorTab } from './inspector/Inspector';
 import type { SurfaceState } from './inspector/ApiTab';
 import { Drawer } from './drawer/Drawer';
+import type { DrawerTab } from './drawer/Drawer';
+import type { AccessState } from './drawer/AccessView';
 import { RUN_STEPS, initialRunState, isRunInFlight, runReducer } from './drawer/run-state';
 import { Button, Dot, Segmented, Spinner, Toggle } from './ui/primitives';
 import { useThemePreference } from './theme/use-theme';
@@ -66,6 +68,7 @@ export function App() {
   const [healthError, setHealthError] = useState<string | null>(null);
   const [graph, setGraph] = useState<GraphState>({ raw: null, counts: null, loading: true });
   const [surface, setSurface] = useState<SurfaceState>({ status: 'loading' });
+  const [access, setAccess] = useState<AccessState>({ status: 'loading' });
   const [files, setFiles] = useState<StudioFile[]>([]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [graphQuery, setGraphQuery] = useState('');
@@ -84,7 +87,7 @@ export function App() {
   );
   const { inspectorOpen, drawerOpen } = panels;
   const fullscreen = isFullscreen(panels);
-  const [drawerTab, setDrawerTab] = useState<'log' | 'diff'>('log');
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('log');
   const [drawerHeight, setDrawerHeight] = useState(240);
   const [themePreference, setThemePreference] = useThemePreference();
   const [spineOrder, setSpineOrder] = useState<SpineOrder>(() => loadSpineOrder(browserStorage));
@@ -149,6 +152,17 @@ export function App() {
       );
   }, []);
 
+  // Who can do what (ACCESS-1): its own request and state, as the surface's.
+  const loadAccess = useCallback(() => {
+    setAccess((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
+    return api
+      .access()
+      .then((res) => setAccess({ status: 'ready', access: res.access }))
+      .catch((err: unknown) =>
+        setAccess({ status: 'error', error: describeError(err, 'Could not work out who can do what') }),
+      );
+  }, []);
+
   const loadFiles = useCallback(
     () => api.listFiles().then(setFiles).catch(() => setFiles([])),
     [],
@@ -157,8 +171,9 @@ export function App() {
   const reload = useCallback(() => {
     void loadGraph();
     void loadSurface();
+    void loadAccess();
     void loadFiles();
-  }, [loadGraph, loadSurface, loadFiles]);
+  }, [loadGraph, loadSurface, loadAccess, loadFiles]);
 
   useEffect(() => {
     api
@@ -486,6 +501,8 @@ export function App() {
         onTabChange={setDrawerTab}
         height={drawerHeight}
         onResize={setDrawerHeight}
+        access={access}
+        onRetryAccess={() => void loadAccess()}
       />
     </div>
   );

@@ -18,3 +18,8 @@ the derived surface lists. Regenerate when either output changes for the family.
 `part`, `audio_part` and `text_part` inheriting it, each owned (cascade) by `recording` / `message` (config `runtime: vendored`,
 `paths.entities: entities`; `sourcePath` made project-relative). `spine-order.test.ts` reads it to pin the spine choice under
 both orders. Regenerate when the graph output changes for those YAMLs.
+
+The Access tab has no fixture here: `access-view.test.ts` reads the access golden's own payloads
+(`test/access-golden/fixture/access.json` and `test/access-golden/fixture-with-problems/access.json`), which
+`src/__tests__/derived/access/access-golden.test.ts` holds to what `codegen project access` derives, so a change to the
+derivation reaches Studio's test the moment the golden is regenerated.

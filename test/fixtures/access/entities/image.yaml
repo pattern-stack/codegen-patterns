@@ -1,0 +1,12 @@
+# A kind of asset, granted by name.
+entity:
+  name: image
+  plural: images
+  context: files
+
+inherits: asset
+
+fields:
+  width:
+    type: integer
+    required: true
