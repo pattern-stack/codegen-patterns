@@ -583,6 +583,28 @@ test('a reference nothing holds to its tenant is a warning: every command says i
 	expect((JSON.parse(json.stdout) as { warnings: string[] }).warnings).toContainEqual(expect.stringContaining(why));
 }, 60_000);
 
+test('a dry run names what the database needs after the schema (DATABASE-1), and what the real run then writes and removes', async () => {
+	const order = (onDelete: string) =>
+		entity('order', 'orders', `tenant_scoped: true\n${TITLE}relationships:\n  customer: { type: belongs_to, target: customer, foreign_key: customer_id, nullable: true, on_delete: ${onDelete} }\n`);
+	const dir = make({ files: { 'entities/customer.yaml': entity('customer', 'customers', `tenant_scoped: true\n${TITLE}`), 'entities/order.yaml': order('set_null') } });
+	const [steps, sql] = ['src/generated/database-steps.ts', 'src/generated/database.sql'];
+	const run = async (...flags: string[]) => {
+		const { database } = JSON.parse((await codegen(dir, 'entity', 'new', '--all', '--json', ...flags)).stdout) as { database: Record<'files' | 'removed', string[]> };
+		return { files: database.files.map((f) => path.relative(dir, f)), removed: database.removed.map((f) => path.relative(dir, f)) };
+	};
+	expect(await run('--dry-run')).toEqual({ files: [steps, sql], removed: [] });
+	expect(fs.existsSync(path.join(dir, 'src'))).toBe(false);
+	expect(await run()).toEqual({ files: [steps, sql], removed: [] });
+	expect(fs.existsSync(path.join(dir, sql))).toBe(true);
+
+	fs.writeFileSync(path.join(dir, 'entities/order.yaml'), order('restrict'));
+	expect((await codegen(dir, 'entity', 'new', '--all', '--dry-run')).out).toContain(`[dry run] removed (the database needs nothing after the schema any more): ${sql}`);
+	expect(await run('--dry-run')).toEqual({ files: [steps], removed: [sql] });
+	expect(fs.existsSync(path.join(dir, sql))).toBe(true);
+	expect(await run()).toEqual({ files: [steps], removed: [sql] });
+	expect(fs.existsSync(path.join(dir, sql))).toBe(false);
+}, 120_000);
+
 /** Every file and folder under a project, by its content. */
 function tree(dir: string): Record<string, string> {
 	const entries = fs.readdirSync(dir, { recursive: true, withFileTypes: true }) as fs.Dirent[];

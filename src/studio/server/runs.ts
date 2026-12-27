@@ -19,7 +19,7 @@ import type {
 } from '../shared/api.js';
 import { streamCli, streamCommand } from './cli-runner.js';
 import { getDiff } from './diff.js';
-import { drizzlePushPlan } from '../../cli/commands/dev.js';
+import { drizzleConfigFile } from '../../cli/shared/drizzle-config.js';
 import { migrationsCheck, oldMigrationsFolder } from '../../cli/shared/migrations-folder.js';
 
 export type RunListener = (event: RunEvent) => void;
@@ -175,24 +175,21 @@ async function runStep(
 		}
 
 		case 'dbPush': {
-			// The project's OWN drizzle-kit, via the same plan `codegen dev up`
-			// uses — never a bare `bunx` that would fetch @latest into a shared
-			// cache and pair a kit with an ORM line it was not built for (#688).
-			const plan = drizzlePushPlan(projectDir);
-			if (!plan) {
+			// The one way to push (DATABASE-1): the project's own drizzle-kit, then the steps after the schema.
+			const configFile = drizzleConfigFile(projectDir);
+			if (configFile === null) {
 				log('no drizzle.config.ts in this project — nothing to push');
 				return 'skipped';
 			}
-			log(`$ ${plan.command}`);
-			const [command, ...args] = plan.command.split(/\s+/);
-			const push = await streamCommand(command, args, { cwd: projectDir }, log);
+			log('$ codegen project database --push');
+			const push = await streamCli(['project', 'database', '--push'], { cwd: projectDir }, log);
 			if (push.error) {
 				log(push.error);
 				return false;
 			}
 			// The push doesn't read the migrations folder; the project's next `generate` or `migrate` does.
 			const said: string[] = [];
-			const [check, ...checkArgs] = migrationsCheck(plan.configFile).split(' ');
+			const [check, ...checkArgs] = migrationsCheck(configFile).split(' ');
 			await streamCommand(check!, checkArgs, { cwd: projectDir }, (line) => said.push(line));
 			const warning = oldMigrationsFolder(said.join('\n'));
 			if (warning !== null) log(warning);

@@ -63,9 +63,9 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('project NounModule', () => {
-	test('exports name=project with all twelve commands (SET-1 added settings, ACCESS-1 access, SYNC-1 sync)', () => {
+	test('exports name=project with all thirteen commands (SET-1 added settings, ACCESS-1 access, SYNC-1 sync, DATABASE-1 database)', () => {
 		expect(projectNoun.name).toBe('project');
-		expect(projectNoun.commandClasses.length).toBe(12);
+		expect(projectNoun.commandClasses.length).toBe(13);
 		expect(typeof projectNoun.summary).toBe('function');
 		expect(typeof projectNoun.hints).toBe('function');
 	});
@@ -990,6 +990,8 @@ describe('vendoredRuntimeFiles', () => {
 		expect(vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime)).toContain('settings.ts');
 		const plain = vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime);
 		expect(plain).not.toContain('nest-logger.ts');
+		expect(plain).not.toContain('nest-database-steps.ts');
+		expect(plain).toContain('database-steps.ts');
 		expect(plain).toContain('logger.ts');
 		// HTTP-1: what a request may hold is every project's; the guard that asks it before Nest's pipes is Nest's.
 		expect(plain).toContain('http/request.ts');
@@ -1002,7 +1004,7 @@ describe('vendoredRuntimeFiles', () => {
 		expect(plain).not.toContain('http/hono.ts');
 		// TRPC-1: and the tRPC view, only with `generate.trpc`.
 		expect(plain).not.toContain('trpc.ts');
-		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 11 - SYNC_LAYERS.hono.runtimeFiles.length - 1);
+		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 12 - SYNC_LAYERS.hono.runtimeFiles.length - 1);
 		// SYNC-2: the feeds' files come only with feeds, each target's with its own routes.
 		expect(plain.filter((f) => f.startsWith('sync/'))).toEqual(['sync/setting-checks.ts', 'sync/feed-rule.ts']);
 		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime).filter((f) => f.startsWith('sync/'))).toEqual(['sync/setting-checks.ts', 'sync/feed-rule.ts']);

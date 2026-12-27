@@ -10,8 +10,8 @@
  *     the UI would hang on a spinner forever.
  */
 import { describe, it, expect } from 'bun:test';
-import fs from 'node:fs';
-import os from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { OLD_MIGRATIONS_FOLDER } from '../../cli/shared/migrations-folder';
@@ -155,25 +155,57 @@ describe('RunRegistry — subscription', () => {
 	});
 });
 
-describe('dbPush', () => {
-	it('says when the migrations folder is an older drizzle-kit\'s, and the push still counts', async () => {
-		const projectDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studio-push-'));
-		fs.writeFileSync(path.join(projectDir, 'drizzle.config.ts'), 'export default {};\n');
-		// A stand-in for `bunx`: the push works, and the check finds the folder an old one.
-		const says = 'drizzle/1_first/snapshot.json is not of the latest version, please run "drizzle-kit up"';
-		fs.writeFileSync(path.join(projectDir, 'bunx'), `#!/bin/sh\ncase "$*" in *' check '*) echo '${says}' >&2; exit 1;; esac\necho pushed\n`, { mode: 0o755 });
-		const PATH = process.env.PATH;
-		process.env.PATH = `${projectDir}:${PATH}`;
+describe('the dbPush step is `codegen project database --push` (DATABASE-1)', () => {
+	/** A project with a drizzle-kit of its own that only says what it was asked to push; `oldFolder`: it finds the migrations folder an older one's. */
+	async function push(target: string, dbCredentials: string, oldFolder = false) {
+		const dir = mkdtempSync(path.join(tmpdir(), 'studio-push-'));
 		try {
+			writeFileSync(path.join(dir, 'package.json'), '{"name":"demo"}');
+			writeFileSync(path.join(dir, 'codegen.config.yaml'), target);
+			mkdirSync(path.join(dir, 'entities'));
+			writeFileSync(path.join(dir, 'entities', 'tag.yaml'), 'entity: { name: tag, plural: tags }\nfields:\n  label: { type: string, required: true }\n');
+			writeFileSync(path.join(dir, 'drizzle.config.ts'), `export default { dbCredentials: ${dbCredentials} };\n`);
+			mkdirSync(path.join(dir, 'node_modules', '.bin'), { recursive: true });
+			const old = 'drizzle/1_first/snapshot.json is not of the latest version, please run "drizzle-kit up"';
+			const check = oldFolder ? `console.error(${JSON.stringify(old)}); process.exit(1);` : 'process.exit(0);';
+			writeFileSync(
+				path.join(dir, 'node_modules', '.bin', 'drizzle-kit'),
+				`#!/usr/bin/env node\nif (process.argv[2] === 'check') { ${check} }\nrequire("fs").writeFileSync("asked", process.argv.slice(2).join(" "));\nconsole.log('{"status":"no_changes"}');\n`,
+				{ mode: 0o755 },
+			);
 			const registry = new RunRegistry();
 			const run = registry.begin(['dbPush']);
-			await executeRun({ projectDir, registry, run });
-			const lines = run.events.flatMap((e) => (e.type === 'log' ? [e.line] : []));
-			expect(lines).toEqual(['$ bunx --no-install drizzle-kit push --config drizzle.config.ts', 'pushed', OLD_MIGRATIONS_FOLDER]);
-			expect(run.ok).toBe(true);
+			const events: RunEvent[] = [];
+			registry.subscribe(run, (e) => events.push(e));
+			await executeRun({ projectDir: dir, registry, run });
+			const asked = path.join(dir, 'asked');
+			return {
+				lines: events.flatMap((e) => (e.type === 'log' ? [e.line] : [])).join('\n'),
+				status: events.flatMap((e) => (e.type === 'step' ? [e.status] : [])).at(-1),
+				asked: existsSync(asked) ? readFileSync(asked, 'utf8') : null,
+			};
 		} finally {
-			process.env.PATH = PATH;
-			fs.rmSync(projectDir, { recursive: true, force: true });
+			rmSync(dir, { recursive: true, force: true });
 		}
-	});
+	}
+
+	it('fails in its words, before drizzle-kit is asked anything', async () => {
+		const { lines, status, asked } = await push('target: { database: postgres, orm: drizzle }\n', '{}');
+		expect(lines).toContain('drizzle.config.ts names no database');
+		expect([status, asked]).toEqual(['failed', null]);
+	}, 60_000);
+
+	it('a SQLite project pushes its schema, and there is nothing after it', async () => {
+		const { lines, status, asked } = await push('target: { database: sqlite, orm: drizzle }\n', "{ url: './local.db' }");
+		expect(lines).toContain('schema pushed');
+		expect(lines).not.toContain(OLD_MIGRATIONS_FOLDER);
+		expect([status, asked]).toEqual(['ok', 'push --config drizzle.config.ts']);
+	}, 60_000);
+
+	it("says when the migrations folder is an older drizzle-kit's, and the push still counts", async () => {
+		const { lines, status, asked } = await push('target: { database: sqlite, orm: drizzle }\n', "{ url: './local.db' }", true);
+		expect(lines).toEndWith(OLD_MIGRATIONS_FOLDER);
+		expect(lines).not.toContain('not of the latest version');
+		expect([status, asked]).toEqual(['ok', 'push --config drizzle.config.ts']);
+	}, 60_000);
 });

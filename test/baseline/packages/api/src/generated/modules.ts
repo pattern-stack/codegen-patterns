@@ -2,8 +2,10 @@
 // Run `codegen entity new --all` to refresh.
 
 import { KnownErrorsModule } from '@shared/nest-error-filter';
+import { DatabaseStepsModule } from '@shared/nest-database-steps';
 import { AccessModule } from '@shared/nest-access.module';
 import { DEFAULT_ROLE, ROLE_GRANTS } from './permissions';
+import { DATABASE_CHECKS } from './database-steps';
 import { AccountsModule } from '../modules/accounts/accounts.module';
 import { CatalogEntriesModule } from '../modules/catalog-entries/catalog-entries.module';
 import { CommunicationsModule } from '../modules/communications/communications.module';
@@ -35,6 +37,7 @@ import { WarehousesModule } from '../modules/warehouses/warehouses.module';
 
 export const GENERATED_MODULES = [
 	KnownErrorsModule,
+	DatabaseStepsModule.forRoot(DATABASE_CHECKS),
 	AccessModule.forRoot({
 		source: 'config',
 		grants: ROLE_GRANTS,

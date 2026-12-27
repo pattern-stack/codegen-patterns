@@ -1,7 +1,7 @@
 # KEY-1: a row can only point at a row in its own tenant
 
-**Status:** built, but for `set_null` on a held reference (see "What is printed"). **Issues:** #787 (composite keys), #868 (the tenant column is NOT NULL by default).
-**Revises:** ADR-042 (§3, §7), RFC-0006 (M1, M2, M4, R10), PART-1 (the tenant pin, P8). **Sits on:** IDENT-1, then DDL-1.
+**Status:** built; `database.sql` is DATABASE-1's. **Issues:** #787 (composite keys), #868 (the tenant column is NOT NULL by default).
+**Revises:** ADR-042 (§3, §7), RFC-0006 (M1, M2, M4, R10), PART-1 (the tenant pin, P8). **Sits on:** IDENT-1, then DDL-1. **Above it:** SYNC-1.
 
 ## Problem
 
@@ -34,7 +34,7 @@ relationships:
 - **`match:` can name a column the row already has:** a declared field, another relationship's key (above), one key shared by two relationships (a
   line's `section` and `quote`, both `match: [document_id]`), or its tenant column.
 - **A target can hold the tenant without being `tenant_scoped`,** as a membership holds its workspace. The author says so: `match: { tenant_id: workspace_id }` on the reference to `membership`.
-- **`on_delete: set_null`** is allowed when every other column of the key is required.
+- **`on_delete: set_null` empties the reference alone.** Every other column of the key must then be required.
 
 ## What is printed (Postgres)
 
@@ -51,6 +51,7 @@ relationships:
       columns: [tCols.authorId, tCols.tenantId],
       foreignColumns: [members.id, members.tenantId],
     }).onDelete('restrict'),
+    // set null: database.sql, applied after the schema, makes this empty order_id alone
     foreignKey({
       name: 'notes_order_customer_id_tenant_id_fk',
       columns: [tCols.orderId, tCols.customerId, tCols.tenantId],
@@ -59,17 +60,27 @@ relationships:
 ```
 
 Each parent gains the unique its key points at, `unique('members_id_tenant_id_uniq')` over `id, tenant_id`: one more index per such table.
-**`set_null` on a held reference.** Drizzle can't print a key that empties one column of several, so the schema says plain `set null`. Postgres
-then empties the tenant too, which can't be empty, and refuses to delete such a parent: loud, and nothing is lost. This isn't released before
-the change that makes the key empty the reference alone.
+And in `<generated>/database.sql`, for each `set_null` key with more than one column:
+
+```sql
+-- note.order
+DO $$ BEGIN
+  IF (NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('"notes"') AND conname = 'notes_order_customer_id_tenant_id_fk' AND replace(pg_get_constraintdef(oid), ' NOT VALID', '') = format('FOREIGN KEY (%I, %I, %I) REFERENCES %s(%I, %I, %I) ON DELETE SET NULL', 'order_id', 'customer_id', 'tenant_id', to_regclass('"orders"'), 'id', 'customer_id', 'tenant_id'))) IS NOT TRUE
+  THEN ALTER TABLE "notes" DROP CONSTRAINT "notes_order_customer_id_tenant_id_fk", ADD CONSTRAINT "notes_order_customer_id_tenant_id_fk" FOREIGN KEY ("order_id", "customer_id", "tenant_id") REFERENCES "orders" ("id", "customer_id", "tenant_id") ON DELETE SET NULL ("order_id") NOT VALID; END IF;
+END $$;
+```
+
+It asks whether the key is still the plain one Drizzle printed. A second step validates it. DATABASE-1 has the file, its command and its check, which compares every key a reference or a part holds, not only these.
 
 ## What the probes showed (Postgres 16.13, 17.11 and 18.7, drizzle-orm and drizzle-kit 1.0.0-rc.4, SQLite 3.51)
 
 1. **Plain `SET NULL` clears every column of the key.** drizzle-kit can't print `SET NULL (order_id)`, but reads it back as plain SET NULL, and so does Atlas. So the
-   schema declares the plain form.
-2. **SQLite has no such form either,** and takes two keys instead: the reference's own, which empties it, beside the composite one. It works whichever comes first.
-3. **The plain form is loud.** With a NOT NULL column beside the reference, the parent's delete is refused (23502), by `push`, by `migrate` and in all 120 key orders.
-   With none it would be silent: the row loses its customer too. That refusal is a 500: it isn't the caller's mistake.
+   schema declares the plain form and the file above replaces it.
+2. **The file holds.** With rows in the tables, by `push` and by `generate` + `migrate`: apply, then the next diff is empty, also after a column is added. `set_null` to
+   `restrict` and back re-creates the plain key, which the check then names. Applying twice does nothing. At 3 million rows replacing a key in one go blocked everyone for
+   0.3 s; `NOT VALID` took 3 ms and `VALIDATE` ran 0.35 s beside them, if each statement commits alone, as `psql -f` does.
+3. **A skipped file is loud.** With a NOT NULL column beside the reference, the parent's delete is refused (23502), by `push`, by `migrate` and in all 120 key orders,
+   and the check names the key. With none it is silent: the row loses its customer too. That refusal is a 500 (it isn't the caller's mistake), and its log line names the file and the command.
 4. **A column beside the reference that a delete empties is a dead end.** With `customer` as `set_null` too, deleting a customer cleared the note's `customer_id` first. Postgres then looked for notes with that
    order *and* that customer, found none, and left `order_id` pointing at nothing. With a CHECK (a set reference needs the column) the customer could never be deleted: 54 of 54. `cascade` or `restrict` on `customer` works.
 5. **A composite refusal reads the same for another tenant's row and for no row.** Today's derived `match:` doesn't get that far: an unknown id derives a NULL, and another tenant's parent is refused naming its kind.
@@ -98,7 +109,7 @@ One relationship is one key: the reference, the matched columns, the tenant, in 
 ## Deletes that meet
 
 Deleting a project deletes its members and its boards; a card on a board points at a member. Every order of creating the keys was tried. With `member` as `restrict` (the default) or
-`no_action`, half are refused: the members went first. With a key that empties the reference alone, or a required `cascade`, all go through, and nothing is left behind.
+`no_action`, half are refused: the members went first. With `set_null`, or a required `cascade`, all go through, and nothing is left behind.
 
 - **A required reference can't be emptied, so it says `on_delete: cascade`** if the row means nothing without its parent, or becomes optional. Otherwise the caller deletes the cards first.
 - The author guide says so beside `on_delete:`. A warning when generating needs the cascade paths FAM-1 derives, so it is a follow-up.
@@ -115,6 +126,10 @@ whichever goes first.
 - *Not a cascade from the tenant's own table.* It works in every key order too, but it needs #792's key on every table, a family child's included, and it makes deleting one workspace row erase everything, by accident as easily as on purpose.
 
 This slice doesn't generate the statement. Codegen knows every tenant table and link, so it can, later, as one operation.
+
+## `<generated>/database.sql`: one file, one check, for everything Drizzle can't print
+
+Its own spec: **[DATABASE-1](DATABASE-1.md)**. These keys are its first owner; SYNC-1 adds its publication.
 
 ## The tenant column is NOT NULL (#868): what the evidence says
 
@@ -133,7 +148,7 @@ tenant, is real and rare: no tenant ever sees them, only tests write one here, a
 |---|---|
 | Which columns a key carries beside `id` | `keyPairsOf(rel, { own, target })` (`src/schema/parts.ts`): the `match:` pairs, then `[own, target]` when both sides are scoped and nothing says `cross_tenant` |
 | Each side's tenant column | `memberTenantColumn`. Two names are one tenant: every scoped read already compares both to the same requester |
-| An entity's keys: their names, what `set_null` empties, the columns a CHECK needs | `deriveEntityKeys` (`src/derived/constraints/keys.ts`), read by the constraint block and the validator. `ForeignKeyFact` gains `clears`. A family child's two keys are `familyKeys`, beside it |
+| An entity's keys: their names, what `set_null` empties, the columns a CHECK needs | `deriveEntityKeys` (`src/derived/constraints/keys.ts`), read by the constraint block, the validator and, over the whole set, `deriveProjectKeys` (DATABASE-1's steps). `ForeignKeyFact` gains `clears`. A family child's two keys are `familyKeys`, beside it |
 | The parent's `unique(id, …)` | `matchReferrers`: every referrer's keys, itself included. A held parent is rendered with its referrer, as a part's owner is |
 | Whether an include can be null | `belongsToOptional`: also when the relationship is `cross_tenant` onto a `tenant_scoped` target. One that isn't is read whole |
 
@@ -142,7 +157,7 @@ tenant, is real and rare: no tenant ever sees them, only tests write one here, a
 unique first, which Postgres refuses while the key needs it, so neither a push nor a migration ever went through. A reference that moves to another `foreign_key:` has it from the other end: the old column's drop takes the key along, and the drop of the
 key after that fails. `key-upgrade.test.ts` holds both, by push and by migration. *Left:* a relationship that gets another `target:` under the same name has the same trouble if nothing else
 points at the old target; rename the relationship too, or drop the key by hand first. So has a tenant column that gets another name, on either side: without a `match:` the
-key's name doesn't say it, while the parent's unique does. Rename the column by hand; in a migration, answer "rename" for the unique (not tried). A tenant column that is replaced and not renamed: drop the key by hand first. So has a change between two sets of columns that read the same joined by `_`: `{ region: zone }`
+key's name doesn't say it, while the parent's unique does. Rename the column by hand, and `codegen project database --push` renames the unique (DATABASE-1, with a test); in a migration, answer "rename" for it (not tried). A tenant column that is replaced and not renamed: drop the key by hand first. So has a change between two sets of columns that read the same joined by `_`: `{ region: zone }`
 and `[region, zone]`, or `match: [customer_id]` with `cross_tenant: true` and `foreign_key: customer_id` with no `match:`. Only the 8 hex tell those apart. The same test takes 0.37's keys to these, by push and by migration, and a migration over a bad row changes nothing. For a CHECK it is `<table>_<key column>_needs_<column>_match_check` (the column as 8 hex when that doesn't fit): `push` doesn't notice a changed CHECK text, so each column has its own. Over 63 bytes is today's error: shorten the name with
 `entity.table:`, or rename the relationship. The parent's unique is `<table>_id_<columns>_uniq`, which a referrer could push over and its author can't rename. It never refuses a row
 (`id` is the primary key), so only when that exact name doesn't fit is it `<table>_id_<8 hex of the columns>_uniq`. A test holds a 63-byte name to its full form and a 64-byte one to the short.
@@ -153,7 +168,7 @@ and `[region, zone]`, or `match: [customer_id]` with `cross_tenant: true` and `f
   Postgres checks a unique and a CHECK before the foreign key, so a value copied from another tenant's row would show in which of them refuses. When no parent answers, another tenant's included, the fill falls back to any value of the
   column's type (a table keyed by type). No parent has that pair, so a key refuses the row and the value is never stored. An enum has no unused value, so its fallback is its first choice: a unique over the column can then answer 409 about
   that choice, the same for every id that names no row of the tenant.
-  A derived column a CHECK holds brings its own fallback (`anyValue`), so the key refuses the row and not the CHECK.
+  A derived column a CHECK holds brings its own fallback (`anyValue`), so the key refuses the row and not the CHECK. The custom field tables' keys are in `deriveProjectKeys` with the entities'.
 - **`runtime/db-constraint-errors.ts`:** a 23503 on a reference names its first column only: a generated reference always starts with it (a test asserts it). The number of parts in the key decides, not of readable names, so a column whose name
   can't be read never brings the tenant's value into the message. A row still referenced, 23503 or Postgres 18's 23001, is a 409 with empty
   `fields`: the caller sent none of those columns. A reference sent without its matched column is a 422, "orderId needs customerId".
@@ -226,31 +241,32 @@ database accepts one across tenants. LINK-1 (#704) refuses it in the repository.
 ## Tests, each able to fail on its own subject
 
 - **Facts, refusals, text:** one test per row of the tables above; both databases; `entity new` in either order gives the same bytes. **Types:** the smoke app gains a self-reference
-  and a two-entity cycle, with a `@ts-expect-error` that fails if a row becomes `any`. **Goldens:** the baseline has no reference between two scoped entities, so the four above join it.
+  and a two-entity cycle, with a `@ts-expect-error` that fails if a row becomes `any`. **Goldens:** the baseline has no reference between two scoped entities, so the four above join it, and `database.sql`.
 - **Real Postgres** (`test/scaffold/tests/tenant-keys.test.ts`, generated code):
   - another tenant's parent is refused on insert and update, for a `belongs_to`, a role, a family child and a raw insert; `cross_tenant` stores it and reads null; over HTTP, on Nest and
-    Hono, it and a made-up id are both a 422, with bodies that differ only in the id;
+    Hono, it and a made-up id are both a 422, with bodies that differ only in the id; `set_null` empties the reference and nothing else, for a tenant, another key and a shared key;
+  - **two cascades meet:** the project above, with its keys created in both orders; nothing is left behind;
   - a note refuses an order of another customer (422) and an order with no customer ("orderId needs customerId"), a line a quote from another document, a reference to a membership of another workspace;
   - a write with no tenant throws `TenantRequiredError`; with `nullable: true` it is stored, and a held reference on it is refused.
 - **With events** (`service-events.test.ts`, real Postgres): another tenant's parent leaves neither row nor event, on create, update and both ends of an upsert; and six cases on which update of an order a new note about it waits for.
-- **SQLite:** the two-key form through both key orders.
+- **The file:** DATABASE-1's tests. **SQLite:** the two-key form through both key orders.
 - **Fixtures that change:** the references of `region` and `site` become `cross_tenant`, since `relation-scope.test.ts` proves reads are scoped even when a key points across. Entities whose tests
   write rows with no tenant say `nullable: true`, and `org_lead`, which said neither. IDENT-1's I-4 moves to an entity whose reference is optional.
 
 ## The order of the build
 
 Every commit leaves the generator working, is useful alone and carries its own docs. 1. The tenant column's default (#868). 2. The key: `deriveEntityKeys`, references held by default, `cross_tenant`, the refusals that decide whether a key is held.
-3. The answers. 4. `match:` on a column the row has. 5. The other refusals. 6. Docs and skills.
+3. DATABASE-1: the file, its command, the boot line, and `set_null` on a held reference. SYNC-1 sits on this one. 4. The answers. 5. `match:` on a column the row has. 6. The other refusals. 7. Docs and skills.
 
 **An upgrading app** (in the changelog): first find rows that already point across (join child to parent where the tenants differ), rows with no tenant, and, where an entity says `nullable: true`, rows with a reference and no tenant; and fix them. One bad row makes the upgrade fail half way: `drizzle-kit push` drops every old key before
 it adds the new ones and is no transaction (tried: 5 keys and a CHECK before, none after), so fix the row and push again at once. `drizzle-kit generate` plus `migrate` is one transaction (tried: a row that points across fails it, and the old key and nullable
-column are as they were). Then regenerate
-and migrate; answer "create" to drizzle-kit's "rename or create" for codegen's own keys. On large tables plan it: the migration adds a unique to every parent and checks every key while it holds their locks. An existing SQLite database gets none of
+column are as they were). Then regenerate,
+migrate, and run `codegen project database --apply`. `codegen project database --push` is for a development database: it looks for such rows itself first, and answers drizzle-kit's "rename or create" for codegen's own keys. On large tables plan it: the migration adds a unique to every parent and checks every key while it holds their locks. An existing SQLite database gets none of
 the new keys, because its file only creates tables that are missing.
 
 ## Calls taken, with the alternative
 
-1. **No copy of the tenant or a matched column on the key,** which would let `set_null` work as Drizzle prints it: a stored copy per column, which hand-written SQL must
+1. **`set_null` needs a file applied after the schema.** The alternative keeps a copy of the tenant and each matched column on the key: no file, but a stored copy per column, which hand-written SQL must
    fill too (tried, it works). 2. **`set_null` beside a column that can be NULL is refused.** Two keys, one without that column, would hold it with no copy (tried, right in every order); no model needs it yet.
 3. **A shared row that points into a tenant is refused,** not warned about.
 4. **A row with no tenant can't use a held reference.** A generated `coalesce(tenant_id, <nil uuid>)` on both sides would hold those too (tried, it works).
@@ -266,5 +282,5 @@ the reference forbids it.
 A warning for `set_null` on the *parent's* own tenant column: a delete empties it, and a held row that points at that parent refuses the delete with a 409 that names it, unless its own tenant column cascades from the same
 delete. It needs both entities' tenant relationships at once; the author guide says it beside `set_null`.
 
-**Docs to update:** `yaml-reference.md`, the entity JSON schema, `CHANGELOG.md`, a dated ADR-042 note, RFC-0006, PART-1 (P8), ADR-021 (`set_null`, deletes that meet), the
+**Docs to update:** `yaml-reference.md`, the entity JSON schema, `CHANGELOG.md`, `CONSUMER-SETUP.md` (the file), a dated ADR-042 note, RFC-0006, PART-1 (P8), ADR-021 (`set_null`, deletes that meet), the
 jobs skill (`SYSTEM_TENANT`), DDL-1's note on the `match:` CHECK, and `CLAUDE.md`'s parts, inheritance and 4xx paragraphs.

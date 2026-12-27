@@ -372,7 +372,7 @@ async function main(): Promise<number> {
 		// No database here, so this process runs no executor loop (JOBS_WORKER=false): it composes, starts and stops.
 		const main = spawnSync('bun', ['src/main.ts'], { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, JOBS_WORKER: 'false' } });
 		if (main.status !== 0) fail(`bun src/main.ts exited ${main.status}:\n${main.stdout}${main.stderr}`);
-		if (!/composed: settings, database, access, jobs, events, integration, auth, connections, requester, .*customFields.*crm.*workspaces, jobDeps/.test(main.stdout)) {
+		if (!/composed: settings, database, databaseSteps, access, jobs, events, integration, auth, connections, requester, .*customFields.*crm.*workspaces, jobDeps/.test(main.stdout)) {
 			fail(`main.ts should print the composed order: ${main.stdout}`);
 		}
 		// billing is composed too; its place is free since it depends on no module (LAYER-1: invoice's belongs_to onto
@@ -408,7 +408,7 @@ async function main(): Promise<number> {
 			admin(`CREATE DATABASE ${dbName}`);
 			const dbUrl = POSTGRES_URL.replace(/\/[^/?]*(\?|$)/, `/${dbName}$1`);
 			try {
-				execSync('bunx drizzle-kit push --force', { cwd: tmpDir, stdio: 'inherit', env: { ...process.env, DATABASE_URL: dbUrl } });
+				execSync(`${CLI} project database --push`, { cwd: tmpDir, stdio: 'inherit', env: { ...process.env, DATABASE_URL: dbUrl } });
 				log('schema pushed');
 				// Not with the tripwire, which fails a process that reaches no entity: this one is refused before it does.
 				const refused = execSync(`bun src/sign-in-check.ts refused '${dbUrl}'`, { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, DATABASE_URL: dbUrl } });

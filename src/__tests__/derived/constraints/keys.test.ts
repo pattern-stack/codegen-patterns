@@ -2,6 +2,9 @@
 import { describe, expect, it } from 'bun:test';
 
 import { deriveEntityKeys, familyKeys, keyName, neededColumnCheckName, uniqueTargetName, type KeyContext, type KeyDefinition } from '../../../derived/constraints/keys';
+import { deriveProjectKeys } from '../../../derived/constraints/project-keys';
+import { customFieldTablesOf } from '../../../derived/tables/custom-fields';
+import { exampleDefinitions } from '../../_custom-fields';
 
 type Raw = Omit<KeyDefinition, 'entity'> & { fields?: Record<string, object> };
 const entity = (name: string, raw: Raw = {}): KeyDefinition =>
@@ -192,4 +195,94 @@ describe('names', () => {
 		expect(uniqueTargetName(`${at63}t`, ['other_id'], 63)).not.toBe(short);
 		expect(uniqueTargetName(`${at63}t`, ['tenant_id'], null)).toBe(`${at63}t_id_tenant_id_uniq`);
 	});
+});
+
+describe('deriveProjectKeys: what the database is checked against', () => {
+	const customer = entity('customer', scoped);
+	const base = entity('asset', { ...scoped, discriminator: 'kind' });
+	const vehicle = entity('vehicle', { inherits: 'asset', relationships: { customer: ref('customer', { nullable: true, on_delete: 'set_null' }) } });
+	const product = entity('product');
+	const line = entity('line', { ...scoped, relationships: { product: ref('product') } });
+	const { keys, required, tables } = deriveProjectKeys({
+		definitions: new Map([vehicle, line, base, product, customer].map((d) => [d.entity.name, d])) as never,
+		tenancyColumn: 'tenant_id',
+		tablePrefix: 'app_',
+		identifierMaxBytes: 63,
+	});
+
+	it('every composite key, a family\'s too, by SQL names', () => {
+		expect(keys).toEqual([
+			{ on: 'vehicle.customer', table: 'app_vehicles', name: 'app_vehicles_customer_fk', columns: ['customer_id', 'tenant_id'], target: 'app_customers', targetColumns: ['id', 'tenant_id'], onDelete: 'set null', clears: ['customer_id'], needs: [], filled: [] },
+			{ on: 'vehicle.inherits', table: 'app_vehicles', name: 'app_vehicles_asset_kind_fk', columns: ['id', 'kind'], target: 'app_assets', targetColumns: ['id', 'kind'], onDelete: 'cascade', clears: null, needs: [], filled: ['kind'] },
+			{ on: 'vehicle.inherits', table: 'app_vehicles', name: 'app_vehicles_asset_tenant_fk', columns: ['id', 'tenant_id'], target: 'app_assets', targetColumns: ['id', 'tenant_id'], onDelete: 'cascade', clears: null, needs: [], filled: [] },
+		]);
+	});
+
+	it('what keeps a NULL out of a key: each column generated NOT NULL, the reference too, and a CHECK for one that may be NULL', () => {
+		const loose = entity('memo', { tenant_scoped: { nullable: true }, relationships: { customer: ref('customer', { nullable: true }) } });
+		const held = entity('order', { ...scoped, relationships: { customer: ref('customer') } });
+		const found = deriveProjectKeys({
+			definitions: new Map([loose, held, customer].map((d) => [d.entity.name, d])) as never,
+			tenancyColumn: 'tenant_id', tablePrefix: '', identifierMaxBytes: 63,
+		});
+		expect(found.keys.map(({ on, needs }) => ({ on, needs }))).toEqual([
+			{ on: 'memo.customer', needs: [{ check: 'memos_customer_id_needs_tenant_id_match_check', reference: 'customer_id', column: 'tenant_id' }] },
+			{ on: 'order.customer', needs: [] },
+		]);
+		expect(found.required.map((r) => r.on)).toEqual(['customer.tenant_id', 'order.tenant_id', 'order.customer_id']);
+	});
+
+	it("the custom field tables' keys, under the names they are generated with, and what must not be empty in them", () => {
+		const input = { definitions: exampleDefinitions(), tenancyColumn: 'tenant_id', tablePrefix: 'app_' };
+		const found = deriveProjectKeys({ ...input, definitions: new Map(input.definitions.map((d) => [d.entity.name, d])) as never, identifierMaxBytes: 63 });
+		const generated = customFieldTablesOf('customer', input);
+		expect(generated).toHaveLength(2);
+		for (const { name, foreignKeys } of generated) {
+			expect(found.tables).toContainEqual({ on: name, table: name });
+			expect(found.keys.filter((key) => key.table === name).map((key) => [key.name, key.columns, key.target, key.targetColumns, key.onDelete])).toEqual(
+				foreignKeys.map((key) => [key.name, key.columns, key.targetTable, key.targetColumns, key.onDelete]),
+			);
+		}
+		expect(found.keys.find((key) => key.on === 'app_customer_field_values.field_id')).toEqual({
+			on: 'app_customer_field_values.field_id', table: 'app_customer_field_values', name: 'app_customer_field_values_field_id_tenant_fk',
+			columns: ['field_id', 'entity_type', 'type', 'tenant_id'], target: 'app_field_definitions', targetColumns: ['id', 'entity_type', 'type', 'tenant_id'],
+			onDelete: 'no action', clears: null, needs: [], filled: ['entity_type'],
+		});
+		// A value of another type, or of a reference, leaves its column empty.
+		expect(found.required.filter((r) => r.table === 'app_customer_field_values').map(({ column, filled, holds }) => [column, filled, holds])).toEqual([
+			['customer_id', false, true], ['tenant_id', false, true], ['field_id', false, true], ['entity_type', true, true], ['type', false, true],
+		]);
+	});
+
+	it('every column of a tenant, a reference or a key that must not be empty, once: a table\'s with no key of its own, and a single-column reference, too', () => {
+		expect(required).toEqual([
+			{ on: 'asset.tenant_id', table: 'app_assets', column: 'tenant_id', filled: false, holds: true },
+			{ on: 'customer.tenant_id', table: 'app_customers', column: 'tenant_id', filled: false, holds: true },
+			{ on: 'line.tenant_id', table: 'app_lines', column: 'tenant_id', filled: false, holds: true },
+			// Its key is this one column: an empty one names nothing.
+			{ on: 'line.product_id', table: 'app_lines', column: 'product_id', filled: false, holds: false },
+			{ on: 'vehicle.tenant_id', table: 'app_vehicles', column: 'tenant_id', filled: false, holds: true },
+			// A child's copy of its kind has a default, so adding it fills the rows.
+			{ on: 'vehicle.kind', table: 'app_vehicles', column: 'kind', filled: true, holds: true },
+		]);
+		const alone = (...defs: KeyDefinition[]) =>
+			deriveProjectKeys({ definitions: new Map(defs.map((d) => [d.entity.name, d])) as never, tenancyColumn: 'tenant_id', tablePrefix: '', identifierMaxBytes: 63 }).required;
+		expect(alone(entity('memo', { tenant_scoped: { nullable: true } }))).toEqual([]);
+		// A role may be what carries the tenant, and says itself whether it can be empty.
+		const call = (nullable: boolean) => entity('call', { ...scoped, roles: { site: { target: 'site', cardinality: 'one', column: 'tenant_id', nullable } } } as never);
+		expect(alone(call(true), entity('site'))).toEqual([]);
+		expect(alone(call(false), entity('site')).map((r) => r.on)).toEqual(['call.tenant_id']);
+		// A reference with a key of its own that another key carries too: a book on this shelf. An empty shelf switches that key off.
+		const shelf = entity('shelf');
+		const book = entity('book', { relationships: { shelf: ref('shelf') } });
+		const loan = entity('loan', { relationships: { shelf: ref('shelf'), book: ref('book', { nullable: true, match: ['shelf_id'] }) } });
+		expect(alone(shelf, book, loan).map(({ on, holds }) => [on, holds])).toEqual([['book.shelf_id', false], ['loan.shelf_id', true]]);
+	});
+
+	it('every entity\'s table, also one nothing above is on', () => {
+		expect(tables.map(({ on, table }) => [on, table])).toEqual([
+			['asset', 'app_assets'], ['customer', 'app_customers'], ['line', 'app_lines'], ['product', 'app_products'], ['vehicle', 'app_vehicles'],
+		]);
+	});
+
 });

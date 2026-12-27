@@ -29,6 +29,8 @@
  */
 
 import { pascalCase } from '../../config/file-naming.js';
+import { DATABASE_STEPS_FILE, type EmitDatabaseFilesResult } from '../../emitters/database/index.js';
+import { writeDatabaseFiles } from './project-database.js';
 import { CODEGEN_BANNER, generating, writeGeneratedFile } from '../../utils/generated-file.js';
 import { relativeImport } from '../../utils/import-path.js';
 import fs from 'node:fs';
@@ -106,6 +108,8 @@ export interface BarrelResult {
 	schemaContent: string;
 	/** `entities-schema.ts`'s: one line per entity and junction. */
 	entitiesSchemaContent: string;
+	/** What the database needs after the schema (DATABASE-1): `database-steps.ts`, `database.sql`, or an earlier one's removal. */
+	database: EmitDatabaseFilesResult;
 	/** True when the barrels were actually written to disk. */
 	written: boolean;
 }
@@ -235,12 +239,15 @@ interface AccessFacts {
  * file every app imports into its `AppModule`, so regenerating is enough to get them.
  *
  * - `KnownErrorsModule`: the global filter that answers an error the runtime knows with its own status instead of a 500.
+ * - `DatabaseStepsModule`: at boot it asks whether the database is as generated, and logs what is missing (DATABASE-1). What it
+ *   asks is `./database-steps`, written with this barrel.
  * - `AccessModule`: who every request is from, or nobody (ACCESS-2b-2), and `ACCESS`, the step that resolves a requester's
  *   roles into grants, over `./permissions` (ACCESS-2a), whether the app has tenants (ACCESS-2b-1), and what it serves that
  *   needs somebody: with any of it and no sign-in the app doesn't start (ACCESS-2c-2).
  */
 const RUNTIME_MODULES = [
 	{ moduleClass: 'KnownErrorsModule', runtimePath: 'nest-error-filter', entry: () => 'KnownErrorsModule' },
+	{ moduleClass: 'DatabaseStepsModule', runtimePath: 'nest-database-steps', entry: () => 'DatabaseStepsModule.forRoot(DATABASE_CHECKS)' },
 	{
 		moduleClass: 'AccessModule',
 		runtimePath: 'nest-access.module',
@@ -263,6 +270,7 @@ export function buildModulesBarrel(
 	const imports: string[] = [
 		...RUNTIME_MODULES.map((m) => `import { ${m.moduleClass} } from '${runtimeImport(runtimeMode, m.runtimePath)}';`),
 		"import { DEFAULT_ROLE, ROLE_GRANTS } from './permissions';",
+		`import { DATABASE_CHECKS } from './${DATABASE_STEPS_FILE.replace(/\.ts$/, '')}';`,
 	];
 	const facts: AccessFacts = { roleSource, tenants: entities.some((e) => e.tenantScoped), routed: entities.filter((e) => e.routed).map((e) => e.name), feeds };
 	const exportsList: string[] = RUNTIME_MODULES.map((m) => m.entry(facts));
@@ -383,6 +391,10 @@ export async function regenerateBarrels(
 	// `schema.ts` exports it, so no command that writes the one can leave the other behind (#348).
 	const { schemaBarrel: subsystemsSchemaAbs } = regenerateSubsystemSchemaBarrel({ ctx, generatedDir, dryRun });
 
+	// DATABASE-1: with the schema, what the database needs after it. The modules barrel (Nest) and the `databaseSteps` system
+	// (pattern-stack) import `database-steps.ts`, so every run writes it; a database that takes no steps loses both files.
+	const database = writeDatabaseFiles(ctx, { entitiesDir, generatedDir, dryRun });
+
 	let written = false;
 	if (!dryRun) {
 		// A storage-only target (TGT-2b) has no Nest modules to import, so no modules barrel.
@@ -397,11 +409,12 @@ export async function regenerateBarrels(
 		modulesBarrelWritten: modulesBarrel && !dryRun,
 		schemaBarrel: schemaAbs,
 		schemaFiles: [schemaAbs, entitiesSchemaAbs, subsystemsSchemaAbs],
-		files: [...(modulesBarrel ? [modulesAbs] : []), schemaAbs, entitiesSchemaAbs, subsystemsSchemaAbs],
+		files: [...(modulesBarrel ? [modulesAbs] : []), schemaAbs, entitiesSchemaAbs, subsystemsSchemaAbs, ...database.files],
 		entityCount: entities.length,
 		modulesContent,
 		schemaContent: SCHEMA_BARREL_CONTENT,
 		entitiesSchemaContent,
+		database,
 		written,
 	};
 }

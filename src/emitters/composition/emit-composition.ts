@@ -62,6 +62,7 @@ import { JOBS_WORKER_ENV, type ProjectSetting } from '../../derived/settings/ind
 import { jobsAgentWiring } from '../jobs/agent-wiring.js';
 import { SETTINGS_FILE, settingsContent } from '../settings/emit-settings.js';
 import { IDENTITY_ENTITIES, WORKSPACE_COMMAND_EFFECTS, WORKSPACE_EXPOSE, type WorkspaceFieldLimits } from '../../../runtime/subsystems/identity/names.js';
+import { DATABASE_STEPS_FILE } from '../database/index.js';
 import { HTTP_APP_FILE, HTTP_RENDERERS } from '../http/index.js';
 import { HTTP_LAYERS, type PatternStackHttp } from '../../targets/http.js';
 import { WAY_IN_RENDERERS, type WayInEntity, type WayInHandWritten, type WayInRenderer } from '../ways-in/index.js';
@@ -83,7 +84,7 @@ export const ROOT_MODULE = 'entities';
 export const DATABASE_SYSTEM = 'database';
 
 /** The names of the systems codegen generates (and the app's `database`): a module may not take one. */
-export const GENERATED_SYSTEM_NAMES = [DATABASE_SYSTEM, 'settings', 'access', 'jobs', 'events', 'integration', 'auth', 'connections', 'requester', 'jobDeps'] as const;
+export const GENERATED_SYSTEM_NAMES = [DATABASE_SYSTEM, 'settings', 'databaseSteps', 'access', 'jobs', 'events', 'integration', 'auth', 'connections', 'requester', 'jobDeps'] as const;
 
 const RESERVED_MODULE_NAMES = new Set<string>([ROOT_MODULE, ...GENERATED_SYSTEM_NAMES]);
 
@@ -144,6 +145,8 @@ export interface CompositionInput {
 	commandsImport: string;
 	/** The banner every emitted file starts with (`CODEGEN_BANNER`). */
 	banner: string;
+	/** The `databaseSteps` system (DATABASE-1): the import specifier of `runtime/database-steps`. Null ⇒ a project with no entity yet. */
+	databaseSteps?: { runtimeImport: string } | null;
 	/**
 	 * The `access` system (ACCESS-2a): written to `<generated>/access-system.ts` over `<generated>/permissions.ts`, listed
 	 * in `SYSTEMS` and `SystemApis`. Every composition has it, an app with no `access:` block included: nothing is granted
@@ -352,6 +355,8 @@ export interface CompositionIdentityInput {
 }
 
 export const REQUESTER_SYSTEM_FILE = 'requester-system.ts';
+/** The `databaseSteps` system's file (DATABASE-1); the checks it asks are `database-steps.ts`, beside it. */
+const DATABASE_STEPS_SYSTEM_FILE = 'database-steps-system.ts';
 export const WORKSPACES_MODULE_FILE = 'workspaces-module.ts';
 /** The module that holds the workspace operations (`app.module('workspaces').service`). */
 export const WORKSPACES_MODULE = 'workspaces';
@@ -364,6 +369,7 @@ export const CONNECTION_ENTITY = 'connection';
 /** Every generated system's file beside `wiring.ts`; stale-files removes each when its subsystem goes, or on a switch. */
 export const GENERATED_SYSTEM_FILES = [
 	SETTINGS_FILE,
+	DATABASE_STEPS_SYSTEM_FILE,
 	ACCESS_SYSTEM_FILE,
 	JOBS_SYSTEM_FILE,
 	JOB_DEPS_FILE,
@@ -902,6 +908,7 @@ function generatedSystems(
 	const authFile = path.join(input.generatedDir, AUTH_SYSTEM_FILE);
 	const connectionsFile = path.join(input.generatedDir, CONNECTIONS_SYSTEM_FILE);
 	const settingsFile = path.join(input.generatedDir, SETTINGS_FILE);
+	const databaseStepsFile = path.join(input.generatedDir, DATABASE_STEPS_SYSTEM_FILE);
 	const jobsFile = path.join(input.generatedDir, JOBS_SYSTEM_FILE);
 	const requesterFile = path.join(input.generatedDir, REQUESTER_SYSTEM_FILE);
 	const accessFile = path.join(input.generatedDir, ACCESS_SYSTEM_FILE);
@@ -910,6 +917,10 @@ function generatedSystems(
 		// SET-1: the settings, checked before the build; every other system may read them.
 		...(input.settings
 			? [{ key: 'settings', apiType: 'Settings', apiTypeImport: from(settingsFile), exportName: 'settingsSystem', file: settingsFile, content: settingsContent(input.settings.settings, input.settings.runtimeImport, input.banner) }]
+			: []),
+		// DATABASE-1: at start, whether the database is as generated. It asks `<generated>/database-steps.ts`'s checks.
+		...(input.databaseSteps
+			? [{ key: 'databaseSteps', apiType: 'DatabaseStepsApi', apiTypeImport: from(databaseStepsFile), exportName: 'databaseStepsSystem', file: databaseStepsFile, content: databaseStepsSystemContent(input.databaseSteps.runtimeImport, input.drizzleTypeImport, input.banner) }]
 			: []),
 		// ACCESS-2a: a requester's roles into its grants, for whatever resolves the requester.
 		{ key: 'access', apiType: 'GrantResolver', apiTypeImport: input.access.coreImport, exportName: 'accessSystem', file: accessFile, content: accessSystemContent(input.access, anyTenantScoped(input.relations.definitions.values()), input.banner) },
@@ -945,6 +956,35 @@ function generatedSystems(
 		})),
 	];
 
+}
+
+/** The `databaseSteps` system (DATABASE-1): it holds nothing; its start asks the catalog once and logs what is missing. */
+function databaseStepsSystemContent(runtimeImport: string, drizzleTypeImport: string, banner: string): string {
+	return `${banner}
+/**
+ * The \`databaseSteps\` system (DATABASE-1): when the app starts it asks whether its database is the one it was generated
+ * for, and logs an error naming what is missing and the command that fixes it. It is not awaited, so a start is neither
+ * delayed nor failed by it. What it asks is \`./database-steps\`.
+ */
+import { sql } from 'drizzle-orm';
+import type { DrizzleClient } from '${drizzleTypeImport}';
+import { reportDatabaseGaps } from '${runtimeImport}';
+import { DATABASE_CHECKS } from './${DATABASE_STEPS_FILE.replace(/\.ts$/, '')}';
+import { defineSystem } from './wiring';
+
+export interface DatabaseStepsApi {
+  readonly db: DrizzleClient;
+}
+
+export const databaseStepsSystem = defineSystem({
+  name: 'databaseSteps',
+  uses: ['database'],
+  create: ({ database }): DatabaseStepsApi => ({ db: database.db }),
+  start: ({ db }) => {
+    void reportDatabaseGaps(async (text) => (await db.execute<globalThis.Record<string, unknown>>(sql.raw(text))).rows, DATABASE_CHECKS);
+  },
+});
+`;
 }
 
 /** `<generated>/access-system.ts` (ACCESS-2a): the step that resolves a requester's grants, as a `@pattern-stack/wiring` system. */

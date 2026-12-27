@@ -14,7 +14,11 @@
  */
 import { Catch, Module, type ArgumentsHost } from '@nestjs/common';
 import { APP_FILTER, BaseExceptionFilter } from '@nestjs/core';
+import { databaseStepHint } from './database-steps';
 import { knownErrorAnswer } from './known-errors';
+import { createLogger } from './logger';
+
+const logger = createLogger('database');
 
 @Catch()
 export class KnownErrorFilter extends BaseExceptionFilter {
@@ -22,6 +26,8 @@ export class KnownErrorFilter extends BaseExceptionFilter {
     const answer = host.getType() === 'http' ? knownErrorAnswer(exception) : null;
     const adapter = this.httpAdapterHost?.httpAdapter ?? this.applicationRef;
     if (answer === null || adapter === undefined) {
+      const hint = databaseStepHint(exception);
+      if (hint !== null) logger.error(hint);
       super.catch(exception, host);
       return;
     }

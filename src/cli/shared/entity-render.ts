@@ -18,6 +18,7 @@
  * in its step.
  */
 
+import fs from 'node:fs';
 
 import { loadEntityFromYaml, loadEntitiesFromYaml } from '../../utils/yaml-loader.js';
 import { junctionsDirFor } from '../../config/junctions-dir.js';
@@ -207,6 +208,22 @@ export function modelRejections(
 		rejections: issues.filter((issue) => !isWarning(issue)).map((issue) => ({ file: issue.path ?? entitiesDir, message: issue.message })),
 		warnings: issues.filter(isWarning).map((issue) => issue.message),
 	};
+}
+
+/**
+ * What stops a command that only reads the model (`project database`): the definitions and the rules between them that
+ * `entity new` refuses, without what only rendering needs (events, jobs, providers). Warnings are generation's to say.
+ * `patterns`: the project's own pattern files that didn't load, apart, because the YAML may be right all the same.
+ */
+export async function entitySetRejections(ctx: Context): Promise<{ patterns: RunRejection[]; model: RunRejection[] }> {
+	const { entities: entitiesDir, nonEntityDirs } = projectLayout(ctx.cwd, ctx.config);
+	if (!fs.existsSync(entitiesDir)) return { patterns: [], model: [] };
+	const patterns = patternLoadRejections(await loadAppPatternsForCli(ctx), ctx.cwd);
+	const definitions = definitionSetRejections(ctx);
+	// The rules between the entities read every definition, and what the patterns add to it.
+	if (patterns.length > 0 || definitions.length > 0) return { patterns, model: definitions };
+	const { entities } = loadEntities(entitiesDir, { tablePrefix: TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix, nonEntityDirs });
+	return { patterns, model: modelRejections(ctx, entities, loadJunctionSet(junctionsDirFor(ctx.cwd)).junctions).rejections };
 }
 
 /**

@@ -586,6 +586,18 @@ which `KnownErrorsModule` registers (`runtime/nest-error-filter.ts`) — listed 
 generator, never wired per use case. Add an error there, never a second filter: Nest runs one per exception.
 `test/scaffold/tests/constraint-violations-http.test.ts` and `runtime/nest-error-filter.spec.ts` hold it.
 
+### After the schema (DATABASE-1, `docs/specs/DATABASE-1.md`)
+
+What a generated app needs from Postgres and Drizzle can't print is a **step**: how to ask whether it is done (`ready`, read-only
+SQL over the catalog), the one statement that does it (or `null`: only the migration can), and what to say while it isn't. Whoever
+needs one is a row of `DATABASE_STEP_OWNERS` (`src/cli/shared/project-database.ts`): facts from the YAML, rendered in
+`src/targets/postgres/`. Never a second file or a second check. Every composite key is a step, so the check is what says no row can
+point into another tenant. `databaseGaps` (`runtime/database-steps.ts`, Nest-free) is the one place the conditions are asked: the
+command, the boot line of both wirings and the tests call it. The schema barrel's writer writes `<generated>/database.sql` and
+`database-steps.ts` with it. **`codegen project database --push` is the one way to push**: never print, document or shell a bare
+`drizzle-kit push`, which takes away policies and sequences without asking (`src/cli/shared/drizzle-kit.ts` reads its plan and stops),
+and which drops every old key before it adds the new ones (`pushDatabase` looks for rows that would refuse one first, `RowRule`). `test/scaffold/tests/project-database.test.ts` holds all of it on a real Postgres.
+
 ### Upserts (UPSERT-1, `docs/specs/UPSERT-1.md`)
 
 `BaseRepository` holds the one upsert statement: `upsertRows(inputs, key, tx)`, a batch, under `upsertCurrentValues` and Metadata's

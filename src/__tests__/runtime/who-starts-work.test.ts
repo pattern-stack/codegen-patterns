@@ -97,6 +97,10 @@ const CENSUS: Readonly<Record<string, Acts | TouchesNoEntity>> = {
     starts: 'onModuleInit, setInterval',
     because: "counts rows of the bridge's own table",
   },
+  'runtime/nest-database-steps.ts': {
+    starts: 'onApplicationBootstrap',
+    because: "asks the database's own catalog what is missing, and logs it: no entity's row is read",
+  },
   'runtime/nest-access.module.ts': { starts: 'close', because: 'says in the log that the sign-in failed for a request that has ended' },
   'runtime/sync/feed-server.ts': { starts: 'close', because: "tells a feed's request that its caller hung up" },
   'runtime/sync/gateway.ts': { starts: 'setTimeout', because: "ends a caller's own request that Electric leaves without an answer" },
@@ -111,9 +115,11 @@ const CENSUS: Readonly<Record<string, Acts | TouchesNoEntity>> = {
   'templates/subsystem/jobs/worker.ejs.t': { starts: 'setTimeout, SIGTERM, SIGINT', because: 'stops the process' },
   'src/emitters/http/index.ts': { starts: 'setTimeout, SIGINT, SIGTERM, error', because: 'stops the process' },
   'src/cli/shared/init-scaffold.ts': { starts: 'SIGINT, SIGTERM', because: 'stops the process' },
+  'src/cli/shared/project-database.ts': { starts: 'error', because: "keeps a cut connection from ending the command, which a person runs" },
   'src/emitters/composition/emit-composition.ts': {
-    starts: 'start, start, start',
-    because: 'the membership cache, the bus and its scheduler, and the jobs engine: each loop is a row here',
+    starts: 'start, start, start, start',
+    because:
+      "the membership cache, the bus and its scheduler, and the jobs engine: each loop is a row here. The fourth asks the database's catalog what is missing, as `nest-database-steps.ts` does",
   },
   'packages/jobs/src/adapters/in-process-executor.ts': {
     starts: 'setInterval, setTimeout, setTimeout, setTimeout',

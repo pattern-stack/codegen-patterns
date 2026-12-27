@@ -15,6 +15,7 @@ const MAY_WRITE: Record<string, string> = {
 	'src/cli/shared/output-guard.ts': 'the record, inside the git directory',
 	'src/cli/commands/dev.ts': "the dev server's pid and compose files",
 	'src/analyzer/manifest.ts': '`.codegen/manifest.json`, a cache outside the checked folders',
+	'src/cli/shared/drizzle-kit.ts': "drizzle-kit's words, in a temporary folder it removes",
 	'src/schema/generate-config-json-schema.ts': "this repository's own schema files",
 	'src/schema/generate-entity-json-schema.ts': "this repository's own schema files",
 };
@@ -24,6 +25,8 @@ const MAY_SPAWN: Record<string, string> = {
 	'src/cli/shared/git-safety.ts': 'git, reading',
 	'src/cli/shared/render-inputs.ts': 'asks the prompt, renders nothing',
 	'src/cli/commands/dev.ts': 'runs the app',
+	'src/cli/shared/drizzle-kit.ts': 'drizzle-kit push, which writes a database and no file',
+	'src/cli/shared/project-database.ts': "reads the project's drizzle.config.ts",
 };
 /** Studio's server saves what its user edits, and its demo builds a project of its own. */
 const NOT_GENERATION = /^src\/(studio|__tests__)\//;

@@ -29,7 +29,7 @@ bun add -D drizzle-kit@1.0.0-rc.5 typescript@5 @types/pg@8
 # write entities/<name>.yaml, then:
 bunx codegen entity new --all
 bunx tsc --noEmit
-DATABASE_URL=postgres://… bunx drizzle-kit push   # dev loop; versioned migrations: see "Atlas migration workflow"
+DATABASE_URL=postgres://… bunx codegen project database --push   # dev loop; versioned migrations: see "Atlas migration workflow"
 DATABASE_URL=postgres://… bun src/main.ts
 ```
 
@@ -119,7 +119,7 @@ bun add -D drizzle-kit@1.0.0-rc.5 typescript@5 @types/pg@8
 # write entities/<name>.yaml, then:
 bunx codegen entity new --all
 bunx tsc --noEmit
-DATABASE_URL=postgres://… bunx drizzle-kit push
+DATABASE_URL=postgres://… bunx codegen project database --push
 DATABASE_URL=postgres://… bun src/main.ts
 ```
 
@@ -839,7 +839,7 @@ export * from './shared/database/auth-tables'; // hand-authored
 
 Your schema lives in `src/generated/schema.ts` (re-exported by `src/schema.ts`). To promote schema changes into your database, use [Atlas](https://atlasgo.io/) — it inspects the Drizzle schema, diffs it against the database, and emits **versioned, reviewable** SQL migrations that you commit alongside the code change.
 
-**Why Atlas, not `drizzle-kit push`.** `drizzle-kit push` is a dev-loop convenience — it applies schema changes directly, produces no migration file, leaves no reviewable artifact, and silently runs destructive operations. That is acceptable for throwaway iteration; it is **not** acceptable for shared databases, CI, or production. Atlas gives you:
+**Why Atlas, not a push.** A push (`codegen project database --push`, which runs `drizzle-kit push`) is a dev-loop convenience — it applies schema changes directly, produces no migration file, leaves no reviewable artifact, and silently runs destructive operations. That is acceptable for throwaway iteration; it is **not** acceptable for shared databases, CI, or production. Atlas gives you:
 
 - A `migrations/` directory of timestamped SQL files you review in PRs.
 - Destructive-change detection (50+ analyzers for drops, data-loss renames, etc.).
@@ -904,6 +904,31 @@ Swap `bunx` for `npx` if your project uses npm/pnpm. Add more `env "…"` blocks
    When an entity syncs, apply `<paths.generated>/sync/electric.sql` straight after, every time: a migration that makes
    a table does not publish it, and an entity that stops being a feed stays published until then ([Streaming rows to the browser](./consumer/sync.md)).
 5. **Commit the migration file** alongside the schema / YAML change in the same PR. The `migrations/` directory is part of your source tree; reviewers should see schema change and SQL change together.
+
+### What the schema can't say: `database.sql`
+
+Some of what a generated app needs has no Drizzle text, so neither Atlas nor `drizzle-kit generate` writes it: today, a reference
+with `on_delete: set_null` whose key also carries a tenant or a `match:` column. Drizzle prints one that empties the whole key, and
+Postgres then refuses the parent's delete. When the project has one, codegen writes `<paths.generated>/database.sql`.
+
+- **Put its SQL in a migration of its own**, after the one that adds the key: `atlas migrate new --env local after_schema` (or
+  `drizzle-kit generate --custom`), paste the file, commit. Every statement checks first, so running it again does nothing. Atlas and
+  drizzle-kit see no difference between the two forms, so the next diff is empty.
+- **Or run it after the migrations**: `codegen project database --apply`, or
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f src/generated/database.sql`, as the role that owns the tables.
+- **End a deploy with `codegen project database --check --database-url "$DATABASE_URL"`.** It exits 1 and names each key that is not
+  in the database as it was generated, which includes a migration that never ran. It only reads.
+  **Run it where the YAML is, for instance in the pipeline,** not in an image that holds only the built app: it compares the database
+  with the project's YAML, and with no entity files it fails and says that nothing was checked. It needs the same files
+  and packages as generating does: the project's own pattern files, and what they import. It also stops when an entity was added or removed, or a tenant, a reference or a key in the
+  YAML has changed, since `codegen entity new --all` last ran: the schema that was migrated is not the one the YAML describes. It
+  doesn't see every edit, and it doesn't ask about every column: tables, and what holds a row to its tenant.
+- **The app asks the same questions when it starts,** and needs no YAML or CLI for it: the questions are built into it. So it covers
+  that image. It logs one error line, `[database] not as generated: note.order (…)`, with the command. What it doesn't do: it never
+  stops a start or fails a deploy, so somebody has to read the log; it asks once, so a change to the database is seen at the next
+  start; and it says nothing when it can't reach the database, or in an app that doesn't import the generated modules.
+
+A push needs none of this: `codegen project database --push` pushes the schema and then does these steps.
 
 In CI, add `atlas migrate lint --env local --latest=1` before merge to catch destructive diffs before they ship. In production, `atlas migrate apply --env prod` runs the same file set, ensuring dev and prod converge on identical schema.
 

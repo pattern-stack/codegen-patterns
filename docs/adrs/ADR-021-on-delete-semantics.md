@@ -172,13 +172,13 @@ The following were confirmed during implementation of issue #34:
 > REL-0 removed from `BaseRepository`, which is now `BaseRepository<TEntity, TTable extends PgTable>`.
 
 > **Revision 2026-12-23 (KEY-1): `set_null`, and deletes that meet.**
-> - **A key over several columns** (a reference held to its tenant, or to a `match:` column) has to be emptied by
->   `SET NULL (<reference>)`, the reference alone. Drizzle can't print the column list, so the schema says plain `set null`, and Postgres
->   refuses to delete such a parent, because the tenant can't be empty. Every other column of the key must be required. SQLite has no such list: there the reference has a
+> - **A key over several columns** (a reference held to its tenant, or to a `match:` column) is emptied by `SET NULL (<reference>)`,
+>   the reference alone. Drizzle can't print the column list, so the schema says plain `set null` and `database.sql` replaces the
+>   key after it (DATABASE-1). Every other column of the key must be required. SQLite has no such list: there the reference has a
 >   key of its own beside the composite one.
 > - **`restrict` and `no_action` can refuse a delete that only passes through.** Deleting a project deletes its members and its boards; a
 >   card on a board points at a member. Postgres runs the cascades in the order the keys were created, so with a `restrict`
->   reference from the card half of the orders are refused. `cascade` on a required reference goes through in every order, and so does a key that empties the reference alone.
+>   reference from the card half of the orders are refused. `set_null`, or `cascade` on a required reference, goes through in every order.
 > - **A refused `restrict` delete is 23001 on Postgres 18,** 23503 before it. Both are the same 409.
 
 ## References

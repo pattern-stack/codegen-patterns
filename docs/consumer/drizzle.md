@@ -83,10 +83,72 @@ subsystem's table is not on `db.query`: it has no scope there.
 
 ## drizzle-kit
 
-Codegen never runs drizzle-kit except `codegen dev`, which shells
-`drizzle-kit push` when a `drizzle.config.ts` is present. It runs the project's own
-drizzle-kit (`bunx --no-install`), so install a kit that matches the ORM line.
-Migrations are yours.
+**A push is for a development database. Where you want to keep the rows, migrate:**
+
+```bash
+bunx drizzle-kit pull --init     # once, if the database has only ever been pushed to: writes it down as a migration already run
+bunx codegen entity new --all    # the upgrade, or your YAML change
+bunx drizzle-kit generate        # answer "create" for a constraint; read the SQL (after you renamed a table or a column,
+                                 # "rename" for the unique that only got another name: a foreign key may need it)
+bunx drizzle-kit migrate         # one transaction: a migration that a row refuses is undone whole
+bunx codegen project database --apply    # what the schema can't say
+bunx codegen project database --check
+```
+
+**An entity with rows that becomes `tenant_scoped`, or gains a required reference,** needs a value in every row that only you know.
+drizzle-kit writes one statement, `ADD COLUMN "tenant_id" uuid NOT NULL`, which every row refuses. Edit the generated file: add the
+column without `NOT NULL`, fill it, then set it, all before the statements that add the keys:
+
+```sql
+ALTER TABLE "notes" ADD COLUMN "tenant_id" uuid;--> statement-breakpoint
+UPDATE "notes" SET "tenant_id" = (SELECT p."tenant_id" FROM "projects" p WHERE p."id" = "notes"."project_id");--> statement-breakpoint
+ALTER TABLE "notes" ALTER COLUMN "tenant_id" SET NOT NULL;--> statement-breakpoint
+```
+
+`pull` also writes a `schema.ts` and a `relations.ts` beside the migrations; delete both, codegen has its own. (With Atlas, see
+"Atlas migration workflow" in [CONSUMER-SETUP](../CONSUMER-SETUP.md).)
+
+**Push with `codegen project database --push`, never with `drizzle-kit push` alone.** It runs the project's own
+drizzle-kit (`bunx --no-install`, so install a kit that matches the ORM line) against the database `drizzle.config.ts`
+names, and then does what the schema can't say (`<generated>/database.sql`: see "Atlas migration workflow" in
+[CONSUMER-SETUP](../CONSUMER-SETUP.md)). With no terminal drizzle-kit can't ask whether a renamed constraint is a new
+one; the command answers that a constraint or an index is new, since it has no data in it, and that a unique over the same
+columns under another name was renamed. Whether a column or a table was renamed is yours to say, so it stops, prints the
+question and pushes nothing.
+
+**A push drops what is in the database and not in the schema.** drizzle-kit asks before it drops a table, a column, a
+materialized view or a schema with something in it, and drops the rest without a question. The command names what goes before
+it pushes: constraints and indexes made by hand, defaults, views, unused enums, empty tables. It stops, and pushes nothing, at what can't
+be put back from the schema and held data or guarded it: a sequence, a policy, row security, the count of a serial column that
+changes into something else, the values of a column that becomes a generated one, and the values of a column whose type gets
+narrower (a lower `max_length` cuts the text). To keep one, declare it in a file the config's
+`schema` reads (`pgSequence`, `pgPolicy(…).link(table)`); to lose it, add `--allow-loss`. Functions, triggers, grants,
+publications and replica identities stay.
+
+**Rows that would refuse a key stop the push before anything is dropped.** drizzle-kit drops the old foreign keys before it adds
+the new ones, so a refusal halfway would leave a table with neither. The command first looks for rows with no tenant, and for
+references that name no row of their own tenant, and prints how many there are and the query that lists them. A tenant or a
+required reference whose column isn't there yet is missing in every row: add the column without `NOT NULL`, fill it, then push.
+
+```
+Nothing was pushed. Rows in the database would refuse it, …
+  - order.customer: 2 rows of orders, where customer_id names no row of customers with the same tenant_id
+      SELECT c.* FROM "orders" c WHERE …;
+      Make the row each one names, or give it a value the key accepts.
+```
+
+Do what it says and push again. `--allow-loss` doesn't get past it. A table or column that isn't there yet may only have been
+renamed: rename it by hand then.
+
+**A push that still fails halfway is not undone, but its foreign keys come back.** A unique, a changed type, a field made
+required or a range (`min:` / `max:` in the YAML) can be refused when the old keys are already gone. The command read them
+before the push, adds them back as they were, and says which. For one it can't, it prints the reason and what to run. CHECKs,
+uniques and indexes that were dropped stay gone, and it names them. Fix what the push refused and push again. A push that takes
+over five minutes is stopped and nothing is put back, because drizzle-kit may still be at work: it prints the keys that were there.
+When it has ended, push again.
+
+`codegen dev up` and Studio push the same way. `dev up` pushes to the Postgres it started, so `drizzle.config.ts` has to
+read `DATABASE_URL`, and it doesn't start the app when the push failed. Migrations are yours to write and run.
 
 `defineConfig` is unchanged. `codegen project init` writes this `drizzle.config.ts` (once; it is yours after):
 

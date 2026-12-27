@@ -10,6 +10,7 @@
  * the others end with `process.exit(0)`. It never throws: the harness reads the file and fails the smoke.
  *
  * It knows a table by its quoted name, as Drizzle writes it. Raw SQL that doesn't quote one (`delete from people`) is not seen.
+ * A name inside a text value is no read of the table: the check at start-up asks the catalog about `to_regclass('"people"')`.
  */
 import fs from 'node:fs';
 import { getTableName, is, Table } from 'drizzle-orm';
@@ -47,7 +48,8 @@ function note(client: object, text: string): void {
   if (statement === 'begin') inTransaction.add(client);
   if (statement === 'commit' || statement === 'rollback') inTransaction.delete(client);
   const who = tryGetRequester();
-  for (const table of new Set([...text.matchAll(/"([^"]+)"/g)].map((m) => m[1]!))) {
+  const named = text.replace(/'(?:[^']|'')*'/g, "''");
+  for (const table of new Set([...named.matchAll(/"([^"]+)"/g)].map((m) => m[1]!))) {
     if (!entityTables.has(table)) continue;
     const line = JSON.stringify({ table, statement, inTransaction: inTransaction.has(client), who: whoIs(who), ok: allowed!(who) });
     if (written.has(line)) continue;

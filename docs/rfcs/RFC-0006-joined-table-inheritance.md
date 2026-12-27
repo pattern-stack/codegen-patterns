@@ -376,7 +376,7 @@ What it emits:
 > deriving it. So M1's "is NOT NULL" is for a derived column's target only; M2 now refuses only a column a behavior writes, a
 > column on a child's base, and a type that differs (the discriminator is no longer an exception, only the first case); M4
 > stays for a derived column, and its static corollary is gone: `on_delete: set_null` is allowed where every other column of the
-> key is required. A `match:` key's name says its columns, `<table>_<relationship>_<columns>_fk`, so one whose columns change is a new key; it carries the tenant when
+> key is required, and empties the reference alone. A `match:` key's name says its columns, `<table>_<relationship>_<columns>_fk`, so one whose columns change is a new key; it carries the tenant when
 > both ends are tenant-scoped. The CHECK below is one per column, `<table>_<key column>_needs_<column>_match_check`. The subquery
 > above looks the parent up in the row's own tenant when the key carries one, and a write that names a parent it doesn't find fails
 > on the foreign key (23503, a 422), no longer on a NULL. `docs/specs/KEY-1.md`.

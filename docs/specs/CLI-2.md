@@ -143,13 +143,18 @@ and a failed push was a warning, exit 0.
 
 `devEnv(ctx)` is the one environment of the push and the app: the caller's, with the stack's `DATABASE_URL`, `REDIS_URL` and
 `PORT` over it. `startApp(ctx)` is the one start `up` and `restart` share, and runs the layout's `mainTs`; `project init`'s
-"next steps" name it too. A failed push is an error: the app still starts, the JSON carries `schema: { pushed, error }`
+"next steps" name it too. A failed push is an error: the app still starts (*revised below*), the JSON carries `schema: { pushed, error }`
 (null with no `drizzle.config.ts`), and the command exits 1. The error is the push's stderr, whole, and the end of its
 stdout: drizzle-kit prints its progress on stdout, and on stderr what went wrong, which for a refused statement is the
 reason and then the whole SQL. A push stopped for taking 30 s says that, not that
 drizzle-kit is missing. With no `bun` to run it, the app never started: an error, exit 1, where it was "app started (PID
 undefined)" and a crash. Studio's push keeps the project's own environment: it starts no
 stack.
+
+**Revised 2026-12-23 (DATABASE-1, KEY-1): after a push that failed the app is not started.** A push that stopped half way can leave the
+database without its keys, those that hold a row to its tenant among them, and the app would write to it. `app.error` in the JSON says so,
+as it does for an app that never started. `dev up` pushes as `codegen project database --push` does, so the error is both of drizzle-kit's
+streams, whole, and a push gets 5 minutes. The rest stands: the stack's own database, `schema: { pushed, error }`, exit 1.
 
 ## 6. The gates (#298, #885, #932, #920)
 
@@ -189,7 +194,7 @@ stack.
    with files that don't load. `tools/studio/src/__tests__/unread-files.test.tsx`: the page shows each with its reason.
 5. `dev-stack.test.ts`, with stand-ins for `docker`, `bunx`, `bun` and `curl` on `PATH`: the push and the app get the
    stack's URL whatever the shell has (the push's half passed before); `up` and `restart` run `apps/api/src/main.ts`; a failed
-   push is said, exits 1, and the app still starts; no drizzle config is no failure; no `bun` is said, without a crash;
+   push is said, exits 1, and the app is not started (it was, until the revision in part 5); no drizzle config is no failure; no `bun` is said, without a crash;
    `project init`'s next steps name the app's own `main.ts`. `dev-drizzle-push.test.ts`: a push stopped for time, and a long
    output's end.
 6. `gates-can-fail.test.ts`: no unit test spawns `bunx` (the CLI's own `bunx --bun hygen` is the product's); no harness or
@@ -214,7 +219,7 @@ stack.
   then stops on them, as it always did in text mode. The refusal says that codegen wrote them, and that a commit or
   `--force` gets past it. `project inspect --kind doc --json` prints a
   payload, not markdown, and `project settings --json` that can't read a provider YAML has `status: 'error'`, not `ok: false`.
-- `dev up` exits 1 when the schema push fails; its `--json` has a `schema` key, and `app` has an `error`.
+- `dev up` exits 1 when the schema push fails, and doesn't start the app (revised, part 5); its `--json` has a `schema` key, and `app` has an `error`.
 - `project graph` and `orchestration list` exit 1 on an error, with the answer they gave before and the errors beside it.
   `project inspect --kind manifest` refuses a project with a definition that doesn't load.
 - `entity new --json` that is refused for its access declarations, its feeds, a relation key or an unscoped client has the

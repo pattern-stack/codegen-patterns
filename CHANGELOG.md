@@ -18,9 +18,7 @@ deleted" and "`match:`" in `consumer-skills/entities/yaml-reference.md`.
   one tenant's delete would take rows that aren't its own.
 - **`match:` can name a column the row already has:** "a note about a customer names only that customer's orders", one key two
   references share, or the tenant column onto a target that holds the tenant without being `tenant_scoped` (a membership).
-- **`on_delete: set_null` with a `match:`,** which was refused. **On Postgres it doesn't work yet on a reference held to its tenant:** the
-  key would empty the tenant too, which can't be empty, so Postgres refuses to delete such a parent (a 500, nothing is lost). This
-  isn't released before the change that makes the key empty the reference alone.
+- **`on_delete: set_null` with a `match:` or a tenant:** it empties the reference and nothing else.
 
 #### Changed
 
@@ -45,20 +43,66 @@ deleted" and "`match:`" in `consumer-skills/entities/yaml-reference.md`.
   else.
   An entity that says `tenant_scoped: { nullable: true }` may keep rows with no tenant, but not one that names a tenant's row:
   `SELECT id FROM notes WHERE tenant_id IS NULL AND author_id IS NOT NULL`, for each reference.
+  `codegen project database --push` looks for all three itself, for every reference, and stops before it changes anything.
 - **A link with no tenant onto a tenant's row stops generation.** Write `tenant_scoped: true` on it, and on what it is part of, or
   `cross_tenant: true` on each such end if every tenant may see which rows belong together. Fill the new tenant column from an end
   before you push: it is NOT NULL.
 - Then regenerate, and fix what generation refuses.
-- **Where you want to keep the rows, migrate; don't push.** `drizzle-kit generate` (answer "create" for constraints), then `drizzle-kit
-  migrate`. A migration that a row refuses is undone whole. A push isn't: a row that points across, a duplicate under a new unique, an
-  empty value in a field made required, or one value outside a `min:` / `max:` (a CHECK from this release on) stops it halfway, and
-  leaves the database without its old foreign keys. A database that has only ever been pushed to needs `drizzle-kit pull --init`
-  once, first.
+- **Where you want to keep the rows, migrate; don't push.** `drizzle-kit generate` (answer "create" for constraints), `drizzle-kit
+  migrate`, then `codegen project database --apply`, and `--check` last. A migration that a row refuses is undone whole. A push isn't: a
+  duplicate under a new unique, an empty value in a field made required, or one value outside a `min:` / `max:` (a CHECK from this
+  release on) stops it halfway. `codegen project database --push` then puts the old foreign keys back; what else it did stays. A bare
+  `drizzle-kit push` leaves the database without them. A database that has only ever been pushed to needs `drizzle-kit pull --init`
+  once, first. See "drizzle-kit" in `docs/consumer/drizzle.md`.
+- On a development database, `codegen project database --push` does all of it, and answers "create" itself.
 - **On large tables, plan it.** The migration adds a unique constraint to every table something points at, and checks every new
   key, holding their locks while it does.
 - **A script that loads many rows** should run `ANALYZE` on the tables the rows point at, after the first few thousand and again at
   the end, and always when the whole load is one transaction. See "Loading many rows" in the author guide.
 - An existing SQLite database gets none of the new keys: its file only creates tables that are missing.
+
+### One SQL file after the schema, and one check (DATABASE-1)
+
+Spec: `docs/specs/DATABASE-1.md`; an app's view is "What the schema can't say" in `docs/CONSUMER-SETUP.md`.
+
+#### Added
+
+- **`codegen project database`** says what the database still lacks after its schema. `--push` pushes the schema with the project's
+  drizzle-kit and then does those steps, `--apply` does them after a migration, and `--check` exits 1 when a generated composite key
+  is not in the database exactly as generated. Run it where the YAML is: with no entity files it fails, and never passes
+  with nothing checked. Every form stops when a tenant, a reference or a key in the YAML has changed since `codegen entity new --all` last
+  ran, or an entity was added or removed; it doesn't see every edit. It works with no terminal: a new constraint name is no longer a
+  question.
+- **`<generated>/database.sql`**, only when a step has a statement, and `<generated>/database-steps.ts`, what the app asks.
+- **The check also asks what switches a key off**: a column that is NOT NULL as generated and can be NULL in the database. Postgres
+  doesn't check a key with a NULL in it. An entity's table that isn't there fails it too, whether or not it has such a key; a required
+  reference to a shared table that can be empty is a warning.
+- **`--push` names what it drops before it goes** (drizzle-kit drops what the schema doesn't have, mostly without asking), and stops
+  at what can't be put back and held data or guarded it: a sequence, a policy, row security, a column's count or values (a lower
+  `max_length` cuts the text).
+  `--allow-loss` says yes.
+- **`--push` looks at the rows first**: rows with no tenant, and references that name no row of their own tenant, stop it before
+  drizzle-kit drops a key, with how many there are and the query that lists them. A push that fails halfway on something else gets
+  the foreign keys it had dropped back, and says which.
+- **The app says so when it starts**: `[database] not as generated: note.order (…)`, with the command. It never stops a start.
+
+#### Changed
+
+- **`codegen dev up` pushes to the Postgres it started** (#693), not to the shell's `DATABASE_URL`. It refuses a `drizzle.config.ts` that
+  names another database, prints everything drizzle-kit said, and doesn't start the app after a push that failed (exit 1). Its
+  `--json` has `schema: { pushed, error }`, and `app.error` says why the app wasn't started.
+- Studio's push is `codegen project database --push`.
+
+- `entity new --json` and `junction new --json` have `database: { files, removed }`: the two files of this step, a dry run's too.
+
+#### Upgrading
+
+- `codegen update`, then `codegen entity new --all`: the modules barrel imports the new runtime file, which a vendored project gets
+  from the update.
+- A sequence, a policy or row security made by hand now stops a push. Declare it (`pgSequence`, `pgPolicy(…).link(table)`) in a
+  file that `drizzle.config.ts`'s `schema` reads.
+- Replace a bare `drizzle-kit push` in your scripts with `codegen project database --push`. It is for a development database: a deploy
+  migrates, runs `--apply`, and ends with `--check`.
 
 ### An app on Hono gets the generated frontend
 
@@ -1148,8 +1192,7 @@ Spec: `docs/specs/CLI-2.md`.
   Studio lists the files its canvas lacks something of, each with the reason.
 - `project inspect --json` prints one document. `--kind doc` puts its markdown in it, as `markdown`.
 - `codegen dev up` and `dev restart` run `<paths.backend_src>/main.ts`, not `src/main.ts` (#527). A schema push that fails makes
-  `dev up` exit 1; the app still starts (#693). The error shows what the push wrote to stderr, whole, and says when the
-  push was stopped for taking 30 s.
+  `dev up` exit 1 (#693), and the app is then not started (DATABASE-1, above). The error is all the push said, whole.
 
 ### The generated write hooks work: on a live entity, and for a delete over REST
 
@@ -1782,7 +1825,7 @@ tenant-scoped entity's do.
 
 - **The next migration replaces each such constraint**: `<table>_<columns>_uniq` becomes
   `<table>_<tenant column>_<columns>_uniq`, and one with a `name:` keeps it. It can't fail on existing rows, because the new
-  rule is weaker. drizzle-kit asks "rename or create" for each new name and stops where nobody can answer; either answer
+  rule is weaker. drizzle-kit may ask "rename or create" for a new name and stops where nobody can answer; either answer
   ends at the same definition.
 - **If you listed the tenant column yourself** (`fields: [tenant_id, link]` on the child), remove it. It is put in front for
   you, and generation now refuses it.
