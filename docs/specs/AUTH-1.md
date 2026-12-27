@@ -174,7 +174,8 @@ says `''` for "no workspace" has its connects saved there. Say `null` for the pa
    ```
    The table is in `<generated>/schema.ts` once auth is installed, under every wiring and in both runtime modes
    ([SCHEMA-1](SCHEMA-1.md)). A Nest app that made the table by hand has no migration for it: its first one says
-   `CREATE TABLE`, so run the statement above by hand and mark that migration applied.
+   `CREATE TABLE`. Bring drizzle's history in line before the upgrade, as SCHEMA-1's step 3 says; then the
+   next migration has the statement above and nothing to stop on.
 
    Every connect started before the upgrade is refused, and is started again. A state is refused ten minutes after it was
    made, but nothing deletes the row of a connect nobody finished. That is not new:

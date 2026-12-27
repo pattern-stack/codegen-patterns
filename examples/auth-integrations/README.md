@@ -113,9 +113,7 @@ Every read and write runs as someone, or throws:
 
 A connection that one user shares with others needs `'org'` scope around the call.
 
-With `generate.frontend: true` the frontend still gets a `connection`: a client and a collection that call `GET /connections`,
-which doesn't exist (a 404), a store entry, and `fields/connection.ts`, which names both encrypted columns. No row or token
-reaches the browser. Don't render those fields; build a settings page over your own route.
+The generated frontend has nothing for `connection`, as for every `api: false` entity. Build a settings page over your own route.
 
 An app that vendored `connection.yaml` earlier: `entity new` stops on it, because its routes give out both encrypted columns.
 Delete its `user_id` field and add `user_tracking`, `api: false`,
@@ -124,6 +122,9 @@ Delete its `user_id` field and add `user_tracking`, `api: false`,
 (`connection.controller.ts`, and the create, update and delete use cases), and take this copy's `connection-rows.ts`, its token
 writer and its three use cases. Once that is deployed, and only then, delete the tokens the event table was given:
 `DELETE FROM domain_events WHERE type LIKE 'connection.%'`.
+
+`codegen subsystem install auth-integrations --force` makes all of those edits: it writes the YAML and the starter's files again,
+over yours. Read the diff and put your own changes back.
 
 ## Two interfaces, two purposes
 
