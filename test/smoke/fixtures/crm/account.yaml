@@ -4,10 +4,11 @@
 #   - Self-ref `belongs_to` (parent_account_id → parentAccount one()).
 #     Regression of `269ab3f` — self-ref relation key must derive from FK
 #     column name to avoid colliding with the table's snake_case identifier.
-#   - `has_many` declarations on the inverse side. These drive the service-layer
-#     composition method (`AccountService.contacts(...)`, CGP-358b) and nothing
-#     in the entity file: DRZ-1 (#583) deleted the v1 Drizzle `relations()`
-#     const, so smoke asserts `many(` does NOT appear in `account.entity.ts`.
+#   - `has_many` declarations on the inverse side. These drive the relations
+#     manifest (the typed `with`) and nothing in the entity file or the service:
+#     DRZ-1 (#583) deleted the v1 Drizzle `relations()` const, so smoke asserts
+#     `many(` does NOT appear in `account.entity.ts`; LAYER-1 deleted the
+#     two-query `AccountService.contacts(...)`, so smoke asserts that is absent too.
 #   - REL-2 (#587): the HTTP include allowlist. This is the only fixture in the
 #     repo that declares one, so the smoke's `tsc` is what proves the emitted
 #     `as const satisfies` map type-checks against the generated manifest inside a

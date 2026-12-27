@@ -7,6 +7,15 @@
 			"from": "bin",
 			"to": "tote",
 			"kind": "inherits",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "bin"
+				},
+				"path": [
+					"inherits"
+				]
+			},
 			"generates": [
 				{
 					"entity": "bin",

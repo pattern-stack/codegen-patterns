@@ -34,11 +34,10 @@ export interface DefinitionSet {
 	junctions: JunctionInput[];
 }
 
-/** Derive every entity of a set. `wiredTargets` defaults to the whole set. */
-export function deriveSet(set: DefinitionSet, wiredTargets?: Iterable<string>): Map<string, EntityApiSurface> {
+/** Derive every entity of a set. */
+export function deriveSet(set: DefinitionSet): Map<string, EntityApiSurface> {
 	const blocks: EntityBlockInput[] = set.entities.map((d) => d.entity);
 	const entityLookup = entityLookupFrom(blocks) as (name: string) => EntityBlockInput | null;
-	const wired = [...(wiredTargets ?? set.entities.map((d) => d.entity.name))];
 	const out = new Map<string, EntityApiSurface>();
 	for (const definition of set.entities) {
 		out.set(
@@ -47,7 +46,6 @@ export function deriveSet(set: DefinitionSet, wiredTargets?: Iterable<string>): 
 				definition,
 				junctions: set.junctions,
 				composition: resolvePatternComposition(definition.entity),
-				wiredTargets: wired,
 				inheritanceChildren: inheritanceChildrenOf(definition.entity.name, set.entities),
 				parts: partsOf(definition.entity.name, set.entities),
 				inheritanceBase: inheritanceBaseOf(definition, set.entities),

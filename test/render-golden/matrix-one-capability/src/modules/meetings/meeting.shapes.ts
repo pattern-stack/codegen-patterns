@@ -1,7 +1,9 @@
 
 import { z } from 'zod';
+import { exampleOf } from '@shared/openapi';
 import { MeetingOutputSchema } from './dto/meeting-output.dto';
 import { MeetingReference } from './meeting.reference';
+import { ContactReference, ContactReferenceSchema } from '../contacts/contact.reference';
 import type { MeetingColumns, MeetingInclude, MeetingNoInclude, MeetingResult } from './meeting.repository';
 
 /**
@@ -17,11 +19,11 @@ import type { MeetingColumns, MeetingInclude, MeetingNoInclude, MeetingResult } 
  */
 export const MeetingShapes = {
   reference: MeetingReference,
-  summary: {},
-  detailed: {},
+  summary: { with: { host: ContactReference } },
+  detailed: { with: { host: ContactReference } },
   http: {
-    summary: {},
-    detailed: {},
+    summary: { with: { host: ContactReference } },
+    detailed: { with: { host: ContactReference } },
   },
 } as const;
 
@@ -42,7 +44,7 @@ export type MeetingSummary = MeetingResultOfRead<typeof MeetingShapes.summary>;
 export type MeetingDetailed = MeetingResultOfRead<typeof MeetingShapes.detailed>;
 
 // The HTTP bodies (OpenAPI components): the `http` shapes, as Zod.
-export const MeetingSummarySchema = MeetingOutputSchema;
-export const MeetingDetailedSchema = MeetingOutputSchema;
+export const MeetingSummarySchema = MeetingOutputSchema.extend({ host: ContactReferenceSchema }).meta({ example: { ...exampleOf(MeetingOutputSchema), host: exampleOf(ContactReferenceSchema) } });
+export const MeetingDetailedSchema = MeetingOutputSchema.extend({ host: ContactReferenceSchema }).meta({ example: { ...exampleOf(MeetingOutputSchema), host: exampleOf(ContactReferenceSchema) } });
 export type MeetingSummaryDto = z.infer<typeof MeetingSummarySchema>;
 export type MeetingDetailedDto = z.infer<typeof MeetingDetailedSchema>;

@@ -29,9 +29,9 @@ have:
   - the repository takes `db`. A child's repository takes the base's repository (`inherits`), and an `eav: true`
     entity's takes `FieldValueService`. Those are its only edges: the graph's edges are constructor arguments;
   - the service takes its own repository, then EAV (`FieldValueService`, and an `eav_value_table`'s definition
-    repository), then the delegate of each **relation** method (`relation_one` / `relation_many`) and **junction**
-    method onto another owner. A repository delegate is a `composes` edge (a `belongs_to` / `has_many`, #632), or
-    `inherits` when it reaches the base. A service delegate is a `junction_fan_out` when its owner is one of the
+    repository), then the delegate of each **junction** method onto another owner. (*Revision 2026-11-29, LAYER-1:*
+    the relation methods and their `composes` edge are deleted; a relationship is no class edge, and a service
+    takes only its own repository.) A service delegate is a `junction_fan_out` when its owner is one of the
     set's junctions (named from `input.junctions`, never inferred from the layer). Its other delegates onto another
     entity (a child's flat reads onto its base) go through its own repository and are not edges (narrowed in
     PW-3a, so that a service's edges are exactly its constructor arguments). Nest's optional `EVENT_BUS` property

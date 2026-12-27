@@ -1,10 +1,12 @@
 /**
- * The link pass's delegate rules (ADR-046, PLAN §4.3 step 2, §14.4 F7, decision D4).
+ * The link pass's delegate rule (ADR-046, PLAN §4.3 step 2, decision D4).
  *
- * Every `delegatesTo` must resolve to a method the target's surface lists, emitted or inherited; and a
- * `relation_many` must reach an FK finder. Each case is one the pre-flights ran through `entity new` + `tsc`
- * (`.ai-docs/stacks/api-surface-model/{f7,d4}-preflight/`): every warning here is a project whose generated
- * service does not compile, and every control compiles. A warning, not an error (Q5).
+ * Every `delegatesTo` must resolve to a method the target's surface lists, emitted or inherited. Each case is one the
+ * pre-flight ran through `entity new` + `tsc` (`.ai-docs/stacks/api-surface-model/d4-preflight/`): every warning here
+ * is a project whose generated service does not compile, and every control compiles. A warning, not an error (Q5).
+ *
+ * The second rule this file held (F7: a to-many relation method must reach an FK finder) went with the relation
+ * methods themselves (LAYER-1); the last case holds that a `has_many` now derives no service method at all.
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -15,54 +17,6 @@ import { baselineSet } from './_inputs';
 import { deriveProjectFromSet } from './_project';
 
 const def = (d: Record<string, unknown>): EntityDefinitionInput => d as unknown as EntityDefinitionInput;
-
-// ── F7: account has_many contacts (foreign_key: account_id) ─────────────────
-const account = def({
-	entity: { name: 'account', plural: 'accounts' },
-	fields: { name: { type: 'string', required: true } },
-	behaviors: ['timestamps'],
-	relationships: { contacts: { type: 'has_many', target: 'contact', foreign_key: 'account_id' } },
-});
-
-const contact = (tail: Record<string, unknown>) =>
-	def({
-		entity: { name: 'contact', plural: 'contacts' },
-		fields: {
-			account_id: { type: 'uuid', required: true, index: true, foreign_key: 'accounts.id' },
-			email: { type: 'string', required: true },
-		},
-		behaviors: ['timestamps'],
-		...tail,
-	});
-
-const belongsToAccount = { account: { type: 'belongs_to', target: 'account', foreign_key: 'account_id' } };
-
-const f7 = (c: EntityDefinitionInput) => deriveProjectFromSet({ entities: [account, c], junctions: [] }).warnings;
-
-const NOT_EMITTED =
-	'account.relationships.contacts: `AccountService.contacts` calls `ContactRepository.findByAccountId`, which contact does not emit';
-const NOT_FK_FINDER =
-	'account.relationships.contacts: `AccountService.contacts` calls `ContactRepository.findByAccountId`, which is a `queries:` finder, not an FK finder';
-
-describe('F7 — a relation_many reaches an FK finder', () => {
-	it('V0 (control): contact belongs_to account — no warning', () => {
-		expect(f7(contact({ relationships: belongsToAccount }))).toEqual([]);
-	});
-
-	it('V1: account_id is a plain field — the delegate does not exist', () => {
-		expect(f7(contact({}))).toEqual([NOT_EMITTED]);
-	});
-
-	it('V2: a plain `queries: by [account_id]` finder takes the name — wrong kind', () => {
-		expect(f7(contact({ queries: [{ by: ['account_id'] }] }))).toEqual([NOT_FK_FINDER]);
-	});
-
-	it('V3: belongs_to + a unique `queries: by [account_id]` — the unique finder wins the name, wrong kind', () => {
-		expect(f7(contact({ relationships: belongsToAccount, queries: [{ by: ['account_id'], unique: true }] }))).toEqual([
-			NOT_FK_FINDER,
-		]);
-	});
-});
 
 // ── D4: an EAV value table whose pattern does not supply findByEntityIdAndType ──
 const fieldDefinition = def({
@@ -125,5 +79,31 @@ describe('checkDelegate names the layer it checks', () => {
 		const warning = checkDelegate(email, 'repository', method!, to, stripped);
 		expect(warning).toContain(`\`${email.repository.className}.${method!.name}\` calls`);
 		expect(warning).not.toContain(email.service.className);
+	});
+});
+
+// ── LAYER-1: a relationship derives no service method ─────────────────
+describe('a relationship derives no service method (LAYER-1)', () => {
+	it('neither side of a belongs_to / has_many pair gets a method on its service, and nothing warns', () => {
+		const account = def({
+			entity: { name: 'account', plural: 'accounts' },
+			fields: { name: { type: 'string', required: true } },
+			relationships: { contacts: { type: 'has_many', target: 'contact', foreign_key: 'account_id' } },
+		});
+		const contact = def({
+			entity: { name: 'contact', plural: 'contacts' },
+			fields: { email: { type: 'string', required: true } },
+			relationships: { account: { type: 'belongs_to', target: 'account', foreign_key: 'account_id' } },
+		});
+		const project = deriveProjectFromSet({ entities: [account, contact], junctions: [] });
+		expect(project.warnings).toEqual([]);
+		const names = (entity: string) => project.entities[entity]!.service.methods.map((m) => m.name);
+		expect(names('account')).not.toContain('contacts');
+		expect(names('contact')).not.toContain('account');
+		// The key holder keeps its repository FK finder; no service method delegates to another entity.
+		expect(project.entities.contact!.repository.methods.some((m) => m.kind === 'fk_finder' && m.name === 'findByAccountId')).toBe(true);
+		for (const surface of Object.values(project.entities)) {
+			for (const m of surface.service.methods) expect(m.delegatesTo?.entity ?? surface.entity).toBe(surface.entity);
+		}
 	});
 });

@@ -12,8 +12,6 @@ import type {
 } from './task.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { tasks, Task } from './task.entity';
-import { ProjectRepository } from '../projects/project.repository';
-import type { Project } from '../projects/project.entity';
 
 @Injectable()
 export class TaskService extends WithAnalytics(
@@ -27,7 +25,6 @@ export class TaskService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: TaskRepository,
-    private readonly projectRepo: ProjectRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -83,18 +80,4 @@ export class TaskService extends WithAnalytics(
     return this.repository.findByTitle<W, C>(title, opts);
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Project parent for this Task.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async project(taskId: string): Promise<Project | null> {
-    const entity = await this.repository.findById(taskId);
-    if (!entity) return null;
-    return entity.projectId ? this.projectRepo.findById(entity.projectId) : null;
-  }
 }

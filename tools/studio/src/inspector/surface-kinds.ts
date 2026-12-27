@@ -100,8 +100,6 @@ export const REPOSITORY_KINDS: Record<RepositoryKind, KindDescriptor> = {
 export const SERVICE_KINDS: Record<ServiceKind, KindDescriptor> = {
   read: { label: 'read', section: 'service', order: 0 },
   finder: { label: 'finder', section: 'service', order: 1 },
-  relation_one: { label: 'relation · one', section: 'service', order: 2 },
-  relation_many: { label: 'relation · many', section: 'service', order: 3 },
   junction_list: { label: 'junction list', section: 'service', order: 4 },
   junction_attach: { label: 'junction attach', section: 'service', order: 5 },
   junction_detach: { label: 'junction detach', section: 'service', order: 6 },
@@ -245,7 +243,12 @@ export interface EdgeGroupDescriptor {
 }
 
 export const EDGE_GROUPS: Record<EdgeGroupId, EdgeGroupDescriptor> = {
-  declaring: { id: 'declaring', label: 'on', order: 0, empty: 'Nothing on the declaring entity.' },
+  declaring: {
+    id: 'declaring',
+    label: 'on',
+    order: 0,
+    empty: 'No method on the declaring entity: read it through its include key.',
+  },
   other: { id: 'other', label: 'on', order: 1, empty: 'Nothing on the other entity from this declaration.' },
   inverse: { id: 'inverse', label: 'inverse', order: 2, empty: 'No inverse declared.' },
   includes: {
@@ -258,6 +261,16 @@ export const EDGE_GROUPS: Record<EdgeGroupId, EdgeGroupDescriptor> = {
 
 /** The inverse group's sentence when `inverseOf` names a relation the surface does not list. */
 export const EDGE_INVERSE_MISSING = 'is not in the derived surface.';
+
+/** The inverse group's sentence when the inverse is declared and generates no method (a `has_many`). */
+export const EDGE_INVERSE_NO_METHODS = 'The inverse generates no method: read it through its include key.';
+
+/**
+ * The declaring or inverse group's sentence when the relation generates no method there AND has no include key (a
+ * `has_many … through:`, or a relation onto a target with no YAML: REL-1 skips both). The group's own `empty` (and
+ * `EDGE_INVERSE_NO_METHODS`) says "read it through its include key", which is true only when there is one.
+ */
+export const EDGE_NO_METHOD_NO_INCLUDE = 'No method here, and no include key reaches it.';
 
 /** A `generates` entry whose method the entity's own surface does not list — a derivation gap, said plainly. */
 export const EDGE_METHOD_MISSING = 'not on the entity surface';

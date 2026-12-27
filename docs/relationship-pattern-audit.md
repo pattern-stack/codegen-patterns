@@ -1,5 +1,10 @@
 # Relationship pattern audit — wave-1 CRM coverage + cross-entity emission reference
 
+> **Superseded for services, 2026-11-29 (LAYER-1, `docs/specs/LAYER-1.md`).** The service-layer composition methods
+> this audit describes (`AccountService.contacts(...)`, `ContactService.account(...)`, two queries through a sibling
+> repository) are deleted. Related rows are read through the repository's typed `with` and the shapes (ADR-044,
+> ADR-048). Kept as the record of what was audited.
+
 **Audit issue:** crm-integrations#62 ("Relationship pattern: audit + smoke test against crm-domain YAML")
 **Spec:** [`.ai-docs/stacks/codegen-app-patterns/specs/cgp-62.md`](../.ai-docs/stacks/codegen-app-patterns/specs/cgp-62.md) (revision 4)
 **Follow-up gap-closure:** [pattern-stack/codegen-patterns#358](https://github.com/pattern-stack/codegen-patterns/issues/358)

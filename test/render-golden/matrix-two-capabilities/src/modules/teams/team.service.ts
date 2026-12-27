@@ -12,8 +12,6 @@ import type {
 } from './team.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { teams, Team } from './team.entity';
-import { ContactRepository } from '../contacts/contact.repository';
-import type { Contact } from '../contacts/contact.entity';
 
 @Injectable()
 export class TeamService extends WithAnalytics(
@@ -27,7 +25,6 @@ export class TeamService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: TeamRepository,
-    private readonly contactRepo: ContactRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -88,19 +85,5 @@ export class TeamService extends WithAnalytics(
     ...args: globalThis.Parameters<TeamRepository['participants']>
   ): globalThis.ReturnType<TeamRepository['participants']> {
     return this.repository.participants(...args);
-  }
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Contact parent for this Team.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async lead(teamId: string): Promise<Contact | null> {
-    const entity = await this.repository.findById(teamId);
-    if (!entity) return null;
-    return entity.leadContactId ? this.contactRepo.findById(entity.leadContactId) : null;
   }
 }

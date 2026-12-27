@@ -104,7 +104,9 @@ these details:
   `['roles', <role>]` on both the hygen and the CLI path. The pattern composition is an input, resolved by
   `resolvePatternComposition`, which moved into `src/patterns/resolve-composition.ts` so the CLI no longer restates it.
 - **Decision 5, roles.** REL-1 has no role edge, so a role's relation comes from the definitions' `roles:` blocks
-  (kind `role`, `includeKeys: []`); every other relation comes from REL-1's edges, as decided.
+  (kind `role`, `includeKeys: []`); every other relation comes from REL-1's edges, as decided. *Revision 2026-11-29:*
+  REL-1 now emits one edge per role (LAYER-1's review); the relation still comes from the `roles:` block, and its
+  `includeKeys` is that edge.
 - **The copies are gone.** The `queries:` finder name has one rule (`finderName`; `src/schema/query-routes.ts` and
   `deriveQueryMethodName` deleted, #711); `apiEnabled`, `declaresOwnRelation` and `includesConstName` have one reader
   each under `src/derived/api/` (*revision 2026-11-15:* `declaresOwnRelation` is replaced by `hasTypedInclude`, which also
@@ -113,7 +115,8 @@ these details:
   primitives from `src/config/file-naming.ts` / `src/derived/api/names.ts`; the allowlist has no entry for any of them.
 - **Type text beside the names (decision 4).** A template prints a derived name and takes the TypeScript beside it
   from a local keyed by that name: `queryTypes` (finder param / return types and `order:`) and `relationTypes` (a
-  relation method's target class, FK property and composed repository). Slice 2 absorbs both.
+  relation method's target class, FK property and composed repository). Slice 2 absorbs both. (*Revision 2026-11-29,
+  LAYER-1:* the relation methods are deleted, and `relationTypes` with them.)
 - **A forwarder's body follows its callee.** Service kinds that share one `kind` (`read`, `finder`, `eav_read`) choose
   their body by the kind of the repository method `delegatesTo` names — no template branches on a method name.
 - **The inherited-methods comments** print the pattern's declared lines verbatim (`repositoryInheritedMethods` /
@@ -122,7 +125,7 @@ these details:
 - **Projections kept for their test readers.** Some locals no template reads any more are still asserted by unit
   tests, so they stay, each a one-line projection of the derivation or of `names.ts`: `apiEnabled`, `includes`,
   `capabilityForwarders`, `declarativeQueryClasses`, `processedQueries[].methodName` / `.useCaseClassName`, the
-  `belongsTo[].relationKey` (now `relationMethodName`) and the fan-out `*Method` / `*IdParam` keys. Deleting them,
+  `belongsTo[].relationKey` (now `relationKeyName`: since LAYER-1 it names only the Integrated write key) and the fan-out `*Method` / `*IdParam` keys. Deleting them,
   with their assertions repointed at `apiSurface`, is the owner's call.
 - Generated output is byte-identical across Phase B: `test/baseline`, the junction snapshots, the render goldens
   (every file every backend template renders, for every entity of each matrix case) and the API-surface golden.

@@ -647,38 +647,6 @@
 				}
 			},
 			{
-				"name": "transcripts",
-				"kind": "relation_many",
-				"emitted": true,
-				"params": [
-					{
-						"name": "meetingId"
-					},
-					{
-						"name": "opts"
-					}
-				],
-				"returns": "many",
-				"delegatesTo": {
-					"entity": "meeting_transcript",
-					"layer": "repository",
-					"method": "findByMeetingId"
-				},
-				"origin": {
-					"from": "yaml",
-					"at": {
-						"doc": {
-							"kind": "entity",
-							"name": "meeting"
-						},
-						"path": [
-							"relationships",
-							"transcripts"
-						]
-					}
-				}
-			},
-			{
 				"name": "count",
 				"kind": "inherited",
 				"emitted": false,

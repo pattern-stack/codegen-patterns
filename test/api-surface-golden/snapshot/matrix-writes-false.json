@@ -299,35 +299,6 @@
 						}
 					},
 					{
-						"name": "project",
-						"kind": "relation_one",
-						"emitted": true,
-						"params": [
-							{
-								"name": "taskId"
-							}
-						],
-						"returns": "one",
-						"delegatesTo": {
-							"entity": "project",
-							"layer": "repository",
-							"method": "findById"
-						},
-						"origin": {
-							"from": "yaml",
-							"at": {
-								"doc": {
-									"kind": "entity",
-									"name": "task"
-								},
-								"path": [
-									"relationships",
-									"project"
-								]
-							}
-						}
-					},
-					{
 						"name": "count",
 						"kind": "inherited",
 						"emitted": false,

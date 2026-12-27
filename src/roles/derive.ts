@@ -85,6 +85,15 @@ export interface DerivedRoleRelationship {
 	index: boolean;
 }
 
+/**
+ * A role's relation id, `<entity>.roles.<role>`: its YAML key joined as every origin is (`[doc.name, ...path]`). The
+ * ONE spelling: REL-1's edge uses it as its origin, the shapes as a hop's, and the derivation lists the relation
+ * under it.
+ */
+export function roleRelationId(entity: string, role: string): string {
+	return [entity, 'roles', role].join('.');
+}
+
 /** Default FK column for a `one` role: `<role>_<target>_id`. */
 export function roleForeignKey(
 	role: string,

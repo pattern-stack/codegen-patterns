@@ -169,34 +169,28 @@ export function invokeHygen(opts: HygenInvocation): HygenResult {
 }
 
 /**
- * The hygen arguments of one `entity new` render. The one definition of the
- * wire format (#815): `--renderSet` carries the names of every entity the same
- * run renders, comma-joined (entity names match `^[a-z][a-z0-9_]*$`, so a comma
- * is safe). `templates/entity/new/prompt.js` is the one reader.
+ * The hygen arguments of one `entity new` render: the one definition of the
+ * wire format. `templates/entity/new/prompt.js` is the one reader. A render
+ * reads the whole entity set from the project's YAML, so the output does not
+ * depend on which entities the same run renders or on what is already on disk.
  */
-export function entityNewArgs(
-	absoluteYamlPath: string,
-	renderSet: readonly string[],
-): string[] {
-	return ['--yaml', absoluteYamlPath, '--renderSet', renderSet.join(',')];
+export function entityNewArgs(absoluteYamlPath: string): string[] {
+	return ['--yaml', absoluteYamlPath];
 }
 
 /**
  * Convenience wrapper for the most common pattern — generating one entity
- * from a YAML path. `renderSet` is the names of every entity the same run
- * renders (required, so each caller decides): a `has_many` onto one of them is
- * wired whatever the render order (#815, `--renderSet`).
+ * from a YAML path.
  */
 export function invokeEntityNew(
 	absoluteYamlPath: string,
-	renderSet: readonly string[],
 	cwd?: string,
 	configPath?: string | null,
 ): HygenResult {
 	return invokeHygen({
 		generator: 'entity',
 		action: 'new',
-		args: entityNewArgs(absoluteYamlPath, renderSet),
+		args: entityNewArgs(absoluteYamlPath),
 		cwd,
 		configPath,
 	});

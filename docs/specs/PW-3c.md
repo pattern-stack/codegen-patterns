@@ -30,7 +30,8 @@ refused by name.
   composed repositories. Nest still injects a property.
 - `<entity>.wiring.ts`'s `<Entity>ServiceDeps` lists the junction services after the repositories.
 - `entity-locals.js` checks the class graph's `junction_fan_out` edges against the parent's own fan-out. If they ever
-  differ, it throws under pattern-stack and names both. This is the same check PW-3a added for composed repositories.
+  differ, it throws under pattern-stack and names both. (PW-3a's twin check for composed repositories went with
+  them in LAYER-1.)
 - `junctionServicePropertyName` (`src/derived/api/names.ts`) is now the one rule for the property name. Both the
   junction prompts (`junction-fan-out.mjs`) and the emitter call it.
 

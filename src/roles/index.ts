@@ -10,6 +10,7 @@ export {
 	deriveRoleRelationships,
 	junctionNamesFor,
 	roleForeignKey,
+	roleRelationId,
 	type DerivedRoleRelationship,
 	type RoleCardinality,
 	type RoleDefinition,

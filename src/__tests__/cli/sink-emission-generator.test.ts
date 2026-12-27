@@ -15,7 +15,7 @@
  *   (e) FK + json + userId together → all present, no cast;
  *   (f) non-`Integrated` pattern → hard-error naming the entity + `pattern: Integrated`;
  *   (g) provider literal is the bare slug;
- *   (h) §1b contract test — fkWriteKey() matches the template's relationKey+ExternalId;
+ *   (h) §1b the sink's write keys are relationKeyName's (the template's write type reads the same rule);
  *   (i) #490 delete knob in concrete softDeleteByExternalId (delegate / noop);
  *   (j) #490 per-field exclusion (write vs. find view);
  *   (k) #491-specific: no CODEGEN-SCAFFOLD-V1 in base; no @Injectable;
@@ -44,7 +44,8 @@ import {
   generateSinkSubclass,
   type SinkEmitInput,
 } from "../../cli/shared/sink-emission-generator";
-import { buildSinkInput, fkWriteKey } from "../../cli/shared/adapter-emission-generator";
+import { buildSinkInput } from "../../cli/shared/adapter-emission-generator";
+import { relationKeyName } from "../../derived/api/names";
 
 /** The "no ` as ` cast" rule (CLAUDE.md) is about the emitted *code*, not the
  *  English prose in doc comments (which legitimately contains the word "as").
@@ -532,38 +533,43 @@ describe("generateSinkSubclass — precondition (pattern: Integrated gate)", () 
 });
 
 // ============================================================================
-// §1b — Contract test: fkWriteKey() ⇄ template's processBelongsTo relationKey
+// §1b — the sink's write keys are `relationKeyName`'s, the rule the template's write type is named by
 // ============================================================================
 
-describe("fkWriteKey — contract test (mirrors processBelongsTo's relationKey)", () => {
-  it("non-self single-word: relationship 'account' → accountExternalId", () => {
-    expect(fkWriteKey("account", "account_id", false)).toBe(
-      "accountExternalId",
-    );
+describe("buildSinkInput — write keys are relationKeyName's (one owner with the template's write type)", () => {
+  const company = {
+    entity: { name: "company", plural: "companies", pattern: "Integrated", surface: "crm" },
+    fields: { name: { type: "string", required: true } },
+    relationships: {
+      parent: { type: "belongs_to", target: "company", foreign_key: "parent_company_id", nullable: true },
+      sales_account: { type: "belongs_to", target: "account", foreign_key: "sales_account_id", nullable: true },
+      home_team: { type: "belongs_to", target: "team", foreign_key: "home_team_id", nullable: true },
+      away_team: { type: "belongs_to", target: "team", foreign_key: "away_team_id", nullable: true },
+    },
+  };
+  const defs = [
+    company,
+    { entity: { name: "account", plural: "accounts", pattern: "Integrated" } },
+    { entity: { name: "team", plural: "teams", pattern: "Integrated" } },
+  ];
+  const byName = new Map(defs.map((d) => [d.entity.name, d]));
+  const input = buildSinkInput(company, "crm", "salesforce", "../repo", "user_id", (name) => byName.get(name) ?? null);
+
+  it("self-FK from its column (irregular plural too); any other by its relationship name, verbatim (#731)", () => {
+    expect(input.fkExternalKeys).toEqual([
+      { writeKey: "parentCompanyExternalId" },
+      { writeKey: "sales_accountExternalId" },
+      { writeKey: "home_teamExternalId" },
+      { writeKey: "away_teamExternalId" },
+    ]);
   });
 
-  it("non-self: keyed by the RELATIONSHIP, so two edges onto one target get two keys (#731)", () => {
-    // game.home_team / game.away_team → nba_team
-    expect(fkWriteKey("home_team", "home_team_id", false)).toBe("home_teamExternalId");
-    expect(fkWriteKey("away_team", "away_team_id", false)).toBe("away_teamExternalId");
-  });
-
-  it("non-self multi-word: relationship 'sales_account' → sales_accountExternalId (snake retained)", () => {
-    expect(fkWriteKey("sales_account", "sales_account_id", false)).toBe(
-      "sales_accountExternalId",
+  it("each is relationKeyName(...) + 'ExternalId'", () => {
+    const keys = Object.entries(company.relationships).map(
+      ([name, rel]) =>
+        `${relationKeyName({ name, foreignKey: rel.foreign_key, isSelf: rel.target === company.entity.name })}ExternalId`,
     );
-  });
-
-  it("self-FK: foreign_key 'parent_account_id', target 'account' → parentAccountExternalId", () => {
-    expect(fkWriteKey("account", "parent_account_id", true)).toBe(
-      "parentAccountExternalId",
-    );
-  });
-
-  it("self-FK irregular plural: target 'company', fk 'parent_company_id' → parentCompanyExternalId", () => {
-    expect(fkWriteKey("company", "parent_company_id", true)).toBe(
-      "parentCompanyExternalId",
-    );
+    expect(input.fkExternalKeys.map((k) => k.writeKey)).toEqual(keys);
   });
 });
 

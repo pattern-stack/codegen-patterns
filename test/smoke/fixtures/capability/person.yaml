@@ -8,8 +8,8 @@
 #
 # NAME-1: `person.crew` (belongs_to crew) closes an FK cycle with `crew.lead`
 # (belongs_to person) — both tables reference each other (#631) — and makes
-# `person` both belongs_to and has_many `crew`, so its service and module need
-# ONE `CrewRepository`, not two (#632).
+# `person` both belongs_to and has_many `crew`. Its service takes no
+# `CrewRepository` for either (LAYER-1).
 entity:
   name: person
   plural: persons

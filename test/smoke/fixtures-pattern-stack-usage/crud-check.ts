@@ -68,7 +68,7 @@ export async function crudCheck(url: string): Promise<void> {
     app.order.indexOf('auth') > app.order.indexOf('settings') && app.order.indexOf('connections') > app.order.indexOf('auth'),
     `auth is composed after settings, and connections after auth: ${app.order.join(', ')}`,
   );
-  assert(app.order.indexOf('crm') < app.order.indexOf('billing'), `billing is composed after crm: ${app.order.join(', ')}`);
+  assert(app.order.indexOf('customFields') < app.order.indexOf('crm'), `crm is composed after customFields, whose FieldValueService it takes: ${app.order.join(', ')}`);
   await app.start();
   const { db } = app.system('database');
   try {
@@ -93,7 +93,7 @@ export async function crudCheck(url: string): Promise<void> {
       delivered.some((p) => p.invoiceId === invoice.id && p.amountCents === 1200),
       `the events system drains invoice_created to its subscriber: ${JSON.stringify(delivered)}`,
     );
-    assert(contact.accountId === account.id && invoice.accountId === account.id, 'the composed repositories write');
+    assert(contact.accountId === account.id && invoice.accountId === account.id, 'each service writes through its own repository');
 
     // A joined-table child: its repository writes the base row and its own in one transaction (RFC-0006).
     const person = await crm.person.useCases.create.execute({ displayName: 'Ada L.', firstName: 'Ada' });

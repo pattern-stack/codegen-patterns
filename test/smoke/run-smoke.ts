@@ -251,8 +251,9 @@ function assertNoV1Relations(source: string, label: string): void {
  *   - Self-ref `belongs_to`     → FK column with a self-referencing
  *                                 `.references()` (regression of `269ab3f`)
  *   - Cross-entity `belongs_to` → account FK column on contact + opportunity
- *   - Service composition methods: `contacts(accountId, opts)` on AccountService
- *   - Service composition methods: `account(contactId)` on ContactService
+ *   - **Absence of the two-query relation methods** (`contacts(accountId, opts)` on AccountService,
+ *     `account(contactId)` on ContactService) and of the sibling repository behind them (LAYER-1):
+ *     related rows come through the repository's typed `with`. Inverted from the CGP-358b presence checks.
  *   - Absence of `include?`, `With`, `findByIdWithRelations` (CGP-358 destructive cleanup)
  *   - **Absence of the v1 Drizzle `relations()` const and its `drizzle-orm`
  *     root import** (DRZ-1, #583). Drizzle 1.0 removes the v1 API. These
@@ -586,8 +587,7 @@ function assertRelationshipEmission(tmpDir: string): void {
 	);
 	// DRZ-1 (#583): no v1 relations() const, no drizzle-orm root `relations` import.
 	assertNoV1Relations(accountSchema, 'accounts.entity.ts');
-	// has_many contributes no entity-file emission any more — only the
-	// service-layer composition method below.
+	// has_many contributes no entity-file emission, and (LAYER-1) no service method either.
 	assertNotContains(
 		accountSchema,
 		/\bmany\(/,
@@ -596,11 +596,17 @@ function assertRelationshipEmission(tmpDir: string): void {
 
 	// ── account.service.ts ──────────────────────────────────────────────────
 	const accountService = reads('modules/accounts/account.service.ts');
-	// CGP-358b: composition method for has_many contacts
+	// LAYER-1: no two-query relation method for has_many contacts, and no sibling repository.
+	assertNotContains(
+		accountService,
+		/\bcontacts\(|ContactRepository/,
+		'accounts.service.ts must not carry a contacts() relation method or take ContactRepository (LAYER-1)',
+	);
+	// The harness reads the real service: the class it does take is its own repository.
 	assertContains(
 		accountService,
-		/async contacts\(accountId: string, opts\?:/,
-		'accounts.service.ts contacts(accountId, opts) composition method',
+		/protected override readonly repository: AccountRepository,\n\s*\) \{/,
+		'accounts.service.ts constructor takes its own repository only',
 	);
 	// No eager-load shape
 	assertNotContains(
@@ -620,11 +626,17 @@ function assertRelationshipEmission(tmpDir: string): void {
 
 	// ── contact.service.ts ──────────────────────────────────────────────────
 	const contactService = reads('modules/contacts/contact.service.ts');
-	// CGP-358b: composition method for belongs_to account
-	assertContains(
+	// LAYER-1: no two-query relation method for belongs_to account, and no sibling repository.
+	assertNotContains(
 		contactService,
-		/async account\(contactId: string\)/,
-		'contacts.service.ts account(contactId) composition method',
+		/async account\(|AccountRepository/,
+		'contacts.service.ts must not carry an account() relation method or take AccountRepository (LAYER-1)',
+	);
+	// What a caller uses instead: the repository's typed `with` (READ-1), which the contact repository has.
+	assertContains(
+		reads('modules/contacts/contact.repository.ts'),
+		/export type ContactInclude\b/,
+		'contacts.repository.ts typed include (the replacement for the relation method)',
 	);
 
 	// ── opportunity.entity.ts ───────────────────────────────────────────────

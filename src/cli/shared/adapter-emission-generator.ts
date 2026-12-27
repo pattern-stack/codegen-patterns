@@ -74,8 +74,8 @@ import {
   type FieldNullabilityDeclaration,
 } from "../../schema/field-nullability";
 import { composePatterns, declaredPatternNames, getPattern } from "../../patterns/index.js";
-import pluralize from "pluralize";
 import { holdsKey } from "../../schema/relationship-kinds.js";
+import { relationKeyName } from "../../derived/api/names.js";
 
 // ============================================================================
 // Surface registry — which surfaces have an emittable <Surface>Port package
@@ -1336,46 +1336,12 @@ export function emitAdapters(opts: EmitAdaptersOptions): EmitAdaptersResult {
 }
 
 /**
- * Derive the FK external-key write-surface name for a `belongs_to` relationship,
- * mirroring `processBelongsTo`'s `relationKey` branches in
- * `templates/entity/new/backend/entity-locals.js`, then appending `ExternalId`.
- *
- * Two shapes (see spec #487 anti-drift table):
- *   - self-FK  → `camelCase(foreign_key − _id) + 'ExternalId'`
- *     (e.g. `parent_account_id` + target `account` → `parentAccountExternalId`)
- *   - non-self → `relationshipName + 'ExternalId'` (the RELATIONSHIP name,
- *     VERBATIM, snake retained — never the target's: two belongs_to onto one
- *     target are two write keys, `home_teamExternalId` / `away_teamExternalId`,
- *     #731)
- *     (e.g. relationship `account` → `accountExternalId`;
- *            relationship `sales_account` → `sales_accountExternalId`)
- *
- * The non-self snake-retention is a deliberate wart mirrored from the template:
- * `relationKey` is overloaded (also the service accessor) so normalising it here
- * would corrupt generated consumer code. Normalization is tracked as a follow-up
- * (#494).
- */
-export function fkWriteKey(
-  relationshipName: string,
-  foreignKey: string,
-  isSelfFk: boolean,
-): string {
-  if (isSelfFk) {
-    // parent_account_id → parent_account → parentAccount
-    const base = foreignKey.endsWith("_id") ? foreignKey.slice(0, -3) : foreignKey;
-    return snakeToCamel(base) + "ExternalId";
-  }
-  // Non-self: relationship name verbatim (may be snake, e.g. sales_account → sales_accountExternalId)
-  return `${relationshipName}ExternalId`;
-}
-
-/**
  * Build the {@link SinkEmitInput} for a `pattern: Integrated` entity — mirrors
  * `buildIntegrationSurface().writeFields`/`writeFkFields` (backend
  * prompt-extension): copy-through scalars are the non-FK `fields:` (camelCased,
  * nullable-aware tsType); FK external keys are one `<relationKey>ExternalId` per
- * `belongs_to`. Uses {@link fkWriteKey} for the derivation so the write-key
- * matches the template's write-type member name for all three FK shapes.
+ * `belongs_to`, named by `relationKeyName` (`src/derived/api/names.ts`), the rule the template's write type
+ * names its members by, so the two cannot drift.
  * The `generateSinkBase`/`generateSinkSubclass` emitters throw if `pattern` is not
  * `Integrated` — the caller pre-filters, so this is only reached for Integrated.
  */
@@ -1441,11 +1407,8 @@ export function buildSinkInput(
       tsType: tsTypeFor(f.type, fieldColumnNullable(f)),
     }));
 
-  // FK external keys — derived via fkWriteKey() which mirrors processBelongsTo's
-  // relationKey branches (entity-locals.js) exactly. isSelfFk is
-  // detected the same way the template does: pluralize(target) === entityNamePlural
-  // (prompt-extension.js:440-441).
-  const entityNamePlural = def.entity.plural ?? pluralize.plural(def.entity.name);
+  // FK external keys — `<relationKey>ExternalId`, the key named by `relationKeyName`, the derivation the template's
+  // write type reads (`processBelongsTo`); a self-FK is one whose target is this entity, as there.
   //
   // Only for a parent named by its external id (`parentKeyOf(...).lookup` is set, the derivation the repository's
   // `integrationConfig` reads too); a parent that is not integrated is named by its local id, the FK column itself,
@@ -1460,11 +1423,14 @@ export function buildSinkInput(
     });
   const fkExternalKeys = writtenParents
     .filter(({ key }) => key.lookup !== null)
-    .map(({ relName, rel, target }) => {
-      const foreignKey = rel.foreign_key ?? `${target}_id`;
-      const isSelfFk = pluralize.plural(target) === entityNamePlural;
-      return { writeKey: fkWriteKey(relName, foreignKey, isSelfFk) };
-    });
+    .map(({ relName, rel, target }) => ({
+      writeKey: `${relationKeyName({
+        name: relName,
+        role: (rel as { role?: string | null }).role ?? null,
+        foreignKey: rel.foreign_key ?? `${target}_id`,
+        isSelf: target === def.entity.name,
+      })}ExternalId`,
+    }));
   // Local FK columns the write carries as given — `homeId: record.homeId` (docs/specs/integration-local-parent-keys.md).
   const localFkWrites = writtenParents
     .filter(({ key }) => key.lookup === null)

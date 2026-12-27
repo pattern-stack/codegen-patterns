@@ -202,7 +202,7 @@ describe('detectMethodCollisions (ADR-041 §4)', () => {
 		// that work today.
 		const errors = detectMethodCollisions([
 			generated('`queries:`', ['findByAccountId']),
-			generated('a relationship forwarder', ['findByAccountId']),
+			generated('an FK-traversal method', ['findByAccountId']),
 		]);
 		expect(errors).toEqual([]);
 	});

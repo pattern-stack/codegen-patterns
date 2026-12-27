@@ -126,9 +126,8 @@ owners. The include allowlist (`api.includes`) can name the inverse path.
 
 - **Table (both database pairs).** The part's key column is NOT NULL with `REFERENCES … ON DELETE CASCADE`, from
   `holdsKey` and the row's `onDelete`. SQLite's DDL reads the same constraint fact.
-- **Repository, service, routes.** The part gets what a `belongs_to` gives today (its key finder, its parent fetch).
-  The owner gets the include, and no new method: the two-query `relation_many` methods are deleted in ADR-048 step 4,
-  so none is added here.
+- **Repository, service, routes.** The part gets what a `belongs_to` gives (its key finder; the two-query parent
+  fetch it also got when this was written is deleted, LAYER-1). The owner gets the include, and no new method.
 - **Wiring.** No new constructor edge: `nest` and `pattern-stack` emit the same class graph they would for a
   `belongs_to`. The part keeps its own module, service and routes (ADR-048 step 5 decides more).
 - **Frontend (FE-REL).** The owner's to-many edge comes through the manifest; nothing is re-derived. The store reads

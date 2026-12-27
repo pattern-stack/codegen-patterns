@@ -1,7 +1,8 @@
 /**
  * The pattern-stack composition refuses a cycle between the modules it builds (PW-3a), the root `entities` module
- * included: an entity with no `context:` is composed in `entities`, so a context entity and a root entity that
- * compose each other's repositories make `crm` and `entities` depend on each other.
+ * included: an entity with no `context:` is composed in `entities`. A relationship makes no module depend on another
+ * (LAYER-1: a service takes only its own repository); what does is a junction across two modules, a family base in
+ * another module, and the EAV classes.
  */
 import { afterAll, describe, expect, it } from 'bun:test';
 import fs from 'node:fs';
@@ -68,56 +69,72 @@ const contact = [
 	'',
 ].join('\n');
 
+const JUNCTION_BOTH_SIDES = { 'contact_user.yaml': 'pattern: Junction\nbetween: [contact, user]\n' };
+
+const entity = (name: string, context: string, tail: string[] = []) =>
+	['entity:', `  name: ${name}`, `  plural: ${name}s`, `  context: ${context}`, ...tail, 'fields:', '  name:', '    type: string', ''].join('\n');
+
 describe('module cycles', () => {
-	it('refuses a context module and the root module that compose each other, naming both', () => {
-		const run = plan({ 'user.yaml': user(true), 'contact.yaml': contact });
-		expect(run).toThrow('modules must depend on each other one way');
-		expect(run).toThrow(/crm → entities → crm|entities → crm → entities/);
+	it('a relationship across two modules makes neither depend on the other (LAYER-1)', () => {
+		// contact (crm) belongs_to user (root), and user has_many contacts back: no service takes the other's repository.
+		const files = plan({ 'user.yaml': user(true), 'contact.yaml': contact })();
+		const crm = files.find((f) => f.path.endsWith('/modules/crm/module.ts'))!.content;
+		const root = files.find((f) => f.path.endsWith('/modules/module.ts'))!.content;
+		expect(crm).toContain('dependsOn: []');
+		expect(root).toContain('dependsOn: []');
+		expect(crm).not.toContain('deps.entities');
 	});
 
-	it('composes the same pair when only one side composes the other', () => {
-		const files = plan({ 'user.yaml': user(false), 'contact.yaml': contact })();
+	it('refuses a context module and the root module that depend on each other, naming both and the junction', () => {
+		// The junction's service takes both ends' repositories, and each end's service takes the junction's.
+		const run = plan({ 'user.yaml': user(false), 'contact.yaml': contact }, JUNCTION_BOTH_SIDES);
+		expect(run).toThrow('modules must depend on each other one way');
+		expect(run).toThrow(/crm → entities → crm|entities → crm → entities/);
+		expect(run).toThrow('a junction across two modules makes them depend on each other: contact_user');
+	});
+
+	it('composes the same pair when the junction is on one side only', () => {
+		const files = plan(
+			{ 'user.yaml': user(false), 'contact.yaml': contact },
+			{ 'contact_user.yaml': 'pattern: Junction\nbetween: [contact, user]\nexpose_on_parent:\n  left: true\n  right: false\n' },
+		)();
 		const crm = files.find((f) => f.path.endsWith('/modules/crm/module.ts'))!.content;
 		expect(crm).toContain("dependsOn: ['entities']");
 	});
 
 	it('names no junction when the cycle is the entities\' own (PW-3c): removing the junction would not fix it', () => {
-		// crm ↔ billing through entity edges alone (account has_many invoice, invoice belongs_to account); the one-sided
-		// junction sits in billing and adds only billing → crm.
-		const account = [
+		// crm ↔ billing through the EAV classes alone: thing (crm, `eav: true`) takes FieldValueService (billing), whose
+		// value table takes its definition entity's repository (crm). The one-sided junction sits in billing and adds
+		// only billing → crm.
+		const fieldValue = [
 			'entity:',
-			'  name: account',
-			'  plural: accounts',
-			'  context: crm',
-			'fields:',
-			'  name:',
-			'    type: string',
-			'relationships:',
-			'  invoices:',
-			'    type: has_many',
-			'    target: invoice',
-			'    foreign_key: account_id',
-			'',
-		].join('\n');
-		const invoice = [
-			'entity:',
-			'  name: invoice',
-			'  plural: invoices',
+			'  name: field_value',
+			'  plural: field_values',
 			'  context: billing',
+			'  pattern: Metadata',
+			'eav_value_table: true',
+			'eav_definition_table: field_definition',
 			'fields:',
-			'  account_id:',
+			'  entity_type:',
+			'    type: string',
+			'  entity_id:',
 			'    type: uuid',
-			'    foreign_key: accounts.id',
-			'relationships:',
-			'  account:',
-			'    type: belongs_to',
-			'    target: account',
-			'    foreign_key: account_id',
+			'  field_definition_id:',
+			'    type: uuid',
+			'  user_id:',
+			'    type: uuid',
+			'  value:',
+			'    type: json',
 			'',
 		].join('\n');
 		const run = plan(
-			{ 'account.yaml': account, 'invoice.yaml': invoice },
-			{ 'invoice_account.yaml': 'pattern: Junction\nbetween: [invoice, account]\nexpose_on_parent:\n  left: true\n  right: false\n' },
+			{
+				'thing.yaml': entity('thing', 'crm').replace('fields:', 'eav: true\nfields:'),
+				'field_definition.yaml': entity('field_definition', 'crm'),
+				'field_value.yaml': fieldValue,
+				'invoice.yaml': entity('invoice', 'billing'),
+			},
+			{ 'invoice_thing.yaml': 'pattern: Junction\nbetween: [invoice, thing]\nexpose_on_parent:\n  left: true\n  right: false\n' },
 		);
 		expect(run).toThrow('modules must depend on each other one way');
 		let message = '';

@@ -12,10 +12,6 @@ import type {
 } from './deal.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { deals, Deal } from './deal.entity';
-import { UserRepository } from '../users/user.repository';
-import type { User } from '../users/user.entity';
-import { AccountRepository } from '../accounts/account.repository';
-import type { Account } from '../accounts/account.entity';
 
 @Injectable()
 export class DealService extends WithAnalytics(
@@ -29,8 +25,6 @@ export class DealService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: DealRepository,
-    private readonly userRepo: UserRepository,
-    private readonly accountRepo: AccountRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -108,38 +102,4 @@ export class DealService extends WithAnalytics(
     return this.repository.findByOwnerIdAndStage<W, C>(ownerId, stage, opts);
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the User parent for this Deal.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async owner(dealId: string): Promise<User | null> {
-    const entity = await this.repository.findById(dealId);
-    if (!entity) return null;
-    return entity.ownerId ? this.userRepo.findById(entity.ownerId) : null;
-  }
-
-  /**
-   * Fetch the User parent for this Deal.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async closer(dealId: string): Promise<User | null> {
-    const entity = await this.repository.findById(dealId);
-    if (!entity) return null;
-    return entity.closedById ? this.userRepo.findById(entity.closedById) : null;
-  }
-
-  /**
-   * Fetch the Account parent for this Deal.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async account(dealId: string): Promise<Account | null> {
-    const entity = await this.repository.findById(dealId);
-    if (!entity) return null;
-    return entity.accountId ? this.accountRepo.findById(entity.accountId) : null;
-  }
 }

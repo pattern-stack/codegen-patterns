@@ -75,8 +75,8 @@ already rides every `with`, READ-1 §3).
 - **`asPart`** is the part's `detailed` without its `part_of` edge, which the owner already is. A part read on its own
   (`lineItemRepo.findById(id, OpportunityLineItemShapes.detailed)`) does carry its owner, as a reference.
 - **What a hop is.** `belongs_to`: the target's reference. `part_of` from the owner's
-  side: the part's `asPart`, as a list (PART-1's read). Not in any shape: a `cardinality: one` role (REL-1 emits no edge for a role yet, so there is nothing to nest; a
-  follow-up), `has_many` / `has_one` (an ask-for read,
+  side: the part's `asPart`, as a list (PART-1's read). A `cardinality: one` role: the actor's reference, keyed by the
+  role (*revision 2026-11-29*, LAYER-1's review: REL-1 emits a role's edge). Not in any shape: `has_many` / `has_one` (an ask-for read,
   ADR-048 §4), a `via:` role, junction fan-out (step 5 replaces it), `inherits:` (follow-up).
 - **Types.** `<Entity>Result<(typeof OpportunityShapes.detailed)['with']>` is the exact nested row, through READ-1's
   `ResultOf`. Exported names: `<Entity>Reference`, `<Entity>Shapes`, and `<Entity>Detailed` / `<Entity>Summary` /
@@ -193,8 +193,8 @@ carries.
 - **The frontend's `sync: api` collections** read the list route. An entity that narrows `summary` narrows what that
   collection gets. Today's default (every column) keeps them whole; teaching the frontend the shapes is a follow-up.
 - **Field-level hiding** (a column no shape may expose): not designed here.
-- **A to-one role as a reference.** Waits for REL-1 to emit a role's edge (the CAP-2 seam in `build-graph.ts`); then a
-  role is one more reference hop in `deriveEntityShapes`.
+- ~~**A to-one role as a reference.**~~ Done 2026-11-29 (LAYER-1's review): REL-1 emits a role's edge, and a to-one
+  role is one more reference hop in `deriveEntityShapes`, in `summary` and `detailed`.
 - **An `api: false` entity still registers its DTO schemas** with OpenAPI (e.g. `audit-entries.module.ts`), as before
   this step. Not changed here.
 - **Counts and measures** never ride a shape (ADR-048 §4, query-surface).

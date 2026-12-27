@@ -77,7 +77,6 @@ function promptLocals(set: DefinitionSet): Record<string, unknown> {
 			{ definitions: set.entities },
 		),
 		junctions: set.junctions,
-		renderSet: set.entities.map((d) => d.entity.name),
 	};
 }
 

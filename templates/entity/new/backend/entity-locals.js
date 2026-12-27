@@ -13,7 +13,15 @@ const WIRING_ENTITY_FILES = {
   nest: () => ({ wiring: null, commands: null }),
   'pattern-stack': (naming) => ({ wiring: naming.wiringFile, commands: naming.commandsFile }),
 };
-import fs from 'node:fs';
+// How a service receives a junction's service it fans out to: Nest injects it as a property (`@Inject(forwardRef(…))`,
+// because the junction's service takes this entity's repository back); pattern-stack wiring passes it to the
+// constructor, in the class graph's order (PW-3c).
+/** The service's field for an EAV value table's definition repository (its bodies read `this.<it>.list()`). */
+const EAV_DEFINITION_REPO_PROPERTY = 'definitionRepo';
+const JUNCTION_SERVICE_INJECTION = {
+  nest: 'property',
+  'pattern-stack': 'constructor',
+};
 import path from 'node:path';
 import pluralizePkg from 'pluralize';
 import {
@@ -46,7 +54,6 @@ import { deriveEntityShapes } from '../../../../src/derived/shapes/index.js';
 import { belongsToOptional, scopeConstName, scopeOfEntity } from '../../../../src/emitters/relations/scope.js';
 import { shapesLocals } from '../../../_shared/shapes.mjs';
 import {
-  composedRepositoryOwners,
   constructorParts,
   EAV_FIELD_VALUE_ENTITY,
   FIELD_VALUES_DEPS_FIELD,
@@ -82,7 +89,7 @@ import {
   serviceClassName,
   servicesFactoryName,
   pascalCase,
-  relationMethodName,
+  relationKeyName,
   routePath,
   useCaseKey,
 } from '../../../../src/derived/api/names.js';
@@ -446,81 +453,15 @@ export function processFields(fields, { entityName, enumResolver, columns }) {
 }
 
 /**
- * Process has_many relationships into HasManyRelation[].
- *
- * Mirrors processBelongsTo. The `foreign_key` declared on a has_many
- * relationship is the inverse FK living on the *target* entity's table —
- * e.g. `account.relationships.contacts: { foreign_key: account_id }` means
- * contacts.account_id. The method name on AccountRepository would be
- * `findByAccountId`.
- *
- * `renderSet` is the set of entity names the same run renders (`--renderSet`,
- * #815).
- */
-function processHasMany(relationships, naming, renderSet = new Set()) {
-  if (!relationships) return [];
-
-  const result = [];
-
-  for (const [relName, rel] of Object.entries(relationships)) {
-    if (rel.type !== 'has_many') continue;
-
-    const target = rel.target;
-    const inverseForeignKey = rel.foreign_key;
-    // A has_many whose target has no YAML is simply not wired (soft, as the
-    // file check below) — it contributes no import and no composition.
-    const resolved = resolveTargetNaming(target, naming, { required: false });
-    const isSelfRef = target === naming.entityName;
-
-    // Wired when the target will exist once this run finishes (#815): it is in
-    // the run's render set (`--renderSet`), or its entity file is already on
-    // disk at the target's OWN module folder (`plural:`, `context:`). The file
-    // check is kept, deliberately not a YAML check: a single `entity new
-    // x.yaml` regenerating a parent must still wire a target an earlier run
-    // generated, and must not import a sibling that has a YAML but has never
-    // been generated. A target with no YAML (`resolved` null) is never wired.
-    // The stem is the emitted (kebab) one — a snake `${target}.entity.ts` never
-    // matched a multi-word target, which silently dropped its composition
-    // method (hoops dogfood F7).
-    let targetExists = isSelfRef;
-    if (!isSelfRef && resolved) {
-      targetExists =
-        renderSet.has(target) ||
-        fs.existsSync(
-          path.resolve(resolved.moduleDir, `${emittedStem(target)}.entity.ts`),
-        );
-    }
-
-    const targetPlural = resolved ? resolved.plural : null;
-    result.push({
-      name: relName,
-      target,
-      targetClass: pascalCase(target),
-      targetPlural,
-      targetImportDir: resolved ? resolved.importDir : null,
-      inverseForeignKey,
-      inverseForeignKeyCamel: camelCase(inverseForeignKey),
-      inverseForeignKeyPascal: pascalCase(inverseForeignKey),
-      isSelfRef,
-      targetExists,
-      importPath: resolved ? `${resolved.importDir}/${emittedStem(target)}.repository` : null,
-    });
-  }
-
-  return result;
-}
-
-/**
  * Resolve a referenced entity's naming from ITS YAML (NAME-0, #630): table
  * export, module folder, and the folder's import path from this entity's own
  * module folder. A self-reference is this entity's own naming.
  *
- * `naming` is `{ entityName, ownNaming, modulesDir, entityLookup }`. With
- * `required`, a target with no entity YAML is a generation error: every
- * caller that passes it emits the target's table unconditionally, and there is
- * nothing else to read that name from. Otherwise it resolves to `null`.
+ * `naming` is `{ entityName, ownNaming, modulesDir, entityLookup }`. A target
+ * with no entity YAML is a generation error: every caller emits the target's
+ * table unconditionally, and there is nothing else to read that name from.
  */
-function resolveTargetNaming(target, naming, { required }) {
+function resolveTargetNaming(target, naming) {
   const { entityName, ownNaming, modulesDir, entityLookup } = naming;
   let targetNaming;
   if (target === entityName) {
@@ -528,7 +469,6 @@ function resolveTargetNaming(target, naming, { required }) {
   } else {
     const block = entityLookup ? entityLookup(target) : null;
     if (!block) {
-      if (!required) return null;
       const why = entityLookup ? entityLookup.missingEntity(target) : 'no entity lookup was supplied';
       throw new Error(
         `[codegen] '${entityName}' references '${target}', which has no entity YAML — ${why}. ` +
@@ -584,7 +524,7 @@ function processBelongsTo(relationships, naming, fields = {}, tenantColumn = nul
     const hasIndex = fieldDef
       ? (fieldDef.index ?? indexedByDefault) === true
       : rel.index === true || indexedByDefault;
-    const resolved = resolveTargetNaming(target, naming, { required: true });
+    const resolved = resolveTargetNaming(target, naming);
     const relatedPlural = resolved.plural;
     const isSelfFk = target === naming.entityName;
 
@@ -592,19 +532,17 @@ function processBelongsTo(relationships, naming, fields = {}, tenantColumn = nul
     const onDeleteYaml = onDeleteOf(rel);
     const onDelete = onDeleteAction(onDeleteYaml);
 
-    // Relation key — names this edge's per-relationship members (the
-    // service's parent-fetch method, the Integrated write key
-    // `<relationKey>ExternalId`). For self-FKs derive from the FK column name
-    // (parent_account_id → parentAccount) to avoid colliding with the table's
-    // own snake_case name. Otherwise it is the RELATIONSHIP name, verbatim —
-    // as a has_many's member is — never the target's: two belongs_to onto one
-    // target (`home_team` / `away_team` → `nba_team`) are two edges, and
-    // keying by target gave them one method and one write key between them
-    // (#731). Casing is #494 / #697's, not changed here. A role names its own
-    // edge (CAP-2), so `host: contact` and `organizer: contact` stay two. The
-    // rule is the derivation's — the service method's name (ADR-046).
-    const relationKey = relationMethodName({
-      cardinality: 'one',
+    // Relation key — names this edge's per-relationship members (the Integrated
+    // write key `<relationKey>ExternalId`). For self-FKs derive from the FK
+    // column name (parent_account_id → parentAccount) to avoid colliding with
+    // the table's own snake_case name. Otherwise it is the RELATIONSHIP name,
+    // verbatim, never the target's: two belongs_to onto one target
+    // (`home_team` / `away_team` → `nba_team`) are two edges, and keying by
+    // target gave them one write key between them (#731). Casing is #494 /
+    // #697's, not changed here. A role names its own edge (CAP-2), so
+    // `host: contact` and `organizer: contact` stay two. The rule is the
+    // derivation's (`relationKeyName`, ADR-046).
+    const relationKey = relationKeyName({
       name: relName,
       role: rel.role,
       foreignKey: field,
@@ -641,39 +579,6 @@ function processBelongsTo(relationships, naming, fields = {}, tenantColumn = nul
   }
 
   return result;
-}
-
-/**
- * The other entities this service needs a repository for (#632), deduped by
- * target entity across every edge that composes one: non-self `belongs_to`
- * (parent fetch) and wired non-self `has_many` (child list), in that order.
- * `service.ejs.t` imports + injects each once; `module.ejs.t` imports each one's
- * home module once (ADR-002, revision 2026-11-15). The per-relationship methods still iterate
- * `belongsTo` / `existingHasMany`; they address the repository by the
- * same `property`.
- *
- * @param {object[]} belongsTo          belongsTo entries
- * @param {object[]} existingHasMany    existingHasMany entries
- */
-function collectRepositoryDeps(belongsTo, existingHasMany) {
-  const deps = new Map();
-  const add = (entity, importDir) => {
-    if (deps.has(entity)) return;
-    const className = pascalCase(entity);
-    deps.set(entity, {
-      entity,
-      // The emitted file stem for the target's files (NAME-2): kebab-case,
-      // while `entity` stays the YAML/snake name used for lookups + classes.
-      fileStem: emittedStem(entity),
-      entityClass: className,
-      repositoryClass: `${className}Repository`,
-      property: repositoryPropertyName(entity),
-      importDir,
-    });
-  };
-  for (const rel of belongsTo) if (!rel.isSelfFk) add(rel.relatedEntity, rel.relatedImportDir);
-  for (const rel of existingHasMany) if (!rel.isSelfRef) add(rel.target, rel.targetImportDir);
-  return [...deps.values()];
 }
 
 /**
@@ -772,7 +677,7 @@ export function processFieldFeatures(renderedFields, fields, naming, ownedTables
                 `cannot import a table it does not generate.`,
             );
           }
-          const resolved = resolveTargetNaming(owner.name, naming, { required: true });
+          const resolved = resolveTargetNaming(owner.name, naming);
           relatedExport = resolved.plural;
           if (!seenImports.has(relatedExport)) {
             seenImports.add(relatedExport);
@@ -1491,6 +1396,94 @@ function resolvedBehaviorNames(def) {
  * @param {object} baseLocals - Locals from main prompt.js
  * @returns {object} Merged locals with all backend variables
  */
+/** The class graph's EAV definition owner must be the one the EAV block prints (both read `eav_definition_table`). */
+function eavDefinitionOf(entityName, owner, expected, what) {
+  if (owner !== expected) {
+    throw new Error(
+      `[codegen] '${entityName}': the class graph's ${what} takes '${owner}' (eav_definition), but the EAV block ` +
+        `names '${expected}' — the two derivations disagree.`,
+    );
+  }
+  return owner;
+}
+
+/**
+ * Where each module a module imports lives (ADR-002: a class that takes another module's class gets it from that
+ * class's home module, which exports it). WHICH modules, in what order, is the class graph's answer
+ * (`moduleImports`, PW-1); this maps an edge's owner to the import its local block prints, and refuses an owner that
+ * block does not name. Every such import prints `forwardRef(() => …)`: an ES-module cycle can close through a
+ * junction's module or the EAV block's import, and `forwardRef` on an import that is not in a cycle changes nothing
+ * at runtime.
+ *
+ * Exported for its refusals' tests (`class-graph-agreement.test.ts`): the class graph and the locals are derived
+ * from one YAML, so no YAML reaches them.
+ */
+export function resolveModuleImport(owner, reason, ctx) {
+  const { entityName } = ctx;
+  if (reason === 'junction_fan_out') {
+    const fan = ctx.junctionFanOut.find((f) => f.junction.name === owner);
+    if (!fan) throw new Error(`[codegen] '${entityName}': the class graph fans out to junction '${owner}', which no fan-out block names.`);
+    return { moduleClass: fan.junction.moduleClass, importPath: fan.junctionModuleImport };
+  }
+  if (reason === 'eav_field_values' && ctx.eavFieldValueModule) return ctx.eavFieldValueModule;
+  if (reason === 'eav_definition' && ctx.eavDefinition) {
+    eavDefinitionOf(entityName, owner, ctx.eavDefinition.entity, 'module');
+    return { moduleClass: ctx.eavDefinition.moduleClass, importPath: ctx.eavDefinition.importPath };
+  }
+  if (reason === 'inherits' && ctx.baseModule?.entity === owner) {
+    return { moduleClass: ctx.baseModule.moduleClass, importPath: ctx.baseModule.importPath };
+  }
+  throw new Error(`[codegen] '${entityName}': the class graph reaches '${owner}' (${reason}), whose module folder is unknown here.`);
+}
+
+/**
+ * What the service's constructor takes (L1, the LAYER-1 review), read from the class graph (`constructorParts`), as
+ * the use cases' are: `service.ejs.t` prints the parameters, `<entity>.wiring.ts` the arguments (`deps.<depsField>`),
+ * and the composition passes the same edges' owners, so the three cannot disagree on a class. Each row maps an edge
+ * to its parameter through the local block that prints the class's import; an edge whose owner that block does not
+ * name is a generation error naming both. A junction's service is a parameter only under pattern-stack wiring
+ * (`JUNCTION_SERVICE_INJECTION`); Nest injects it as a property.
+ *
+ * Exported for its refusals' tests (`class-graph-agreement.test.ts`).
+ */
+export function resolveServiceConstructorParams(graph, ctx) {
+  const { entityName } = ctx;
+  const SERVICE_PARAM = {
+    own: () => ({ property: 'repository', modifier: 'protected override readonly', type: ctx.repositoryClass, depsField: 'repository' }),
+    eav_field_values: () => ({
+      property: 'fieldValues',
+      modifier: 'private readonly',
+      type: serviceClassName(EAV_FIELD_VALUE_ENTITY),
+      depsField: FIELD_VALUES_DEPS_FIELD,
+    }),
+    eav_definition: (p) => {
+      const owner = eavDefinitionOf(entityName, p.toOwner, ctx.eavDefinitionEntity, 'service');
+      return { property: EAV_DEFINITION_REPO_PROPERTY, modifier: 'private readonly', type: repositoryClassName(owner), depsField: repositoryPropertyName(owner) };
+    },
+    junction_fan_out: (p) => {
+      const fan = ctx.junctionFanOut.find((f) => f.junction.name === p.toOwner);
+      if (!fan) throw new Error(`[codegen] '${entityName}': the class graph fans out to junction '${p.toOwner}', which no fan-out block names.`);
+      return {
+        property: fan.junction.serviceProperty,
+        modifier: 'private readonly',
+        type: fan.junction.serviceClass,
+        depsField: fan.junction.serviceProperty,
+        injection: rowFor('target.wiring', JUNCTION_SERVICE_INJECTION, ctx.wiring),
+      };
+    },
+  };
+  return constructorParts(graph, ctx.serviceClass)
+    .map((p) => {
+      const row = p.kind === 'class' ? SERVICE_PARAM[p.reason] : undefined;
+      if (!row) {
+        const what = p.kind === 'class' ? `${p.to} (${p.reason})` : `the '${p.system}' system`;
+        throw new Error(`[codegen] '${entityName}': ${ctx.serviceClass} takes ${what}, which service.ejs.t prints no parameter for.`);
+      }
+      return row(p);
+    })
+    .filter((param) => (param.injection ?? 'constructor') === 'constructor');
+}
+
 export function buildBackendLocals(definition, baseLocals) {
   const entity = definition.entity;
   const fields = definition.fields || {};
@@ -1594,7 +1587,7 @@ export function buildBackendLocals(definition, baseLocals) {
   // from ITS YAML (#647, NAME-0) — `plural:` and `context:` place its folder,
   // never a hand-built '../field_values/'.
   const eavFieldValueNaming = eavEnabled
-    ? resolveTargetNaming(EAV_FIELD_VALUE_ENTITY, targetNaming, { required: true })
+    ? resolveTargetNaming(EAV_FIELD_VALUE_ENTITY, targetNaming)
     : null;
   const eavFieldValueImportDir = eavFieldValueNaming ? eavFieldValueNaming.importDir : null;
   // The create/update use cases live one folder down (`<moduleDir>/use-cases/`,
@@ -1620,7 +1613,7 @@ export function buildBackendLocals(definition, baseLocals) {
     ? (definition.eav_definition_table || null)
     : null;
   const eavDefinitionNaming = eavDefinitionEntity
-    ? resolveTargetNaming(eavDefinitionEntity, targetNaming, { required: true })
+    ? resolveTargetNaming(eavDefinitionEntity, targetNaming)
     : null;
   const eavDefinitionEntityPlural = eavDefinitionNaming ? eavDefinitionNaming.plural : null;
   const eavDefinitionImportDir = eavDefinitionNaming ? eavDefinitionNaming.importDir : null;
@@ -1866,44 +1859,22 @@ export function buildBackendLocals(definition, baseLocals) {
       ]),
   );
 
-  // Process has_many relationships (CGP-358b)
-  // `renderSet` (#815) is an input; no template reads it. It is the entities the same
-  // run renders, so a has_many onto a later one is wired in one pass.
-  const hasMany = processHasMany(
-    relationships,
-    targetNaming,
-    new Set(baseLocals.renderSet ?? []),
-  );
-
-  // The other entities whose repository this service composes (#632): one
-  // entry per target, whichever edges reach it — a belongs_to and a has_many
-  // onto the same target share one import and one constructor parameter.
-  const repositoryDeps = collectRepositoryDeps(
-    belongsTo,
-    hasMany.filter((r) => r.targetExists),
-  );
-
   // JUNC-0 (#678): every junction naming this entity in `between:` is mirrored
   // onto its service + module here, from the junction YAML set — the parent's
   // own templates render the fan-out; nothing injects into them. A counterparty
-  // type the service already imports for a composed repository is not imported
-  // twice (nor for a second junction onto the same counterparty).
+  // type a first junction already imports is not imported again for a second
+  // junction onto the same counterparty.
   const junctionFanOut = junctionFanOutFor(entityName, {
     junctions: baseLocals.junctions ?? [],
     modulesDir,
     entityLookup,
     selfModuleDir: moduleDir,
   });
-  const importedEntityTypes = new Set(
-    repositoryDeps.map((dep) => `${dep.importDir}/${dep.fileStem}.entity`),
-  );
+  const importedEntityTypes = new Set();
   for (const block of junctionFanOut) {
     block.importCounterparty = !importedEntityTypes.has(block.counterpartyEntityImport);
     importedEntityTypes.add(block.counterpartyEntityImport);
   }
-  const eavDefinitionDep = eavDefinitionEntity
-    ? repositoryDeps.find((d) => d.entity === eavDefinitionEntity) ?? null
-    : null;
 
   // ADR-041.1 — the two library capabilities' configs are RESOLVED, not copied:
   // `Communication`'s comes from `roles:` (never authored), `Actor`'s `members:`
@@ -2042,34 +2013,33 @@ export function buildBackendLocals(definition, baseLocals) {
     modulesDir,
     baseBehaviors: familyBaseBehaviors,
   });
-  // The import path of each module this module imports (ADR-002: a service that composes another entity's repository
-  // gets it from that entity's home module, which exports it — the only place the repository's own dependencies are
-  // wired). WHICH modules, in what order, is the class graph's answer (`moduleImports`, PW-1), computed below once the
+  // The import path of each module this module imports (ADR-002: a class that takes another module's class gets it
+  // from that class's home module, which exports it — the only place its own dependencies are wired). WHICH modules,
+  // in what order, is the class graph's answer (`moduleImports`, PW-1), computed below once the
   // surface exists; this only says where each one is.
   // Every such import prints `forwardRef(() => …)`: an ES-module cycle can close through a junction's module or the
   // EAV block's import, and `forwardRef` on an import that is not in a cycle changes nothing at runtime.
-  const moduleImportPath = (owner, reason) => {
-    if (reason === 'junction_fan_out') {
-      const fan = junctionFanOut.find((f) => f.junction.name === owner);
-      if (!fan) throw new Error(`[codegen] '${entityName}': the class graph fans out to junction '${owner}', which no fan-out block names.`);
-      return { moduleClass: fan.junction.moduleClass, importPath: fan.junctionModuleImport };
-    }
-    if (reason === 'eav_field_values') {
-      return { moduleClass: `${eavFieldValueModulePascal}Module`, importPath: `${eavFieldValueImportDir}/${eavFieldValuePluralStem}.module` };
-    }
-    if (reason === 'eav_definition') {
-      return { moduleClass: `${eavDefinitionPluralPascal}Module`, importPath: `${eavDefinitionImportDir}/${eavDefinitionEntityPluralStem}.module` };
-    }
-    const importDir = reason === 'inherits' && family.child?.baseName === owner
-      ? family.child.baseModuleDir
-      : repositoryDeps.find((d) => d.entity === owner)?.importDir;
-    if (!importDir) throw new Error(`[codegen] '${entityName}': the class graph composes '${owner}', whose module folder is unknown here.`);
-    const depNaming = entityModuleNaming(entityLookup(owner), modulesDir);
-    return {
-      moduleClass: moduleClassName(depNaming.plural),
-      importPath: `${importDir}/${emittedStem(depNaming.plural)}.module`,
-    };
-  };
+  const moduleImportPath = (owner, reason) =>
+    resolveModuleImport(owner, reason, {
+      entityName,
+      junctionFanOut,
+      eavFieldValueModule: eavEnabled
+        ? { moduleClass: `${eavFieldValueModulePascal}Module`, importPath: `${eavFieldValueImportDir}/${eavFieldValuePluralStem}.module` }
+        : null,
+      eavDefinition: eavDefinitionEntity
+        ? { entity: eavDefinitionEntity, moduleClass: `${eavDefinitionPluralPascal}Module`, importPath: `${eavDefinitionImportDir}/${eavDefinitionEntityPluralStem}.module` }
+        : null,
+      baseModule: family.child
+        ? (() => {
+            const depNaming = entityModuleNaming(entityLookup(family.child.baseName), modulesDir);
+            return {
+              entity: family.child.baseName,
+              moduleClass: moduleClassName(depNaming.plural),
+              importPath: `${family.child.baseModuleDir}/${emittedStem(depNaming.plural)}.module`,
+            };
+          })()
+        : null,
+    });
 
   // The entities that `inherits:` this one — the derivation's input (`inheritanceChildren`): a base's cross-kind
   // reads and a family member's typed include both follow from it (`apiSurface.repository.methods` / `.typedInclude`).
@@ -2534,13 +2504,11 @@ export function buildBackendLocals(definition, baseLocals) {
   // method name the repository prints, and whether it is emitted at all, comes
   // from here; the templates loop over it and choose a body by `kind`. Built
   // from what this function already holds: the definition, the junction set,
-  // the resolved composition, the has_many targets that will exist, and the
-  // cross-entity lookup.
+  // the resolved composition and the cross-entity lookup.
   const apiInput = {
     definition,
     junctions: baseLocals.junctions ?? [],
     composition: patternBase,
-    wiredTargets: hasMany.filter((r) => r.targetExists).map((r) => r.target),
     inheritanceChildren: familyChildren,
     // ADR-048 / PART-1: the parts that name this entity as owner, from the whole set (the owner's YAML never lists them).
     parts: partsOf(definition.entity.name, entityLookup?.definitions ? entityLookup.definitions() : []),
@@ -2708,8 +2676,8 @@ export function buildBackendLocals(definition, baseLocals) {
   // PW-3: what `<entity>.wiring.ts` constructs — the use cases in the surface's order, each with its file (relative to
   // the module folder) and its key in the returned object (a fixed kind's camelCased name; a declarative query's
   // service method). The constructor arguments are the templates' own: the repository takes `db` (and a child its
-  // base's repository); the service takes its repository and `repositoryDeps`; a use case its service (a search the
-  // list use case).
+  // base's repository); the service takes its repository only (LAYER-1), plus the EAV and junction fan-out classes
+  // the class graph names; a use case its service (a search the list use case).
   const useCaseFiles = {
     find_by_id: outputPaths.findByIdUseCase,
     list: outputPaths.listUseCase,
@@ -2722,20 +2690,10 @@ export function buildBackendLocals(definition, baseLocals) {
     list_with_fields: outputPaths.listWithFieldsUseCase,
   };
   const fromModuleDir = (file) => `./${file.slice(moduleDir.length + 1).replace(/\.ts$/, '')}`;
-  // The composition (`emitComposition`) passes the service its composed repositories from the class graph's service
-  // edges; `<entity>.wiring.ts` declares them from `repositoryDeps`. One set, or the generated code fails to compile:
-  // held here, naming both, under pattern-stack (where the composition reads them).
+  // The composition (`emitComposition`) passes the service the junction services it fans out to from the class
+  // graph's service edges; `<entity>.wiring.ts` declares them from `junctionFanOut`. One set, or the generated code
+  // fails to compile: held here, naming both, under pattern-stack (where the composition reads them). (PW-3c)
   if (patternStackWiring) {
-    const graphRepos = composedRepositoryOwners(classGraph, entityName).sort();
-    // The EAV value table's service also takes its definition entity's repository (when no relationship already does).
-    const localRepos = [...new Set([...repositoryDeps.map((d) => d.entity), ...(eavDefinitionEntity ? [eavDefinitionEntity] : [])])].sort();
-    if (graphRepos.join(',') !== localRepos.join(',')) {
-      throw new Error(
-        `[codegen] '${entityName}': the class graph composes [${graphRepos.join(', ')}] but the service takes ` +
-          `[${localRepos.join(', ')}] — the two derivations disagree (PW-3a).`,
-      );
-    }
-    // PW-3c: the junction services it takes (the fan-out), likewise.
     const serviceNode = classGraph.nodes.find((n) => n.role === 'service');
     const graphJunctions = classGraph.edges
       .filter((e) => e.from === serviceNode?.id && e.reason === 'junction_fan_out')
@@ -2749,6 +2707,19 @@ export function buildBackendLocals(definition, baseLocals) {
       );
     }
   }
+  // L1 (LAYER-1 review): what the service's constructor takes, read from the class graph (`constructorParts`), as the
+  // use cases' are below. `service.ejs.t` prints the parameters from it and `<entity>.wiring.ts` its arguments, and
+  // the composition passes the same edges' owners, so the three cannot disagree on a class. Each row maps an edge to
+  // its parameter through the local block that prints the class's import; an edge whose owner that block does not
+  // name is a generation error naming both (the EAV definition's half of the agreement check LAYER-1 deleted).
+  const serviceConstructorParams = resolveServiceConstructorParams(classGraph, {
+    entityName,
+    serviceClass: apiSurface.service.className,
+    repositoryClass: apiSurface.repository.className,
+    eavDefinitionEntity,
+    junctionFanOut,
+    wiring: baseLocals.target?.wiring ?? 'nest',
+  });
   // PW-EAV: what each use case's constructor takes, as `<entity>.wiring.ts` passes it — read from the class graph
   // (`constructorParts`: its edges, then its systems), each mapped to its argument here. The template prints the list.
   const listUseCaseKey = camelCase('list');
@@ -2784,7 +2755,7 @@ export function buildBackendLocals(definition, baseLocals) {
             args: useCaseArgs(u.className),
           };
         }),
-        // PW-3c: each fanned-out junction's service, a constructor argument after the composed repositories.
+        // PW-3c: each fanned-out junction's service, a constructor argument.
         junctionServices: junctionFanOut.map((f) => ({
           property: f.junction.serviceProperty,
           serviceClass: f.junction.serviceClass,
@@ -2792,7 +2763,7 @@ export function buildBackendLocals(definition, baseLocals) {
         })),
         // EAV: the repository, the service and the create / update use cases take FieldValueService (and those use
         // cases `db`, for their one transaction); the value table's service takes its definition entity's repository,
-        // after FieldValueService, unless a relationship already composes it (then it is one of `repositoryDeps`).
+        // after FieldValueService.
         eav: eavEnabled
           ? {
               serviceClass: serviceClassName(EAV_FIELD_VALUE_ENTITY),
@@ -2800,13 +2771,15 @@ export function buildBackendLocals(definition, baseLocals) {
             }
           : null,
         eavDefinition:
-          eavDefinitionEntity && !eavDefinitionDep
+          eavDefinitionEntity
             ? {
                 property: repositoryPropertyName(eavDefinitionEntity),
                 repositoryClass: repositoryClassName(eavDefinitionEntity),
                 importPath: `${eavDefinitionImportDir}/${eavDefinitionEntityStem}.repository`,
               }
             : null,
+        // The service's constructor arguments, in the class graph's order (`serviceConstructorParams`).
+        serviceArgs: serviceConstructorParams.map((param) => `deps.${param.depsField}`),
         // S-1: the use cases that publish an `emits:` event (the class graph's `typed_event_bus` system) take `db`
         // (their one transaction) and the `events` system's typed bus, after their own arguments.
         events: (() => {
@@ -3063,7 +3036,7 @@ export function buildBackendLocals(definition, baseLocals) {
     // `base_external_id` parent resolves on its base's table, named and imported as any target is.
     (rel) => {
       const key = parentKeyOf(rel.relatedEntity, definition, (name) => entityLookup?.definition(name) ?? null);
-      const baseNaming = key.base === null ? null : resolveTargetNaming(key.base, targetNaming, { required: true });
+      const baseNaming = key.base === null ? null : resolveTargetNaming(key.base, targetNaming);
       return {
         kind: key.kind,
         lookup: key.lookup,
@@ -3160,14 +3133,6 @@ export function buildBackendLocals(definition, baseLocals) {
       capability: false,
     },
     {
-      source: 'a relationship forwarder',
-      methods: [
-        ...belongsTo.map((rel) => rel.relationKey),
-        ...hasMany.filter((rel) => rel.targetExists).map((rel) => rel.name),
-      ],
-      capability: false,
-    },
-    {
       // repository.ejs.t's FK-traversal methods, one per belongs_to.
       source: 'an FK-traversal method',
       methods: belongsTo.map((rel) => fkFinderName(rel.field)),
@@ -3210,25 +3175,6 @@ export function buildBackendLocals(definition, baseLocals) {
       },
     ]),
   );
-
-  // The TS text a relation method prints beside the derivation's names, keyed
-  // by the DERIVED method name and joined through the YAML declaration its
-  // origin names: the target's class, the FK property a to-one reads, and the
-  // composed repository it calls (`null`: its own, a self-reference).
-  const relationTypes = {};
-  for (const m of apiSurface.service.methods) {
-    if (m.kind !== 'relation_one' && m.kind !== 'relation_many') continue;
-    const [section, key] = m.origin.at.path;
-    const dep = repositoryDeps.find((d) => d.entity === m.delegatesTo.entity);
-    const repoProperty = m.delegatesTo.entity === entityName ? null : dep.property;
-    if (m.kind === 'relation_one') {
-      const rel = belongsTo.find((r) => (section === 'roles' ? r.role === key : r.name === key));
-      relationTypes[m.name] = { targetClass: rel.relatedEntityPascal, fkProperty: rel.camelField, repoProperty };
-    } else {
-      const rel = hasMany.find((r) => r.name === key);
-      relationTypes[m.name] = { relationship: rel.name, targetClass: rel.targetClass, repoProperty };
-    }
-  }
 
   const backendLocals = {
     // NAME-2 — emitted file stems (kebab-case). The `*Name*` locals beside
@@ -3413,7 +3359,6 @@ export function buildBackendLocals(definition, baseLocals) {
     apiSurface,
     shapes,
     queryTypes,
-    relationTypes,
 
     // RFC-0006 (#875) S3: a family member's scope. Its read surface is `apiSurface.repository.methods` /
     // `.service.methods` (the derivation), not a flag here; the base-edge and kind-union text is keyed below.
@@ -3437,25 +3382,16 @@ export function buildBackendLocals(definition, baseLocals) {
     hasOrderedQuery,
     hasViaQuery,
 
-    // CGP-358b: has_many relationships for service-layer composition
-    hasMany: hasMany,
-    hasManyRelations: hasMany.length > 0,
-    existingHasMany: hasMany.filter((r) => r.targetExists),
-
-    // #632: every other entity's repository the service composes, once each
-    repositoryDeps: repositoryDeps,
     wiring,
     patternStackWiring,
     patternStackWiringParts,
     httpRuntimeImport,
     // JUNC-0 (#678): the junction fan-out this entity's service + module carry
     junctionFanOut: junctionFanOut,
-    // The EAV definition repository is imported + injected by its own block
-    // unless a relationship onto the same entity already put it in
-    // `repositoryDeps`; either way the EAV methods address it by
-    // `eavDefinitionRepoProperty` (one constructor parameter per class).
-    eavDefinitionRepositoryImported: eavDefinitionDep != null,
-    eavDefinitionRepoProperty: eavDefinitionDep ? eavDefinitionDep.property : 'definitionRepo',
+    // The EAV value table's definition repository: the property the service's
+    // EAV methods address it by.
+    eavDefinitionRepoProperty: EAV_DEFINITION_REPO_PROPERTY,
+    serviceConstructorParams,
   };
   assertNoUndefinedLocals(backendLocals, entity.name);
   // The complete local set the backend templates render with: the

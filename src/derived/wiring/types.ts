@@ -18,8 +18,6 @@ export type SystemDependency = 'db' | 'typed_event_bus';
 export type ClassEdgeReason =
 	/** A service takes its own repository; a use case its own service. */
 	| 'own'
-	/** A service takes another entity's repository, for a `belongs_to` / `has_many` (#632). */
-	| 'composes'
 	/** A child's repository takes its base's (RFC-0006 §4.1). */
 	| 'inherits'
 	/** A parent's service takes each junction service it fans out to (JUNC-0). */
@@ -64,7 +62,7 @@ export interface ClassGraph {
 }
 
 /** Why one module imports another: the reasons that cross a module boundary. */
-export type ModuleImportReason = 'inherits' | 'composes' | 'junction_fan_out' | 'junction_end' | 'eav_field_values' | 'eav_definition';
+export type ModuleImportReason = 'inherits' | 'junction_fan_out' | 'junction_end' | 'eav_field_values' | 'eav_definition';
 
 /** One module another module imports, and the reason it is filed under (`moduleImports`). */
 export interface ModuleImport {

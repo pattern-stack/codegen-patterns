@@ -203,38 +203,6 @@
 				}
 			},
 			{
-				"name": "opportunities",
-				"kind": "relation_many",
-				"emitted": true,
-				"params": [
-					{
-						"name": "dealStateId"
-					},
-					{
-						"name": "opts"
-					}
-				],
-				"returns": "many",
-				"delegatesTo": {
-					"entity": "opportunity",
-					"layer": "repository",
-					"method": "findByStateId"
-				},
-				"origin": {
-					"from": "yaml",
-					"at": {
-						"doc": {
-							"kind": "entity",
-							"name": "deal_state"
-						},
-						"path": [
-							"relationships",
-							"opportunities"
-						]
-					}
-				}
-			},
-			{
 				"name": "count",
 				"kind": "inherited",
 				"emitted": false,

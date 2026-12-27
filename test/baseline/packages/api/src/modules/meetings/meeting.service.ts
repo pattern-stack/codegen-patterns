@@ -18,8 +18,6 @@ import type { DrizzleTx } from '@shared/types/drizzle';
 import type { ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import type { meetings, Meeting } from './meeting.entity';
 import type { communications } from '../communications/communication.entity';
-import { MeetingTranscriptRepository } from '../meeting-transcripts/meeting-transcript.repository';
-import type { MeetingTranscript } from '../meeting-transcripts/meeting-transcript.entity';
 
 @Injectable()
 export class MeetingService extends WithAnalytics(
@@ -37,7 +35,6 @@ export class MeetingService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: MeetingRepository,
-    private readonly meetingTranscriptRepo: MeetingTranscriptRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -150,16 +147,4 @@ export class MeetingService extends WithAnalytics(
   // Inherited from BaseService:
   //   findById, findByIds, list, count, exists, create, update, delete
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch transcripts for this Meeting by FK traversal.
-   * Single repo call; `limit` caps it (ordered by `id`, so the subset is stable).
-   */
-  async transcripts(meetingId: string, opts?: { limit?: number }): Promise<MeetingTranscript[]> {
-    return this.meetingTranscriptRepo.findByMeetingId(meetingId, opts);
-  }
 }

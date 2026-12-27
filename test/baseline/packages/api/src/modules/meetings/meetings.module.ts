@@ -3,7 +3,6 @@ import { Inject, Module, forwardRef } from '@nestjs/common';
 import { OPENAPI_REGISTRY, type OpenApiRegistry } from '@shared/openapi';
 import { DatabaseModule } from '@shared/database/database.module';
 import { CommunicationsModule } from '../communications/communications.module';
-import { MeetingTranscriptsModule } from '../meeting-transcripts/meeting-transcripts.module';
 
 import { MeetingRepository } from './meeting.repository';
 import { MeetingService } from './meeting.service';
@@ -25,7 +24,6 @@ import { MeetingSearchController } from './meeting-search.controller';
     DatabaseModule,
     // A meeting is a kind of communication: its repository injects the base's, which that module exports.
     forwardRef(() => CommunicationsModule),
-    forwardRef(() => MeetingTranscriptsModule),
     // TODO: Add subsystem modules as needed (EventsSubsystemModule, IntegrationsSubsystemModule, etc.)
   ],
   controllers: [MeetingSearchController, MeetingController],

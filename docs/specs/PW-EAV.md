@@ -40,7 +40,9 @@ already had the EAV edges, but nothing used them:
   one rule.
 - The two use cases `find_by_id_with_fields` and `list_with_fields` are wired like any other (they take the service).
 - The PW-3a check that the class graph and the service agree on composed repositories now counts the value table's
-  definition repository too. The `eav_definition` edge is one, so it would otherwise disagree.
+  definition repository too. The `eav_definition` edge is one, so it would otherwise disagree. (*Revision
+  2026-11-29, LAYER-1:* that check is deleted with the composed repositories; the definition repository is the only
+  one left, read by `eavDefinitionOwner`.)
 
 ### The composition
 

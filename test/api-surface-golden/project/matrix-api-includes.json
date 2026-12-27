@@ -7,16 +7,21 @@
 			"from": "project",
 			"to": "account",
 			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "project"
+				},
+				"path": [
+					"relationships",
+					"account"
+				]
+			},
 			"generates": [
 				{
 					"entity": "project",
 					"layer": "repository",
 					"method": "findByAccountId"
-				},
-				{
-					"entity": "project",
-					"layer": "service",
-					"method": "account"
 				}
 			],
 			"includeKeys": [
@@ -32,13 +37,17 @@
 			"to": "task",
 			"kind": "has_many",
 			"inverseOf": "task.relationships.project",
-			"generates": [
-				{
-					"entity": "project",
-					"layer": "service",
-					"method": "tasks"
-				}
-			],
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "project"
+				},
+				"path": [
+					"relationships",
+					"tasks"
+				]
+			},
+			"generates": [],
 			"includeKeys": [
 				{
 					"table": "projects",
@@ -52,16 +61,21 @@
 			"to": "project",
 			"kind": "belongs_to",
 			"inverseOf": "project.relationships.tasks",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "task"
+				},
+				"path": [
+					"relationships",
+					"project"
+				]
+			},
 			"generates": [
 				{
 					"entity": "task",
 					"layer": "repository",
 					"method": "findByProjectId"
-				},
-				{
-					"entity": "task",
-					"layer": "service",
-					"method": "project"
 				}
 			],
 			"includeKeys": [

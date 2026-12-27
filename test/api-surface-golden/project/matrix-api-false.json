@@ -7,16 +7,21 @@
 			"from": "sync_cursor",
 			"to": "account",
 			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "sync_cursor"
+				},
+				"path": [
+					"relationships",
+					"account"
+				]
+			},
 			"generates": [
 				{
 					"entity": "sync_cursor",
 					"layer": "repository",
 					"method": "findByAccountId"
-				},
-				{
-					"entity": "sync_cursor",
-					"layer": "service",
-					"method": "account"
 				}
 			],
 			"includeKeys": [

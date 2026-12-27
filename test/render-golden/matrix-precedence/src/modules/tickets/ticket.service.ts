@@ -12,10 +12,6 @@ import type {
 } from './ticket.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { tickets, Ticket } from './ticket.entity';
-import { AccountRepository } from '../accounts/account.repository';
-import type { Account } from '../accounts/account.entity';
-import { UserRepository } from '../users/user.repository';
-import type { User } from '../users/user.entity';
 
 @Injectable()
 export class TicketService extends WithAnalytics(
@@ -29,8 +25,6 @@ export class TicketService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: TicketRepository,
-    private readonly accountRepo: AccountRepository,
-    private readonly userRepo: UserRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -104,28 +98,4 @@ export class TicketService extends WithAnalytics(
     return this.repository.findTitlesByAccountId(accountId);
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Account parent for this Ticket.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async account(ticketId: string): Promise<Account | null> {
-    const entity = await this.repository.findById(ticketId);
-    if (!entity) return null;
-    return entity.accountId ? this.accountRepo.findById(entity.accountId) : null;
-  }
-
-  /**
-   * Fetch the User parent for this Ticket.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async assignee(ticketId: string): Promise<User | null> {
-    const entity = await this.repository.findById(ticketId);
-    if (!entity) return null;
-    return entity.assigneeId ? this.userRepo.findById(entity.assigneeId) : null;
-  }
 }

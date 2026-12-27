@@ -453,6 +453,85 @@ describe('buildRelationGraph — junctions', () => {
 	});
 });
 
+describe('buildRelationGraph — roles (CAP-2)', () => {
+	const roles = {
+		host: { target: 'contact', cardinality: 'one', column: 'host_contact_id' },
+		about: { target: 'account', cardinality: 'one', nullable: true },
+		attendees: { target: 'contact', cardinality: 'many', via: 'meeting_contact' },
+	};
+	const ctx = context(
+		[
+			{ entry: registryEntry('meeting', 'meetings'), def: definition('meeting', 'meetings', {}, {}, { roles }) },
+			{
+				entry: registryEntry('contact', 'contacts'),
+				def: definition('contact', 'contacts', {}, {}, { behaviors: ['soft_delete'] }),
+			},
+			{ entry: registryEntry('account', 'accounts'), def: definition('account', 'accounts') },
+		],
+		[junction('meeting', 'contact')],
+	);
+
+	it('a to-one role is the belongs_to edge onto the actor, keyed by the role', () => {
+		expect(edge(ctx, 'meetings', 'host')).toMatchObject({
+			cardinality: 'one',
+			targetTable: 'contacts',
+			from: { table: 'meetings', column: 'hostContactId' },
+			to: { table: 'contacts', column: 'id' },
+			origin: 'meeting.roles.host',
+		});
+	});
+
+	it("its key column is the role's default (<role>_<target>_id), and its optional is belongs_to's rule", () => {
+		expect(edge(ctx, 'meetings', 'about')).toMatchObject({ from: { column: 'aboutAccountId' }, optional: true });
+		// NOT NULL key, but the actor's scope (soft delete) can drop the row: optional, as for a declared belongs_to.
+		expect(edge(ctx, 'meetings', 'host').optional).toBe(true);
+	});
+
+	it("every role hop carries the actor's scope", () => {
+		expect(edge(ctx, 'meetings', 'host').targetScope).toEqual(edge(ctx, 'meetings', 'contacts').targetScope);
+		expect(edge(ctx, 'meetings', 'host').targetScope).not.toBeNull();
+		expect(edge(ctx, 'meetings', 'attendees').targetScope).toEqual(edge(ctx, 'meetings', 'host').targetScope);
+	});
+
+	it("a many role is its junction's hop, keyed by the role, beside the junction's own edge", () => {
+		const attendees = edge(ctx, 'meetings', 'attendees');
+		const { key: _k, origin: _o, ...hop } = edge(ctx, 'meetings', 'contacts');
+		expect(attendees).toEqual({ ...hop, key: 'attendees', origin: 'meeting.roles.attendees' });
+	});
+
+	it('renders into the manifest as the edges it is', () => {
+		const out = buildRelationsManifest(buildRelationGraph(ctx));
+		expect(out).toContain(
+			"\t\thost: r.one.contacts({ from: r.meetings.hostContactId, to: r.contacts.id, optional: true, where: { RAW: (t) => hopScope(t, CONTACTS_SCOPE, 'meetings.host') } }),",
+		);
+		expect(out).toContain('\t\tabout: r.one.accounts({ from: r.meetings.aboutAccountId, to: r.accounts.id, optional: true }),');
+		expect(out).toContain(
+			"\t\tattendees: r.many.contacts({ from: r.meetings.id.through(r.meetingContacts.meetingId), to: r.contacts.id.through(r.meetingContacts.contactId), where: { RAW: (t) => hopScope(t, CONTACTS_SCOPE, 'meetings.attendees') } }),",
+		);
+	});
+
+	it('a many role whose junction has no YAML is skipped with a warning', () => {
+		const noJunction = { ...ctx, junctions: [] };
+		const graph = buildRelationGraph(noJunction);
+		expect(graph.tables.find((t) => t.table === 'meetings')?.edges.map((e) => e.key)).toEqual(['about', 'host']);
+		expect(graph.warnings).toContain("meeting.roles.attendees: junction 'meeting_contact' has no YAML in the junction set — relation skipped");
+	});
+
+	it("a many role named like the junction's own edge is a collision, naming both", () => {
+		const clash = context(
+			[
+				{
+					entry: registryEntry('meeting', 'meetings'),
+					def: definition('meeting', 'meetings', {}, {}, { roles: { contacts: { target: 'contact', cardinality: 'many', via: 'meeting_contact' } } }),
+				},
+				{ entry: registryEntry('contact', 'contacts'), def: definition('contact', 'contacts') },
+			],
+			[junction('meeting', 'contact')],
+		);
+		expect(() => buildRelationGraph(clash)).toThrow(/meeting\.roles\.contacts[\s\S]*junction meeting_contact|junction meeting_contact[\s\S]*meeting\.roles\.contacts/);
+	});
+});
+
 describe('buildRelationGraph — collisions fail loudly', () => {
 	it('throws when a declared relationship and a junction claim one key', () => {
 		const ctx = context(

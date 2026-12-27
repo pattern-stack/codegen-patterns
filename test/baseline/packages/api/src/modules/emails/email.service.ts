@@ -18,8 +18,6 @@ import type { DrizzleTx } from '@shared/types/drizzle';
 import type { ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import type { emails, Email } from './email.entity';
 import type { communications } from '../communications/communication.entity';
-import { EmailThreadRepository } from '../email-threads/email-thread.repository';
-import type { EmailThread } from '../email-threads/email-thread.entity';
 
 @Injectable()
 export class EmailService extends WithAnalytics(
@@ -37,7 +35,6 @@ export class EmailService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: EmailRepository,
-    private readonly emailThreadRepo: EmailThreadRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -150,18 +147,4 @@ export class EmailService extends WithAnalytics(
   // Inherited from BaseService:
   //   findById, findByIds, list, count, exists, create, update, delete
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the EmailThread parent for this Email.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async thread(emailId: string): Promise<EmailThread | null> {
-    const entity = await this.repository.findById(emailId);
-    if (!entity) return null;
-    return entity.threadId ? this.emailThreadRepo.findById(entity.threadId) : null;
-  }
 }

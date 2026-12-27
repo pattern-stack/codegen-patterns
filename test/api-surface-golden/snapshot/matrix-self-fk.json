@@ -237,67 +237,6 @@
 						}
 					},
 					{
-						"name": "parentCategory",
-						"kind": "relation_one",
-						"emitted": true,
-						"params": [
-							{
-								"name": "categoryId"
-							}
-						],
-						"returns": "one",
-						"delegatesTo": {
-							"entity": "category",
-							"layer": "repository",
-							"method": "findById"
-						},
-						"origin": {
-							"from": "yaml",
-							"at": {
-								"doc": {
-									"kind": "entity",
-									"name": "category"
-								},
-								"path": [
-									"relationships",
-									"parent"
-								]
-							}
-						}
-					},
-					{
-						"name": "children",
-						"kind": "relation_many",
-						"emitted": true,
-						"params": [
-							{
-								"name": "categoryId"
-							},
-							{
-								"name": "opts"
-							}
-						],
-						"returns": "many",
-						"delegatesTo": {
-							"entity": "category",
-							"layer": "repository",
-							"method": "findByParentCategoryId"
-						},
-						"origin": {
-							"from": "yaml",
-							"at": {
-								"doc": {
-									"kind": "entity",
-									"name": "category"
-								},
-								"path": [
-									"relationships",
-									"children"
-								]
-							}
-						}
-					},
-					{
 						"name": "count",
 						"kind": "inherited",
 						"emitted": false,

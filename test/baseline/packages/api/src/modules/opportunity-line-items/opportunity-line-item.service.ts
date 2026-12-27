@@ -12,8 +12,6 @@ import type {
 } from './opportunity-line-item.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { opportunity_line_items, OpportunityLineItem } from './opportunity-line-item.entity';
-import { OpportunityRepository } from '../opportunities/opportunity.repository';
-import type { Opportunity } from '../opportunities/opportunity.entity';
 
 @Injectable()
 export class OpportunityLineItemService extends WithAnalytics(
@@ -27,7 +25,6 @@ export class OpportunityLineItemService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: OpportunityLineItemRepository,
-    private readonly opportunityRepo: OpportunityRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -70,18 +67,4 @@ export class OpportunityLineItemService extends WithAnalytics(
   // Inherited from BaseService:
   //   findById, findByIds, list, count, exists, create, update, delete
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Opportunity parent for this OpportunityLineItem.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async opportunity(opportunityLineItemId: string): Promise<Opportunity | null> {
-    const entity = await this.repository.findById(opportunityLineItemId);
-    if (!entity) return null;
-    return entity.opportunityId ? this.opportunityRepo.findById(entity.opportunityId) : null;
-  }
 }

@@ -6,12 +6,13 @@ import { describe, expect, it } from 'bun:test';
 import path from 'node:path';
 
 import { deriveEntityApiSurface } from '../../../derived/api/entity';
+import { repositoryClassName } from '../../../derived/api/names';
 import { loadProjectApiContext, projectEntityApiInputs } from '../../../derived/api/project';
 import { controllerOrder, moduleImports } from '../../../derived/wiring/classes';
 import { ClassCycleError, contextCycles, orderClasses } from '../../../derived/wiring/order';
 import { deriveProjectClassGraph } from '../../../derived/wiring/project';
 import type { Route } from '../../../derived/api/types';
-import type { ClassEdge, ClassGraph, ClassNode } from '../../../derived/wiring/types';
+import type { ClassEdge, ClassEdgeReason, ClassGraph, ClassNode } from '../../../derived/wiring/types';
 
 const ROOT = path.resolve(import.meta.dir, '../../../..');
 
@@ -30,6 +31,8 @@ const SETS: Array<{ name: string; entities: string; junctions?: string }> = [
 		junctions: 'test/smoke/fixtures-junction-cross-domain/junctions',
 	},
 	{ name: 'smoke-frontend', entities: 'test/smoke/fixtures-frontend/entities', junctions: 'test/smoke/fixtures-frontend/junctions' },
+	// The one cross-context pattern-stack set, and the one with both EAV blocks (`lead: eav`, `field_value`).
+	{ name: 'smoke-pattern-stack', entities: 'test/smoke/fixtures-pattern-stack', junctions: 'test/smoke/fixtures-pattern-stack-junctions' },
 ];
 
 function load(set: (typeof SETS)[number]) {
@@ -85,14 +88,14 @@ describe('orderClasses', () => {
 	it('names a cycle', () => {
 		const graph: ClassGraph = {
 			nodes: [n('A', 'a'), n('B', 'b'), n('C', 'c')],
-			edges: [e('A', 'B', 'b', 'composes'), e('B', 'C', 'c', 'composes'), e('C', 'A', 'a', 'composes')],
+			edges: [e('A', 'B', 'b', 'junction_end'), e('B', 'C', 'c', 'junction_end'), e('C', 'A', 'a', 'junction_end')],
 		};
 		expect(() => orderClasses(graph)).toThrow(ClassCycleError);
 		expect(() => orderClasses(graph)).toThrow('A → B → C → A');
 	});
 
 	it('refuses a class that takes one nobody emits', () => {
-		expect(() => orderClasses({ nodes: [n('A', 'a')], edges: [e('A', 'Ghost', 'ghost', 'composes')] })).toThrow(
+		expect(() => orderClasses({ nodes: [n('A', 'a')], edges: [e('A', 'Ghost', 'ghost', 'junction_end')] })).toThrow(
 			/A takes Ghost/,
 		);
 	});
@@ -102,7 +105,7 @@ describe('contextCycles', () => {
 	it('reports a cycle between contexts once, and none for a DAG', () => {
 		const graph: ClassGraph = {
 			nodes: [n('A', 'a'), n('B', 'b'), n('C', 'c')],
-			edges: [e('A', 'B', 'b', 'composes'), e('B', 'A', 'a', 'composes'), e('B', 'C', 'c', 'composes')],
+			edges: [e('A', 'B', 'b', 'junction_end'), e('B', 'A', 'a', 'junction_end'), e('B', 'C', 'c', 'junction_end')],
 		};
 		const ctx = { a: 'crm', b: 'billing', c: 'ops' } as Record<string, string>;
 		expect(contextCycles(graph, (o) => ctx[o])).toEqual([['billing', 'crm', 'billing']]);
@@ -122,12 +125,12 @@ describe('contextCycles', () => {
 		const graph: ClassGraph = {
 			nodes: [n('A', 'a'), n('B', 'b'), n('C', 'c')],
 			edges: [
-				e('A', 'B', 'b', 'composes'),
-				e('B', 'C', 'c', 'composes'),
-				e('C', 'A', 'a', 'composes'),
-				e('A', 'C', 'c', 'composes'),
-				e('C', 'B', 'b', 'composes'),
-				e('B', 'A', 'a', 'composes'),
+				e('A', 'B', 'b', 'junction_end'),
+				e('B', 'C', 'c', 'junction_end'),
+				e('C', 'A', 'a', 'junction_end'),
+				e('A', 'C', 'c', 'junction_end'),
+				e('C', 'B', 'b', 'junction_end'),
+				e('B', 'A', 'a', 'junction_end'),
 			],
 		};
 		const cycles = contextCycles(graph, (o) => o).map((c) => c.join(' '));
@@ -139,7 +142,7 @@ describe('contextCycles', () => {
 		const names = Array.from({ length: 14 }, (_, i) => `c${String(i).padStart(2, '0')}`);
 		const graph: ClassGraph = {
 			nodes: names.map((x) => n(x, x)),
-			edges: names.flatMap((x) => names.filter((y) => y !== x).map((y) => e(x, y, y, 'composes'))),
+			edges: names.flatMap((x) => names.filter((y) => y !== x).map((y) => e(x, y, y, 'junction_end'))),
 		};
 		const started = performance.now();
 		const cycles = contextCycles(graph, (o) => o);
@@ -156,19 +159,64 @@ describe('moduleImports', () => {
 			edges: [
 				e('ChildRepository', 'BaseRepository', 'base', 'inherits'),
 				e('ChildService', 'ChildRepository', 'child', 'own'),
-				e('ChildService', 'DefRepository', 'def', 'composes'),
-				e('ChildService', 'ZedRepository', 'zed', 'composes'),
-				e('ChildService', 'BaseRepository', 'base', 'composes'),
-				e('ChildService', 'AlphaRepository', 'alpha', 'composes'),
+				e('ChildService', 'DefService', 'def', 'junction_fan_out'),
+				e('ChildService', 'ZedService', 'zed', 'junction_fan_out'),
+				e('ChildService', 'BaseService', 'base', 'junction_fan_out'),
+				e('ChildService', 'AlphaService', 'alpha', 'junction_fan_out'),
 				e('ChildService', 'DefRepository', 'def', 'eav_definition'),
 			],
 		};
 		expect(moduleImports(graph, 'child').map((m) => `${m.reason}:${m.owner}`)).toEqual([
 			'inherits:base',
-			'composes:zed',
-			'composes:alpha',
+			'junction_fan_out:zed',
+			'junction_fan_out:alpha',
 			'eav_definition:def',
 		]);
+	});
+});
+
+// ── LAYER-1 (ADR-049 §1): a service takes its own repository, and nothing of another entity's but the named exceptions ──
+
+/**
+ * Why a generated entity service may take a class that is not its own repository. Each row names the step that removes
+ * it. Keyed by the edge reason, so `tsc` refuses a stale or misspelled one; every row must be used by a set below.
+ */
+const SERVICE_EDGE_EXCEPTIONS: Partial<Record<ClassEdgeReason, string>> = {
+	junction_fan_out: 'a parent\'s service calls its junction\'s service until links become parts (ADR-048 step 5)',
+	eav_field_values: 'an EAV entity\'s service takes FieldValueService until the owner\'s repository writes its custom fields (LAYER-4)',
+	eav_definition: 'an EAV value table\'s service takes its definition entity\'s repository until LAYER-4',
+};
+
+/** Each entity service of a set, with its edges: `own` and every other. */
+function serviceEdges(set: (typeof SETS)[number]) {
+	const { graph } = deriveProjectClassGraph(load(set));
+	return graph.nodes
+		.filter((c) => c.role === 'service' && c.ownerKind === 'entity')
+		.map((service) => ({ service, edges: graph.edges.filter((edge) => edge.from === service.id) }));
+}
+
+describe('a service takes only its own repository (LAYER-1)', () => {
+	for (const set of SETS) {
+		it(`${set.name}: every entity service's edges are its own repository or a named exception`, () => {
+			for (const { service, edges } of serviceEdges(set)) {
+				const own = edges.filter((edge) => edge.reason === 'own');
+				expect(own.map((edge) => `${edge.toOwner}:${edge.to}`)).toEqual([`${service.owner}:${repositoryClassName(service.owner)}`]);
+				for (const edge of edges.filter((x) => x.reason !== 'own')) {
+					expect({ service: service.id, takes: edge.to, reason: edge.reason, allowed: edge.reason in SERVICE_EDGE_EXCEPTIONS }).toMatchObject({ allowed: true });
+				}
+			}
+		});
+	}
+
+	it('is not vacuous: the sets have services with relationships, and every exception row is used', () => {
+		const all = SETS.flatMap((set) => serviceEdges(set));
+		expect(all.length).toBeGreaterThan(0);
+		const seen = new Set(all.flatMap(({ edges }) => edges.map((edge) => edge.reason)).filter((reason) => reason !== 'own'));
+		expect([...seen].sort()).toEqual(Object.keys(SERVICE_EDGE_EXCEPTIONS).sort());
+		const related = SETS.flatMap((set) => projectEntityApiInputs(load(set))).filter(
+			(i) => Object.keys(i.definition.relationships ?? {}).length > 0 || Object.keys(i.definition.roles ?? {}).length > 0,
+		);
+		expect(related.length).toBeGreaterThan(0);
 	});
 });
 

@@ -28,30 +28,39 @@ function project(files: Record<string, string>): string {
 const plain = (name: string) => `entity:\n  name: ${name}\n  plural: ${name}s\nfields:\n  name:\n    type: string\n`;
 
 describe('classGraphRejections', () => {
-	it('names a real class cycle: an EAV entity whose field_value belongs_to it', () => {
-		// FieldValueService composes ThingRepository (the belongs_to), and ThingRepository takes FieldValueService (EAV).
-		const root = project({
-			'entities/thing.yaml': 'entity:\n  name: thing\n  plural: things\neav: true\nfields:\n  name:\n    type: string\n',
-			'entities/field_value.yaml': [
-				'entity:',
-				'  name: field_value',
-				'  plural: field_values',
-				'fields:',
-				'  thing_id:',
-				'    type: uuid',
-				'    nullable: true',
-				'    foreign_key: things.id',
-				'relationships:',
-				'  thing:',
-				'    type: belongs_to',
-				'    target: thing',
-				'    foreign_key: thing_id',
-				'',
-			].join('\n'),
-		});
+	const fieldValue = (head: string[]) =>
+		[
+			'entity:',
+			'  name: field_value',
+			'  plural: field_values',
+			...head,
+			'fields:',
+			'  thing_id:',
+			'    type: uuid',
+			'    nullable: true',
+			'    foreign_key: things.id',
+			'relationships:',
+			'  thing:',
+			'    type: belongs_to',
+			'    target: thing',
+			'    foreign_key: thing_id',
+			'',
+		].join('\n');
+	const thing = 'entity:\n  name: thing\n  plural: things\neav: true\nfields:\n  name:\n    type: string\n';
+
+	it('names a real class cycle: a field_value that is itself an EAV entity', () => {
+		// FieldValueRepository takes FieldValueService (EAV), which takes FieldValueRepository (its own).
+		const root = project({ 'entities/thing.yaml': thing, 'entities/field_value.yaml': fieldValue(['eav: true']) });
 		const rejections = classGraphRejections(root, null, path.join(root, 'entities'));
 		expect(rejections).toHaveLength(1);
-		expect(rejections[0]!.message).toContain('FieldValueService → ThingRepository → FieldValueService');
+		expect(rejections[0]!.message).toContain('FieldValueRepository → FieldValueService → FieldValueRepository');
+	});
+
+	it('a relationship is no class edge (LAYER-1): an EAV entity whose field_value belongs_to it is not a cycle', () => {
+		// Before LAYER-1, FieldValueService took ThingRepository for the belongs_to, and ThingRepository takes
+		// FieldValueService (EAV): a cycle. A service now takes only its own repository.
+		const root = project({ 'entities/thing.yaml': thing, 'entities/field_value.yaml': fieldValue([]) });
+		expect(classGraphRejections(root, null, path.join(root, 'entities'))).toEqual([]);
 	});
 
 	it('names a class two owners emit: an entity named like a junction', () => {

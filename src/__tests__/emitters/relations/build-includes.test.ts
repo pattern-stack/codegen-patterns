@@ -519,18 +519,18 @@ describe('the include-allowlist gate follows the family and role edges', () => {
 		);
 	});
 
-	// The gate passes; REL-1's graph reads `relationships:` only, so a role edge cannot be a PATH here — what the gate
-	// decides is that the block is not refused as unreachable (the old rule refused it, though the repository types a `with`).
-	it('an entity whose only edge is a cardinality-one role is not refused as having no typed include', () => {
+	// A role is an edge of REL-1's graph keyed by the role (CAP-2), so a role path compiles like any other.
+	it('an entity whose only edge is a cardinality-one role compiles a path through the role', () => {
 		const call = {
 			entity: { name: 'call', plural: 'calls' },
 			fields: { subject: { type: 'string', required: true } },
 			roles: { caller: { target: 'contact', cardinality: 'one', column: 'caller_id', nullable: true } },
 			api: { includes: { list: { max_depth: 1, paths: ['caller'] } } },
 		};
-		// Past the gate it fails at path resolution, on the graph — not with the gate's own refusal.
-		expect(() => compile([call, { ...CONTACT, relationships: undefined }])).toThrow(/names no relation at 'caller'/);
-		expect(() => compile([call, { ...CONTACT, relationships: undefined }])).not.toThrow(/in no family/);
+		const out = compile([call, { ...CONTACT, relationships: undefined }]);
+		expect(out.find((e) => e.entity === 'call')?.routes[0]?.paths).toEqual([
+			{ path: 'caller', fragment: '{ caller: true }', depth: 1 },
+		]);
 	});
 });
 

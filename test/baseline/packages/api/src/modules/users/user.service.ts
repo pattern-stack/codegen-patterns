@@ -12,10 +12,6 @@ import type {
 } from './user.repository';
 import type { ListOptions, ReadOptions } from '@shared/base-classes/base-repository';
 import type { users, User } from './user.entity';
-import { PersonRepository } from '../persons/person.repository';
-import type { Person } from '../persons/person.entity';
-import { OpportunityRepository } from '../opportunities/opportunity.repository';
-import type { Opportunity } from '../opportunities/opportunity.entity';
 
 @Injectable()
 export class UserService extends WithAnalytics(
@@ -29,8 +25,6 @@ export class UserService extends WithAnalytics(
 
   constructor(
     protected override readonly repository: UserRepository,
-    private readonly personRepo: PersonRepository,
-    private readonly opportunityRepo: OpportunityRepository,
   ) {
     super(repository);
     // findById / findByIds / list are forwarded below — an override of one on a
@@ -73,26 +67,4 @@ export class UserService extends WithAnalytics(
   // Inherited from BaseService:
   //   findById, findByIds, list, count, exists, create, update, delete
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Relationship composition methods (CGP-358b / CGP-62)
-  // Two queries, no SQL JOIN.
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetch the Person parent for this User.
-   * Two repo calls: find self by id → find target by FK.
-   */
-  async person(userId: string): Promise<Person | null> {
-    const entity = await this.repository.findById(userId);
-    if (!entity) return null;
-    return entity.personId ? this.personRepo.findById(entity.personId) : null;
-  }
-
-  /**
-   * Fetch owned_opportunities for this User by FK traversal.
-   * Single repo call; `limit` caps it (ordered by `id`, so the subset is stable).
-   */
-  async owned_opportunities(userId: string, opts?: { limit?: number }): Promise<Opportunity[]> {
-    return this.opportunityRepo.findByOwnerId(userId, opts);
-  }
 }

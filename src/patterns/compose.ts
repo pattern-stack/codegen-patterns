@@ -166,7 +166,7 @@ export interface MethodVocabulary {
 /**
  * Pre-detect method-name collisions across the codegen-known vocabularies
  * (ADR-041 §4): a capability's `forwarderMethods`, `queries:` methods, and
- * relationship forwarders. A generation-time error here is a better answer than
+ * the FK-traversal finders. A generation-time error here is a better answer than
  * the `TS2393` a consumer would otherwise meet in generated code.
  *
  * Only collisions **involving a capability** are reported. The `queries:` ×

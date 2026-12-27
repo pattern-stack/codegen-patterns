@@ -7,16 +7,21 @@
 			"from": "call",
 			"to": "account",
 			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "call"
+				},
+				"path": [
+					"relationships",
+					"account"
+				]
+			},
 			"generates": [
 				{
 					"entity": "call",
 					"layer": "repository",
 					"method": "findByAccountId"
-				},
-				{
-					"entity": "call",
-					"layer": "service",
-					"method": "account"
 				}
 			],
 			"includeKeys": [
@@ -31,38 +36,58 @@
 			"from": "call",
 			"to": "contact",
 			"kind": "role",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "call"
+				},
+				"path": [
+					"roles",
+					"caller"
+				]
+			},
 			"generates": [
 				{
 					"entity": "call",
 					"layer": "repository",
 					"method": "findByCallerId"
-				},
-				{
-					"entity": "call",
-					"layer": "service",
-					"method": "caller"
 				}
 			],
-			"includeKeys": []
+			"includeKeys": [
+				{
+					"table": "calls",
+					"key": "caller"
+				}
+			]
 		},
 		{
 			"id": "call.roles.regarding",
 			"from": "call",
 			"to": "account",
 			"kind": "role",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "call"
+				},
+				"path": [
+					"roles",
+					"regarding"
+				]
+			},
 			"generates": [
 				{
 					"entity": "call",
 					"layer": "repository",
 					"method": "findByRegardingAccountId"
-				},
-				{
-					"entity": "call",
-					"layer": "service",
-					"method": "regarding"
 				}
 			],
-			"includeKeys": []
+			"includeKeys": [
+				{
+					"table": "calls",
+					"key": "regarding"
+				}
+			]
 		}
 	],
 	"unmodelled": [],

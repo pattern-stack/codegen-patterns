@@ -1,9 +1,7 @@
 
-import { Inject, Module, forwardRef } from '@nestjs/common';
+import { Inject, Module } from '@nestjs/common';
 import { OPENAPI_REGISTRY, type OpenApiRegistry } from '@shared/openapi';
 import { DatabaseModule } from '@shared/database/database.module';
-import { AccountsModule } from '../accounts/accounts.module';
-import { ContactsModule } from '../contacts/contacts.module';
 
 import { CallRepository } from './call.repository';
 import { CallService } from './call.service';
@@ -23,8 +21,6 @@ import { DeleteCallUseCase } from './use-cases/delete-call.use-case';
 @Module({
   imports: [
     DatabaseModule,
-    forwardRef(() => AccountsModule),
-    forwardRef(() => ContactsModule),
     // TODO: Add subsystem modules as needed (EventsSubsystemModule, IntegrationsSubsystemModule, etc.)
   ],
   controllers: [CallController],

@@ -444,18 +444,6 @@
 					},
 					{
 						"entity": "contact",
-						"layer": "service",
-						"name": "account",
-						"kind": "relation_one"
-					},
-					{
-						"entity": "contact",
-						"layer": "service",
-						"name": "user",
-						"kind": "relation_one"
-					},
-					{
-						"entity": "contact",
 						"layer": "use_case",
 						"name": "FindContactByIdUseCase",
 						"kind": "find_by_id"
@@ -616,24 +604,6 @@
 					},
 					{
 						"entity": "deal",
-						"layer": "service",
-						"name": "owner",
-						"kind": "relation_one"
-					},
-					{
-						"entity": "deal",
-						"layer": "service",
-						"name": "closer",
-						"kind": "relation_one"
-					},
-					{
-						"entity": "deal",
-						"layer": "service",
-						"name": "account",
-						"kind": "relation_one"
-					},
-					{
-						"entity": "deal",
 						"layer": "use_case",
 						"name": "FindDealByIdUseCase",
 						"kind": "find_by_id"
@@ -764,12 +734,6 @@
 					},
 					{
 						"entity": "deal_state",
-						"layer": "service",
-						"name": "opportunities",
-						"kind": "relation_many"
-					},
-					{
-						"entity": "deal_state",
 						"layer": "use_case",
 						"name": "FindDealStateByIdUseCase",
 						"kind": "find_by_id"
@@ -891,12 +855,6 @@
 						"layer": "service",
 						"name": "countFlat",
 						"kind": "count_flat"
-					},
-					{
-						"entity": "email",
-						"layer": "service",
-						"name": "thread",
-						"kind": "relation_one"
 					},
 					{
 						"entity": "email",
@@ -1154,12 +1112,6 @@
 					},
 					{
 						"entity": "meeting",
-						"layer": "service",
-						"name": "transcripts",
-						"kind": "relation_many"
-					},
-					{
-						"entity": "meeting",
 						"layer": "use_case",
 						"name": "FindMeetingByIdUseCase",
 						"kind": "find_by_id"
@@ -1296,12 +1248,6 @@
 					},
 					{
 						"entity": "meeting_transcript",
-						"layer": "service",
-						"name": "meeting",
-						"kind": "relation_one"
-					},
-					{
-						"entity": "meeting_transcript",
 						"layer": "use_case",
 						"name": "FindMeetingTranscriptByIdUseCase",
 						"kind": "find_by_id"
@@ -1402,24 +1348,6 @@
 					},
 					{
 						"entity": "opportunity",
-						"layer": "service",
-						"name": "organization",
-						"kind": "relation_one"
-					},
-					{
-						"entity": "opportunity",
-						"layer": "service",
-						"name": "owner",
-						"kind": "relation_one"
-					},
-					{
-						"entity": "opportunity",
-						"layer": "service",
-						"name": "state",
-						"kind": "relation_one"
-					},
-					{
-						"entity": "opportunity",
 						"layer": "use_case",
 						"name": "FindOpportunityByIdUseCase",
 						"kind": "find_by_id"
@@ -1447,12 +1375,6 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
-					},
-					{
-						"entity": "opportunity_line_item",
-						"layer": "service",
-						"name": "opportunity",
-						"kind": "relation_one"
 					},
 					{
 						"entity": "opportunity_line_item",
@@ -1571,24 +1493,6 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
-					},
-					{
-						"entity": "organization",
-						"layer": "service",
-						"name": "parent",
-						"kind": "relation_one"
-					},
-					{
-						"entity": "organization",
-						"layer": "service",
-						"name": "children",
-						"kind": "relation_many"
-					},
-					{
-						"entity": "organization",
-						"layer": "service",
-						"name": "opportunities",
-						"kind": "relation_many"
 					},
 					{
 						"entity": "organization",
@@ -1889,18 +1793,6 @@
 						"layer": "service",
 						"name": "list",
 						"kind": "read"
-					},
-					{
-						"entity": "user",
-						"layer": "service",
-						"name": "person",
-						"kind": "relation_one"
-					},
-					{
-						"entity": "user",
-						"layer": "service",
-						"name": "owned_opportunities",
-						"kind": "relation_many"
 					},
 					{
 						"entity": "user",
@@ -2423,28 +2315,6 @@
 			},
 			{
 				"entity": "contact",
-				"layer": "service",
-				"name": "account",
-				"kind": "relation_one",
-				"requires": [
-					{
-						"permission": "contact.read"
-					}
-				]
-			},
-			{
-				"entity": "contact",
-				"layer": "service",
-				"name": "user",
-				"kind": "relation_one",
-				"requires": [
-					{
-						"permission": "contact.read"
-					}
-				]
-			},
-			{
-				"entity": "contact",
 				"layer": "use_case",
 				"name": "FindContactByIdUseCase",
 				"kind": "find_by_id",
@@ -2643,39 +2513,6 @@
 			},
 			{
 				"entity": "deal",
-				"layer": "service",
-				"name": "owner",
-				"kind": "relation_one",
-				"requires": [
-					{
-						"permission": "deal.read"
-					}
-				]
-			},
-			{
-				"entity": "deal",
-				"layer": "service",
-				"name": "closer",
-				"kind": "relation_one",
-				"requires": [
-					{
-						"permission": "deal.read"
-					}
-				]
-			},
-			{
-				"entity": "deal",
-				"layer": "service",
-				"name": "account",
-				"kind": "relation_one",
-				"requires": [
-					{
-						"permission": "deal.read"
-					}
-				]
-			},
-			{
-				"entity": "deal",
 				"layer": "use_case",
 				"name": "FindDealByIdUseCase",
 				"kind": "find_by_id",
@@ -2811,17 +2648,6 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
-				"requires": [
-					{
-						"permission": "deal_state.read"
-					}
-				]
-			},
-			{
-				"entity": "deal_state",
-				"layer": "service",
-				"name": "opportunities",
-				"kind": "relation_many",
 				"requires": [
 					{
 						"permission": "deal_state.read"
@@ -3004,17 +2830,6 @@
 					},
 					{
 						"permission": "email.update"
-					}
-				]
-			},
-			{
-				"entity": "email",
-				"layer": "service",
-				"name": "thread",
-				"kind": "relation_one",
-				"requires": [
-					{
-						"permission": "email.read"
 					}
 				]
 			},
@@ -3287,17 +3102,6 @@
 			},
 			{
 				"entity": "meeting",
-				"layer": "service",
-				"name": "transcripts",
-				"kind": "relation_many",
-				"requires": [
-					{
-						"permission": "meeting.read"
-					}
-				]
-			},
-			{
-				"entity": "meeting",
 				"layer": "use_case",
 				"name": "FindMeetingByIdUseCase",
 				"kind": "find_by_id",
@@ -3397,17 +3201,6 @@
 			},
 			{
 				"entity": "meeting_transcript",
-				"layer": "service",
-				"name": "meeting",
-				"kind": "relation_one",
-				"requires": [
-					{
-						"permission": "meeting_transcript.read"
-					}
-				]
-			},
-			{
-				"entity": "meeting_transcript",
 				"layer": "use_case",
 				"name": "FindMeetingTranscriptByIdUseCase",
 				"kind": "find_by_id",
@@ -3488,39 +3281,6 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
-				"requires": [
-					{
-						"permission": "opportunity.read"
-					}
-				]
-			},
-			{
-				"entity": "opportunity",
-				"layer": "service",
-				"name": "organization",
-				"kind": "relation_one",
-				"requires": [
-					{
-						"permission": "opportunity.read"
-					}
-				]
-			},
-			{
-				"entity": "opportunity",
-				"layer": "service",
-				"name": "owner",
-				"kind": "relation_one",
-				"requires": [
-					{
-						"permission": "opportunity.read"
-					}
-				]
-			},
-			{
-				"entity": "opportunity",
-				"layer": "service",
-				"name": "state",
-				"kind": "relation_one",
 				"requires": [
 					{
 						"permission": "opportunity.read"
@@ -3617,21 +3377,6 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
-				"requires": [
-					{
-						"permission": "opportunity.read",
-						"through": [
-							"opportunity_line_item",
-							"opportunity"
-						]
-					}
-				]
-			},
-			{
-				"entity": "opportunity_line_item",
-				"layer": "service",
-				"name": "opportunity",
-				"kind": "relation_one",
 				"requires": [
 					{
 						"permission": "opportunity.read",
@@ -3744,39 +3489,6 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
-				"requires": [
-					{
-						"permission": "organization.read"
-					}
-				]
-			},
-			{
-				"entity": "organization",
-				"layer": "service",
-				"name": "parent",
-				"kind": "relation_one",
-				"requires": [
-					{
-						"permission": "organization.read"
-					}
-				]
-			},
-			{
-				"entity": "organization",
-				"layer": "service",
-				"name": "children",
-				"kind": "relation_many",
-				"requires": [
-					{
-						"permission": "organization.read"
-					}
-				]
-			},
-			{
-				"entity": "organization",
-				"layer": "service",
-				"name": "opportunities",
-				"kind": "relation_many",
 				"requires": [
 					{
 						"permission": "organization.read"
@@ -4041,28 +3753,6 @@
 				"layer": "service",
 				"name": "list",
 				"kind": "read",
-				"requires": [
-					{
-						"permission": "user.read"
-					}
-				]
-			},
-			{
-				"entity": "user",
-				"layer": "service",
-				"name": "person",
-				"kind": "relation_one",
-				"requires": [
-					{
-						"permission": "user.read"
-					}
-				]
-			},
-			{
-				"entity": "user",
-				"layer": "service",
-				"name": "owned_opportunities",
-				"kind": "relation_many",
 				"requires": [
 					{
 						"permission": "user.read"

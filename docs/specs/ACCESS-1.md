@@ -29,7 +29,7 @@ which of a base's operations among those reach a kind's row (`onKindRows`).
 
 | Action | About | Writes | Command effect | On a part's owner | Gates: use cases | Gates: service methods |
 |---|---|---|---|---|---|---|
-| `read` | See it. | no | `read` | `read` | `find_by_id`, `list`, `find_by_id_with_fields`, `list_with_fields`, `query`, `search` | `read`, `finder`, `relation_one`, `relation_many`, `junction_list`, `eav_read`, `with_base`, `list_flat`, `count_flat`, `all_kinds`, `kind_by_id`, `list_kind`, `count_kind`, `orphans` |
+| `read` | See it. | no | `read` | `read` | `find_by_id`, `list`, `find_by_id_with_fields`, `list_with_fields`, `query`, `search` | `read`, `finder`, `junction_list`, `eav_read`, `with_base`, `list_flat`, `count_flat`, `all_kinds`, `kind_by_id`, `list_kind`, `count_kind`, `orphans` |
 | `create` | Add one. | yes | `side-effect` | `update` | `create` | `pair_create`, `upsert_own`, `upsert_through_base`, `eav_write` |
 | `update` | Change one. | yes | `idempotent` | `update` | `update` | `pair_update`, `upsert_own`, `upsert_through_base`, `eav_write`, `junction_attach`, `junction_detach`, `junction_set_primary` |
 | `delete` | Remove one. | yes | `side-effect` | `update` | `delete` | `pair_delete` |
@@ -461,8 +461,8 @@ reaching nothing until an entity is in it.
   `BaseService` still has `create` / `update` / `delete`, listed as `inherited`. What goes is the write **use cases**.
   The catalog reads use cases and emitted service methods, so the result is what ADR-049 states.
 - The plan's `ACTIONS` rows list kinds (`get`, `page`, `search`, plain `create` / `update` / `delete`) that LAYER-2
-  and LAYER-3 add. Today's rows list today's kinds. `relation_one` and `relation_many` are in the `read` row until
-  LAYER-1 deletes them; `tsc` will say so when it does.
+  and LAYER-3 add. Today's rows list today's kinds. LAYER-1 deleted `relation_one` and `relation_many`, and
+  removed them from the `read` row.
 - The plan's `ungated` problem was written for forwarders only. `inherited` methods have the same gap and the same
   owner (ACCESS-2).
 - The plan had `subsystem install identity` write a default block here. Identity's roles and its two workspace

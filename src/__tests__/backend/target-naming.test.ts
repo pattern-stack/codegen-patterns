@@ -97,13 +97,12 @@ describe('belongs_to', () => {
 		expect(entity).toContain('.references((): AnyPgColumn => crews.id');
 		expect(entity).not.toContain('people');
 
+		// LAYER-1: a relationship reaches neither the service nor the module. Related rows come through the
+		// repository's typed `with`, which names the target in the relations manifest, not by import.
 		const service = render('service.ejs.t', locals);
-		expect(service).toContain("import { PersonRepository } from '../persons/person.repository';");
-		expect(service).toContain("import type { Crew } from '../org/crews/crew.entity';");
-
-		const module = render('module.ejs.t', locals);
-		// ADR-002: the module imports the target's HOME module (which exports its repository), not the repository.
-		expect(module).toContain("import { CrewsModule } from '../org/crews/crews.module';");
+		expect(service).not.toContain('PersonRepository');
+		expect(service).not.toContain('crew.entity');
+		expect(render('module.ejs.t', locals)).not.toContain('CrewsModule');
 	});
 
 	it('a target with no entity YAML is a generation error naming it', () => {
@@ -126,90 +125,28 @@ describe('belongs_to', () => {
 });
 
 describe('has_many', () => {
-	const roster = (srcRoot: string, relationships: Record<string, unknown>) =>
-		localsFor(CREW, { relationships }, { modulesDir: `${srcRoot}/modules` });
-
-	it("resolves the target's import folder and checks it on disk at that folder", () => {
+	it('gives the service no method and no import, whatever is on disk (LAYER-1)', () => {
 		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'name0-'));
 		tmpDirs.push(root);
 		const rels = { members: { type: 'has_many', target: 'person', foreign_key: 'crew_id' } };
+		const renderBoth = () => {
+			const locals = localsFor(CREW, { relationships: rels }, { modulesDir: `${root}/modules` });
+			return { service: render('service.ejs.t', locals), module: render('module.ejs.t', locals) };
+		};
+		const before = renderBoth();
+		expect(before.service).not.toContain('members(');
+		expect(before.service).not.toContain('PersonRepository');
+		expect(before.module).not.toContain('PersonsModule');
 
-		const before = roster(root, rels).hasMany[0];
-		expect(before.targetPlural).toBe('persons');
-		expect(before.targetImportDir).toBe('../../persons');
-		expect(before.targetExists).toBe(false);
-
-		// The re-derived folder does not count…
-		fs.mkdirSync(path.join(root, 'modules', 'people'), { recursive: true });
-		fs.writeFileSync(path.join(root, 'modules', 'people', 'person.entity.ts'), '');
-		expect(roster(root, rels).hasMany[0].targetExists).toBe(false);
-
-		// …the target's own folder does.
+		// The target's generated file used to switch the method on (#815). It changes nothing now.
 		fs.mkdirSync(path.join(root, 'modules', 'persons'), { recursive: true });
 		fs.writeFileSync(path.join(root, 'modules', 'persons', 'person.entity.ts'), '');
-		const after = roster(root, rels);
-		expect(after.hasMany[0].targetExists).toBe(true);
-		expect(render('module.ejs.t', after)).toContain("import { PersonsModule } from '../../persons/persons.module';");
+		expect(renderBoth()).toEqual(before);
 	});
 
-	it('a multi-word target is found at its KEBAB stem, the file its own emission writes', () => {
-		// A snake-stem existence check never found `game-logs/game-log.entity.ts`,
-		// so a multi-word has_many was silently left unwired (hoops dogfood F7).
-		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'name0-'));
-		tmpDirs.push(root);
-		const rels = { game_logs: { type: 'has_many', target: 'game_log', foreign_key: 'crew_id' } };
-		fs.mkdirSync(path.join(root, 'modules', 'game-logs'), { recursive: true });
-		fs.writeFileSync(path.join(root, 'modules', 'game-logs', 'game-log.entity.ts'), '');
-		const [gameLogs] = roster(root, rels).hasMany;
-		expect(gameLogs.targetExists).toBe(true);
-		expect(gameLogs.importPath).toBe('../../game-logs/game-log.repository');
-	});
-
-	it('a target the same run renders is wired with nothing on disk (#815)', () => {
-		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'name0-'));
-		tmpDirs.push(root);
-		const rels = { members: { type: 'has_many', target: 'person', foreign_key: 'crew_id' } };
-		const locals = localsFor(
-			CREW,
-			{ relationships: rels },
-			{ modulesDir: `${root}/modules`, renderSet: ['crew', 'person'] },
-		);
-		expect(locals.hasMany[0].targetExists).toBe(true);
-		expect(locals.existingHasMany.map((h: { name: string }) => h.name)).toEqual(['members']);
-		expect(JSON.stringify(locals.repositoryDeps)).toContain('PersonRepository');
-		const service = render('service.ejs.t', locals);
-		expect(service).toContain(
-			'async members(crewId: string, opts?: { limit?: number }): Promise<Person[]> {',
-		);
-		expect(service).toContain("import { PersonRepository } from '../../persons/person.repository';");
-		expect(render('module.ejs.t', locals)).toContain("import { PersonsModule } from '../../persons/persons.module';");
-	});
-
-	it('a single-entity render keeps the file check (#815)', () => {
-		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'name0-'));
-		tmpDirs.push(root);
-		const rels = { members: { type: 'has_many', target: 'person', foreign_key: 'crew_id' } };
-		const base = { modulesDir: `${root}/modules`, renderSet: ['crew'] };
-		expect(localsFor(CREW, { relationships: rels }, base).hasMany[0].targetExists).toBe(false);
-		fs.mkdirSync(path.join(root, 'modules', 'persons'), { recursive: true });
-		fs.writeFileSync(path.join(root, 'modules', 'persons', 'person.entity.ts'), '');
-		expect(localsFor(CREW, { relationships: rels }, base).hasMany[0].targetExists).toBe(true);
-	});
-
-	it('the render set does not wire a target that has no entity YAML (#815)', () => {
+	it('a target with no entity YAML is not an error', () => {
 		const rels = { ghosts: { type: 'has_many', target: 'ghost', foreign_key: 'crew_id' } };
-		const [ghosts] = localsFor(
-			CREW,
-			{ relationships: rels },
-			{ modulesDir: 'src/modules', renderSet: ['crew', 'ghost'] },
-		).hasMany;
-		expect(ghosts).toMatchObject({ targetExists: false, targetPlural: null, importPath: null });
-	});
-
-	it('a target with no entity YAML stays a soft skip (not wired, no error)', () => {
-		const rels = { ghosts: { type: 'has_many', target: 'ghost', foreign_key: 'crew_id' } };
-		const [ghosts] = roster('src', rels).hasMany;
-		expect(ghosts).toMatchObject({ targetExists: false, targetPlural: null, importPath: null });
+		expect(() => localsFor(CREW, { relationships: rels })).not.toThrow();
 	});
 });
 
@@ -265,59 +202,39 @@ describe('eav_definition_table', () => {
 	});
 });
 
-describe('a service that composes the same target twice (#632)', () => {
-	// `person` both belongs_to `crew` and has_many `crew`: one repository, one
-	// import, one constructor parameter — whichever edges reach it.
-	const both = () => {
-		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'name1-'));
-		tmpDirs.push(root);
-		fs.mkdirSync(path.join(root, 'modules', 'org', 'crews'), { recursive: true });
-		fs.writeFileSync(path.join(root, 'modules', 'org', 'crews', 'crew.entity.ts'), '');
-		return localsFor(
-			PERSON,
-			{
-				relationships: {
-					crew: { type: 'belongs_to', target: 'crew', foreign_key: 'crew_id' },
-					led_crews: { type: 'has_many', target: 'crew', foreign_key: 'lead_person_id' },
-				},
+describe('a service takes only its own repository (LAYER-1)', () => {
+	// `person` both belongs_to `crew` and has_many `crew`: before LAYER-1 its service took `CrewRepository` (#632).
+	const both = () =>
+		localsFor(PERSON, {
+			relationships: {
+				crew: { type: 'belongs_to', target: 'crew', foreign_key: 'crew_id' },
+				led_crews: { type: 'has_many', target: 'crew', foreign_key: 'lead_person_id' },
 			},
-			{ modulesDir: path.join(root, 'modules') },
-		);
-	};
+		});
 
-	it('collects one repository dependency per target entity', () => {
-		expect(both().repositoryDeps).toEqual([
-			{
-				entity: 'crew',
-				// NAME-2: the emitted file stem, kebab; `entity` stays the YAML name.
-				fileStem: 'crew',
-				entityClass: 'Crew',
-				repositoryClass: 'CrewRepository',
-				property: 'crewRepo',
-				importDir: '../org/crews',
-			},
+	it('the service imports and takes no other repository, and has no relation method', () => {
+		const service = render('service.ejs.t', both());
+		expect(service).not.toContain('CrewRepository');
+		expect(service).not.toContain('crewRepo');
+		expect(service).not.toContain('async crew(');
+		expect(service).not.toContain('led_crews(');
+		const constructor = service.slice(service.indexOf('  constructor('), service.indexOf('  ) {'));
+		expect(constructor.split('\n').filter((line) => line.includes('readonly'))).toEqual([
+			'    protected override readonly repository: PersonRepository,',
 		]);
 	});
 
-	it('the service imports and injects it once; both methods use it', () => {
-		const service = render('service.ejs.t', both());
-		const count = (needle: string) => service.split(needle).length - 1;
-		expect(count("import { CrewRepository } from '../org/crews/crew.repository';")).toBe(1);
-		expect(count("import type { Crew } from '../org/crews/crew.entity';")).toBe(1);
-		expect(count('private readonly crewRepo: CrewRepository,')).toBe(1);
-		// Per-relationship methods are unchanged: one per edge.
-		expect(service).toContain('this.crewRepo.findById(entity.crewId)');
-		expect(service).toContain('this.crewRepo.findByLeadPersonId(personId, opts)');
+	it('the repository keeps the FK finder, the one read a relationship still derives', () => {
+		expect(both().apiSurface.repository.methods.filter((m: Locals) => m.kind === 'fk_finder').map((m: Locals) => m.name)).toEqual([
+			'findByCrewId',
+		]);
 	});
 
-	it('the module imports it once, as a forwardRef', () => {
-		const module = render('module.ejs.t', both());
-		const count = (needle: string) => module.split(needle).length - 1;
-		expect(count("import { CrewsModule } from '../org/crews/crews.module';")).toBe(1);
-		expect(count('    forwardRef(() => CrewsModule),\n')).toBe(1);
+	it("the module imports no other entity's module", () => {
+		expect(render('module.ejs.t', both())).not.toContain('CrewsModule');
 	});
 
-	it('an EAV definition entity also reached by a belongs_to is imported and injected once', () => {
+	it('an EAV value table still takes its definition repository, once, also when a belongs_to reaches it', () => {
 		const locals = localsFor(
 			{ name: 'criterion_value', plural: 'criterion_values', pattern: 'Metadata' },
 			{
@@ -334,16 +251,15 @@ describe('a service that composes the same target twice (#632)', () => {
 				},
 			},
 		);
-		expect(locals.eavDefinitionRepositoryImported).toBe(true);
 		const service = render('service.ejs.t', locals);
 		expect(
 			service.split("import { CriterionRepository } from '../meta/criterions/criterion.repository';").length - 1,
 		).toBe(1);
-		// One constructor parameter for the class; the EAV methods address it.
 		expect(service.split(': CriterionRepository,').length - 1).toBe(1);
-		expect(service).toContain('private readonly criterionRepo: CriterionRepository,');
-		expect(service).not.toContain('definitionRepo');
-		expect(service).toContain('this.criterionRepo.list()');
+		expect(service).toContain('private readonly definitionRepo: CriterionRepository,');
+		expect(service).toContain('this.definitionRepo.list()');
+		const module = render('module.ejs.t', locals);
+		expect(module.split("import { CriterionsModule } from '../meta/criterions/criterions.module';").length - 1).toBe(1);
 	});
 });
 

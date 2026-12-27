@@ -124,8 +124,6 @@ export interface ServiceMethod {
 		| 'read'
 		| 'finder'
 		| 'capability_forwarder'
-		| 'relation_one'
-		| 'relation_many'
 		| 'junction_attach'
 		| 'junction_detach'
 		| 'junction_list'
@@ -286,6 +284,12 @@ export interface RelationApiSurface {
 	to: string;
 	kind: RelationshipType | 'role' | 'junction' | 'inherits';
 	inverseOf?: string;
+	/**
+	 * Where the YAML declares it: a `relationships:` / `roles:` key or `inherits:` of the `from` entity. Absent for a
+	 * junction (its own file). Carried here because a relation need not generate a method to read it from: a
+	 * `has_many` generates none (LAYER-1).
+	 */
+	declaredAt?: YamlRef;
 	generates: MethodRef[];
 	includeKeys: { table: string; key: string }[];
 }
