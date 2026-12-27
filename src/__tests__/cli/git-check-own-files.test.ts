@@ -484,6 +484,54 @@ describe('ACCESS.md has a banner too', () => {
 	});
 });
 
+describe('codegen knows a git-ignored file of its own by its banner, on the first run with no record', () => {
+	const PATTERN_STACK = 'paths:\n  entities: entities\ntarget: { database: postgres, orm: drizzle, wiring: pattern-stack }\n';
+	const SQLITE = 'paths:\n  entities: entities\ntarget: { database: sqlite, orm: drizzle }\n';
+
+	/** A project of one entity on `config`, with `ignore` in its `.gitignore`. */
+	const ignoring = (config: string, ignore: string) => {
+		const { repo, app } = project();
+		for (const f of ['junctions', 'entities/user.yaml', 'entities/authorship.yaml']) fs.rmSync(path.join(app, f), { recursive: true });
+		write(app, 'codegen.config.yaml', config);
+		grantEverything(app);
+		write(app, '.gitignore', `${ignore}\n`);
+		commit(repo);
+		return { repo, app };
+	};
+	const forget = (repo: string) => fs.rmSync(path.join(repo, '.git/codegen'), { recursive: true });
+
+	test.each([
+		['.env.example', PATTERN_STACK, '.env.example', '# from an earlier run\n'],
+		['the DDL of a SQLite table', SQLITE, 'src/modules/notes/note.sql', '-- from an earlier run\n'],
+	])('%s', (_what, config, file, line) => {
+		const { repo, app } = ignoring(config, file);
+		passes(entities(app));
+		commit(repo);
+		forget(repo);
+		fs.appendFileSync(path.join(app, file), line);
+		passes(entities(app));
+		expect(read(app, file)).not.toContain('from an earlier run');
+	});
+
+	test('the barrels `project init` writes', () => {
+		const { repo, app } = ignoring(PROJECT['codegen.config.yaml'] ?? '', 'src/generated/');
+		fs.rmSync(path.join(app, 'codegen.config.yaml'));
+		commit(repo);
+		passes(codegen(app, 'project', 'init', '--yes', '--runtime', 'vendored'));
+		grantEverything(app);
+		commit(repo);
+		forget(repo);
+		passes(entities(app));
+	});
+
+	test('a `.env.example` the project wrote is left as it is', () => {
+		const { app } = ignoring(PATTERN_STACK, '.env.example');
+		write(app, '.env.example', 'MINE=1\n');
+		passes(entities(app));
+		expect(read(app, '.env.example')).toBe('MINE=1\n');
+	});
+});
+
 describe('a .git folder and no git to run', () => {
 	/** A PATH with what a run needs, and no git. */
 	const without = (app: string, ...flags: string[]) => {

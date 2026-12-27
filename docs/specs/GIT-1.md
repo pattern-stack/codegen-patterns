@@ -31,8 +31,9 @@ An uncommitted file is **codegen's own** when it still has the recorded content.
    ones aside. A file that is only deleted has nothing left to lose: it stops the run only when the run would write it
    again, under the three checked folders.
 2. Always: a file the run would write that codegen **didn't make**, which is one that is uncommitted (git-ignored
-   counts), not its own, and without a codegen banner. Commit it or move it. An author's emit-once file is never
-   written over, so it never stops a run.
+   counts), not its own, and without a codegen banner. The banners are one list, `CODEGEN_BANNER_PREFIXES`
+   (`src/utils/generated-file.ts`), in every comment form codegen prints (`//`, `--`, `<!--`, and `#` for
+   `.env.example`). Commit it or move it. An author's emit-once file is never written over, so it never stops a run.
 
 The first ten files are named; `--json` lists all of them in `files`.
 

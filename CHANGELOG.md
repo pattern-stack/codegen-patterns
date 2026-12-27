@@ -109,7 +109,9 @@ and how to move a file: the `entities` skill's new `links.md`.
 - **An edited file of the generated frontend now stops the run too**, as does any uncommitted file the run would write
   outside the backend folders. `--force` writes over the generated ones. It used to be overwritten without a word.
 - **`--force` no longer writes over your own uncommitted file.** A file a run would write, that is uncommitted and that
-  codegen didn't make, stops the run, with or without `--force`. Commit it or move it.
+  codegen didn't make, stops the run, with or without `--force`. Commit it or move it. A git-ignored file
+  that starts with codegen's banner is codegen's, and is written again: `.env.example`, a SQLite table's `.sql` and the
+  barrels `project init` writes among them.
 - Two edits git doesn't show the app are still written over without a word: in a generated file that git ignores, and in a
   frontend folder that lies in another repository beside the app.
 - When `git status` fails, these commands and `subsystem install` / `remove`, `project update` and `skills install` stop.
