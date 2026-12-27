@@ -112,7 +112,9 @@ describe('inherits on the client graph — the child accessor (§3.4)', () => {
 		expect(meeting).toContain('export function useMeetingWithBase(id: string | null | undefined)');
 		const api = read('api/meeting.ts');
 		expect(api).toContain("export type MeetingWithBase = globalThis.Omit<Communication, 'kind'> & Meeting;");
-		expect(api).toContain("export type MeetingFlatInput = globalThis.Partial<globalThis.Omit<MeetingWithBase, 'id' | 'kind'>>;");
+		// The keys the DTOs take (HTTP-1): the base's and the child's, never the kind, the id or the tenant.
+		expect(api).toMatch(/export type MeetingFlatInput = InputOf<MeetingWithBase, 'occurredAt' \| [^>]*'title'[^>]*>;/);
+		expect(/MeetingFlatInput = (.*);/.exec(api)![1]).not.toMatch(/'(id|kind|tenantId|createdAt)'/);
 		expect(api).toContain('create: (data: MeetingFlatInput): Promise<MeetingWithBase>');
 		expect(api).toContain('get: (id: string): Promise<MeetingWithBase>');
 		expect(api).toContain('update: (id: string, data: MeetingFlatInput): Promise<MeetingWithBase>');
@@ -135,8 +137,22 @@ describe('inherits on the client graph — the child accessor (§3.4)', () => {
 		const api = readFileSync(join(out, 'api/book.ts'), 'utf-8');
 		// the discriminator `category` is omitted; the base's ordinary field `kind` survives into the flat type
 		expect(api).toContain("globalThis.Omit<Item, 'category'> & Book");
-		expect(api).toContain("globalThis.Omit<BookWithBase, 'id' | 'category'>");
-		expect(api).not.toContain("'kind'");
+		expect(api).toContain("export type BookFlatInput = InputOf<BookWithBase, 'kind' | 'title'>;");
+	});
+
+	it('a child with no writes still imports what its flat input type is made of', () => {
+		const dir = join(tmpRoot, 'read-only-family');
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, 'item.yaml'), 'entity:\n  name: item\n  plural: items\ndiscriminator: kind\nfields:\n  kind:\n    type: enum\n    choices: [book, film]\n    required: true\n');
+		writeFileSync(
+			join(dir, 'book.yaml'),
+			'entity:\n  name: book\n  plural: books\ninherits: item\ngenerate:\n  writes: false\nfields:\n  title:\n    type: string\n    required: true\n',
+		);
+		const out = join(tmpRoot, 'read-only-out');
+		emitFrontendSet(load(dir), out);
+		const api = readFileSync(join(out, 'api/book.ts'), 'utf-8');
+		expect(api).toContain('InputOf<BookWithBase,');
+		expect(api).toMatch(/^import \{[^}]*type InputOf[^}]*\} from '\.\/client';$/m);
 	});
 
 	it('names a child whose plural is not `<name>s` from its own YAML', () => {
@@ -196,7 +212,7 @@ describe('a base with a child for every kind has no create route (S5)', () => {
 		expect(read('api/communication.ts')).toContain("'POST'");
 		expect(read('entities/communication.ts')).toContain('useCreate: useCreateCommunication,');
 		// typed away, in all three places: the hooks, the api stub, the field capabilities
-		expect(read('entities/communication-part.ts')).toContain('createEntityHooks<CommunicationPart, never>');
+		expect(read('entities/communication-part.ts')).toContain('createEntityHooks<CommunicationPart, never, CommunicationPartUpdateInput>');
 		expect(read('api/communication-part.ts')).toContain('create: (_data: never): Promise<CommunicationPart>');
 		// The reason for an all-kinds base is the derivation's `createDisabledBy`, with the kinds it names.
 		expect(read('api/communication-part.ts')).toContain('No `POST /communication_parts`: communication_part.discriminator (every kind has a child table:');

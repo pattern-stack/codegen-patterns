@@ -32,7 +32,10 @@ const _prefix = _list ? _list.path : '';
 const _decorator = (r) => {
   const verb = { GET: 'Get', POST: 'Post', PATCH: 'Patch', DELETE: 'Delete' }[r.verb];
   const sub = r.path === _prefix ? '' : r.path.slice(_prefix.length + 1);
-  return sub ? `@${verb}('${sub}')` : `@${verb}()`;
+  // The status is the command's (`SUCCESS_STATUS`); Nest sends 201 for a POST and 200 for any other verb by itself.
+  const { success } = apiSurface.commands.find((c) => c.useCase === r.useCase).http;
+  const status = success === (r.verb === 'POST' ? 201 : 200) ? '' : `\n  @HttpCode(${success})`;
+  return `${sub ? `@${verb}('${sub}')` : `@${verb}()`}${status}`;
 };
 const _typedInclude = apiSurface.repository.typedInclude;
 const _includeRoutes = apiSurface.http.includeRoutes;
@@ -42,13 +45,26 @@ const _summary = (kind) => apiSurface.commands.find((c) => c.kind === kind).summ
 // H-1b2: each handler's Swagger decorators, printed from its OpenAPI operation (`openApiOperations`), the one the
 // Hono app's document is printed from too.
 const _docs = (kind) => openApiDocs.nestDecorators(openApiOperations.find((o) => o.command.kind === kind).items);
+// HTTP-1: the answers that are whole rows (a write's, a child's, one with its fields) hold the output schema's columns.
+const _wholeRows = _body || _listWithFields || isInheritanceChild;
+const _pickNames = ['pickOutput', ...(isInheritanceChild ? ['pickOutputPage'] : [])];
 _%>
 <% if (_list) { -%>
-import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_changes) { %>, Patch, Delete<% } %><% if (_body) { %>, Body<% } %>, Param, ParseUUIDPipe, Query } from '@nestjs/common';
-import { ApiBearerAuth, <% if (_body) { %>ApiBody, <% } %>ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
+import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_changes) { %>, Patch, Delete<% } %><% if (_body) { %>, Body<% } %><% if (_changes) { %>, HttpCode<% } %>, Param, ParseUUIDPipe, Query<% if (_body) { %>, UseGuards<% } %> } from '@nestjs/common';
+import { ApiBearerAuth, <% if (_body) { %>ApiBody, <% } %>ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+<% if (_body) { -%>
+import { JsonBodyGuard } from '<%= jsonBodyGuardImport %>';
+<% } -%>
 import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
-<%_ /* Aliased: an entity named `page` declares a class `Page`, imported below */ _%>
+<%_ /* Aliased, as is the include's type: an entity named `page` declares a class `Page`, imported below */ _%>
 import type { Page as RuntimePage } from '<%= paginationImport %>';
+import { includeQuerySchema, <% if (_listWithFields) { %>noQuerySchema, <% } %>type IncludeQuery as RuntimeIncludeQuery } from '<%= requestImport %>';
+<% if (answers.picks && _wholeRows) { -%>
+<%_ // The types are a write's and a row with its fields': a child's reads name `<Entity>ApiResult`. _%>
+<%_ const _typesRow = _body || _listWithFields; _%>
+import { <%= _pickNames.join(', ') %><% if (_typesRow) { %>, type OutputOf as RuntimeOutputOf<% } %> } from '<%= outputImport %>';
+import { <%= classNames.outputSchema %><% if (_typesRow) { %>, type <%= classNames.outputDto %><% } %> } from './dto/<%= outputDtoStem %>.dto';
+<% } -%>
 import { <%= classNames.listQuerySchema %> } from './dto/list-<%= entityPluralFileStem %>.query';
 import type { <%= classNames.listQueryDto %> } from './dto/list-<%= entityPluralFileStem %>.query';
 import { <%= classNames.findByIdUseCase %> } from './use-cases/find-<%= entityFileStem %>-by-id.use-case';
@@ -104,6 +120,7 @@ import { <%= apiSurface.http.includesConst %> } from '<%= apiIncludesImport %>';
 // onModuleInit). `ErrorResponseDto` is auto-registered by the shared
 // registry.
 @ApiBearerAuth()
+@ApiTags('<%= apiSurface.http.tag %>')
 @Controller('<%= _prefix.slice(1) %>')
 export class <%= _list.controller %> {
   constructor(
@@ -129,9 +146,10 @@ export class <%= _list.controller %> {
    * `allow === undefined` means the route declares no `api.includes` entry, and
    * that is not "allow everything" — it is "allow nothing". Every entity that
    * exists today is in exactly that state, which is what makes REL-2 change no
-   * HTTP behaviour until a consumer opts in (charter I6).
+   * HTTP behaviour until a consumer opts in (charter I6). With no allowlist there is
+   * no fragment either: `never`, so nothing it returns can widen a read.
    */
-  private resolveInclude<TFragment>(
+  private resolveInclude<TFragment = never>(
     raw: string | undefined,
     allow: globalThis.Readonly<globalThis.Record<string, TFragment>> | undefined,
   ): TFragment | undefined {
@@ -149,35 +167,43 @@ export class <%= _list.controller %> {
   <%- _decorator(_list) %>
   async <%= _list.handler %>(
     @Query(new ZodValidationPipe(<%= classNames.listQuerySchema %>)) query: <%= classNames.listQueryDto %>,
-    @Query('include') include?: string,
   ): Promise<RuntimePage<<%= classNames.entity %><%= isInheritanceChild ? 'ApiResult' : 'ApiSummary' %>>> {
-<% if (isInheritanceChild) { -%>
+<% if (isInheritanceChild && answers.picks) { -%>
+    const included = this.resolveInclude(query.include, <%- _allow(_list) %>);
+    return <%- answers.page('this.listUseCase.execute(query, { include: included })', 'included') %>;
+<% } else if (isInheritanceChild) { -%>
     return this.listUseCase.execute(query, {
-      include: this.resolveInclude(include, <%- _allow(_list) %>),
+      include: this.resolveInclude(query.include, <%- _allow(_list) %>),
     });
 <% } else { -%>
     // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
     // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
-      read: withInclude(<%= shapes.shapesConst %>.http.summary, this.resolveInclude(include, <%- _allow(_list) %>)),
+      read: withInclude(<%= shapes.shapesConst %>.http.summary, this.resolveInclude(query.include, <%- _allow(_list) %>)),
     });
 <% } -%>
   }
 <% if (_listWithFields) { %>
 <%- _docs('list_with_fields') %>
   <%- _decorator(_listWithFields) %>
-  async <%= _listWithFields.handler %>(): Promise<Array<<%= classNames.entity %> & { fields: globalThis.Record<string, unknown> }>> {
-    return this.listWithFieldsUseCase.execute();
+  async <%= _listWithFields.handler %>(
+    // It takes no key, paging included: a page asked for and not given would look like one.
+    @Query(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
+  ): Promise<Array<<%- answers.type(classNames.entity) %> & { fields: globalThis.Record<string, unknown> }>> {
+    return <%- answers.rows('this.listWithFieldsUseCase.execute()', '{ fields: true }') %>;
   }
 <% } %>
 <%- _docs('find_by_id') %>
   <%- _decorator(_findById) %>
   async <%= _findById.handler %>(
     @Param('id', ParseUUIDPipe) id: string,
-    @Query('include') include?: string,
+    @Query(new ZodValidationPipe(includeQuerySchema)) { include }: RuntimeIncludeQuery,
   ): Promise<<%= classNames.entity %>ApiResult> {
     // The service's API read throws not-found on a missing row (LAYER-2).
-<% if (isInheritanceChild) { -%>
+<% if (isInheritanceChild && answers.picks) { -%>
+    const included = this.resolveInclude(include, <%- _allow(_findById) %>);
+    return <%- answers.row('this.findByIdUseCase.execute(id, included)', 'included') %>;
+<% } else if (isInheritanceChild) { -%>
     return this.findByIdUseCase.execute(
       id,
       this.resolveInclude(include, <%- _allow(_findById) %>),
@@ -196,31 +222,34 @@ export class <%= _list.controller %> {
   <%- _decorator(_findByIdWithFields) %>
   async <%= _findByIdWithFields.handler %>(
     @Param('id', ParseUUIDPipe) id: string,
-  ): Promise<<%= classNames.entity %> & { fields: globalThis.Record<string, unknown> }> {
+    @Query(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
+  ): Promise<<%- answers.type(classNames.entity) %> & { fields: globalThis.Record<string, unknown> }> {
     // The service throws not-found on a missing row (LAYER-2).
-    return this.findByIdWithFieldsUseCase.execute(id);
+    return <%- answers.row('this.findByIdWithFieldsUseCase.execute(id)', '{ fields: true }') %>;
   }
 <% } %>
-<%_ const _W = isInheritanceChild ? `${classNames.entity}Flat` : classNames.entity; _%>
+<%_ const _W = answers.type(isInheritanceChild ? `${classNames.entity}Flat` : classNames.entity); _%>
 <% if (_body) { %>
 <%_ if (_create) { _%>
 <%- _docs('create') %>
   <%- _decorator(_create) %>
+  @UseGuards(JsonBodyGuard)
   async <%= _create.handler %>(
     @Body(new ZodValidationPipe(<%= classNames.createSchema %>)) dto: <%= classNames.createDto %>,
-  ): Promise<<%= _W %>> {
-    return this.createUseCase.execute(dto);
+  ): Promise<<%- _W %>> {
+    return <%- answers.row('this.createUseCase.execute(dto)') %>;
   }
 <% } %>
 <%_ if (_changes) { _%>
 <%- _docs('update') %>
   <%- _decorator(_update) %>
+  @UseGuards(JsonBodyGuard)
   async <%= _update.handler %>(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(<%= classNames.updateSchema %>)) dto: <%= classNames.updateDto %>,
-  ): Promise<<%= _W %>> {
+  ): Promise<<%- _W %>> {
     // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
-    return this.updateUseCase.execute(id, dto);
+    return <%- answers.row('this.updateUseCase.execute(id, dto)') %>;
   }
 
 <%- _docs('delete') %>

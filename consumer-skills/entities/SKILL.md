@@ -137,9 +137,12 @@ hand-written code to the rules, except where a line says it can't be done yet.
   coming release checks a permission in every public service method (roles and
   grants in `codegen.config.yaml`); your checks move there then.
 - **Controller / routes** — thin adapter: one call, a service method or a use
-  case. `@Body()` is run through `ZodValidationPipe` (422 on failure); `GET :id`
-  throws 404 when the row is missing or soft-deleted, and so do `PATCH` and
-  `DELETE`. *Today* the generator emits a one-call use case per operation and
+  case. `@Body()` is run through `ZodValidationPipe` (400 on failure, with an
+  `issues` list; a key the body doesn't take is refused by name, a misspelt
+  one, an `id` or any column the server sets), behind `JsonBodyGuard` (a body that isn't sent as
+  `application/json` is a 400). A `PATCH` that names no field answers the row as
+  it is and writes nothing. `GET :id` throws 404 when the row is missing or
+  soft-deleted, and so do `PATCH` and `DELETE`. *Today* the generator emits a one-call use case per operation and
   the controller calls it. A coming release stops generating them; don't copy
   the one-call pattern into hand-written code.
 
@@ -162,6 +165,6 @@ hand-written code to the rules, except where a line says it can't be done yet.
   write, or call, another entity's repository or service: work across two
   entities is a use case over their services (the layer rules above).
 - **Do not declare `timestamps`, `soft_delete`, `user_tracking` or `tenant_scoped` on a child** of `inherits:` — the base owns
-  them — and **do not put a `kind` in a request body**: the kind is the route (`POST /meetings`), and a kind cannot change.
+  them — and **do not put a `kind` in a request body**, which is refused: the kind is the route (`POST /meetings`), and a kind cannot change.
 - **Do not invent field types.** Use the documented set (`yaml-reference.md`);
   unknown types fail validation.

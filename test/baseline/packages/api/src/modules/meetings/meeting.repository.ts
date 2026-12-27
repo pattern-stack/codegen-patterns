@@ -14,6 +14,7 @@ import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@share
 import { flattenBase, inSavepoint, inTransaction, KindImmutableError, KindMismatchError, PAIR_WRITE, splitByOwner, type Flattened } from '@shared/base-classes/inheritance';
 import type { ChangeById } from '@shared/base-classes/versions';
 import { meetings, type Meeting } from './meeting.entity';
+import type { IncludedOf as RuntimeIncludedOf } from '@shared/http/output';
 import { communications, type Communication } from '../communications/communication.entity';
 import { CommunicationRepository } from '../communications/communication.repository';
 
@@ -65,7 +66,7 @@ export type MeetingResult<
  * include and never needs an allowlist entry.
  */
 export type MeetingApiResult = MeetingFlat &
-  globalThis.Partial<globalThis.Omit<MeetingResult<MeetingInclude>, 'communication'>>;
+  RuntimeIncludedOf<globalThis.Omit<MeetingResult<MeetingInclude>, 'communication'>>;
 
 /**
  * A meeting with its base row's columns hoisted to the root (RFC-0006 §3.2) — a projection of ONE

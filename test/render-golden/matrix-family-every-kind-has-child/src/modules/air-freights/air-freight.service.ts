@@ -17,7 +17,7 @@ import type {
 import { AIR_FREIGHT_BASE_KEYS } from './air-freight.repository';
 import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
+import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { air_freights, type AirFreight } from './air-freight.entity';
 import { shipments } from '../shipments/shipment.entity';
 import { flattenBase } from '@shared/base-classes/inheritance';
@@ -195,13 +195,12 @@ export class AirFreightService extends WithAnalytics(
     const { include: includeTree, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
-    // Default sort: `id desc`. This entity has no `timestamps` behavior, so
-    // there is no `created_at` column to sort by — and none is needed: the uuid
-    // primary key is already a total order, which is the property the tie-break
-    // exists for. `resolveListQuery` still defaults `sort_by` to `created_at`,
-    // which simply does not resolve to a column here and falls through to this
-    // branch. A caller `sort_by` that names a real column is honored in the
-    // requested direction with the id tie-break appended.
+    // Default sort: `id desc`. This entity has no `timestamps` behavior, and
+    // needs no `created_at`: the uuid primary key is already a total order,
+    // which is the property the tie-break exists for. `resolveListQuery` still
+    // defaults `sort_by` to `created_at`, so a column is looked up only when the
+    // caller names one: a real one is honored in the requested direction with
+    // the id tie-break appended; one that names no column is refused (HTTP-1).
     //
     // Expressed as COLUMN KEYS, not a rendered SQL fragment: the repository
     // renders it against whichever table handle the executing path holds, and the
@@ -215,15 +214,16 @@ export class AirFreightService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so `?sort_by=to_string` is unknown).
     // A column BOTH tables carry (`id`, `kind`, the tenant column) orders this table's own read when a filter makes
     // the read child-rooted, and the base's otherwise — it is only a base column to refuse when this table lacks it.
-    const inBase = hasColumn(shipments, sortColumn);
-    const inChild = hasColumn(air_freights, sortColumn);
+    const inBase = !!listQuery?.sort_by && hasColumn(shipments, sortColumn);
+    const inChild = !!listQuery?.sort_by && hasColumn(air_freights, sortColumn);
     const isChildColumn = inChild && (whereClause !== undefined || !inBase);
     const isBaseColumn = inBase && !isChildColumn;
+    if (listQuery?.sort_by && !inBase && !inChild) throw unknownSortColumn(listQuery.sort_by, 'air_freight');
     const childRooted = whereClause !== undefined || isChildColumn;
     // RFC-0006 §8: no single read filters on this table's columns and sorts on the base's. A caller who NAMES a base
     // column with a filter is refused, not answered in another order. (A request that names no `sort_by` is not
     // refused: it gets the child-rooted default, `id desc`.)
-    if (whereClause !== undefined && isBaseColumn && listQuery?.sort_by !== undefined) {
+    if (whereClause !== undefined && isBaseColumn && listQuery?.sort_by) {
       throw new BadRequestError(
         `sort_by '${resolvedQuery.sortBy}' is a column of shipment and cannot be combined with this filter in v1: sort on a air_freight column, or drop the filter.`,
         { code: 'sort_not_combinable' },

@@ -45,7 +45,7 @@ const orderBy: SQL =
 ```
 
 `resolveListQuery` defaults `sortBy` to `DEFAULT_SORT_BY = 'created_at'` (`runtime/http/pagination.ts:37`), so an
-unrecognised or defaulted `sort_by` lands in the first branch. For an entity whose YAML declares no `timestamps`
+unrecognised or defaulted `sort_by` lands in the first branch (since HTTP-1 an unrecognised one is a 400). For an entity whose YAML declares no `timestamps`
 behavior the emitted table has no `created_at` column, and the generated file does not compile:
 
 ```

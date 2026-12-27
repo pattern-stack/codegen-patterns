@@ -104,6 +104,14 @@ describe('resolveAllowedInclude', () => {
 		expect(resolveAllowedInclude('contacts,contacts', ALLOW)).toEqual({ contacts: true });
 	});
 
+	it("keeps a relation's columns when two paths name it", () => {
+		const columns = { id: true, email: true };
+		const allow = { contacts: { contacts: { columns } }, 'contacts.account': { contacts: { columns, with: { account: true } } } };
+		for (const asked of ['contacts,contacts.account', 'contacts.account,contacts']) {
+			expect(resolveAllowedInclude(asked, allow)).toEqual({ contacts: { columns, with: { account: true } } });
+		}
+	});
+
 	it('merges nested `with` maps rather than replacing them', () => {
 		const allow = {
 			a: { rel: { with: { x: true } } },

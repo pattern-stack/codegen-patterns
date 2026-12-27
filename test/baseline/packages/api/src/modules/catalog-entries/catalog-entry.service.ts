@@ -11,7 +11,7 @@ import type {
 } from './catalog-entry.repository';
 import type { DrizzleTx } from '@shared/types/drizzle';
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '@shared/base-classes/base-repository';
-import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
+import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { catalog_entries, type CatalogEntry } from './catalog-entry.entity';
 import { CatalogEntryShapes, type CatalogEntryReadOptions, type CatalogEntryResultOfRead } from './catalog-entry.shapes';
 
@@ -145,8 +145,8 @@ export class CatalogEntryService extends WithAnalytics(
 
     // Default sort: `created_at desc, id desc` (id is the stable keyset
     // tie-break). A caller `sort_by` that names a real column is honored in the
-    // requested direction with the id tie-break appended; an unknown column
-    // falls back to the default.
+    // requested direction with the id tie-break appended; one that names no
+    // column is refused (HTTP-1).
     //
     // Expressed as COLUMN KEYS, not a rendered SQL fragment: the repository
     // renders it against whichever table handle the executing path holds, and the
@@ -160,6 +160,7 @@ export class CatalogEntryService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = hasColumn(catalog_entries, sortColumn);
+    if (listQuery?.sort_by && !isKnownColumn) throw unknownSortColumn(listQuery.sort_by, 'catalog_entry');
     const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },

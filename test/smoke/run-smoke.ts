@@ -61,6 +61,14 @@ const FIXTURES_DIR =
 		? path.join(REPO_ROOT, 'test', 'smoke', 'fixtures', 'crm')
 		: path.join(REPO_ROOT, 'test', 'smoke', 'fixtures');
 
+/**
+ * The default scenario also has the parity gate's synced family (HTTP-1): a child whose vendor columns are its base's and
+ * whose reads have no `api.includes`, so its controller picks what it answers with no include to name. The Hono smoke
+ * compiles the same two files.
+ */
+const PARITY_DIR = path.join(REPO_ROOT, 'test', 'smoke', 'fixtures-hono-parity');
+const SYNCED_FAMILY = SCENARIO === 'default' ? ['message.yaml', 'letter.yaml'].map((f) => path.join(PARITY_DIR, f)) : [];
+
 const KEEP = process.env.KEEP_SMOKE_DIR === '1';
 
 // Pinned peer deps — version drift here would undermine the harness.
@@ -726,23 +734,40 @@ function assertRelationshipEmission(tmpDir: string): void {
 		/export const ACCOUNTS_API_INCLUDES = \{/,
 		'generated/api-includes.ts emits the account allowlist',
 	);
-	assertContains(
-		apiIncludes,
-		/'opportunities\.account': \{ opportunities: \{ with: \{ account: true \} \} \},/,
-		'generated/api-includes.ts compiles a depth-2 dot path into a literal fragment',
-	);
-	// A prefix of a declared path is allowed without a second declaration.
-	assertContains(
-		apiIncludes,
-		/\topportunities: \{ opportunities: true \},/,
-		'generated/api-includes.ts implies the prefix of a declared path',
-	);
-	// The YAML says `parent_account`; the map is keyed by the relation key (#742).
-	assertContains(
-		apiIncludes,
-		/\t\tparentAccount: \{ parentAccount: true \},/,
-		'generated/api-includes.ts keys a YAML-spelled path by its relation key (#742)',
-	);
+	// The whole map, as data. Four paths come from three declarations: `opportunities.account` is a depth-2 path and allows
+	// its prefix `opportunities`; the YAML's `parent_account` is keyed by the relation key (#742); `list` holds `contacts`
+	// alone. At every hop stand the columns that entity's own answer holds (HTTP-1), so the two it keeps back,
+	// `provider` and `providerMetadata`, are in none.
+	{
+		const shown = (...props: string[]) => ({
+			columns: Object.fromEntries(['id', 'externalId', 'createdAt', 'updatedAt', ...props].map((prop) => [prop, true])),
+		});
+		const account = shown('name', 'parentAccountId', 'healthScore', 'userId', 'deletedAt');
+		const contacts = shown('accountId', 'firstName', 'lastName', 'email');
+		const opportunities = shown('accountId', 'name', 'amount', 'wonAmount', 'winProbability', 'stage', 'closedAt');
+		const expected = {
+			find_by_id: {
+				contacts: { contacts },
+				opportunities: { opportunities },
+				'opportunities.account': { opportunities: { ...opportunities, with: { account } } },
+				parentAccount: { parentAccount: account },
+			},
+			list: { contacts: { contacts } },
+		};
+		const literal = /export const ACCOUNTS_API_INCLUDES = (\{[\s\S]*?\n\}) as const satisfies/.exec(apiIncludes)?.[1];
+		const emitted: unknown = new Function(`return (${literal});`)();
+		if (!Bun.deepEquals(emitted, expected, true)) {
+			throw new Error(
+				`generated/api-includes.ts: the account allowlist is not the one its YAML declares.\nexpected ${JSON.stringify(expected, null, 2)}\nemitted ${literal}`,
+			);
+		}
+		// The two are columns of all three tables, so leaving them out above says something.
+		for (const file of ['accounts/account', 'contacts/contact', 'opportunities/opportunity']) {
+			for (const prop of ['provider', 'providerMetadata']) {
+				assertContains(reads(`modules/${file}.entity.ts`), new RegExp(`^\\s+${prop}: `, 'm'), `${file} has the column ${prop}, which no answer holds`);
+			}
+		}
+	}
 	if (apiIncludes.includes('parent_account')) {
 		throw new Error('generated/api-includes.ts carries the YAML spelling parent_account (#742)');
 	}
@@ -876,7 +901,10 @@ async function main(): Promise<number> {
 		run(`${cli(tmpDir)} project init --yes --with-tsconfig --runtime vendored`, tmpDir);
 
 		// 4. Copy smoke fixtures into entities/.
-		const fixtureFiles = fs.readdirSync(FIXTURES_DIR).filter((f) => f.endsWith('.yaml'));
+		const fixtureFiles = [
+			...fs.readdirSync(FIXTURES_DIR).filter((f) => f.endsWith('.yaml')).map((f) => path.join(FIXTURES_DIR, f)),
+			...SYNCED_FAMILY,
+		];
 		if (fixtureFiles.length < 2) {
 			throw new Error(
 				`Expected at least 2 smoke fixtures in ${FIXTURES_DIR}, found ${fixtureFiles.length}`
@@ -885,8 +913,8 @@ async function main(): Promise<number> {
 		const entitiesDir = path.join(tmpDir, 'entities');
 		fs.mkdirSync(entitiesDir, { recursive: true });
 		for (const f of fixtureFiles) {
-			fs.copyFileSync(path.join(FIXTURES_DIR, f), path.join(entitiesDir, f));
-			log(`copied fixture: ${f}`);
+			fs.copyFileSync(f, path.join(entitiesDir, path.basename(f)));
+			log(`copied fixture: ${path.basename(f)}`);
 		}
 
 		// 4.5. SEM-2: switch the semantic emitter on for the relationship
@@ -945,7 +973,7 @@ async function main(): Promise<number> {
 			const scan = assertTimestampColumns(
 				path.join(tmpDir, 'src/modules'),
 				collectTimezoneOptOuts(
-					fixtureFiles.map((f) => path.join(FIXTURES_DIR, f)),
+					fixtureFiles,
 					'', // the smoke config sets no tables.prefix
 					projectBehaviorsTimezone(tmpDir),
 				),

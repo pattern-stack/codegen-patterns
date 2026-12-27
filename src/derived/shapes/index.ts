@@ -66,6 +66,8 @@ export interface EntityShapes {
 	/** `columns: null` reads every column. A declared summary carries the paging column (`ShapesInput.pagingColumn`). */
 	readonly summary: { readonly columns: readonly string[] | null; readonly hops: readonly ShapeHop[]; readonly origin: string | null };
 	readonly detailed: { readonly hops: readonly ShapeHop[] };
+	/** The columns an answer holds, where a shape reads every column (`answerColumns`); `null` when that is all of them. */
+	readonly answerColumns: readonly string[] | null;
 	readonly asPart: { readonly hops: readonly ShapeHop[] } | null;
 	/** How the read routes read it: `flat` for a family child (its flat reads, S6), `shaped` for every other entity. */
 	readonly readSurface: 'flat' | 'shaped';
@@ -93,6 +95,8 @@ export interface ShapesInput {
 	 * this is the one source of their props.
 	 */
 	readonly columns: readonly { readonly column: string; readonly prop: string }[];
+	/** The props of the columns that leave the server, `null` when all do (`answerColumns`, `src/derived/tables/`). */
+	readonly answerColumns: readonly string[] | null;
 	/**
 	 * The column the list pages on beside `id` (`created_at` with `timestamps`), or `null`. A declared `summary` always
 	 * carries it, as it always carries `id`: the list's cursor is `(created_at, id)`.
@@ -187,6 +191,12 @@ export function deriveEntityShapes(input: ShapesInput): EntityShapes {
 						: `S2 — ${at} names '${n}', which is not a column of '${name}'. Columns: ${input.columns.map((c) => c.column).filter((c) => c !== 'id').join(', ')}.`,
 				);
 			}
+			if (input.answerColumns !== null && !input.answerColumns.includes(prop)) {
+				throw new ShapesError(
+					`S7 — '${name}.shapes.${shape}' names '${n}', which never leaves the server: a behavior keeps it, or it copies a parent's ` +
+						'column. Take it out; code of yours reads it with a read option of its own (`columns`).',
+				);
+			}
 			if (!props.includes(prop)) props.push(prop);
 		}
 		return props;
@@ -204,6 +214,7 @@ export function deriveEntityShapes(input: ShapesInput): EntityShapes {
 			origin: definition.shapes?.summary ? `${name}.shapes.summary` : null,
 		},
 		detailed: { hops: detailed },
+		answerColumns: input.answerColumns,
 		asPart: ownEdge === null ? null : { hops: detailed.filter((h) => h.key !== ownEdge) },
 		readSurface: definition.inherits === undefined || definition.inherits === null ? 'shaped' : 'flat',
 	};

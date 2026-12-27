@@ -42,18 +42,19 @@ export async function httpCheck(url: string): Promise<void> {
       'GET /accounts/{id} findAccountById',
       'PATCH /accounts/{id} updateAccount',
       'DELETE /accounts/{id} deleteAccount',
-      'GET /accounts/search AccountSearchController_search',
+      'GET /accounts/search searchAccounts',
       'GET /contacts listContacts',
     ]) {
       assert(ops.includes(expected), `the document has ${expected}: ${ops.join('; ')}`);
     }
-    // The bearer scheme every entity operation names is defined (Nest's addBearerAuth()); search names none.
+    // The bearer scheme every entity operation names, the search's too, is defined (Nest's addBearerAuth()).
     const components = docs.body!.components as { securitySchemes?: Record<string, unknown> };
     same(components.securitySchemes, { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } }, 'the bearer scheme');
     const ops2 = paths as unknown as Record<string, Record<string, { security?: unknown; responses?: Record<string, unknown> }>>;
     assert(ops2['/accounts']!.get!.security !== undefined, 'an entity operation names the bearer scheme');
-    assert(ops2['/accounts/search']!.get!.security === undefined, "search names no security (Nest's search controller has none)");
-    assert(Object.keys(ops2['/accounts/search']!.get!.responses ?? {}).includes('200'), 'search documents its 200');
+    assert(ops2['/accounts/search']!.get!.security !== undefined, 'and so does its search');
+    same(Object.keys(ops2['/accounts/search']!.get!.responses ?? {}), ['200', '400', '401'], "search documents its page and its refusals");
+    assert(paths['/accounts/search']!.get!.parameters!.some((p) => p.name === 'status'), 'and the filters it takes');
     assert(
       paths['/accounts']!.get!.parameters!.map((p) => p.name).join(',') === 'page,pageSize,cursor,sort_by,sort_order,include',
       'the list operation documents its query parameters',
@@ -114,8 +115,8 @@ export async function httpCheck(url: string): Promise<void> {
     assert(referenced.status === 409 && referenced.body!.code === 'still_referenced', `deleting a referenced account is 409: ${JSON.stringify(referenced)}`);
 
     const deletedContact = await call('DELETE', `/contacts/${contact.body!.id as string}`);
-    assert(deletedContact.status === 200 && deletedContact.body === null, `DELETE is 200 with an empty body, as Nest's: ${JSON.stringify(deletedContact)}`);
-    assert((await call('DELETE', `/accounts/${id}`)).status === 200, 'DELETE /accounts/:id is 200');
+    assert(deletedContact.status === 204 && deletedContact.body === null, `DELETE is 204 with no body: ${JSON.stringify(deletedContact)}`);
+    assert((await call('DELETE', `/accounts/${id}`)).status === 204, 'DELETE /accounts/:id is 204');
     const again = await call('DELETE', `/accounts/${id}`);
     same([again.status, again.body], [404, { message: `Account ${id} not found`, error: 'Not Found', statusCode: 404 }], 'a second DELETE is the same 404');
 

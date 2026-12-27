@@ -11,7 +11,8 @@ import type { LeadColumns, LeadInclude, LeadNoInclude, LeadResult } from './lead
  *  - `reference`: how it looks when something refers to it.
  *  - `summary`: a list row (none declared: every column), with each entity it refers to as its reference.
  *  - `detailed`: every column, each referred entity as its reference, and the parts in full.
- *  - `http`: the same, minus any hop to an entity with no HTTP data plane (`api: false`), for the HTTP defaults.
+ *  - `http`: the same, minus any hop to an entity with no HTTP data plane (`api: false`) and the columns the output
+ *    schema leaves out, for the HTTP defaults.
  *
  * A repository read with no options is still the plain row; the service's `get` and `page` default to these.
  */
@@ -20,8 +21,8 @@ export const LeadShapes = {
   summary: {},
   detailed: {},
   http: {
-    summary: {},
-    detailed: {},
+    summary: { columns: { id: true, name: true, userId: true, externalId: true, createdAt: true, updatedAt: true } },
+    detailed: { columns: { id: true, name: true, userId: true, externalId: true, createdAt: true, updatedAt: true } },
   },
 } as const;
 

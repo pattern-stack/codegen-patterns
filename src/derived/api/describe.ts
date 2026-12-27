@@ -18,6 +18,7 @@ import { inheritsOf } from '../../schema/inheritance.js';
 import { keyPairsOf, partsOf } from '../../schema/parts.js';
 import { holdsKey, ownsTarget } from '../../schema/relationship-kinds.js';
 import { wayInRow } from '../../targets/ways-in.js';
+import { answerColumns, outputColumns } from '../tables/columns.js';
 import { entityTableColumns, relationshipsOf, type DefinitionOf } from '../tables/entity.js';
 import type { ColumnFact, ColumnKind } from '../tables/types.js';
 import { deriveEntityShapes } from '../shapes/index.js';
@@ -97,6 +98,7 @@ export function describeEntities(relations: RelationsEmitContext, exposed: (defi
 			// Only the columns are read here, and this decides nothing about them.
 			referenceOptional: () => true,
 			columns: columns.map((c) => ({ column: c.name, prop: c.prop })),
+			answerColumns: answerColumns(columns),
 			pagingColumn: columns.some((c) => c.origin === 'behavior:timestamps' && c.name === 'created_at') ? 'created_at' : null,
 		}).summary.columns;
 	};
@@ -117,8 +119,9 @@ export function describeEntities(relations: RelationsEmitContext, exposed: (defi
 				.filter((rel) => holdsKey(rel))
 				.map((rel) => [rel.foreign_key, rel.target]),
 		);
-		// The zone a moment is stored with is not said here, so either answer gives the same columns.
-		return entityTableColumns({ definition, definitionOf, tenancyColumn, behaviorsTimezone: true }).map((column: ColumnFact): McpField => {
+		// The zone a moment is stored with is not said here, so either answer gives the same columns. Only what an answer holds,
+		// and a caller can sort by, is a field to them (HTTP-1).
+		return outputColumns(entityTableColumns({ definition, definitionOf, tenancyColumn, behaviorsTimezone: true })).map((column: ColumnFact): McpField => {
 			const target = named(keys.get(column.name) ?? '');
 			const about = descriptionOf(definition.fields?.[column.name]);
 			const hidden = hiddenKinds(definition, column.name);

@@ -28,7 +28,7 @@ export const <%= classNames.updateSchema %> = <%= familyChild.baseUpdateSchema %
   .meta({ example: <%- dtoExamples.update %><%- descriptionMeta %> });
 <% } else { -%>
 <% if (familyBase) { -%>
-// RFC-0006 §4.1: a row does not change kind, so the update takes no `<%= familyBase.discriminatorProp %>`; one in a body is stripped.
+// RFC-0006 §4.1: a row does not change kind, so the update takes no `<%= familyBase.discriminatorProp %>`; one in a body is refused (HTTP-1).
 <% } -%>
 export const <%= classNames.updateSchema %> = <%= classNames.createSchema %><% if (familyBase) { %>.omit({ <%= familyBase.discriminatorProp %>: true })<% } %>.partial()<% if (updateDefaultOverrides.length > 0) { %>.extend({
   // A PATCH leaves an omitted field as it is: these restate the create schema's defaulted fields without the default

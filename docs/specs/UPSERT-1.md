@@ -43,7 +43,7 @@ Why, in the code as it was:
 **1. An `eav_value_table` entity gets its unique from the generator**, and the upsert's target is printed from that same constraint.
 
 **2. What an upsert sets on the row already there is `excluded.<column>`, for each column that row's input names.** Never the key, the `id`, the
-tenant, a family base's discriminator, `created_at`, or the user column of a `user_tracking` entity; `updated_at` whenever there is one. An absent key
+tenant, a family base's discriminator, `created_at` (of `timestamps`, since HTTP-1: a declared one is set like any column), or the user column of a `user_tracking` entity; `updated_at` whenever there is one. An absent key
 (or `undefined`) leaves the column alone and an explicit `null` clears it, which is `upsertByNaturalKey`'s rule. An upsert is an insert first, so each
 row names every required column.
 

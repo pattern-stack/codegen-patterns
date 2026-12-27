@@ -14,6 +14,7 @@ import type { ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/b
 import { projects, type Project } from './project.entity';
 // SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
 import type { ProjectShapes, ProjectResultOfRead } from './project.shapes';
+import type { IncludedOf as RuntimeIncludedOf } from '@shared/http/output';
 
 /**
  * The root column mask a project read may take — `{ id?: boolean; … }`
@@ -66,7 +67,7 @@ export type ProjectResult<
  * reference to the full row returns more than it types, never less).
  */
 type ProjectApiShape<TShape> = TShape &
-  globalThis.Partial<
+  RuntimeIncludedOf<
     globalThis.Omit<
       globalThis.Pick<ProjectResult<ProjectInclude>, keyof ProjectInclude & keyof ProjectResult<ProjectInclude>>,
       keyof TShape

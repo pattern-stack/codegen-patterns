@@ -443,15 +443,14 @@
 				"include": true
 			},
 			"http": {
+				"tag": "price_changes",
 				"verb": "GET",
 				"path": "/price_changes/:id",
 				"binding": {
 					"path": [
 						"id"
 					],
-					"query": [
-						"include"
-					],
+					"query": "all",
 					"body": false
 				},
 				"success": 200
@@ -474,6 +473,7 @@
 				"query": "list"
 			},
 			"http": {
+				"tag": "price_changes",
 				"verb": "GET",
 				"path": "/price_changes",
 				"binding": {
@@ -501,6 +501,7 @@
 				"dto": "create"
 			},
 			"http": {
+				"tag": "price_changes",
 				"verb": "POST",
 				"path": "/price_changes",
 				"binding": {
@@ -555,6 +556,7 @@
 		],
 		"includeRoutes": [],
 		"includesConst": "PRICE_CHANGES_API_INCLUDES",
+		"tag": "price_changes",
 		"routesFunction": "priceChangeRoutes",
 		"registerPathsFunction": "registerPriceChangePaths"
 	},

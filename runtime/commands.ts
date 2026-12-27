@@ -24,10 +24,12 @@ import { validationErrorBody, type ValidationIssueInput } from './validation-err
  * command declares one to be routed (one without isn't).
  */
 export interface CommandHttp {
+  /** What its operation is filed under in the API document: an entity's `plural:`, or a name of yours. */
+  readonly tag: string;
   readonly verb: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   readonly path: string;
   readonly binding: { readonly path: string[]; readonly query: 'all' | string[]; readonly body: boolean };
-  readonly success: 200 | 201;
+  readonly success: 200 | 201 | 204;
 }
 
 /**
@@ -41,15 +43,15 @@ export interface CommandExpose {
 }
 
 /**
- * A routed command's success status, by verb: the one Nest sends, since the generated controllers set no `@HttpCode`
- * (Nest's `RouterResponseController.getStatusByMethod`: POST 201, every other verb 200). So a delete answers 200 with an
- * empty body, as the Nest target does. Every routed command's `success`, derived or hand-written.
+ * A routed command's success status, by verb: the one owner of what is sent and of what the API document says (HTTP-1).
+ * Every routed command's `success`, derived or hand-written. A delete has nothing to answer with: 204, and no body. Where
+ * the table differs from what Nest sends by itself, the generated controller prints an `@HttpCode`.
  */
-export const NEST_SUCCESS_STATUS: Readonly<Record<CommandHttp['verb'], CommandHttp['success']>> = {
+export const SUCCESS_STATUS: Readonly<Record<CommandHttp['verb'], CommandHttp['success']>> = {
   GET: 200,
   POST: 201,
   PATCH: 200,
-  DELETE: 200,
+  DELETE: 204,
 };
 
 /** Every reason a generated command refuses with, and what the caller can do instead. */

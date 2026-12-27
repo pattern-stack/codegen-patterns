@@ -140,11 +140,11 @@ function allBackendTemplates(): string[] {
 /**
  * Render `entities` of `set` through EVERY backend template (entity, module, index, DTOs, composed base,
  * integration source, and the surface templates); path → text. The byte goldens (B1) pin this; the parity
- * gate keeps reading `renderEntities`.
+ * gate keeps reading `renderEntities`. `overrides` replaces prompt locals, e.g. `target` for a pattern-stack render.
  */
-export function renderAllBackendFiles(set: DefinitionSet, entities: readonly string[]): Map<string, string> {
+export function renderAllBackendFiles(set: DefinitionSet, entities: readonly string[], overrides: Record<string, unknown> = {}): Map<string, string> {
 	const files = new Map<string, string>();
-	const base = promptLocals(set);
+	const base = { ...promptLocals(set), ...overrides };
 	const templates = allBackendTemplates().map((rel) => ({ rel, ...readTemplate(rel) }));
 	for (const name of entities) {
 		const raw = set.entities.find((d) => d.entity.name === name);

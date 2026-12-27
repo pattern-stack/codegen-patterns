@@ -1,0 +1,16 @@
+# Hono parity (HTTP-1): the one kind of `message` with a table of its own (message.yaml).
+entity:
+  name: letter
+  plural: letters
+  context: crm
+
+inherits: message
+
+fields:
+  pages:
+    type: integer
+    required: true
+
+queries:
+  - name: search
+    filters: [pages]

@@ -180,7 +180,7 @@ describe('backend DTOs — schemas are exported as runtime values (D4/D5)', () =
     const locals = buildBackendLocals(baseEntity, withEntities());
     const output = render('dto/create.ejs.t', locals);
 
-    expect(output).toContain('export const CreateContactSchema = z.object({');
+    expect(output).toContain('export const CreateContactSchema = requestSchema({');
   });
 
   it('update DTO exports UpdateXSchema as a value', () => {

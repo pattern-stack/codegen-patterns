@@ -178,6 +178,25 @@ describe('what an entity is described as', () => {
 		expect(described.get('document')!.kinds).toEqual(['letter', 'memo']);
 	});
 
+	it('a synced entity has the fields its answers hold, and so has a kind of one: nothing to ask for or sort by that no answer holds (HTTP-1)', () => {
+		const synced = 'behaviors: [external_id_tracking]\n';
+		const kinds = '  kind:\n    type: enum\n    choices: [parcel]\n    required: true\n';
+		const all = describeEntities(
+			relationsOf([
+				entity('ticket', 'tickets', { rest: synced }),
+				entity('shipment', 'shipments', { head: 'discriminator: kind\n', fields: kinds, rest: synced }),
+				'entity:\n  name: parcel\n  plural: parcels\ninherits: shipment\nfields:\n  weight:\n    type: integer\n',
+			]),
+			() => true,
+		);
+		const names = (of: string) => all.get(of)!.fields.map((f) => f.name);
+		expect(names('ticket')).toEqual(['id', 'title', 'externalId']);
+		expect(names('shipment')).toEqual(['id', 'title', 'kind', 'externalId']);
+		expect(names('parcel').sort()).toEqual(['externalId', 'id', 'kind', 'title', 'weight']);
+		expect(all.get('parcel')!.baseFields.sort()).toEqual(['externalId', 'title']);
+		expect(all.get('ticket')!.foundFields ?? names('ticket')).toEqual(names('ticket'));
+	});
+
 	it('a day, a choice, a list and a key each say what they are', () => {
 		expect(field('dueOn', 'project')).toEqual({ name: 'dueOn', type: 'date', may_be_empty: true });
 		expect(field('stage', 'project')).toEqual({ name: 'stage', type: 'choice', one_of: ['open', 'done'] });

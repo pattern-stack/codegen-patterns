@@ -923,15 +923,14 @@
 				"include": true
 			},
 			"http": {
+				"tag": "deals",
 				"verb": "GET",
 				"path": "/deals/:id",
 				"binding": {
 					"path": [
 						"id"
 					],
-					"query": [
-						"include"
-					],
+					"query": "all",
 					"body": false
 				},
 				"success": 200
@@ -954,6 +953,7 @@
 				"query": "list"
 			},
 			"http": {
+				"tag": "deals",
 				"verb": "GET",
 				"path": "/deals",
 				"binding": {
@@ -981,6 +981,7 @@
 				"dto": "create"
 			},
 			"http": {
+				"tag": "deals",
 				"verb": "POST",
 				"path": "/deals",
 				"binding": {
@@ -1008,6 +1009,7 @@
 				"dto": "update"
 			},
 			"http": {
+				"tag": "deals",
 				"verb": "PATCH",
 				"path": "/deals/:id",
 				"binding": {
@@ -1036,6 +1038,7 @@
 				"include": false
 			},
 			"http": {
+				"tag": "deals",
 				"verb": "DELETE",
 				"path": "/deals/:id",
 				"binding": {
@@ -1045,7 +1048,7 @@
 					"query": [],
 					"body": false
 				},
-				"success": 200
+				"success": 204
 			},
 			"origin": {
 				"from": "base"
@@ -1065,6 +1068,7 @@
 				"query": "search"
 			},
 			"http": {
+				"tag": "deals",
 				"verb": "GET",
 				"path": "/deals/search",
 				"binding": {
@@ -1153,7 +1157,7 @@
 				"path": "/deals/search",
 				"controller": "DealSearchController",
 				"handler": "search",
-				"operationId": "DealSearchController_search",
+				"operationId": "searchDeals",
 				"useCase": "SearchDealsUseCase",
 				"origin": {
 					"from": "yaml",
@@ -1172,6 +1176,7 @@
 		],
 		"includeRoutes": [],
 		"includesConst": "DEALS_API_INCLUDES",
+		"tag": "deals",
 		"routesFunction": "dealRoutes",
 		"registerPathsFunction": "registerDealPaths"
 	}

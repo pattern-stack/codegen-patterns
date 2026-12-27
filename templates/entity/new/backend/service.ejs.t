@@ -110,7 +110,7 @@ import type { DrizzleTx } from '<%= drizzleTypeImport %>';
 <% } -%>
 <%_ /* Aliased: an entity named `page` (or `list_query`, `row_filter`, `sort_term`) declares a class of that name, imported below */ _%>
 import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as RuntimeRowFilter, type SortTerm as RuntimeSortTerm } from '<%= baseRepositoryImport %>';
-import { buildPage, resolveListQuery, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '<%= paginationImport %>';
+import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '<%= paginationImport %>';
 import { <%= entityNamePlural %>, type <%= classNames.entity %> } from './<%= entityFileStem %>.entity';
 <% if (_child) { -%>
 import { <%= _child.baseTable %> } from '<%= _child.baseImportPath %>';
@@ -163,6 +163,11 @@ export class <%= classNames.service %> extends WithAnalytics(
 
   // <%= _off.doc.name %>'s YAML: `<%= _off.path.join('.') %>: false`. A write records no lifecycle events.
   protected override readonly emitLifecycleEvents = false;
+<%_ } _%>
+<%_ if (declaredTimes.length > 0) { _%>
+
+  // Declared in the YAML, and made by no behavior: an event about a row holds them like any other field.
+  protected override readonly declaredTimes = new globalThis.Set([<%- declaredTimes.map((prop) => `'${prop}'`).join(', ') %>]);
 <%_ } _%>
 <%_ if (_child) { _%>
 
@@ -437,11 +442,16 @@ _%>
 <%_ } else if (_isApiRead(m)) { _%>
 <%_
 // LAYER-2 — the bodies the read use cases had, moved here as they were; the use cases call these in one line. Each
-// reads through this service's own repository (`m.delegatesTo`). The default sort's table and timestamps are a child's
-// base's, since its default list is base-rooted (S5).
+// reads through this service's own repository (`m.delegatesTo`). The default sort's table is a child's base's, since its
+// default list is base-rooted (S5).
 const _sortTable = _child ? _child.baseTable : entityNamePlural;
-const _sortTimestamps = _child ? familyChild.baseTimestamps : hasTimestamps;
+const _sortTimestamps = defaultSort === 'created_at';
 const _repoKind = (kind) => _repoMethods.find((r) => r.kind === kind);
+// A caller sorts by a column of the answer (HTTP-1): by one the answer leaves out, the order would say what it holds.
+// With no `timestamps`, `resolveListQuery`'s own default (`created_at`) is no column to look up: a declared one of that name
+// is sorted by when it is asked for, like any other.
+const _sortable = (table, hidden, query) =>
+  `${_sortTimestamps ? '' : `!!${query}?.sort_by && `}hasColumn(${table}, sortColumn)${hidden.length > 0 ? ` && ![${hidden.map((c) => `'${c}'`).join(', ')}].includes(sortColumn)` : ''}`;
 _%>
 <%_ if (_first) { _%>
   // ═══════════════════════════════════════════════════════════════════════
@@ -572,16 +582,15 @@ _%>
 <%_ if (_sortTimestamps) { _%>
     // Default sort: `created_at desc, id desc` (id is the stable keyset
     // tie-break). A caller `sort_by` that names a real column is honored in the
-    // requested direction with the id tie-break appended; an unknown column
-    // falls back to the default.
+    // requested direction with the id tie-break appended; one that names no
+    // column is refused (HTTP-1).
 <%_ } else { _%>
-    // Default sort: `id desc`. This entity has no `timestamps` behavior, so
-    // there is no `created_at` column to sort by — and none is needed: the uuid
-    // primary key is already a total order, which is the property the tie-break
-    // exists for. `resolveListQuery` still defaults `sort_by` to `created_at`,
-    // which simply does not resolve to a column here and falls through to this
-    // branch. A caller `sort_by` that names a real column is honored in the
-    // requested direction with the id tie-break appended.
+    // Default sort: `id desc`. This entity has no `timestamps` behavior, and
+    // needs no `created_at`: the uuid primary key is already a total order,
+    // which is the property the tie-break exists for. `resolveListQuery` still
+    // defaults `sort_by` to `created_at`, so a column is looked up only when the
+    // caller names one: a real one is honored in the requested direction with
+    // the id tie-break appended; one that names no column is refused (HTTP-1).
 <%_ } _%>
     //
     // Expressed as COLUMN KEYS, not a rendered SQL fragment: the repository
@@ -597,15 +606,16 @@ _%>
     // `hasColumn` — the repository's own column test (an own-key check, so `?sort_by=to_string` is unknown).
     // A column BOTH tables carry (`id`, `kind`, the tenant column) orders this table's own read when a filter makes
     // the read child-rooted, and the base's otherwise — it is only a base column to refuse when this table lacks it.
-    const inBase = hasColumn(<%= _child.baseTable %>, sortColumn);
-    const inChild = hasColumn(<%= entityNamePlural %>, sortColumn);
+    const inBase = <%- _sortable(_child.baseTable, hiddenColumns.base, _query) %>;
+    const inChild = <%- _sortable(entityNamePlural, hiddenColumns.own, _query) %>;
     const isChildColumn = inChild && (whereClause !== undefined || !inBase);
     const isBaseColumn = inBase && !isChildColumn;
+    if (<%= _query %>?.sort_by && !inBase && !inChild) throw unknownSortColumn(<%= _query %>.sort_by, '<%= entityName %>');
     const childRooted = whereClause !== undefined || isChildColumn;
     // RFC-0006 §8: no single read filters on this table's columns and sorts on the base's. A caller who NAMES a base
     // column with a filter is refused, not answered in another order. (A request that names no `sort_by` is not
     // refused: it gets the child-rooted default, `id desc`.)
-    if (whereClause !== undefined && isBaseColumn && <%= _query %>?.sort_by !== undefined) {
+    if (whereClause !== undefined && isBaseColumn && <%= _query %>?.sort_by) {
       throw new BadRequestError(
         `sort_by '${resolvedQuery.sortBy}' is a column of <%= familyChild.baseName %> and cannot be combined with this filter in v1: sort on a <%= entityName %> column, or drop the filter.`,
         { code: 'sort_not_combinable' },
@@ -634,7 +644,8 @@ _%>
 <%_ } else { _%>
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
-    const isKnownColumn = hasColumn(<%= _sortTable %>, sortColumn);
+    const isKnownColumn = <%- _sortable(_sortTable, hiddenColumns.own, _query) %>;
+    if (<%= _query %>?.sort_by && !isKnownColumn) throw unknownSortColumn(<%= _query %>.sort_by, '<%= entityName %>');
     const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },

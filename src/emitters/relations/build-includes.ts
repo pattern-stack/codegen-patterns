@@ -21,10 +21,11 @@
  * `?include=` wire format all stay in relation keys.
  */
 
-import { apiIncludes, type EntityDefinition } from '../../schema/entity-definition.schema';
+import { apiIncludes, INCLUDE_ROUTES } from '../../schema/entity-definition.schema';
 import { hasTypedInclude } from '../../derived/api/entity';
 import { closedBy, waysInOf } from '../../derived/api/exposure';
-import { finderName } from '../../derived/api/names';
+import { answerColumns } from '../../derived/tables/columns';
+import { entityTableColumns } from '../../derived/tables/entity';
 import { inheritanceChildrenOf } from '../../schema/inheritance';
 import type { RelationGraph } from './build-graph';
 import { levenshtein } from '../../utils/edit-distance';
@@ -48,7 +49,7 @@ export interface CompiledIncludePath {
    * the key a client sends in `?include=`. A prefix of a declared path is implied.
    */
   path: string;
-  /** Rendered include literal, from the key-form segments — `{ contacts: { with: { account: true } } }`. */
+  /** Rendered include literal, from the key-form segments: `{ contacts: { with: { account: true } } }`, with `columns` at a hop to an entity that keeps some back. */
   fragment: string;
   /** Hop count. Always `<= route.max_depth`. */
   depth: number;
@@ -69,27 +70,24 @@ export interface CompiledEntityIncludes {
   routes: CompiledIncludeRoute[];
 }
 
-/**
- * `find_by_id` / `list` plus one route per `queries:` finder.
- *
- * The named-search form of a `queries:` entry (`{ name: 'search', filters: … }`)
- * is NOT a finder: it has its own controller and its own query DTO, and an
- * include over a search result is not in scope for REL-2 (§5.4 — the allowlist
- * exposes shapes, not queries).
- */
-export function readRouteKeys(def: EntityDefinition): string[] {
-  const finders = (def.queries ?? [])
-    .filter((q): q is Extract<typeof q, { by: string[] }> => 'by' in q)
-    .map((q) => finderName(q));
-  return ['find_by_id', 'list', ...finders];
+/** One hop of an include path: the relation's key, and the columns an answer holds of the row it reaches (`answerColumns`). */
+interface IncludeHop {
+  key: string;
+  columns: readonly string[] | null;
 }
 
-/** `{ a: { with: { b: true } } }` from `['a', 'b']`. */
-function renderFragment(keys: string[]): string {
-  const [head, ...rest] = keys;
+/**
+ * `{ a: { with: { b: true } } }` from the hops `a`, `b`. A hop to an entity that keeps a column back names the ones it
+ * shows, `{ a: { columns: { id: true, … } } }`, so an included row holds what that entity's own answer does (HTTP-1).
+ */
+function renderFragment(hops: readonly IncludeHop[]): string {
+  const [head, ...rest] = hops;
   if (head === undefined) throw new IncludeAllowlistError('empty include path');
-  if (rest.length === 0) return `{ ${head}: true }`;
-  return `{ ${head}: { with: ${renderFragment(rest)} } }`;
+  const option = [
+    ...(head.columns === null ? [] : [`columns: { ${head.columns.map((c) => `${c}: true`).join(', ')} }`]),
+    ...(rest.length === 0 ? [] : [`with: ${renderFragment(rest)}`]),
+  ];
+  return `{ ${head.key}: ${option.length === 0 ? 'true' : `{ ${option.join(', ')} }`} }`;
 }
 
 /**
@@ -135,6 +133,27 @@ export function buildIncludeAllowlists(
     ctx.entities.map((e) => [e.plural, e.name]),
   );
 
+  // What an answer holds of each entity's row. A junction has no output schema, so its row is read whole.
+  const definitionOf = (name: string) => {
+    const def = ctx.definitions.get(name);
+    if (!def) throw new IncludeAllowlistError(`'${name}' has no entity YAML in the set.`);
+    return def;
+  };
+  const shownOf = (table: string): readonly string[] | null => {
+    const name = entityByTable.get(table);
+    const definition = name === undefined ? undefined : ctx.definitions.get(name);
+    if (!definition) return null;
+    // Whether a time column has a zone names no column, so the project's setting is not asked for.
+    return answerColumns(entityTableColumns({ definition, definitionOf, tenancyColumn: ctx.tenancyColumn, behaviorsTimezone: true }));
+  };
+  const hopsOf = (table: string, keys: readonly string[]): IncludeHop[] => {
+    let at = table;
+    return keys.map((key) => {
+      at = edgesByTable.get(at)!.get(key)!.targetTable;
+      return { key, columns: shownOf(at) };
+    });
+  };
+
   const out: CompiledEntityIncludes[] = [];
 
   for (const entity of ctx.entities) {
@@ -176,19 +195,11 @@ export function buildIncludeAllowlists(
       );
     }
 
-    const validRoutes = new Set(readRouteKeys(def));
     const routes: CompiledIncludeRoute[] = [];
 
-    for (const route of Object.keys(includes).sort()) {
+    for (const route of INCLUDE_ROUTES) {
       const decl = includes[route];
       if (decl === undefined) continue;
-
-      if (!validRoutes.has(route)) {
-        throw new IncludeAllowlistError(
-          `${entity.name}.api.includes: '${route}' is not a generated read route. ` +
-            `Valid routes for this entity: ${[...validRoutes].sort().join(', ')}.`,
-        );
-      }
 
       // Declaring `a.b` implies `a` — a prefix of an allowed path is allowed, so
       // a client can ask for the shallower shape without a second declaration.
@@ -281,7 +292,7 @@ export function buildIncludeAllowlists(
       // Every prefix of a walked path was walked, so no second lookup here.
       const paths: CompiledIncludePath[] = [...wanted].sort().map((path) => {
         const keys = path.split('.');
-        return { path, fragment: renderFragment(keys), depth: keys.length };
+        return { path, fragment: renderFragment(hopsOf(entity.plural, keys)), depth: keys.length };
       });
 
       routes.push({ route, maxDepth: decl.max_depth, paths });

@@ -739,15 +739,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "tickets",
 						"verb": "GET",
 						"path": "/tickets/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -770,6 +769,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "tickets",
 						"verb": "GET",
 						"path": "/tickets",
 						"binding": {
@@ -797,6 +797,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "tickets",
 						"verb": "POST",
 						"path": "/tickets",
 						"binding": {
@@ -824,6 +825,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "tickets",
 						"verb": "PATCH",
 						"path": "/tickets/:id",
 						"binding": {
@@ -852,6 +854,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "tickets",
 						"verb": "DELETE",
 						"path": "/tickets/:id",
 						"binding": {
@@ -861,7 +864,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -930,6 +933,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "TICKETS_API_INCLUDES",
+				"tag": "tickets",
 				"routesFunction": "ticketRoutes",
 				"registerPathsFunction": "registerTicketPaths"
 			}

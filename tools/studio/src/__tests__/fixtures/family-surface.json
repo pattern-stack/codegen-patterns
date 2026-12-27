@@ -859,15 +859,14 @@
        "include": true
       },
       "http": {
+       "tag": "communications",
        "verb": "GET",
        "path": "/communications/:id",
        "binding": {
         "path": [
          "id"
         ],
-        "query": [
-         "include"
-        ],
+        "query": "all",
         "body": false
        },
        "success": 200
@@ -890,6 +889,7 @@
        "query": "list"
       },
       "http": {
+       "tag": "communications",
        "verb": "GET",
        "path": "/communications",
        "binding": {
@@ -917,6 +917,7 @@
        "dto": "create"
       },
       "http": {
+       "tag": "communications",
        "verb": "POST",
        "path": "/communications",
        "binding": {
@@ -944,6 +945,7 @@
        "dto": "update"
       },
       "http": {
+       "tag": "communications",
        "verb": "PATCH",
        "path": "/communications/:id",
        "binding": {
@@ -972,6 +974,7 @@
        "include": false
       },
       "http": {
+       "tag": "communications",
        "verb": "DELETE",
        "path": "/communications/:id",
        "binding": {
@@ -981,7 +984,7 @@
         "query": [],
         "body": false
        },
-       "success": 200
+       "success": 204
       },
       "origin": {
        "from": "base"
@@ -1050,6 +1053,7 @@
      ],
      "includeRoutes": [],
      "includesConst": "COMMUNICATIONS_API_INCLUDES",
+     "tag": "communications",
      "routesFunction": "communicationRoutes",
      "registerPathsFunction": "registerCommunicationPaths"
     }
@@ -1491,15 +1495,14 @@
        "include": true
       },
       "http": {
+       "tag": "communication_notes",
        "verb": "GET",
        "path": "/communication_notes/:id",
        "binding": {
         "path": [
          "id"
         ],
-        "query": [
-         "include"
-        ],
+        "query": "all",
         "body": false
        },
        "success": 200
@@ -1522,6 +1525,7 @@
        "query": "list"
       },
       "http": {
+       "tag": "communication_notes",
        "verb": "GET",
        "path": "/communication_notes",
        "binding": {
@@ -1549,6 +1553,7 @@
        "dto": "create"
       },
       "http": {
+       "tag": "communication_notes",
        "verb": "POST",
        "path": "/communication_notes",
        "binding": {
@@ -1576,6 +1581,7 @@
        "dto": "update"
       },
       "http": {
+       "tag": "communication_notes",
        "verb": "PATCH",
        "path": "/communication_notes/:id",
        "binding": {
@@ -1604,6 +1610,7 @@
        "include": false
       },
       "http": {
+       "tag": "communication_notes",
        "verb": "DELETE",
        "path": "/communication_notes/:id",
        "binding": {
@@ -1613,7 +1620,7 @@
         "query": [],
         "body": false
        },
-       "success": 200
+       "success": 204
       },
       "origin": {
        "from": "base"
@@ -1682,6 +1689,7 @@
      ],
      "includeRoutes": [],
      "includesConst": "COMMUNICATION_NOTES_API_INCLUDES",
+     "tag": "communication_notes",
      "routesFunction": "communicationNoteRoutes",
      "registerPathsFunction": "registerCommunicationNotePaths"
     }
@@ -2470,15 +2478,14 @@
        "include": true
       },
       "http": {
+       "tag": "communication_parts",
        "verb": "GET",
        "path": "/communication_parts/:id",
        "binding": {
         "path": [
          "id"
         ],
-        "query": [
-         "include"
-        ],
+        "query": "all",
         "body": false
        },
        "success": 200
@@ -2501,6 +2508,7 @@
        "query": "list"
       },
       "http": {
+       "tag": "communication_parts",
        "verb": "GET",
        "path": "/communication_parts",
        "binding": {
@@ -2528,6 +2536,7 @@
        "dto": "update"
       },
       "http": {
+       "tag": "communication_parts",
        "verb": "PATCH",
        "path": "/communication_parts/:id",
        "binding": {
@@ -2556,6 +2565,7 @@
        "include": false
       },
       "http": {
+       "tag": "communication_parts",
        "verb": "DELETE",
        "path": "/communication_parts/:id",
        "binding": {
@@ -2565,7 +2575,7 @@
         "query": [],
         "body": false
        },
-       "success": 200
+       "success": 204
       },
       "origin": {
        "from": "base"
@@ -2623,6 +2633,7 @@
      ],
      "includeRoutes": [],
      "includesConst": "COMMUNICATION_PARTS_API_INCLUDES",
+     "tag": "communication_parts",
      "routesFunction": "communicationPartRoutes",
      "registerPathsFunction": "registerCommunicationPartPaths"
     },
@@ -3104,15 +3115,14 @@
        "include": true
       },
       "http": {
+       "tag": "communication_participants",
        "verb": "GET",
        "path": "/communication_participants/:id",
        "binding": {
         "path": [
          "id"
         ],
-        "query": [
-         "include"
-        ],
+        "query": "all",
         "body": false
        },
        "success": 200
@@ -3135,6 +3145,7 @@
        "query": "list"
       },
       "http": {
+       "tag": "communication_participants",
        "verb": "GET",
        "path": "/communication_participants",
        "binding": {
@@ -3162,6 +3173,7 @@
        "dto": "create"
       },
       "http": {
+       "tag": "communication_participants",
        "verb": "POST",
        "path": "/communication_participants",
        "binding": {
@@ -3189,6 +3201,7 @@
        "dto": "update"
       },
       "http": {
+       "tag": "communication_participants",
        "verb": "PATCH",
        "path": "/communication_participants/:id",
        "binding": {
@@ -3217,6 +3230,7 @@
        "include": false
       },
       "http": {
+       "tag": "communication_participants",
        "verb": "DELETE",
        "path": "/communication_participants/:id",
        "binding": {
@@ -3226,7 +3240,7 @@
         "query": [],
         "body": false
        },
-       "success": 200
+       "success": 204
       },
       "origin": {
        "from": "base"
@@ -3295,6 +3309,7 @@
      ],
      "includeRoutes": [],
      "includesConst": "COMMUNICATION_PARTICIPANTS_API_INCLUDES",
+     "tag": "communication_participants",
      "routesFunction": "communicationParticipantRoutes",
      "registerPathsFunction": "registerCommunicationParticipantPaths"
     }
@@ -3676,15 +3691,14 @@
        "include": true
       },
       "http": {
+       "tag": "communication_participant_roles",
        "verb": "GET",
        "path": "/communication_participant_roles/:id",
        "binding": {
         "path": [
          "id"
         ],
-        "query": [
-         "include"
-        ],
+        "query": "all",
         "body": false
        },
        "success": 200
@@ -3707,6 +3721,7 @@
        "query": "list"
       },
       "http": {
+       "tag": "communication_participant_roles",
        "verb": "GET",
        "path": "/communication_participant_roles",
        "binding": {
@@ -3734,6 +3749,7 @@
        "dto": "create"
       },
       "http": {
+       "tag": "communication_participant_roles",
        "verb": "POST",
        "path": "/communication_participant_roles",
        "binding": {
@@ -3761,6 +3777,7 @@
        "dto": "update"
       },
       "http": {
+       "tag": "communication_participant_roles",
        "verb": "PATCH",
        "path": "/communication_participant_roles/:id",
        "binding": {
@@ -3789,6 +3806,7 @@
        "include": false
       },
       "http": {
+       "tag": "communication_participant_roles",
        "verb": "DELETE",
        "path": "/communication_participant_roles/:id",
        "binding": {
@@ -3798,7 +3816,7 @@
         "query": [],
         "body": false
        },
-       "success": 200
+       "success": 204
       },
       "origin": {
        "from": "base"
@@ -3867,6 +3885,7 @@
      ],
      "includeRoutes": [],
      "includesConst": "COMMUNICATION_PARTICIPANT_ROLES_API_INCLUDES",
+     "tag": "communication_participant_roles",
      "routesFunction": "communicationParticipantRoleRoutes",
      "registerPathsFunction": "registerCommunicationParticipantRolePaths"
     }
@@ -4756,15 +4775,14 @@
        "include": true
       },
       "http": {
+       "tag": "emails",
        "verb": "GET",
        "path": "/emails/:id",
        "binding": {
         "path": [
          "id"
         ],
-        "query": [
-         "include"
-        ],
+        "query": "all",
         "body": false
        },
        "success": 200
@@ -4787,6 +4805,7 @@
        "query": "list"
       },
       "http": {
+       "tag": "emails",
        "verb": "GET",
        "path": "/emails",
        "binding": {
@@ -4814,6 +4833,7 @@
        "dto": "create"
       },
       "http": {
+       "tag": "emails",
        "verb": "POST",
        "path": "/emails",
        "binding": {
@@ -4841,6 +4861,7 @@
        "dto": "update"
       },
       "http": {
+       "tag": "emails",
        "verb": "PATCH",
        "path": "/emails/:id",
        "binding": {
@@ -4869,6 +4890,7 @@
        "include": false
       },
       "http": {
+       "tag": "emails",
        "verb": "DELETE",
        "path": "/emails/:id",
        "binding": {
@@ -4878,7 +4900,7 @@
         "query": [],
         "body": false
        },
-       "success": 200
+       "success": 204
       },
       "origin": {
        "from": "base"
@@ -4947,6 +4969,7 @@
      ],
      "includeRoutes": [],
      "includesConst": "EMAILS_API_INCLUDES",
+     "tag": "emails",
      "routesFunction": "emailRoutes",
      "registerPathsFunction": "registerEmailPaths"
     }
@@ -5836,15 +5859,14 @@
        "include": true
       },
       "http": {
+       "tag": "email_communication_parts",
        "verb": "GET",
        "path": "/email_communication_parts/:id",
        "binding": {
         "path": [
          "id"
         ],
-        "query": [
-         "include"
-        ],
+        "query": "all",
         "body": false
        },
        "success": 200
@@ -5867,6 +5889,7 @@
        "query": "list"
       },
       "http": {
+       "tag": "email_communication_parts",
        "verb": "GET",
        "path": "/email_communication_parts",
        "binding": {
@@ -5894,6 +5917,7 @@
        "dto": "create"
       },
       "http": {
+       "tag": "email_communication_parts",
        "verb": "POST",
        "path": "/email_communication_parts",
        "binding": {
@@ -5921,6 +5945,7 @@
        "dto": "update"
       },
       "http": {
+       "tag": "email_communication_parts",
        "verb": "PATCH",
        "path": "/email_communication_parts/:id",
        "binding": {
@@ -5949,6 +5974,7 @@
        "include": false
       },
       "http": {
+       "tag": "email_communication_parts",
        "verb": "DELETE",
        "path": "/email_communication_parts/:id",
        "binding": {
@@ -5958,7 +5984,7 @@
         "query": [],
         "body": false
        },
-       "success": 200
+       "success": 204
       },
       "origin": {
        "from": "base"
@@ -6027,6 +6053,7 @@
      ],
      "includeRoutes": [],
      "includesConst": "EMAIL_COMMUNICATION_PARTS_API_INCLUDES",
+     "tag": "email_communication_parts",
      "routesFunction": "emailCommunicationPartRoutes",
      "registerPathsFunction": "registerEmailCommunicationPartPaths"
     }
@@ -6408,15 +6435,14 @@
        "include": true
       },
       "http": {
+       "tag": "email_threads",
        "verb": "GET",
        "path": "/email_threads/:id",
        "binding": {
         "path": [
          "id"
         ],
-        "query": [
-         "include"
-        ],
+        "query": "all",
         "body": false
        },
        "success": 200
@@ -6439,6 +6465,7 @@
        "query": "list"
       },
       "http": {
+       "tag": "email_threads",
        "verb": "GET",
        "path": "/email_threads",
        "binding": {
@@ -6466,6 +6493,7 @@
        "dto": "create"
       },
       "http": {
+       "tag": "email_threads",
        "verb": "POST",
        "path": "/email_threads",
        "binding": {
@@ -6493,6 +6521,7 @@
        "dto": "update"
       },
       "http": {
+       "tag": "email_threads",
        "verb": "PATCH",
        "path": "/email_threads/:id",
        "binding": {
@@ -6521,6 +6550,7 @@
        "include": false
       },
       "http": {
+       "tag": "email_threads",
        "verb": "DELETE",
        "path": "/email_threads/:id",
        "binding": {
@@ -6530,7 +6560,7 @@
         "query": [],
         "body": false
        },
-       "success": 200
+       "success": 204
       },
       "origin": {
        "from": "base"
@@ -6599,6 +6629,7 @@
      ],
      "includeRoutes": [],
      "includesConst": "EMAIL_THREADS_API_INCLUDES",
+     "tag": "email_threads",
      "routesFunction": "emailThreadRoutes",
      "registerPathsFunction": "registerEmailThreadPaths"
     }
@@ -7512,15 +7543,14 @@
        "include": true
       },
       "http": {
+       "tag": "meetings",
        "verb": "GET",
        "path": "/meetings/:id",
        "binding": {
         "path": [
          "id"
         ],
-        "query": [
-         "include"
-        ],
+        "query": "all",
         "body": false
        },
        "success": 200
@@ -7544,6 +7574,7 @@
       },
       "includeRoute": "list",
       "http": {
+       "tag": "meetings",
        "verb": "GET",
        "path": "/meetings",
        "binding": {
@@ -7571,6 +7602,7 @@
        "dto": "create"
       },
       "http": {
+       "tag": "meetings",
        "verb": "POST",
        "path": "/meetings",
        "binding": {
@@ -7598,6 +7630,7 @@
        "dto": "update"
       },
       "http": {
+       "tag": "meetings",
        "verb": "PATCH",
        "path": "/meetings/:id",
        "binding": {
@@ -7626,6 +7659,7 @@
        "include": false
       },
       "http": {
+       "tag": "meetings",
        "verb": "DELETE",
        "path": "/meetings/:id",
        "binding": {
@@ -7635,7 +7669,7 @@
         "query": [],
         "body": false
        },
-       "success": 200
+       "success": 204
       },
       "origin": {
        "from": "base"
@@ -7655,6 +7689,7 @@
        "query": "search"
       },
       "http": {
+       "tag": "meetings",
        "verb": "GET",
        "path": "/meetings/search",
        "binding": {
@@ -7744,7 +7779,7 @@
        "path": "/meetings/search",
        "controller": "MeetingSearchController",
        "handler": "search",
-       "operationId": "MeetingSearchController_search",
+       "operationId": "searchMeetings",
        "useCase": "SearchMeetingsUseCase",
        "origin": {
         "from": "yaml",
@@ -7765,8 +7800,6 @@
       "list"
      ],
      "includesConst": "MEETINGS_API_INCLUDES",
-     "routesFunction": "meetingRoutes",
-     "registerPathsFunction": "registerMeetingPaths",
      "includes": [
       {
        "route": "list",
@@ -7778,7 +7811,10 @@
         }
        ]
       }
-     ]
+     ],
+     "tag": "meetings",
+     "routesFunction": "meetingRoutes",
+     "registerPathsFunction": "registerMeetingPaths"
     }
    },
    "meeting_transcript": {
@@ -8188,15 +8224,14 @@
        "include": true
       },
       "http": {
+       "tag": "meeting_transcripts",
        "verb": "GET",
        "path": "/meeting_transcripts/:id",
        "binding": {
         "path": [
          "id"
         ],
-        "query": [
-         "include"
-        ],
+        "query": "all",
         "body": false
        },
        "success": 200
@@ -8219,6 +8254,7 @@
        "query": "list"
       },
       "http": {
+       "tag": "meeting_transcripts",
        "verb": "GET",
        "path": "/meeting_transcripts",
        "binding": {
@@ -8246,6 +8282,7 @@
        "dto": "create"
       },
       "http": {
+       "tag": "meeting_transcripts",
        "verb": "POST",
        "path": "/meeting_transcripts",
        "binding": {
@@ -8273,6 +8310,7 @@
        "dto": "update"
       },
       "http": {
+       "tag": "meeting_transcripts",
        "verb": "PATCH",
        "path": "/meeting_transcripts/:id",
        "binding": {
@@ -8301,6 +8339,7 @@
        "include": false
       },
       "http": {
+       "tag": "meeting_transcripts",
        "verb": "DELETE",
        "path": "/meeting_transcripts/:id",
        "binding": {
@@ -8310,7 +8349,7 @@
         "query": [],
         "body": false
        },
-       "success": 200
+       "success": 204
       },
       "origin": {
        "from": "base"
@@ -8379,6 +8418,7 @@
      ],
      "includeRoutes": [],
      "includesConst": "MEETING_TRANSCRIPTS_API_INCLUDES",
+     "tag": "meeting_transcripts",
      "routesFunction": "meetingTranscriptRoutes",
      "registerPathsFunction": "registerMeetingTranscriptPaths"
     }
@@ -9238,15 +9278,14 @@
        "include": true
       },
       "http": {
+       "tag": "message_communication_parts",
        "verb": "GET",
        "path": "/message_communication_parts/:id",
        "binding": {
         "path": [
          "id"
         ],
-        "query": [
-         "include"
-        ],
+        "query": "all",
         "body": false
        },
        "success": 200
@@ -9269,6 +9308,7 @@
        "query": "list"
       },
       "http": {
+       "tag": "message_communication_parts",
        "verb": "GET",
        "path": "/message_communication_parts",
        "binding": {
@@ -9296,6 +9336,7 @@
        "dto": "create"
       },
       "http": {
+       "tag": "message_communication_parts",
        "verb": "POST",
        "path": "/message_communication_parts",
        "binding": {
@@ -9323,6 +9364,7 @@
        "dto": "update"
       },
       "http": {
+       "tag": "message_communication_parts",
        "verb": "PATCH",
        "path": "/message_communication_parts/:id",
        "binding": {
@@ -9351,6 +9393,7 @@
        "include": false
       },
       "http": {
+       "tag": "message_communication_parts",
        "verb": "DELETE",
        "path": "/message_communication_parts/:id",
        "binding": {
@@ -9360,7 +9403,7 @@
         "query": [],
         "body": false
        },
-       "success": 200
+       "success": 204
       },
       "origin": {
        "from": "base"
@@ -9429,6 +9472,7 @@
      ],
      "includeRoutes": [],
      "includesConst": "MESSAGE_COMMUNICATION_PARTS_API_INCLUDES",
+     "tag": "message_communication_parts",
      "routesFunction": "messageCommunicationPartRoutes",
      "registerPathsFunction": "registerMessageCommunicationPartPaths"
     }
@@ -9810,15 +9854,14 @@
        "include": true
       },
       "http": {
+       "tag": "parties",
        "verb": "GET",
        "path": "/parties/:id",
        "binding": {
         "path": [
          "id"
         ],
-        "query": [
-         "include"
-        ],
+        "query": "all",
         "body": false
        },
        "success": 200
@@ -9841,6 +9884,7 @@
        "query": "list"
       },
       "http": {
+       "tag": "parties",
        "verb": "GET",
        "path": "/parties",
        "binding": {
@@ -9868,6 +9912,7 @@
        "dto": "create"
       },
       "http": {
+       "tag": "parties",
        "verb": "POST",
        "path": "/parties",
        "binding": {
@@ -9895,6 +9940,7 @@
        "dto": "update"
       },
       "http": {
+       "tag": "parties",
        "verb": "PATCH",
        "path": "/parties/:id",
        "binding": {
@@ -9923,6 +9969,7 @@
        "include": false
       },
       "http": {
+       "tag": "parties",
        "verb": "DELETE",
        "path": "/parties/:id",
        "binding": {
@@ -9932,7 +9979,7 @@
         "query": [],
         "body": false
        },
-       "success": 200
+       "success": 204
       },
       "origin": {
        "from": "base"
@@ -9948,7 +9995,7 @@
        "path": "/parties",
        "controller": "PartyController",
        "handler": "getAll",
-       "operationId": "listPartys",
+       "operationId": "listParties",
        "useCase": "ListPartiesUseCase",
        "origin": {
         "from": "base"
@@ -10001,6 +10048,7 @@
      ],
      "includeRoutes": [],
      "includesConst": "PARTIES_API_INCLUDES",
+     "tag": "parties",
      "routesFunction": "partyRoutes",
      "registerPathsFunction": "registerPartyPaths"
     }
@@ -10920,15 +10968,14 @@
        "include": true
       },
       "http": {
+       "tag": "transcript_communication_parts",
        "verb": "GET",
        "path": "/transcript_communication_parts/:id",
        "binding": {
         "path": [
          "id"
         ],
-        "query": [
-         "include"
-        ],
+        "query": "all",
         "body": false
        },
        "success": 200
@@ -10951,6 +10998,7 @@
        "query": "list"
       },
       "http": {
+       "tag": "transcript_communication_parts",
        "verb": "GET",
        "path": "/transcript_communication_parts",
        "binding": {
@@ -10978,6 +11026,7 @@
        "dto": "create"
       },
       "http": {
+       "tag": "transcript_communication_parts",
        "verb": "POST",
        "path": "/transcript_communication_parts",
        "binding": {
@@ -11005,6 +11054,7 @@
        "dto": "update"
       },
       "http": {
+       "tag": "transcript_communication_parts",
        "verb": "PATCH",
        "path": "/transcript_communication_parts/:id",
        "binding": {
@@ -11033,6 +11083,7 @@
        "include": false
       },
       "http": {
+       "tag": "transcript_communication_parts",
        "verb": "DELETE",
        "path": "/transcript_communication_parts/:id",
        "binding": {
@@ -11042,7 +11093,7 @@
         "query": [],
         "body": false
        },
-       "success": 200
+       "success": 204
       },
       "origin": {
        "from": "base"
@@ -11111,6 +11162,7 @@
      ],
      "includeRoutes": [],
      "includesConst": "TRANSCRIPT_COMMUNICATION_PARTS_API_INCLUDES",
+     "tag": "transcript_communication_parts",
      "routesFunction": "transcriptCommunicationPartRoutes",
      "registerPathsFunction": "registerTranscriptCommunicationPartPaths"
     }

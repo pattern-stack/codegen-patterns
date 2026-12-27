@@ -9,18 +9,21 @@ import { exampleOf } from '<%= openApiImport %>';
 <% } -%>
 <% if (familyChild) { -%>
 import { <%= familyChild.baseCreateSchema %> } from '<%= familyChild.baseCreateImportPath %>';
+<% } else { -%>
+import { requestSchema } from '<%= requestImport %>';
 <% } -%>
 
 <%_ const _in = familyChild ? '    ' : '  '; _%>
 <% if (familyChild) { -%>
 // RFC-0006 §5: the base's schema is the owner of every base field; this child extends it. The kind is fixed
 // ('<%= familyChild.as %>') and the tenant column is stamped, so neither is a key here; like any key the schema
-// does not declare, one in a body is stripped.
+// does not declare, one in a body is refused by name (HTTP-1).
 export const <%= classNames.createSchema %> = <%= familyChild.baseCreateSchema %>
   .omit({ <%= familyChild.discriminatorProp %>: true })
   .extend({
 <% } else { -%>
-export const <%= classNames.createSchema %> = z.object({
+// A body holds these keys and no other: one the server sets, or a misspelt one, is refused by name (HTTP-1).
+export const <%= classNames.createSchema %> = requestSchema({
 <% } -%>
 <%_ createFkFields.forEach(fk => { _%>
 <%= _in %><%= fk.camelName %>: <%- fk.zodChainCreate %>,

@@ -154,6 +154,18 @@ export async function trpcCheck(url: string): Promise<void> {
     await refused('FORBIDDEN', as(ben, north).projects.list.query(), rest('GET', '/projects', { who: ben, workspace: north }), "another's workspace");
     await refused('BAD_REQUEST', as(ada).projects.list.query(), rest('GET', '/projects', { who: ada }), 'a list in no workspace');
 
+    // HTTP-1, which holds for a call that isn't HTTP too: a read takes the keys it has and a sort by a column of the answer, and an
+    // update with nothing to set changes nothing. (`as never`: none of it compiles.)
+    await refused('BAD_REQUEST', asAda.accounts.list.query({ status: 'active' } as never), rest('GET', '/accounts?status=active', { who: ada }), 'a filter on a list');
+    await refused('BAD_REQUEST', asAda.accounts.search.query({ stauts: 'active' } as never), rest('GET', '/accounts/search?stauts=active', { who: ada }), 'a misspelt filter');
+    await refused('BAD_REQUEST', asAda.accounts.list.query({ sort_by: 'nmae' }), rest('GET', '/accounts?sort_by=nmae', { who: ada }), 'a sort by no column');
+    await refused('BAD_REQUEST', asAda.accounts.create.mutate({ name: 'x', status: 'active', nmae: 'y' } as never), rest('POST', '/accounts', { who: ada, body: { name: 'x', status: 'active', nmae: 'y' } }), 'a misspelt field');
+    const strange = await asAda.accounts.delete.mutate({ id: nothing, hard: true } as never).then(() => null, (err: TRPCClientError<AppRouter>) => err.data?.code);
+    same(strange, 'BAD_REQUEST', "a delete with a key it doesn't take, before the row is looked for");
+    const asItIs = await asAda.accounts.find.query({ id: account.id });
+    await asAda.accounts.update.mutate({ id: account.id });
+    same(await asAda.accounts.find.query({ id: account.id }), asItIs, 'an update with nothing to set, `updatedAt` included');
+
     // Two workspaces see only their own rows.
     await asAda.projects.create.mutate({ title: 'roof' });
     const garden = await as(ben, south).projects.create.mutate({ title: 'garden' });

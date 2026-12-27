@@ -23,7 +23,7 @@ export type EventCategory = 'lifecycle' | 'change';
 // Helpers
 // ============================================================================
 
-/** System fields excluded from entity snapshots and change diffs. */
+/** System fields excluded from entity snapshots and change diffs, but for one the entity declares itself (`declared`). */
 const SYSTEM_FIELDS = new Set([
 	'id',
 	'createdAt',
@@ -36,10 +36,14 @@ const SYSTEM_FIELDS = new Set([
  * everything that listens. Changes are the difference of two snapshots, so there is none for such a column either.
  * Mirrors pattern-stack's `_get_entity_snapshot()`.
  */
-export function entitySnapshot(entity: Record<string, unknown>, isEncrypted: (key: string) => boolean): Record<string, unknown> {
+export function entitySnapshot(
+	entity: Record<string, unknown>,
+	isEncrypted: (key: string) => boolean,
+	declared?: ReadonlySet<string>,
+): Record<string, unknown> {
 	const snap: Record<string, unknown> = {};
 	for (const [key, value] of Object.entries(entity)) {
-		if (!SYSTEM_FIELDS.has(key) && !isEncrypted(key)) {
+		if ((!SYSTEM_FIELDS.has(key) || declared?.has(key)) && !isEncrypted(key)) {
 			snap[key] = value;
 		}
 	}
@@ -53,12 +57,13 @@ export function entitySnapshot(entity: Record<string, unknown>, isEncrypted: (ke
 export function diffSnapshots(
 	before: Record<string, unknown>,
 	after: Record<string, unknown>,
+	declared?: ReadonlySet<string>,
 ): Array<{ field: string; oldValue: unknown; newValue: unknown }> {
 	const changes: Array<{ field: string; oldValue: unknown; newValue: unknown }> = [];
 	const allKeys = new Set([...Object.keys(before), ...Object.keys(after)]);
 
 	for (const key of allKeys) {
-		if (SYSTEM_FIELDS.has(key)) continue;
+		if (SYSTEM_FIELDS.has(key) && !declared?.has(key)) continue;
 		const oldVal = before[key];
 		const newVal = after[key];
 		// Simple equality — good enough for primitives and nulls.

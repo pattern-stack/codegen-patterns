@@ -42,7 +42,7 @@ no `where:`, no `expression:` and no `tenant: false`. Any other columns are refu
 use. Leave the tenant column out: it is added on a `tenant_scoped` entity.
 
 - Each row writes its own values. On a row that is already there, a column you don't name keeps its value, an explicit
-  `null` clears it, and the key, the `id`, `created_at`, the tenant and a `user_tracking` entity's `user_id` never change. A row
+  `null` clears it, and the key, the `id`, the `created_at` of `timestamps`, the tenant and a `user_tracking` entity's `user_id` never change. A row
   names every required column, because it may be inserted.
 - The batch lands whole or not at all, and the result is in the order you gave.
 - On a `user_tracking` entity each new row is the caller's, as with `create`: leave `userId` out. A row that is there keeps its user,
@@ -229,6 +229,12 @@ service's `search` ANDs the filters into a `where` and pages through its `page`
 list's. A filter that is sent is applied, `0`, `false` and empty text included; one that
 can't be read as its field's type is a 400. There is no
 `paginate:` or `order:` key on a search — either is a validation error.
+
+**The list itself takes no filter.** `GET /contacts?email=…` is a 400 that names the key and what the route takes: a list that
+ignored it would answer with every row. A search refuses a key it doesn't declare the same way. So does every other read, and
+the same command over tRPC or MCP. A `sort_by` that names no column is a 400 too (`unknown_sort_column`); an empty one is
+none. In a controller of your own, `listQuerySchema({ …your keys })` (`@shared/http/page`) gives a list's query, and
+`requestSchema({ … })` (`@shared/http/request`) any other.
 
 ## Non-obvious rules
 

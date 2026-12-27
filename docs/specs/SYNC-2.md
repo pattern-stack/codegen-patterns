@@ -29,8 +29,8 @@ export const FEEDS = {
 
 From SYNC-1's derived feeds and the manifest's `SCOPES` (by the table's `schemaExport`: a link's is not its feed's name); the columns are SQL names.
 
-**A feed carries what the output schema has.** Its columns are those of the schema the API documents (a REST route answers with the whole row and applies no schema, so there the
-columns left out here are still sent): `outputColumns` (`src/derived/tables/columns.ts`) says, for each thing that
+**A feed carries what the output schema has.** Its columns are those of the schema the API documents (a REST route's answer holds the same columns since
+HTTP-1; before it, the whole row was sent): `outputColumns` (`src/derived/tables/columns.ts`) says, for each thing that
 makes a column, whether it leaves the server, and the schema's template and the feed both read it. Left out: `provider` and `provider_metadata`, which say where a synced row came
 from; a tenant column codegen adds (one the YAML declares is a field like any other); and a `match:` column, a copy of the parent's. The rule may still read them: it is
 Electric's to check, and never sent. A subset can name only what the feed carries, so it can't be used to ask about a hidden column either. A link has no output schema, and

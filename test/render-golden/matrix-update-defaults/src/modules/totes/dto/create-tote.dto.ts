@@ -1,7 +1,9 @@
 
 import { z } from 'zod';
+import { requestSchema } from '@shared/http/request';
 
-export const CreateToteSchema = z.object({
+// A body holds these keys and no other: one the server sets, or a misspelt one, is refused by name (HTTP-1).
+export const CreateToteSchema = requestSchema({
   kind: z.enum(['loose']),
   fragile: z.boolean().default(false),
 })

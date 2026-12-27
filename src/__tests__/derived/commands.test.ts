@@ -3,11 +3,11 @@
  * effect, input and, when routed, how a request carries the input.
  */
 import { describe, expect, it } from 'bun:test';
-import fs from 'node:fs';
-import path from 'node:path';
 import { RequestMethod } from '@nestjs/common';
 import { RouterResponseController } from '@nestjs/core/router/router-response-controller';
-import { baselineSet, deriveSet, REPO_ROOT } from './_inputs';
+import { SUCCESS_STATUS } from '../../../runtime/commands';
+import { baselineSet, deriveSet } from './_inputs';
+import { renderEntities } from './_render';
 
 /** The status Nest sends for a handler with no `@HttpCode`: Nest's own rule, read from Nest. */
 const nestStatus = (verb: 'GET' | 'POST' | 'PATCH' | 'DELETE'): number =>
@@ -34,9 +34,17 @@ describe('apiSurface.commands', () => {
 		expect(contact.commandsConst).toBe('contactCommands');
 	});
 
-	it("the Nest controllers set no @HttpCode, so Nest's default status is the one it sends", () => {
-		for (const t of ['controller.ejs.t', 'search-controller.ejs.t']) {
-			expect(fs.readFileSync(path.join(REPO_ROOT, 'templates/entity/new/backend', t), 'utf8')).not.toContain('HttpCode');
+	it("the Nest controllers send the command's status: an @HttpCode exactly where Nest's own differs (HTTP-1)", () => {
+		const set = baselineSet();
+		const sources = [...renderEntities(set, set.entities.map((d) => d.entity.name)).values()];
+		for (const s of surfaces.values()) {
+			for (const c of s.commands.filter((c) => c.http)) {
+				const { controller, handler } = s.http.routes.find((r) => r.useCase === c.useCase)!;
+				const source = sources.find((text) => text.includes(`export class ${controller} {`))!;
+				const decorators = source.slice(0, source.indexOf(`  async ${handler}(`)).split('\n\n').at(-1)!;
+				const printed = /@HttpCode\((\d+)\)/.exec(decorators)?.[1];
+				expect([c.name, printed]).toEqual([c.name, c.http!.success === nestStatus(c.http!.verb) ? undefined : String(c.http!.success)]);
+			}
 		}
 	});
 
@@ -49,10 +57,12 @@ describe('apiSurface.commands', () => {
 					continue;
 				}
 				expect(c.http).toMatchObject({ verb: route.verb, path: route.path });
-				// The status the Nest target sends for the same route (H-1c compares them).
-				expect(c.http!.success).toBe(nestStatus(c.http!.verb));
+				expect(c.http!.success).toBe(SUCCESS_STATUS[c.http!.verb]);
+				expect([c.http!.tag, s.http.tag]).toEqual([s.plural, s.plural]);
 				expect(c.http!.binding.path).toEqual(c.input.id ? ['id'] : []);
 				expect(c.http!.binding.body).toBe(c.input.dto !== undefined);
+				// A read's schema sees the whole query, so a key it doesn't take is refused (HTTP-1).
+				expect(c.http!.binding.query).toEqual(c.effect === 'read' ? 'all' : []);
 				// The include resolves against the route's own allowlist key.
 				expect(c.includeRoute).toBe(route.includeRoute);
 			}

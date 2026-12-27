@@ -104,12 +104,16 @@ export function shapesLocals({ facts, entityName, entityBlock, modulesDir, entit
 
   const ownReference = fileOf(entityName, 'reference');
   addImport(ownReference, `${pascal}Reference`);
-  const print = (http) => ({
-    summary: readOptionLiteral(summaryColumns, entries(facts.summary.hops, http)),
-    detailed: readOptionLiteral(null, entries(facts.detailed.hops, http)),
-    // A part with nothing to nest is the whole row: `lineItems: true`.
-    asPart: facts.asPart === null ? null : readOptionLiteral(null, entries(facts.asPart.hops, http), { emptyAs: 'true' }),
-  });
+  const print = (http) => {
+    // Every column, or over a way in the ones its schema has (HTTP-1): `null` for an entity that keeps none back.
+    const every = http ? facts.answerColumns : null;
+    return {
+      summary: readOptionLiteral(summaryColumns ?? every, entries(facts.summary.hops, http)),
+      detailed: readOptionLiteral(every, entries(facts.detailed.hops, http)),
+      // A part with nothing to nest is the whole row: `lineItems: true`.
+      asPart: facts.asPart === null ? null : readOptionLiteral(every, entries(facts.asPart.hops, http), { emptyAs: 'true' }),
+    };
+  };
   const internal = print(false);
   const http = print(true);
 
@@ -152,6 +156,7 @@ export function shapesLocals({ facts, entityName, entityBlock, modulesDir, entit
     referenceOrigin: facts.reference.origin,
     summaryOrigin: facts.summary.origin,
     summaryHasColumns: summaryColumns !== null,
+    hidesColumns: facts.answerColumns !== null,
     hasWith: facts.detailed.hops.length > 0 || facts.summary.hops.length > 0,
     internal,
     http,

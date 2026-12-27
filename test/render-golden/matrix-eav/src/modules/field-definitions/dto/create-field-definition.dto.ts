@@ -1,7 +1,9 @@
 
 import { z } from 'zod';
+import { requestSchema } from '@shared/http/request';
 
-export const CreateFieldDefinitionSchema = z.object({
+// A body holds these keys and no other: one the server sets, or a misspelt one, is refused by name (HTTP-1).
+export const CreateFieldDefinitionSchema = requestSchema({
   entityType: z.string(),
   key: z.string(),
 })

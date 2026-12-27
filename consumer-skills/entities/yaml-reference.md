@@ -536,7 +536,7 @@ fields:
   is refused. The base reads across kinds in one statement (`findAllKinds`, `listKind('meeting', query)`), and
   `findOrphans()` lists base rows with no child.
 - **HTTP is flat.** `POST /meetings` takes the base's fields and the child's; `GET /meetings` returns both together. A
-  `kind` or tenant column in a body is ignored. The base's `POST /communications` accepts only base-only kinds, and when
+  `kind` or tenant column in a body is a 400 that names it. The base's `POST /communications` accepts only base-only kinds, and when
   **every** kind has a child the base has **no create route** (create through the child).
 - **Frontend** (`generate.frontend`): both edges are in the graph; the child's hop to its base is an inner join; an
   `electric` child gets `useMeetingsWithBase()` / `useMeetingWithBase(id)` returning the flat `MeetingWithBase`.
@@ -559,8 +559,12 @@ shapes:
   full (each part read as its own `detailed`, without its edge back to the owner). Versions (`version_of`) and
   `insert_only` parts are left out: both only grow, so an include asks for them by name.
 - **A shape names columns only:** any column the table has (a field, a key column, a behavior column such as
-  `updated_at`). Not `id` (always in), not a relationship or part, not the same name twice. `detailed:` is refused, and so is
-  `shapes:` on a family child (`inherits:`) for now.
+  `updated_at`). Not `id` (always in), not a relationship or part, not the same name twice, and not a column that never leaves
+  the server (below). `detailed:` is refused, and so is `shapes:` on a family child (`inherits:`) for now.
+- **What never leaves the server:** the `provider` and `provider_metadata` that `external_id_tracking` (so `pattern:
+  Integrated`) adds, a tenant column codegen added, and a `match:` copy of a parent's column. No route, command, include or
+  live feed carries one, none can be sorted on, and declaring the field yourself doesn't change it. Your code reads them:
+  `service.get(id)` has the whole row, so a "Synced from …" on a screen is a small route of yours over it.
 - **Emitted** per entity: `<entity>.reference.ts` (`<Entity>Reference`, a leaf) and `<entity>.shapes.ts`
   (`<Entity>Shapes` with `reference`, `summary`, `detailed`, a part's `asPart`, and `http`; the result types
   `<Entity>Summary` / `<Entity>Detailed`). A read is `repository.findById(id, AccountShapes.detailed)`: one statement,
@@ -674,7 +678,7 @@ The key also takes an object, which opens `?include=` on chosen read routes:
 ```yaml
 api:
   includes:
-    find_by_id:                 # a generated read route: find_by_id, list, or a queries: finder by method name (findByEmail)
+    find_by_id:                 # the two routes that take an include: find_by_id and list
       max_depth: 2              # explicit cap on hops
       paths: [fantasy_teams, fantasy_teams.home_league]
 ```
@@ -685,7 +689,7 @@ api:
 - **Clients send relation keys**, which are also the response property names: `?include=fantasyTeams.homeLeague`.
   The YAML spelling is rejected on the wire.
 - Generation errors: a path deeper than `max_depth`; a segment that names no relation (the message lists the relation
-  keys at that hop and suggests the closest one); a route key that is not a generated read route; a path through an entity declaring `api: false`; `api.includes`
+  keys at that hop and suggests the closest one); a route key that is neither (a `queries:` finder has no route: pass `with` where you call it); a path through an entity declaring `api: false`; `api.includes`
   together with `api: false`; an entity that declares no relationship of its own.
 
 ## `indexes:` — indexes beyond `index: true`

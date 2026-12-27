@@ -15,14 +15,21 @@ const _search = _searchUseCase && apiSurface.http.routes.find((r) => r.useCase =
 const _listUseCase = apiSurface.useCases.find((u) => u.kind === 'list');
 const _list = apiSurface.http.routes.find((r) => r.useCase === _listUseCase.className);
 const _prefix = _list ? _list.path : '';
+// H-1b2: its Swagger decorators, printed from its OpenAPI operation as the entity controller's are.
+const _docs = () => openApiDocs.nestDecorators(openApiOperations.find((o) => o.command.kind === 'search').items);
 _%>
 <% if (_search) { -%>
 import { Controller, Get, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
-import { ListQuerySchema, type Page } from '<%= paginationImport %>';
+import { listQuerySchema, type Page } from '<%= paginationImport %>';
 import { <%= _search.useCase %> } from './use-cases/search-<%= entityPluralFileStem %>.use-case';
 <% if (isInheritanceChild) { -%>
+<% if (answers.picks) { -%>
+import { pickOutputPage, type OutputOf as RuntimeOutputOf } from '<%= outputImport %>';
+import { <%= classNames.outputSchema %>, type <%= classNames.outputDto %> } from './dto/<%= outputDtoStem %>.dto';
+<% } -%>
 import type { <%= classNames.entity %>Flat } from './<%= entityFileStem %>.repository';
 <% } else { -%>
 import type { <%= classNames.entity %>ApiSummary } from './<%= entityFileStem %>.repository';
@@ -31,9 +38,9 @@ import type { <%= classNames.entity %>ApiSummary } from './<%= entityFileStem %>
 /**
  * The list endpoint's query (page / pageSize / cursor / sort_by / sort_order)
  * extended with the filters declared in <%= entityName %>.yaml — so search pages
- * and sorts exactly as `GET /<%= entityNamePlural %>` does (#744).
+ * and sorts exactly as `GET /<%= entityNamePlural %>` does (#744). Any other key is refused by name (HTTP-1).
  */
-const <%= searchQuery.filtersSchemaName %> = ListQuerySchema.extend({
+const <%= searchQuery.filtersSchemaName %> = listQuerySchema({
 <% searchQuery.filtersSchemaFields.forEach((line) => { -%>
 <%- line %>
 <% }) -%>
@@ -44,16 +51,19 @@ const <%= searchQuery.filtersSchemaName %> = ListQuerySchema.extend({
  * block in <%= entityName %>.yaml. Returns the same `Page<T>` envelope as the
  * list endpoint.
  */
+@ApiBearerAuth()
+@ApiTags('<%= apiSurface.http.tag %>')
 @Controller('<%= _prefix.slice(1) %>')
 export class <%= _search.controller %> {
   constructor(private readonly searchUseCase: <%= _search.useCase %>) {}
 
+<%- _docs() %>
   @Get('<%= _search.path.slice(_prefix.length + 1) %>')
   async <%= _search.handler %>(
     @Query(new ZodValidationPipe(<%= searchQuery.filtersSchemaName %>))
     query: z.infer<typeof <%= searchQuery.filtersSchemaName %>>,
-  ): Promise<Page<<%= classNames.entity %><%= isInheritanceChild ? 'Flat' : 'ApiSummary' %>>> {
-    return this.searchUseCase.execute(query);
+  ): Promise<Page<<%- isInheritanceChild ? answers.type(`${classNames.entity}Flat`) : `${classNames.entity}ApiSummary` %>>> {
+    return <%- isInheritanceChild ? answers.page('this.searchUseCase.execute(query)') : 'this.searchUseCase.execute(query)' %>;
   }
 }
 <% } -%>

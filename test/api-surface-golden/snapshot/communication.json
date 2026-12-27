@@ -856,15 +856,14 @@
 				"include": true
 			},
 			"http": {
+				"tag": "communications",
 				"verb": "GET",
 				"path": "/communications/:id",
 				"binding": {
 					"path": [
 						"id"
 					],
-					"query": [
-						"include"
-					],
+					"query": "all",
 					"body": false
 				},
 				"success": 200
@@ -887,6 +886,7 @@
 				"query": "list"
 			},
 			"http": {
+				"tag": "communications",
 				"verb": "GET",
 				"path": "/communications",
 				"binding": {
@@ -914,6 +914,7 @@
 				"dto": "create"
 			},
 			"http": {
+				"tag": "communications",
 				"verb": "POST",
 				"path": "/communications",
 				"binding": {
@@ -941,6 +942,7 @@
 				"dto": "update"
 			},
 			"http": {
+				"tag": "communications",
 				"verb": "PATCH",
 				"path": "/communications/:id",
 				"binding": {
@@ -969,6 +971,7 @@
 				"include": false
 			},
 			"http": {
+				"tag": "communications",
 				"verb": "DELETE",
 				"path": "/communications/:id",
 				"binding": {
@@ -978,7 +981,7 @@
 					"query": [],
 					"body": false
 				},
-				"success": 200
+				"success": 204
 			},
 			"origin": {
 				"from": "base"
@@ -1047,6 +1050,7 @@
 		],
 		"includeRoutes": [],
 		"includesConst": "COMMUNICATIONS_API_INCLUDES",
+		"tag": "communications",
 		"routesFunction": "communicationRoutes",
 		"registerPathsFunction": "registerCommunicationPaths"
 	}

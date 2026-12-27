@@ -67,7 +67,8 @@ for (const zod of ZODS) {
 		it("a family base: the update omits the kind and the base's defaults", async () => {
 			const update = await load(zod.specifier, 'totes/dto/update-tote.dto.ts', 'UpdateToteSchema');
 			expect(update.parse({})).toEqual({});
-			expect(update.parse({ kind: 'bin' })).toEqual({});
+			// Refused by name (HTTP-1), where it was dropped.
+			expect(update.safeParse({ kind: 'bin' }).error?.issues[0]?.message).toStartWith("Unknown 'kind'. This request takes ");
 		});
 
 		it("a family child: its update extends the base's, and neither applies a default", async () => {

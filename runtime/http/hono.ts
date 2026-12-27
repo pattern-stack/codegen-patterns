@@ -2,7 +2,7 @@
  * The Hono view of the generated commands (H-1b, `docs/specs/H-1.md`). Framework-free apart from `hono` itself, and
  * runtime-neutral (Bun and Node).
  *
- * A generated route binds the request onto its command's input, runs it with `invokeCommand`, and answers with
+ * A generated route hands its command what the request sent and what its path carries (`runRouted`), and answers with
  * `answer`: a result with the route's success status, a refusal with the status its body names (the error owner's)
  * and that body (the Nest target's, byte for byte). What a route checks before it binds, and what
  * the app answers outside any route, are Nest's too: a malformed `:id` (`ParseUUIDPipe`), an unknown route, a crash.
@@ -17,9 +17,10 @@ import { bodyLimit } from 'hono/body-limit';
 import type { z } from 'zod';
 import type { Command, Outcome } from '@pattern-stack/wiring/commands';
 import { withNoRequester, withRequester } from '../base-classes/tenant-context';
-import { attempt, invokeCommand, type CommandHttp } from '../commands';
+import { attempt, invalidInput, invokeCommand, type CommandHttp } from '../commands';
 import { BadRequestError, errorBody } from '../errors';
 import { createLogger } from '../logger';
+import { isJsonBody, NOT_JSON } from './request';
 import type { GrantResolver } from '../access/grant-resolver';
 import { factsOf, resolveRequester, type RequesterPort, type WayInHandler } from '../requester';
 
@@ -48,15 +49,15 @@ const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 type RefusalStatus = 400 | 401 | 403 | 404 | 409 | 413 | 422;
 
 /** A status a JSON answer is sent with: a body-less one (204, 304) is a compile error. */
-type JsonStatus = SuccessStatus | RefusalStatus | 500;
+type JsonStatus = Exclude<SuccessStatus, 204> | RefusalStatus | 500;
 
 /** A JSON answer, typed as Nest's are. Every JSON answer the Hono app sends goes through it. */
 export function nestJson(c: Context, body: unknown, status: JsonStatus): Response {
   return c.newResponse(JSON.stringify(body), status, { 'content-type': JSON_CONTENT_TYPE });
 }
 
-/** A result's status: what a route answers when its command succeeds (Nest's: 201 for a create, else 200). */
-export type SuccessStatus = 200 | 201;
+/** A result's status: what a route answers when its command succeeds (`SUCCESS_STATUS`). */
+export type SuccessStatus = CommandHttp['success'];
 
 /**
  * The answer to a command's outcome. A refusal answers with the status its own body names: every body a refusal
@@ -65,9 +66,8 @@ export type SuccessStatus = 200 | 201;
  */
 export function answer(c: Context, outcome: Outcome<unknown>, success: SuccessStatus): Response {
   if (outcome.ok) {
-    // A command with no result (a delete) answers with an empty body, as a Nest handler returning void does.
-    // Nest's adapter sends nothing for a nil result (`null` too).
-    if (outcome.result === undefined || outcome.result === null) return c.body(null, success);
+    // A 204 has no body. Neither has a nil result: Nest's adapter sends nothing for one.
+    if (success === 204 || outcome.result === undefined || outcome.result === null) return c.body(null, success);
     return nestJson(c, outcome.result, success);
   }
   const { reason, data } = outcome.refusal;
@@ -88,16 +88,16 @@ export function badId(c: Context, id: string): Response | null {
 }
 
 /**
- * The request body, as Nest's JSON body parser (Express's `body-parser.json`, strict) reads it: parsed only when the
- * content type is `application/json`, else `{}`; an empty body is `{}`; a body whose first character is not `{` or `[`,
- * or that is malformed, is a 400 with the parser's message (built the way body-parser builds it, from `JSON.parse`).
+ * The request body, as the Nest target reads it. An empty one is `{}`; one that isn't sent as `application/json` is a 400
+ * (`isJsonBody`, which Nest's `JsonBodyGuard` asks too). The rest is Express's `body-parser.json`, strict: a body whose
+ * first character is not `{` or `[`, or that is malformed, is a 400 with the parser's message (built the way body-parser
+ * builds it, from `JSON.parse`).
  */
 export async function jsonBody(c: Context): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
-  const type = (c.req.header('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
-  if (type !== 'application/json') return { ok: true, body: {} };
-  const text = await c.req.text();
-  if (text.length === 0) return { ok: true, body: {} };
   const refuse = (message: string) => ({ ok: false as const, response: nestJson(c, errorBody(new BadRequestError(message)), 400) });
+  const text = await c.req.text();
+  if (!isJsonBody(c.req.header('content-type'), text.length === 0)) return refuse(NOT_JSON);
+  if (text.length === 0) return { ok: true, body: {} };
   const first = /^[\x20\x09\x0a\x0d]*([^\x20\x09\x0a\x0d])/.exec(text)?.[1];
   if (first !== '{' && first !== '[') return refuse(strictViolationMessage(text, first));
   try {
@@ -144,13 +144,59 @@ export function useNestFallbacks(app: Hono): void {
   });
 }
 
+/** What a request holds: the query or the body it sent, and what its path carries. */
+export interface RoutedRequest {
+  readonly sent: unknown;
+  /** The fields a hand-written command's path carries. Its schema checks them. */
+  readonly path?: Readonly<Record<string, unknown>>;
+  /** A row's id, in the path of an entity's route: checked as `ParseUUIDPipe` checks it. */
+  readonly id?: string;
+}
+
+/** A plain object's schema without `fields`, of those it has: Zod refuses to leave out one it doesn't. */
+function without(input: z.ZodObject, fields: readonly string[]): z.ZodObject {
+  return input.omit(Object.fromEntries(fields.filter((field) => field in input.shape).map((field) => [field, true])) as never);
+}
+
+/** Each command's input without the fields its path carries. Made once: a command's route never changes. */
+const sentSchemas = new WeakMap<object, z.ZodType | null>();
+
 /**
- * A command's input from a body and the fields the path and query carry. A body that is not a plain object is passed
- * as it is (with no path or query fields), so the command's schema refuses it at the root, as the Nest pipe does.
+ * `null` where there is none to make. Only a plain object can lose a field: one with a rule across its fields
+ * (`.refine()`), a union or a transform is a hand-written command's, and `invokeCommand` checks it whole.
  */
-export function bindInput(body: unknown, fields: Readonly<Record<string, unknown>>): unknown {
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return body;
-  return { ...body, ...fields };
+function sentSchema(command: Pick<Command<never>, 'input'>, path: Readonly<Record<string, unknown>>): z.ZodType | null {
+  const known = sentSchemas.get(command);
+  if (known !== undefined) return known;
+  // The wiring types an input by what it does (`safeParse`); a command's is a Zod schema.
+  const input = command.input as unknown as z.ZodObject;
+  const { type, checks = [] } = input._zod.def;
+  const plain = type === 'object' && checks.length === 0;
+  const schema = plain ? without(input, Object.keys(path)) : null;
+  sentSchemas.set(command, schema);
+  return schema;
+}
+
+/**
+ * Runs a routed command, and answers with its outcome. What was sent is checked first, without the path's fields, as
+ * Nest's pipes check a query or a body: an `id` in either is a key the request doesn't take, and never the path's. The
+ * path's own is checked after it, the order Nest's pipes run in.
+ */
+export async function runRouted<Apis, I, T>(
+  c: Context,
+  command: Command<Apis, I, T>,
+  apis: Apis,
+  { sent, id, path = id === undefined ? {} : { id } }: RoutedRequest,
+  success: SuccessStatus,
+): Promise<Response> {
+  if (Object.keys(path).length > 0) {
+    const checked = sentSchema(command as never, path)?.safeParse(sent);
+    if (checked && !checked.success) return answer(c, { ok: false, refusal: invalidInput(checked.error.issues) }, success);
+  }
+  const malformed = id === undefined ? null : badId(c, id);
+  if (malformed) return malformed;
+  const input = typeof sent === 'object' && sent !== null && !Array.isArray(sent) ? { ...sent, ...path } : sent;
+  return answer(c, await invokeCommand(command, apis, input, {}), success);
 }
 
 /**
@@ -204,13 +250,12 @@ export function commandRoutes<Apis>(commands: readonly TableCommand<Apis>[], api
     const { verb, path, binding, success } = command.http;
     app.on(verb, path, step, async (c) => {
       const query = queryOf(c);
-      const fields = {
-        ...(binding.query === 'all' ? query : Object.fromEntries(binding.query.map((name) => [name, query[name]]))),
-        ...Object.fromEntries(binding.path.map((name) => [name, c.req.param(name)])),
-      };
       const read = binding.body ? await jsonBody(c) : { ok: true as const, body: {} };
       if (!read.ok) return read.response;
-      return answer(c, await invokeCommand(command, apis, bindInput(read.body, fields), {}), success);
+      const fields = binding.query === 'all' ? query : Object.fromEntries(binding.query.map((name) => [name, query[name]]));
+      const sent = typeof read.body === 'object' && read.body !== null && !Array.isArray(read.body) ? { ...read.body, ...fields } : read.body;
+      const path = Object.fromEntries(binding.path.map((name) => [name, c.req.param(name)]));
+      return runRouted(c, command, apis, { sent, path }, success);
     });
   }
   return app;
@@ -323,11 +368,12 @@ export function registerCommandPaths<Apis>(
       })),
     ];
     if (http.binding.body) {
-      openApi.registerSchema(`${words}Input`, fields.omit(Object.fromEntries(path.map((field) => [field, true])) as never));
+      openApi.registerSchema(`${words}Input`, without(fields, path));
     }
     openApi.registerPath(openApiPath(http.path), VERB_METHODS[http.verb], {
       summary,
       operationId: words[0]!.toLowerCase() + words.slice(1),
+      tags: [http.tag],
       ...(parameters.length > 0 ? { parameters } : {}),
       ...(http.binding.body
         ? { requestBody: { required: true, content: { 'application/json': { schema: { $ref: `#/components/schemas/${words}Input` } } } } }

@@ -18,7 +18,7 @@ describe('emit-entities — hook wiring file', () => {
 		const c = ctx([entry('deal_state', 'deal_states')]);
 		const out = buildEntityHooksFile(entry('deal_state', 'deal_states'), c);
 		expect(out).toContain(
-			"import { createEntityHooks } from '@pattern-stack/frontend-patterns';",
+			"import { createEntityHooks, type UseListOptions } from '@pattern-stack/frontend-patterns';",
 		);
 	});
 
@@ -62,10 +62,12 @@ describe('emit-entities — hook wiring file', () => {
 		expect(out).toContain("import { dealStateApi } from '../api/deal-state';");
 	});
 
-	it('destructures all 6 per-entity re-exports with pts naming', () => {
+	it('re-exports the 6 per-entity hooks with pts naming, the list without a filter it would be refused for (HTTP-1)', () => {
 		const c = ctx([entry('deal_state', 'deal_states')]);
 		const out = buildEntityHooksFile(entry('deal_state', 'deal_states'), c);
-		expect(out).toContain('useList: useDealStateList,');
+		expect(out).toContain(
+			"export const useDealStateList = (options?: globalThis.Omit<UseListOptions<DealState>, 'where'>) => dealStateHooks.useList(options);",
+		);
 		expect(out).toContain('useGet: useDealState,');
 		expect(out).toContain('useCreate: useCreateDealState,');
 		expect(out).toContain('useUpdate: useUpdateDealState,');

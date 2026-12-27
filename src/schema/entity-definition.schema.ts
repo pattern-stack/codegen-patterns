@@ -1271,11 +1271,17 @@ const ApiIncludeRouteSchema = z
 export type ApiIncludeRoute = z.infer<typeof ApiIncludeRouteSchema>;
 
 /**
+ * The routes `api.includes` can open: the generated reads that take an `?include=` (HTTP-1). A `queries:` finder has no
+ * route, so nothing could ask for one of its own; the code that calls it passes `with`.
+ */
+export const INCLUDE_ROUTES = ["find_by_id", "list"] as const;
+export type IncludeRoute = (typeof INCLUDE_ROUTES)[number];
+
+/**
  * The expanded form of the top-level `api:` key.
  *
  * `api: false` / `api: true` stay legal and mean exactly what ADR-043 §6 says.
- * The object form adds the include allowlist, keyed by generated read route:
- * `find_by_id`, `list`, and one entry per `queries:` finder name.
+ * The object form adds the include allowlist, keyed by {@link INCLUDE_ROUTES}.
  *
  * `enabled: false` together with `includes:` is a GENERATION error — an entity
  * with no data plane cannot expose includes over it, and quietly ignoring the
@@ -1284,7 +1290,16 @@ export type ApiIncludeRoute = z.infer<typeof ApiIncludeRouteSchema>;
 const ApiConfigSchema = z
   .object({
     enabled: z.boolean().optional().default(true),
-    includes: z.record(z.string(), ApiIncludeRouteSchema).optional(),
+    includes: z
+      .partialRecord(z.enum(INCLUDE_ROUTES), ApiIncludeRouteSchema, {
+        // Zod's type for a record's error leaves out the code it raises for a key outside the enum.
+        error: (issue: z.core.$ZodRawIssue) =>
+          issue.code === "unrecognized_keys"
+            ? `${issue.keys.map((k) => `'${k}'`).join(", ")}: not a route that takes an include (${INCLUDE_ROUTES.join(", ")}). ` +
+              "A queries: finder has no route, so pass `with` where you call it."
+            : undefined,
+      })
+      .optional(),
   })
   .strict();
 
@@ -2008,7 +2023,7 @@ export const fieldTypeToZod: Record<FieldType, string> = {
 /** The declared include allowlist, keyed by route. Absent ⇒ nothing exposed. */
 export function apiIncludes(
 	def: Pick<EntityDefinition, 'api'>,
-): Record<string, ApiIncludeRoute> | undefined {
+): Partial<Record<IncludeRoute, ApiIncludeRoute>> | undefined {
 	const api = def.api;
 	if (typeof api === 'boolean') return undefined;
 	return api.includes;

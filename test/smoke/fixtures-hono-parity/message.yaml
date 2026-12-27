@@ -1,0 +1,20 @@
+# Hono parity (HTTP-1): a synced base with one kind, and no timestamps on either table, so an update with nothing to set has
+# nothing to hide behind. Its vendor columns are the base's, and a letter's reads and writes come back flat.
+entity:
+  name: message
+  plural: messages
+  context: crm
+
+discriminator: kind
+
+fields:
+  kind:
+    type: enum
+    choices: [letter, call]
+    required: true
+  subject:
+    type: string
+    required: true
+
+behaviors:
+  - external_id_tracking

@@ -1758,8 +1758,9 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
   `<Base>OutputSchema.extend({ kind: z.literal('<as>'), ...<Child>OwnOutputSchema.omit({ id }).shape })`, and the file also
   exports `<Child>OwnOutputSchema`, the child's own columns alone. All three read `familyReads`'s `baseCreateSchema` /
   `baseOutputSchema` and import paths (`templates/_shared/inheritance.mjs`).
-- **Unknown keys are stripped, as for every DTO.** A `kind`, a tenant column or a derived column in a body is dropped by the
-  schema and sets nothing: the row's kind and tenant are unchanged (`inheritance-http.test.ts` asserts the rows, not a
+- **Unknown keys are refused, as for every DTO** *(revised 2026-12-23, HTTP-1, which settles the follow-up below)*: a 400 that
+  names the key and what the body takes. Until then: a `kind`, a tenant column or a derived column in a body was dropped by the
+  schema and set nothing: the row's kind and tenant are unchanged (`inheritance-http.test.ts` asserts the rows, not a
   status). An earlier cut made a family's DTOs `.strict()` (a 400); that made one rule for two kinds of entity. **Open
   follow-up, for Doug (#914):** `.strict()` on every generated DTO is a generator-wide behaviour change the frontend client may not
   survive (unverified), so it is not done here. The base's update is `Create<Base>Schema.omit({ kind }).partial()`: a row
@@ -1793,7 +1794,7 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
     child row (§3.3), so on the base-rooted path one orphan base row makes the page that contains it a 500 for `GET
     /meetings`. `findOrphans()` is how a job finds them; the generated write path never produces one.
 - **Errors are domain errors only (Gate 2.5 D12).** `KindImmutableError`, `KindRequiresChildError` and `KindMismatchError`
-  are never an HTTP answer, and the generated controller maps none of them. With unknown keys stripped, no request body
+  are never an HTTP answer, and the generated controller maps none of them. With unknown keys refused, no request body
   reaches the first two (the create DTO has no child kind, the update DTO no `kind`), and the upsert that reaches the third
   has no route. A request that would have is refused earlier, by the DTO: `POST /communications` with `kind: meeting` is a
   **400** from `ZodValidationPipe` (`message: 'Validation failed'`, an `issues` entry with `path: 'kind'`,

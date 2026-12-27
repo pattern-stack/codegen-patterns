@@ -130,6 +130,12 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
   /** Whether a write records lifecycle events. `generate: { lifecycle_events: false }` in the entity YAML turns it off. */
   protected emitLifecycleEvents = true;
 
+  /**
+   * The fields of the row that have a system column's name and are the author's: `createdAt` declared without `timestamps`.
+   * An event holds them like any other field. Set by a generated service that has one.
+   */
+  protected readonly declaredTimes?: ReadonlySet<string>;
+
   /** The typed event each write publishes. Empty unless the entity's `emits:` names one. */
   protected readonly typedWriteEvents: TypedWriteEvents<TEntity> = {};
 
@@ -231,13 +237,21 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
    * in the caller's scope has the id. A joined-table child also records the
    * base's lifecycle event (base slice) and the CHANGE events of the base's own
    * fields under the base's name.
+   *
+   * An `input` that gives no field a value asks for nothing: the row comes back
+   * as it is, with nothing written and nothing recorded (HTTP-1). Unless
+   * `savedBeside` says that something of the row's is saved in another table with
+   * it (its custom fields): then it is an update, with its events, and its
+   * `updated_at` where the row has one.
    */
-  update(id: string, input: Partial<TEntity>, tx?: unknown): Promise<TEntity> {
+  update(id: string, input: Partial<TEntity>, tx?: unknown, { savedBeside = false }: { savedBeside?: boolean } = {}): Promise<TEntity> {
     return this.writing(
       tx,
       async (handle) => {
-        const before = this.recordsLifecycle() ? await this.repository.findForWrite(id, input, handle) : undefined;
+        const asksNothing = !savedBeside && Object.values(input).every((value) => value === undefined);
+        const before = asksNothing || this.recordsLifecycle() ? await this.repository.findForWrite(id, input, handle) : undefined;
         if (before === null) throw this.notFound(id);
+        if (asksNothing) return before as TEntity;
         const row = await this.repository.update(id, input, handle);
         if (row === null) throw this.notFound(id);
         await this.recordWrite('updated', row, before, handle);
@@ -359,14 +373,15 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
   ): Promise<void> {
     if (!this.recordsLifecycle()) return;
     const id = this.eventEntityId(row);
-    const snapshot = (of: TEntity) => entitySnapshot(of as Record<string, unknown>, (key) => this.repository.isEncrypted(key));
+    const snapshot = (of: TEntity) =>
+      entitySnapshot(of as Record<string, unknown>, (key) => this.repository.isEncrypted(key), this.declaredTimes);
     const after = write === 'deleted' ? undefined : snapshot(row);
     const events: DomainEvent[] = [buildLifecycleEvent(this.entityName!, write, id, after)];
     if (this.baseEntityName) {
       events.push(buildLifecycleEvent(this.baseEntityName, baseWrite, id, after && this.baseSliceKeys ? this.baseSlice(after) : undefined));
     }
     if (before !== undefined && after !== undefined) {
-      const changes = diffSnapshots(snapshot(before), after);
+      const changes = diffSnapshots(snapshot(before), after, this.declaredTimes);
       events.push(...buildChangeEvents(this.entityName!, id, changes));
       if (this.baseEntityName) {
         const baseChanges = changes.filter((c) => this.baseSliceKeys?.has(c.field));

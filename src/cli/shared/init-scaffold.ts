@@ -305,13 +305,17 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// Pipes — ZodValidationPipe is wired on every generated controller
 	// @Body() to give runtime Zod validation at the controller boundary.
 	{ runtime: 'pipes/zod-validation.pipe.ts', target: 'pipes/zod-validation.pipe.ts', wirings: ['nest'] },
-	// Pagination-by-default (Page<T> envelope, ListQuerySchema, resolveListQuery,
+	// Pagination-by-default (Page<T> envelope, listQuerySchema, resolveListQuery,
 	// buildPage, opaque cursor codec) — imported by EVERY generated list
 	// controller/dto/use-case, and by the search controller/use-case, which page
 	// through the list (#744). Vendored to `src/shared/http/page.ts` (alias
 	// `@shared/http/page`). Package mode resolves the same source via
 	// `@pattern-stack/codegen/runtime/http/pagination`.
 	{ runtime: 'http/pagination.ts', target: 'http/page.ts' },
+	// HTTP-1: what a request may hold. Every generated controller and command reads it, and the pagination above.
+	{ runtime: 'http/request.ts', target: 'http/request.ts' },
+	{ runtime: 'http/output.ts', target: 'http/output.ts' },
+	{ runtime: 'http/json-body.guard.ts', target: 'http/json-body.guard.ts', wirings: ['nest'] },
 	// The HTTP include allowlist resolver (REL-2 §5) — imported by EVERY generated
 	// controller, because the `?include=` parameter is validated on every read
 	// route whether or not the entity exposes an allowlist (closed by default).

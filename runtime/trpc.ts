@@ -87,11 +87,8 @@ export const router = t.router;
 /** A command that keeps its schema's own type (`defineCommand`), which is what says what a caller may send. */
 type TypedCommand<Apis, S extends z.ZodType, T> = Command<Apis, z.output<S>, T> & { readonly input: S };
 
-/** An object's named fields: a list and a search accept any other key too, and a misspelt filter should not compile. */
-type Named<T> = string extends keyof T ? { [K in keyof T as string extends K ? never : number extends K ? never : K]: T[K] } : T;
-
 /** What a caller sends: the schema's input. Nothing at all where every field is optional. */
-type Sent<S extends z.ZodType> = {} extends Named<z.input<S>> ? Named<z.input<S>> | void : Named<z.input<S>>;
+type Sent<S extends z.ZodType> = {} extends z.input<S> ? z.input<S> | void : z.input<S>;
 
 /**
  * What anything but a refusal is thrown as: a crash, which says nothing of what happened inside and is logged. An error of

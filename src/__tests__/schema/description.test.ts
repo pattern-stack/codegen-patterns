@@ -10,6 +10,7 @@ import ts from 'typescript';
 import { z } from 'zod';
 
 import { buildBackendLocals } from '../../../templates/entity/new/backend/entity-locals.js';
+import { requestSchema } from '../../../runtime/http/request';
 import { inputJsonSchema, OpenApiRegistry } from '../../../runtime/shared/openapi';
 import { deriveFieldFacts } from '../../derived/columns/fields';
 import { DESCRIPTION_EMPTY, DESCRIPTION_MAX_LENGTH, DESCRIPTION_TOO_LONG, descriptionOf } from '../../schema/description';
@@ -76,7 +77,7 @@ describe('where it is printed', () => {
     };
     const locals = buildBackendLocals(hostile, withEntities());
     const render = (file: string) => ejs.render(body(file), locals, {});
-    const create = run(render('create.ejs.t'), { zod: { z } });
+    const create = run(render('create.ejs.t'), { zod: { z }, [locals.requestImport as string]: { requestSchema } });
     const update = run(render('update.ejs.t'), { zod: { z }, './create-widget.dto': create });
     const output = run(render('output.ejs.t'), { zod: { z } });
     const registry = new OpenApiRegistry();

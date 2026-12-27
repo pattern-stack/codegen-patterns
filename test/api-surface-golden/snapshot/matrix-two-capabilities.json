@@ -565,15 +565,14 @@
 						"include": true
 					},
 					"http": {
+						"tag": "teams",
 						"verb": "GET",
 						"path": "/teams/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -596,6 +595,7 @@
 						"query": "list"
 					},
 					"http": {
+						"tag": "teams",
 						"verb": "GET",
 						"path": "/teams",
 						"binding": {
@@ -623,6 +623,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "teams",
 						"verb": "POST",
 						"path": "/teams",
 						"binding": {
@@ -650,6 +651,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "teams",
 						"verb": "PATCH",
 						"path": "/teams/:id",
 						"binding": {
@@ -678,6 +680,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "teams",
 						"verb": "DELETE",
 						"path": "/teams/:id",
 						"binding": {
@@ -687,7 +690,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -756,6 +759,7 @@
 				],
 				"includeRoutes": [],
 				"includesConst": "TEAMS_API_INCLUDES",
+				"tag": "teams",
 				"routesFunction": "teamRoutes",
 				"registerPathsFunction": "registerTeamPaths"
 			}

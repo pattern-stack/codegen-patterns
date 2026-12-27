@@ -312,6 +312,8 @@ export interface EntityApiSurface {
 		includes?: { route: string; maxDepth: number; paths: { path: string; depth: number }[] }[];
 		/** The generated allowlist constant's name. */
 		includesConst: string;
+		/** What the API document files the entity's operations under: its `plural:`. Present exactly when it has routes. */
+		tag?: string;
 		/**
 		 * Under `http: hono`, the function in `<entity>.routes.ts` that builds its routes (H-1b). Present exactly when the
 		 * entity has routes (`exposure(definition, 'rest')`).

@@ -410,15 +410,14 @@
 					},
 					"includeRoute": "find_by_id",
 					"http": {
+						"tag": "projects",
 						"verb": "GET",
 						"path": "/projects/:id",
 						"binding": {
 							"path": [
 								"id"
 							],
-							"query": [
-								"include"
-							],
+							"query": "all",
 							"body": false
 						},
 						"success": 200
@@ -442,6 +441,7 @@
 					},
 					"includeRoute": "list",
 					"http": {
+						"tag": "projects",
 						"verb": "GET",
 						"path": "/projects",
 						"binding": {
@@ -469,6 +469,7 @@
 						"dto": "create"
 					},
 					"http": {
+						"tag": "projects",
 						"verb": "POST",
 						"path": "/projects",
 						"binding": {
@@ -496,6 +497,7 @@
 						"dto": "update"
 					},
 					"http": {
+						"tag": "projects",
 						"verb": "PATCH",
 						"path": "/projects/:id",
 						"binding": {
@@ -524,6 +526,7 @@
 						"include": false
 					},
 					"http": {
+						"tag": "projects",
 						"verb": "DELETE",
 						"path": "/projects/:id",
 						"binding": {
@@ -533,7 +536,7 @@
 							"query": [],
 							"body": false
 						},
-						"success": 200
+						"success": 204
 					},
 					"origin": {
 						"from": "base"
@@ -607,6 +610,7 @@
 					"find_by_id"
 				],
 				"includesConst": "PROJECTS_API_INCLUDES",
+				"tag": "projects",
 				"routesFunction": "projectRoutes",
 				"registerPathsFunction": "registerProjectPaths"
 			}

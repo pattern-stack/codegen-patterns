@@ -586,12 +586,20 @@ export abstract class BaseRepository<
   async update(id: string, input: Partial<TEntity>, tx?: DrizzleTx): Promise<TEntity | null> {
     this.refuseInsertOnly('update');
     this.assertTenantWritable('update');
-    const data = this.deriveColumns(
-      this.guardScopeOnUpdate(this.withTimestamps(input as Record<string, unknown>, 'update')),
-      'update',
-    );
+    let data: Record<string, unknown>;
+    try {
+      data = this.deriveColumns(this.guardScopeOnUpdate(this.withTimestamps(input as Record<string, unknown>, 'update')), 'update');
+    } catch (err) {
+      // Another tenant or user in the input is refused only for a row that is there: one that isn't is not found, whatever
+      // the update names, as a service with events answers, whose locked read comes first (HTTP-1).
+      if (!(await this.isLive(id, tx))) return null;
+      throw err;
+    }
     // First whether the caller may see what the update names, then the version's freeze: a refusal by the freeze names it.
     if (!(await this.ownersReadable(id, data, tx))) return null;
+    // Nothing to set, and SQL has no empty SET: the row as it is, asked for in the same order and under the update's own
+    // lock (HTTP-1).
+    if (Object.values(data).every((value) => value === undefined)) return this.findForWrite(id, input, tx);
     return this.changing({ kind: 'update', id, input: input as Record<string, unknown> }, tx, async (runner) => {
       const rows = await this.runner(runner)
         .update(this.tableRef)
@@ -756,8 +764,8 @@ export abstract class BaseRepository<
 
   /**
    * What an upsert sets on the row already there: `excluded.<column>` for each column its input names, so each row gets
-   * its own values. Never the key, the `id`, the tenant, the kind, `created_at` or the user column of a `user_tracking`
-   * entity; `updated_at` whenever there is one. An absent key (`undefined`) leaves the column alone, an explicit `null`
+   * its own values. Never the key, the `id`, the tenant, the kind, the `created_at` of `timestamps` or the user column of a
+   * `user_tracking` entity; `updated_at` whenever there is one. An absent key (`undefined`) leaves the column alone, an explicit `null`
    * clears it. A `match:` column is derived again from the foreign key the row names, or from the row's own column.
    */
   protected conflictSet(
@@ -770,7 +778,7 @@ export abstract class BaseRepository<
     if (behaviors.insertOnly !== undefined) return this.setOrNoOp({});
     const kept = new Set<string | null>([
       'id',
-      'createdAt',
+      behaviors.timestamps ? 'createdAt' : null,
       ...keyColumns,
       this.discriminator,
       behaviors.tenantScoped ? behaviors.tenantColumn : null,

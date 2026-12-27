@@ -13,7 +13,8 @@ import type { InvoiceColumns, InvoiceInclude, InvoiceNoInclude, InvoiceResult } 
  *  - `reference`: how it looks when something refers to it.
  *  - `summary`: a list row (none declared: every column), with each entity it refers to as its reference.
  *  - `detailed`: every column, each referred entity as its reference, and the parts in full.
- *  - `http`: the same, minus any hop to an entity with no HTTP data plane (`api: false`), for the HTTP defaults.
+ *  - `http`: the same, minus any hop to an entity with no HTTP data plane (`api: false`) and the columns the output
+ *    schema leaves out, for the HTTP defaults.
  *
  * A repository read with no options is still the plain row; the service's `get` and `page` default to these.
  */
@@ -22,8 +23,8 @@ export const InvoiceShapes = {
   summary: { with: { customer: AccountReference } },
   detailed: { with: { customer: AccountReference } },
   http: {
-    summary: { with: { customer: AccountReference } },
-    detailed: { with: { customer: AccountReference } },
+    summary: { columns: { id: true, customerId: true, number: true, shareSlug: true, contactEmail: true, status: true, lineCount: true, discountPercent: true, issuedAt: true, dueAt: true, paidAt: true, createdAt: true, updatedAt: true, deletedAt: true }, with: { customer: AccountReference } },
+    detailed: { columns: { id: true, customerId: true, number: true, shareSlug: true, contactEmail: true, status: true, lineCount: true, discountPercent: true, issuedAt: true, dueAt: true, paidAt: true, createdAt: true, updatedAt: true, deletedAt: true }, with: { customer: AccountReference } },
   },
 } as const;
 

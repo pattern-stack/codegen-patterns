@@ -3,8 +3,9 @@
  * would be given stops generation, naming what gives it out and the lines that close the entity.
  *
  * What gives a column out is asked of the readers that decide it: the ways in (`waysInOf`) this project generates, its
- * commands (`commandsDisabledBy`), and the live feeds (`asksForFeed`, `linkFeed`). A way in and a command answer with the row
- * as it is read, so with every column of the table; a feed carries `outputColumns`.
+ * commands (`commandsDisabledBy`), and the live feeds (`asksForFeed`, `linkFeed`). For a way in and a command every column of
+ * the table counts, although an answer leaves out what `outputColumns` does (HTTP-1), a `match:` copy among them: the service's
+ * own read gives the whole row to a route an app writes over it, so this errs on the safe side. A feed carries `outputColumns`.
  *
  * Two columns leave although the entity they are on is closed, so they are asked about where they leave:
  * - **a base's**: a kind is read flat, with its base's columns, whatever the base's own `api:` says;
@@ -80,6 +81,7 @@ export function encryptedIssues(input: EncryptedInput): EncryptedIssue[] {
 	const openOf = (definition: EntityDefinition) => {
 		const columns = columnsOf(definition);
 		const base = inheritsOf(definition)?.base;
+		// Of the whole row, which the service's own read gives, not of what an answer holds: the safe side.
 		const inRow = encryptedOf(columns);
 		const fromBase = base === undefined ? [] : encryptedOf(columnsOf(definitionOf(base)));
 		const inFeed = encryptedOf(outputColumns(columns));

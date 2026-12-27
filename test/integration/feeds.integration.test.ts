@@ -151,7 +151,7 @@ describe.each(projects.map(([target]) => target))('%s: the feeds of a generated 
 		expect(made.status).toBe(201);
 		const { id } = (await made.json()) as { id: string };
 		expect(await ada.follow(() => ada.ids().includes(id))).toBe(true);
-		expect((await send(`/notes/${id}`, ADA, undefined, 'DELETE')).status).toBe(200);
+		expect((await send(`/notes/${id}`, ADA, undefined, 'DELETE')).status).toBe(204);
 		expect(await ada.follow(() => !ada.ids().includes(id))).toBe(true);
 		await ben.readPast(ada.seen);
 		expect(ben.ids()).toEqual([NOTE.s1]);
@@ -161,7 +161,7 @@ describe.each(projects.map(([target]) => target))('%s: the feeds of a generated 
 	it('a part is read while its note is: it leaves with it, comes back with it, and is never the other workspace\'s', async () => {
 		const [ada, ben] = [await open(ADA, 'note_lines'), await open(BEN, 'note_lines')];
 		expect([ada.ids(), ben.ids()]).toEqual([[LINE.n1], [LINE.s1]]);
-		expect((await send(`/notes/${NOTE.n1}`, ADA, undefined, 'DELETE')).status).toBe(200);
+		expect((await send(`/notes/${NOTE.n1}`, ADA, undefined, 'DELETE')).status).toBe(204);
 		expect(await ada.follow(() => ada.ids().length === 0)).toBe(true);
 		await pool!.query('UPDATE app_notes SET deleted_at = NULL WHERE id = $1', [NOTE.n1]);
 		expect(await ada.follow(() => ada.ids().includes(LINE.n1))).toBe(true);

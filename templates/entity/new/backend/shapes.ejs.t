@@ -26,7 +26,8 @@ import type { <%= classNames.entity %>Columns, <%= classNames.entity %>Include, 
 <%_ if (shapes.internal.asPart !== null) { _%>
  *  - `asPart`: `detailed` without the edge back to its owner, which is what the owner nests.
 <%_ } _%>
- *  - `http`: the same, minus any hop to an entity with no HTTP data plane (`api: false`), for the HTTP defaults.
+ *  - `http`: the same, minus any hop to an entity with no HTTP data plane (`api: false`)<% if (shapes.hidesColumns) { %> and the columns the output
+ *    schema leaves out<% } %>, for the HTTP defaults.
  *
  * A repository read with no options is still the plain row; the service's `get` and `page` default to these.
  */

@@ -10,10 +10,12 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
+import { entityInputColumns } from '../../derived/tables/entity.js';
 import { deriveProjectApiSurface } from '../../derived/api/project.js';
 import type { ProjectApiSurface, YamlRef } from '../../derived/api/types.js';
 import { camelCase } from '../../config/file-naming.js';
 import { inheritsOf } from '../../schema/inheritance.js';
+import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import { generating } from '../../utils/generated-file.js';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 
@@ -166,3 +168,39 @@ export function flatChild(entity: EntityRegistryEntry, ctx: FrontendEmitContext)
 		flatInputType: `${entity.className}FlatInput`,
 	};
 }
+
+/**
+ * A write's body on the client (HTTP-1): the type's name, and the props it takes, which are the ones the create and update
+ * DTOs are made from (`entityInputColumns`). A child's create and update are one flat type.
+ */
+export interface WriteInputs {
+	create: { type: string; keys: string[] };
+	update: { type: string; keys: string[] };
+}
+
+/** `null` for an entry with no YAML in the context (a registry-only test fixture). */
+export function writeInputs(entity: EntityRegistryEntry, ctx: FrontendEmitContext): WriteInputs | null {
+	const definitionOf = (name: string): EntityDefinition => {
+		const found = ctx.definitions?.get(name);
+		if (!found) throw new Error(`[codegen] frontend: '${entity.name}' reads '${name}', which has no entity YAML in the set.`);
+		return found;
+	};
+	const definition = ctx.definitions?.get(entity.name);
+	if (!definition) return null;
+	const own = (def: EntityDefinition) =>
+		entityInputColumns({ definition: def, definitionOf, tenancyColumn: ctx.config.tenancyColumn }).map((c) => c.prop);
+	const flat = flatChild(entity, ctx);
+	// A child's write is flat: its base's keys, less the kind, which the route is.
+	if (flat) {
+		const body = { type: flat.flatInputType, keys: [...own(definitionOf(flat.base.name)).filter((k) => k !== flat.discriminatorProp), ...own(definition)] };
+		return { create: body, update: body };
+	}
+	const keys = own(definition);
+	// A row does not change kind, so a base's update takes none.
+	const kind = definition.discriminator ? camelCase(definition.discriminator) : null;
+	return {
+		create: { type: `${entity.className}CreateInput`, keys },
+		update: { type: `${entity.className}UpdateInput`, keys: keys.filter((k) => k !== kind) },
+	};
+}
+

@@ -6,7 +6,7 @@
  * 1. A fresh tmp project: the pattern-stack runtime deps, plus `hono` and `@hono/node-server` (the layer's row).
  * 2. `codegen project init --runtime vendored --wiring pattern-stack --http hono`: the config's target, a `main.ts`
  *    that serves `createApp`, and `<generated>/http.ts` over no entity yet. The project compiles here.
- * 3. Two fixtures from the pattern-stack smoke (`account`, `contact`) through `entity new --all`.
+ * 3. Two fixtures from the pattern-stack smoke (`account`, `contact`), `page` and a synced family through `entity new --all`.
  * 4. Gates:
  *    - no file imports `@nestjs/*` or `reflect-metadata`;
  *    - each entity has `.routes.ts` and `.commands.ts`, and `<generated>/http.ts` mounts them;
@@ -43,6 +43,11 @@ const FIXTURES = [
 	// The default smoke's own file: an entity whose class is named like the runtime's `Page` compiles on this wiring too.
 	path.join(import.meta.dirname, 'fixtures', 'page.yaml'),
 ];
+/**
+ * The parity gate's synced family: a child that picks what it answers and has no include allowlist (HTTP-1). In the plain
+ * project alone: the one with MCP brings a `letter` of its own.
+ */
+const SYNCED_FAMILY = ['message.yaml', 'letter.yaml'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-parity', f));
 const USAGE_FILE = path.join(import.meta.dirname, 'fixtures-hono-usage', 'http-check.ts');
 const SCOPED_FIXTURE = path.join(import.meta.dirname, 'fixtures-hono-requester', 'project.yaml');
 const REQUESTER_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'requester-check.ts');
@@ -188,7 +193,7 @@ async function noRequester(tmpDir: string): Promise<void> {
 
 	// 3. Entities.
 	fs.copyFileSync(USAGE_FILE, path.join(tmpDir, 'src', 'http-check.ts'));
-	withEntities(tmpDir, FIXTURES);
+	withEntities(tmpDir, [...FIXTURES, ...SYNCED_FAMILY]);
 
 	// 4a. Nest-free.
 	const leaks = sourceFiles(tmpDir).filter((f) => NEST_IMPORT.test(fs.readFileSync(f, 'utf8')));

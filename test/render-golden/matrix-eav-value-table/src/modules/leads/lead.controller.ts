@@ -1,8 +1,12 @@
 
-import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, Param, ParseUUIDPipe, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
+import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, HttpCode, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { JsonBodyGuard } from '@shared/http/json-body.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
+import { includeQuerySchema, noQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
+import { pickOutput, type OutputOf as RuntimeOutputOf } from '@shared/http/output';
+import { LeadOutputSchema, type LeadOutputDto } from './dto/lead-output.dto';
 import { ListLeadsQuerySchema } from './dto/list-leads.query';
 import type { ListLeadsQueryDto } from './dto/list-leads.query';
 import { FindLeadByIdUseCase } from './use-cases/find-lead-by-id.use-case';
@@ -35,6 +39,7 @@ import type { LeadApiResult, LeadApiSummary } from './lead.repository';
 // onModuleInit). `ErrorResponseDto` is auto-registered by the shared
 // registry.
 @ApiBearerAuth()
+@ApiTags('leads')
 @Controller('leads')
 export class LeadController {
   constructor(
@@ -54,9 +59,10 @@ export class LeadController {
    * `allow === undefined` means the route declares no `api.includes` entry, and
    * that is not "allow everything" — it is "allow nothing". Every entity that
    * exists today is in exactly that state, which is what makes REL-2 change no
-   * HTTP behaviour until a consumer opts in (charter I6).
+   * HTTP behaviour until a consumer opts in (charter I6). With no allowlist there is
+   * no fragment either: `never`, so nothing it returns can widen a read.
    */
-  private resolveInclude<TFragment>(
+  private resolveInclude<TFragment = never>(
     raw: string | undefined,
     allow: globalThis.Readonly<globalThis.Record<string, TFragment>> | undefined,
   ): TFragment | undefined {
@@ -74,7 +80,7 @@ export class LeadController {
   @ApiQuery({ name: 'page', required: false, type: 'integer', example: 1, description: '1-based page number (default 1).' })
   @ApiQuery({ name: 'pageSize', required: false, type: 'integer', example: 50, description: 'Page size (default 50, max 200).' })
   @ApiQuery({ name: 'cursor', required: false, type: 'string', description: 'Opaque keyset cursor (accepted; v1 paginates by offset).' })
-  @ApiQuery({ name: 'sort_by', required: false, type: 'string', description: "Sort column (default 'created_at')." })
+  @ApiQuery({ name: 'sort_by', required: false, type: 'string', description: "A column of the answer to sort by (default 'created_at')." })
   @ApiQuery({ name: 'sort_order', required: false, enum: ['asc', 'desc'], description: "Sort direction (default 'desc')." })
   @ApiQuery({
     name: 'include',
@@ -98,16 +104,16 @@ export class LeadController {
       required: ['items', 'page', 'pageCount', 'total', 'pageSize', 'nextCursor'],
     },
   })
+  @ApiResponse({ status: 400, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @Get()
   async getAll(
     @Query(new ZodValidationPipe(ListLeadsQuerySchema)) query: ListLeadsQueryDto,
-    @Query('include') include?: string,
   ): Promise<RuntimePage<LeadApiSummary>> {
     // The default is the summary; an allowlisted `?include=` widens it (SHAPES-1). With no allowlist for this route
     // any `?include=` is a 400, and nothing widens it (charter I6).
     return this.listUseCase.execute(query, {
-      read: withInclude(LeadShapes.http.summary, this.resolveInclude(include, undefined)),
+      read: withInclude(LeadShapes.http.summary, this.resolveInclude(query.include, undefined)),
     });
   }
 
@@ -116,14 +122,19 @@ export class LeadController {
     operationId: 'listLeadsWithFields',
   })
   @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 400, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @Get('with-fields')
-  async getAllWithFields(): Promise<Array<Lead & { fields: globalThis.Record<string, unknown> }>> {
-    return this.listWithFieldsUseCase.execute();
+  async getAllWithFields(
+    // It takes no key, paging included: a page asked for and not given would look like one.
+    @Query(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
+  ): Promise<Array<RuntimeOutputOf<Lead, LeadOutputDto> & { fields: globalThis.Record<string, unknown> }>> {
+    return (await this.listWithFieldsUseCase.execute()).map((row) => pickOutput(LeadOutputSchema, row, { fields: true }));
   }
 
   @ApiOperation({ summary: 'Find lead by id', operationId: 'findLeadById' })
   @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/LeadDetailedDto' } })
+  @ApiResponse({ status: 400, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The lead\'s id (from a create or GET /leads response). The example is a placeholder: replace it with a real id before sending.' })
@@ -137,7 +148,7 @@ export class LeadController {
   @Get(':id')
   async getById(
     @Param('id', ParseUUIDPipe) id: string,
-    @Query('include') include?: string,
+    @Query(new ZodValidationPipe(includeQuerySchema)) { include }: RuntimeIncludeQuery,
   ): Promise<LeadApiResult> {
     // The service's API read throws not-found on a missing row (LAYER-2).
     // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
@@ -153,15 +164,17 @@ export class LeadController {
     operationId: 'findLeadByIdWithFields',
   })
   @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 400, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The lead\'s id (from a create or GET /leads response). The example is a placeholder: replace it with a real id before sending.' })
   @Get(':id/with-fields')
   async getByIdWithFields(
     @Param('id', ParseUUIDPipe) id: string,
-  ): Promise<Lead & { fields: globalThis.Record<string, unknown> }> {
+    @Query(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
+  ): Promise<RuntimeOutputOf<Lead, LeadOutputDto> & { fields: globalThis.Record<string, unknown> }> {
     // The service throws not-found on a missing row (LAYER-2).
-    return this.findByIdWithFieldsUseCase.execute(id);
+    return pickOutput(LeadOutputSchema, await this.findByIdWithFieldsUseCase.execute(id), { fields: true });
   }
 
 
@@ -173,10 +186,11 @@ export class LeadController {
   @ApiResponse({ status: 422, description: 'A foreign key names no existing row (code foreign_key_violation).', schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @Post()
+  @UseGuards(JsonBodyGuard)
   async create(
     @Body(new ZodValidationPipe(CreateLeadSchema)) dto: CreateLeadDto,
-  ): Promise<Lead> {
-    return this.createUseCase.execute(dto);
+  ): Promise<RuntimeOutputOf<Lead, LeadOutputDto>> {
+    return pickOutput(LeadOutputSchema, await this.createUseCase.execute(dto));
   }
 
   @ApiOperation({ summary: 'Update lead', operationId: 'updateLead' })
@@ -189,12 +203,13 @@ export class LeadController {
   @ApiResponse({ status: 404, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The lead\'s id (from a create or GET /leads response). The example is a placeholder: replace it with a real id before sending.' })
   @Patch(':id')
+  @UseGuards(JsonBodyGuard)
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateLeadSchema)) dto: UpdateLeadDto,
-  ): Promise<Lead> {
+  ): Promise<RuntimeOutputOf<Lead, LeadOutputDto>> {
     // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
-    return this.updateUseCase.execute(id, dto);
+    return pickOutput(LeadOutputSchema, await this.updateUseCase.execute(id, dto));
   }
 
   @ApiOperation({ summary: 'Delete lead', operationId: 'deleteLead' })
@@ -205,6 +220,7 @@ export class LeadController {
   @ApiResponse({ status: 422, description: 'Clearing the references to this row would break a rule of another table (code check_violation).', schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid', example: '00000000-0000-4000-8000-000000000001', description: 'The lead\'s id (from a create or GET /leads response). The example is a placeholder: replace it with a real id before sending.' })
   @Delete(':id')
+  @HttpCode(204)
   async remove(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<void> {

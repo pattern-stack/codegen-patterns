@@ -12,7 +12,7 @@
 import { join } from 'node:path';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
-import { flatChild, entityRoutes, withBanner, writeFile, type WriteFile } from './emit-utils';
+import { flatChild, entityRoutes, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
 
@@ -70,9 +70,9 @@ export interface Page<T> {
 }
 
 /**
- * Request query for a list endpoint: page-based pagination + default sort, plus
- * arbitrary where-filters (passed through to the backend querystring). All keys
- * optional — the unfiltered first page is the default.
+ * Request query for a list endpoint: page-based pagination, the sort and the include (allowlisted by \`api.includes\` in
+ * the entity YAML). All keys optional — the first page is the default. It takes no filter: the backend refuses a key it
+ * doesn't take (filters go to the search, \`queries: - name: search\`).
  */
 export interface ListQuery {
 \tpage?: number;
@@ -80,8 +80,16 @@ export interface ListQuery {
 \tpageSize?: number;
 \tsort_by?: string;
 \tsort_order?: 'asc' | 'desc';
-\t[key: string]: string | number | boolean | null | undefined;
+\tinclude?: string;
 }
+
+/**
+ * A write's body: the row's columns a caller sets, each optional here (the backend says which a create needs). Every other
+ * column is the server's, and a body that holds one is refused, so a whole row does not compile: send what changes.
+ */
+export type InputOf<TRow, TKey extends PropertyKey> = globalThis.Partial<globalThis.Pick<TRow, globalThis.Extract<keyof TRow, TKey>>> & {
+	[K in globalThis.Exclude<keyof TRow, TKey>]?: never;
+};
 
 /**
  * Serialize a {@link ListQuery} into a querystring (leading \`?\`), skipping
@@ -143,23 +151,32 @@ export function buildEntityApiFile(
 	// A child speaks the FLAT contract (RFC-0006 §5): reads return the base's columns and its own, and a write
 	// takes them too (no `kind`: the route is the kind). The row type `<Class>` is the table, which is neither.
 	const readType = flat ? flat.withBaseType : className;
-	const inputType = flat ? flat.flatInputType : `globalThis.Partial<${className}>`;
+	const inputs = writeInputs(entity, ctx);
+	const inputBody = (row: string, keys: string[]): string => `InputOf<${row}, ${keys.length > 0 ? keys.map((k) => `'${k}'`).join(' | ') : 'never'}>`;
+	const rowInput = `globalThis.Partial<${className}>`;
+	const routes = entityRoutes(entity, ctx);
 	const flatTypes = flat
 		? `
 /** The backend's \`${className}Flat\`, on the client: the base's columns and the child's own (RFC-0006 §3.4). */
 export type ${flat.withBaseType} = globalThis.Omit<${flat.base.className}, '${flat.discriminatorProp}'> & ${className};
 
 /** A flat create / update body: the base's fields and the child's, without the discriminator (the route is the kind). */
-export type ${flat.flatInputType} = globalThis.Partial<globalThis.Omit<${flat.withBaseType}, 'id' | '${flat.discriminatorProp}'>>;
+export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.create.keys)};
 `
 		: '';
+	const inputTypes =
+		flat || inputs === null
+			? ''
+			: [
+					...(routes.create ? [`\n/** A create's body: the columns a caller sets. */\nexport type ${inputs.create.type} = ${inputBody(className, inputs.create.keys)};\n`] : []),
+					...(routes.update ? [`\n/** An update's body: the fields that change. */\nexport type ${inputs.update.type} = ${inputBody(className, inputs.update.keys)};\n`] : []),
+				].join('');
 	const baseImport = flat
 		? `import type { ${flat.base.className} } from '${config.dbEntitiesImport}/${flat.base.name}';\n`
 		: '';
 	// A mutation with no route (RFC-0006 §4.1 for a base whose every kind has a child; `generate: { writes: false }`)
 	// takes `never`, so nothing can call it, and it issues no request. It is still on the object because
 	// `EntityApi` requires the key. The reason is the derivation's (`entityRoutes().why`), never this file's guess.
-	const routes = entityRoutes(entity, ctx);
 	const missing = (verb: string, route: string, why: string | undefined): string => {
 		const reason = why ?? 'not generated';
 		return `\t/** No \`${verb} ${route}\`: ${reason.replace(/\*\//g, '* /')}. */\n`;
@@ -167,10 +184,10 @@ export type ${flat.flatInputType} = globalThis.Partial<globalThis.Omit<${flat.wi
 	const reject = (key: string, why: string | undefined): string =>
 		`Promise.reject(new globalThis.Error(${JSON.stringify(`${name} has no ${key} route: ${why ?? 'not generated'}`)}))`;
 	const createMethod = routes.create
-		? `\tcreate: (data: ${inputType}): Promise<${readType}> =>\n\t\trequest<${readType}>('POST', '/${plural}', data),\n\n`
+		? `\tcreate: (data: ${inputs?.create.type ?? rowInput}): Promise<${readType}> =>\n\t\trequest<${readType}>('POST', '/${plural}', data),\n\n`
 		: `${missing('POST', `/${plural}`, routes.why.create)}\tcreate: (_data: never): Promise<${className}> =>\n\t\t${reject('create', routes.why.create)},\n\n`;
 	const updateMethod = routes.update
-		? `\tupdate: (id: string, data: ${inputType}): Promise<${readType}> =>\n\t\trequest<${readType}>('PATCH', \`/${plural}/\${id}\`, data),\n\n`
+		? `\tupdate: (id: string, data: ${inputs?.update.type ?? rowInput}): Promise<${readType}> =>\n\t\trequest<${readType}>('PATCH', \`/${plural}/\${id}\`, data),\n\n`
 		: `${missing('PATCH', `/${plural}/:id`, routes.why.update)}\tupdate: (_id: string, _data: never): Promise<${className}> =>\n\t\t${reject('update', routes.why.update)},\n\n`;
 	const deleteMethod = routes.delete
 		? `\tdelete: (id: string): Promise<void> =>\n\t\trequest<void>('DELETE', \`/${plural}/\${id}\`),\n`
@@ -181,8 +198,8 @@ export type ${flat.flatInputType} = globalThis.Partial<globalThis.Omit<${flat.wi
 	const listMethod = routes.list
 		? `\t/**
 \t * Fetch one page of ${plural} (pagination-by-default). Threads page/cursor/
-\t * pageSize/sort + arbitrary where-filters into the querystring; returns the
-\t * \`Page<${className}>\` envelope. Call with no args for the unfiltered first page.
+\t * pageSize/sort + the include into the querystring; returns the
+\t * \`Page<${className}>\` envelope. Call with no args for the first page.
 \t */
 \tlist: (query?: ListQuery): Promise<Page<${readType}>> =>
 \t\trequest<Page<${readType}>>('GET', \`/${plural}\${toListQueryString(query)}\`),
@@ -220,6 +237,7 @@ export type ${flat.flatInputType} = globalThis.Partial<globalThis.Omit<${flat.wi
 	const { list, get, create, update, delete: del } = routes;
 	const imports = [
 		...(list ? ['MAX_PAGE_SIZE'] : []),
+		...(flatTypes.includes('InputOf<') || inputTypes.includes('InputOf<') ? ['type InputOf'] : []),
 		'type ListQuery',
 		'type Page',
 		...(list || get || create || update || del ? ['request'] : []),
@@ -228,7 +246,7 @@ export type ${flat.flatInputType} = globalThis.Partial<globalThis.Omit<${flat.wi
 
 	const body = `import { ${imports.join(', ')} } from './client';
 import type { ${className} } from '${config.dbEntitiesImport}/${name}';
-${baseImport}${flatTypes}
+${baseImport}${flatTypes}${inputTypes}
 export const ${camelName}Api = {
 ${listMethod}${getMethod}${createMethod}${updateMethod}${deleteMethod}};
 `;

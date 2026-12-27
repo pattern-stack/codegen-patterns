@@ -14,7 +14,8 @@ import type { DealColumns, DealInclude, DealNoInclude, DealResult } from './deal
  *  - `reference`: how it looks when something refers to it.
  *  - `summary`: a list row (none declared: every column), with each entity it refers to as its reference.
  *  - `detailed`: every column, each referred entity as its reference, and the parts in full.
- *  - `http`: the same, minus any hop to an entity with no HTTP data plane (`api: false`), for the HTTP defaults.
+ *  - `http`: the same, minus any hop to an entity with no HTTP data plane (`api: false`) and the columns the output
+ *    schema leaves out, for the HTTP defaults.
  *
  * A repository read with no options is still the plain row; the service's `get` and `page` default to these.
  */
@@ -23,8 +24,8 @@ export const DealShapes = {
   summary: { with: { owner: UserReference, closer: UserReference, account: AccountReference } },
   detailed: { with: { owner: UserReference, closer: UserReference, account: AccountReference } },
   http: {
-    summary: { with: { owner: UserReference, closer: UserReference, account: AccountReference } },
-    detailed: { with: { owner: UserReference, closer: UserReference, account: AccountReference } },
+    summary: { columns: { id: true, ownerId: true, closedById: true, accountId: true, name: true, amount: true, stage: true, closeDate: true, probability: true, externalId: true, createdAt: true, updatedAt: true, deletedAt: true }, with: { owner: UserReference, closer: UserReference, account: AccountReference } },
+    detailed: { columns: { id: true, ownerId: true, closedById: true, accountId: true, name: true, amount: true, stage: true, closeDate: true, probability: true, externalId: true, createdAt: true, updatedAt: true, deletedAt: true }, with: { owner: UserReference, closer: UserReference, account: AccountReference } },
   },
 } as const;
 

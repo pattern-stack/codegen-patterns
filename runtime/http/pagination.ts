@@ -4,7 +4,7 @@
  *
  * Every generated `GET /<entities>` returns a {@link Page} envelope instead of
  * a bare `T[]`. The request shape is {@link ListQuery} (page/cursor/pageSize +
- * default sort) merged with arbitrary where-filters at the controller.
+ * default sort) and the keys its route adds ({@link listQuerySchema}): any other is refused.
  *
  * Mirrors the in-repo precedent: the jobs subsystem's `JobRunPage`
  * (`{ items, nextCursor }`) and its opaque keyset cursor codec
@@ -22,6 +22,8 @@
  */
 
 import { z } from 'zod';
+import { BadRequestError } from '../errors';
+import { requestSchema } from './request';
 
 // ============================================================================
 // Defaults + clamp
@@ -65,26 +67,31 @@ export function clampPage(page: number | undefined): number {
 // ============================================================================
 
 /**
- * Zod schema for the universal list query string. All keys optional —
- * pagination works fully UNFILTERED (the default mode). `pageSize` is clamped
- * (default 50, max 200) and `sort_order` defaults to `desc`. Arbitrary where
- * filters are NOT modeled here (they're parsed/passed through at the controller
- * as extra keys, which `z.looseObject` keeps); this schema owns ONLY the pagination + sort knobs so
- * the defaults + clamp land in one place.
+ * What every list takes: paging and the sort. All keys optional. `pageSize` is clamped (default 50, max 200) and
+ * `sort_order` defaults to `desc`.
  *
  * `cursor` is accepted but v1 ignores it for fetching (offset engine) — the
  * keyset seek is the deferred seam. Passing a `nextCursor` back never errors.
  */
-export const ListQuerySchema = z.looseObject({
+const LIST_KEYS = {
   page: z.coerce.number<string | number>().int().optional(),
   cursor: z.string().optional(),
   pageSize: z.coerce.number<string | number>().int().optional(),
   sort_by: z.string().optional(),
   sort_order: z.enum(['asc', 'desc']).optional(),
-});
+};
+
+/**
+ * A list request's query: paging, the sort and the keys its route adds (the include on a list, its filters on a search).
+ * Any other key is refused by name (`request.ts`): a list that ignored a filter would answer with every row. `filters`
+ * names what the entity's search filters by, so the refusal can say where a filter goes.
+ */
+export function listQuerySchema<S extends z.ZodRawShape>(keys: S, filters: readonly string[] = []) {
+  return requestSchema({ ...LIST_KEYS, ...keys }, filters);
+}
 
 /** Parsed list query (pre-clamp). Use {@link resolveListQuery} to normalize. */
-export type ListQuery = z.infer<typeof ListQuerySchema>;
+export type ListQuery = z.infer<z.ZodObject<typeof LIST_KEYS>>;
 
 /**
  * Normalized pagination options resolved from a raw {@link ListQuery}: clamped
@@ -104,7 +111,8 @@ export interface ResolvedListQuery {
 
 /**
  * Resolve a raw list query into normalized, clamped pagination options.
- * Defaults: page 1, pageSize 50 (max 200), sort `created_at desc`.
+ * Defaults: page 1, pageSize 50 (max 200), sort `created_at desc`. An empty
+ * `sort_by` (what a form sends for "none") is none.
  */
 export function resolveListQuery(query: ListQuery | undefined): ResolvedListQuery {
   const page = clampPage(query?.page);
@@ -113,10 +121,15 @@ export function resolveListQuery(query: ListQuery | undefined): ResolvedListQuer
     page,
     pageSize,
     offset: (page - 1) * pageSize,
-    sortBy: query?.sort_by ?? DEFAULT_SORT_BY,
+    sortBy: query?.sort_by || DEFAULT_SORT_BY,
     sortOrder: query?.sort_order ?? DEFAULT_SORT_ORDER,
     cursor: query?.cursor,
   };
+}
+
+/** A `sort_by` that names no column, refused: in the default order the page would look right and not be. */
+export function unknownSortColumn(sortBy: string, entity: string): BadRequestError {
+  return new BadRequestError(`sort_by '${sortBy}' names no column of ${entity}`, { code: 'unknown_sort_column' });
 }
 
 // ============================================================================

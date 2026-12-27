@@ -907,15 +907,14 @@
 				"include": true
 			},
 			"http": {
+				"tag": "meetings",
 				"verb": "GET",
 				"path": "/meetings/:id",
 				"binding": {
 					"path": [
 						"id"
 					],
-					"query": [
-						"include"
-					],
+					"query": "all",
 					"body": false
 				},
 				"success": 200
@@ -939,6 +938,7 @@
 			},
 			"includeRoute": "list",
 			"http": {
+				"tag": "meetings",
 				"verb": "GET",
 				"path": "/meetings",
 				"binding": {
@@ -966,6 +966,7 @@
 				"dto": "create"
 			},
 			"http": {
+				"tag": "meetings",
 				"verb": "POST",
 				"path": "/meetings",
 				"binding": {
@@ -993,6 +994,7 @@
 				"dto": "update"
 			},
 			"http": {
+				"tag": "meetings",
 				"verb": "PATCH",
 				"path": "/meetings/:id",
 				"binding": {
@@ -1021,6 +1023,7 @@
 				"include": false
 			},
 			"http": {
+				"tag": "meetings",
 				"verb": "DELETE",
 				"path": "/meetings/:id",
 				"binding": {
@@ -1030,7 +1033,7 @@
 					"query": [],
 					"body": false
 				},
-				"success": 200
+				"success": 204
 			},
 			"origin": {
 				"from": "base"
@@ -1050,6 +1053,7 @@
 				"query": "search"
 			},
 			"http": {
+				"tag": "meetings",
 				"verb": "GET",
 				"path": "/meetings/search",
 				"binding": {
@@ -1139,7 +1143,7 @@
 				"path": "/meetings/search",
 				"controller": "MeetingSearchController",
 				"handler": "search",
-				"operationId": "MeetingSearchController_search",
+				"operationId": "searchMeetings",
 				"useCase": "SearchMeetingsUseCase",
 				"origin": {
 					"from": "yaml",
@@ -1160,6 +1164,7 @@
 			"list"
 		],
 		"includesConst": "MEETINGS_API_INCLUDES",
+		"tag": "meetings",
 		"routesFunction": "meetingRoutes",
 		"registerPathsFunction": "registerMeetingPaths"
 	}

@@ -19,7 +19,7 @@
 import { join } from 'node:path';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
-import { flatChild, entityRoutes, withBanner, writeFile, type WriteFile } from './emit-utils';
+import { entityRoutes, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
 
@@ -31,28 +31,28 @@ export function buildEntityHooksFile(
 	entity: EntityRegistryEntry,
 	ctx: FrontendEmitContext,
 ): string {
-	const { camelName, className, name, fileStem } = entity;
+	const { camelName, className, name, plural, fileStem } = entity;
 	// No `useCreate<Class>` for a base whose every kind has a child (RFC-0006 §4.1): its create route does not exist, so
 	// `TCreate` is `never` and `useCreate().mutate(...)` cannot be called. A child's create / update take the flat body.
 	// The same holds for a write the backend does not generate (`generate: { writes: false }`): `TUpdate` is `never`
 	// and its hook is not re-exported. `createEntityHooks` has no type parameter for delete, so the hooks object still
 	// carries `useDelete` (the api rejects); only the named re-export goes (RFC-0006 S6 R2).
 	const routes = entityRoutes(entity, ctx);
-	const flat = flatChild(entity, ctx);
+	const inputs = writeInputs(entity, ctx);
 	const useCreate = routes.create ? `\tuseCreate: useCreate${className},\n` : '';
 	const useUpdate = routes.update ? `\tuseUpdate: useUpdate${className},\n` : '';
 	const useDelete = routes.delete ? `\tuseDelete: useDelete${className},\n` : '';
 	// Type arguments, trailing defaults dropped (`TCreate` / `TUpdate` default to `Partial<TEntity>`): `never` for a
-	// mutation with no route, the flat input for a child's, else the default (omitted when nothing follows it).
-	const mutationArg = (exists: boolean): string | null => (exists ? (flat ? flat.flatInputType : null) : 'never');
-	const createArg = mutationArg(routes.create);
-	const updateArg = mutationArg(routes.update);
+	// mutation with no route, else what its route takes (`writeInputs`; the default where the context has no YAML).
+	const createArg = routes.create ? (inputs?.create.type ?? null) : 'never';
+	const updateArg = routes.update ? (inputs?.update.type ?? null) : 'never';
 	const defaulted = `globalThis.Partial<${className}>`;
 	const typeArgs = [className, ...(updateArg !== null ? [createArg ?? defaulted, updateArg] : createArg !== null ? [createArg] : [])].join(', ');
 
-	const apiImport = flat ? `import { ${camelName}Api, type ${flat.flatInputType} } from '../api/${fileStem}';` : `import { ${camelName}Api } from '../api/${fileStem}';`;
+	const inputTypes = [...new Set([createArg, updateArg])].filter((t) => t !== null && t !== 'never');
+	const apiImport = `import { ${[`${camelName}Api`, ...inputTypes.map((t) => `type ${t}`)].join(', ')} } from '../api/${fileStem}';`;
 
-	const body = `import { createEntityHooks } from '@pattern-stack/frontend-patterns';
+	const body = `import { createEntityHooks, type UseListOptions } from '@pattern-stack/frontend-patterns';
 import { ${camelName}Collection } from '../collections/${fileStem}';
 ${apiImport}
 import type { ${className} } from '${ctx.config.dbEntitiesImport}/${name}';
@@ -74,10 +74,12 @@ export const ${camelName}Hooks = createEntityHooks<${typeArgs}>({
 
 // Per-entity hook re-exports for direct imports.
 export const {
-\tuseList: use${className}List,
 \tuseGet: use${className},
 ${useCreate}${useUpdate}${useDelete}\tkeys: ${camelName}Keys,
 } = ${camelName}Hooks;
+
+/** A page of ${plural}. No \`where\`: the list takes no filter and refuses one (filters go to the search). */
+export const use${className}List = (options?: globalThis.Omit<UseListOptions<${className}>, 'where'>) => ${camelName}Hooks.useList(options);
 `;
 	return withBanner(`entities/${name}.yaml`, body);
 }

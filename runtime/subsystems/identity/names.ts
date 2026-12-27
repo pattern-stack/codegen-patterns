@@ -41,11 +41,11 @@ export type Role = (typeof ROLES)[number];
  * can sit on these.
  */
 export const WORKSPACE_ROUTES = {
-  'workspace create': { verb: 'POST', under: 'root', path: '/workspaces', pathFields: [], body: true },
-  'workspace list-mine': { verb: 'GET', under: 'root', path: '/workspaces/mine', pathFields: [], body: false },
-  'membership add': { verb: 'POST', under: 'workspace', path: '/memberships', pathFields: [], body: true },
-  'membership change-role': { verb: 'PATCH', under: 'workspace', path: '/memberships/:userId', pathFields: ['userId'], body: true },
-  'membership remove': { verb: 'DELETE', under: 'workspace', path: '/memberships/:userId', pathFields: ['userId'], body: false },
+  'workspace create': { tag: 'workspaces', verb: 'POST', under: 'root', path: '/workspaces', pathFields: [], body: true },
+  'workspace list-mine': { tag: 'workspaces', verb: 'GET', under: 'root', path: '/workspaces/mine', pathFields: [], body: false },
+  'membership add': { tag: 'memberships', verb: 'POST', under: 'workspace', path: '/memberships', pathFields: [], body: true },
+  'membership change-role': { tag: 'memberships', verb: 'PATCH', under: 'workspace', path: '/memberships/:userId', pathFields: ['userId'], body: true },
+  'membership remove': { tag: 'memberships', verb: 'DELETE', under: 'workspace', path: '/memberships/:userId', pathFields: ['userId'], body: false },
 } as const;
 export type WorkspaceCommandName = keyof typeof WORKSPACE_ROUTES;
 

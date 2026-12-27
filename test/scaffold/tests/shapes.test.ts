@@ -172,13 +172,13 @@ d('SHAPES-1 — a read comes back in its shape, in one statement, every hop scop
 			{} as never,
 			{} as never,
 		);
-		const body = await asA(() => controller.getById(order.id, undefined));
+		const body = await asA(() => controller.getById(order.id, {}));
 		expect(body).not.toHaveProperty('vendor');
 		expect(body.workSite).toMatchObject({ name: 'North yard' });
 		expect(body.lines).toHaveLength(2);
 		for (const l of body.lines) expect(l).not.toHaveProperty('vendor');
 
-		const page = await asA(() => controller.getAll({}, undefined));
+		const page = await asA(() => controller.getAll({}));
 		expect(page.items[0]).not.toHaveProperty('vendor');
 	});
 });

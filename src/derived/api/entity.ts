@@ -13,7 +13,7 @@
  * in the package's `files`.
  */
 
-import { NEST_SUCCESS_STATUS } from '../../../runtime/commands.js';
+import { SUCCESS_STATUS } from '../../../runtime/commands.js';
 import { ACTIONS, actionGatingUseCase } from '../../access/actions.js';
 import { entityModuleNaming } from '../../config/module-tree.js';
 import { junctionName } from '../../config/junction-naming.js';
@@ -38,7 +38,6 @@ import {
 	repositoryClassName,
 	routePath,
 	searchControllerClassName,
-	nestDefaultOperationId,
 	serviceClassName,
 	useCaseClassName,
 	useCaseKey,
@@ -1022,7 +1021,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 			path: routePath(plural, subPath),
 			controller,
 			handler,
-			operationId: operationId(op, entityName),
+			operationId: operationId(op, entityName, plural),
 			useCase,
 			...extra,
 			origin,
@@ -1083,8 +1082,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 				path: routePath(plural, 'search'),
 				controller: searchControllerClassName(entityName),
 				handler: 'search',
-				// The Nest controller names no operationId, so Nest's document uses `<Controller>_<handler>` (H-1b2).
-				operationId: nestDefaultOperationId(searchControllerClassName(entityName), 'search'),
+				operationId: operationId('search', entityName, plural),
 				useCase: useCaseClassName('search', entityName, plural),
 				origin: fromYaml(['queries', searchQuery.index]),
 			});
@@ -1101,7 +1099,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		includeRoutes,
 		includesConst: includesConstName(plural),
 		...(rest.exposed
-			? { routesFunction: routesFunctionName(entityName), registerPathsFunction: registerPathsName(entityName) }
+			? { tag: plural, routesFunction: routesFunctionName(entityName), registerPathsFunction: registerPathsName(entityName) }
 			: {}),
 	};
 	if (!rest.exposed) http.disabledBy = ref(rest.at);
@@ -1171,7 +1169,7 @@ export function deriveCommands(
 			input: shape.input,
 			...(shape.includeKey ? includeRoute(shape.includeKey) : {}),
 			...(route
-				? { http: { verb: route.verb, path: route.path, binding: shape.binding, success: NEST_SUCCESS_STATUS[route.verb] } }
+				? { http: { tag: plural, verb: route.verb, path: route.path, binding: shape.binding, success: SUCCESS_STATUS[route.verb] } }
 				: {}),
 			origin: u.origin,
 		});
@@ -1183,7 +1181,7 @@ export function deriveCommands(
 /**
  * Each use case kind's command: its summary and input (its effect is its `ACTIONS` row's, `src/access/actions.ts`);
  * the `api.includes` key its include resolves against; and how an HTTP request carries the input (the path, the
- * query — `'all'` for a list or search — and the body).
+ * query — `'all'` for every read, so its schema sees a key it doesn't take — and the body).
  * The Nest controller prints its `@ApiOperation` summaries from the same rows.
  */
 const COMMAND_SHAPES: Readonly<
@@ -1207,17 +1205,17 @@ const COMMAND_SHAPES: Readonly<
 		summary: (e) => `Find ${e} by id`,
 		input: { id: true, include: true },
 		includeKey: 'find_by_id',
-		binding: { path: ['id'], query: ['include'], body: false },
+		binding: { path: ['id'], query: 'all', body: false },
 	},
 	list_with_fields: {
 		summary: (_e, p) => `List ${p} with EAV fields`,
 		input: { id: false, include: false },
-		binding: { path: [], query: [], body: false },
+		binding: { path: [], query: 'all', body: false },
 	},
 	find_by_id_with_fields: {
 		summary: (e) => `Find ${e} with EAV fields`,
 		input: { id: true, include: false },
-		binding: { path: ['id'], query: [], body: false },
+		binding: { path: ['id'], query: 'all', body: false },
 	},
 	search: {
 		summary: (_e, p) => `Search ${p}`,

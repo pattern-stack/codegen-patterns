@@ -45,8 +45,10 @@ export class <%= classNames.updateUseCase %> {
   ): Promise<<%= classNames.entity %><%= isInheritanceChild ? 'Flat' : '' %>> {
     return this.db.transaction(async (tx) => {
       const { fields, ...core } = dto;
-      const entity = await this.service.update(id, core as <%= classNames.updateDto %>, tx);
-      if (fields && globalThis.Object.keys(fields).length > 0) {
+      // Custom fields sent alone are an update of the row too (HTTP-1): its event is recorded and its `updated_at` moves.
+      const saves = fields !== undefined && globalThis.Object.keys(fields).length > 0;
+      const entity = await this.service.update(id, core as <%= classNames.updateDto %>, tx, { savedBeside: saves });
+      if (saves) {
         await this.fields.upsertFieldsTransactional(
           '<%= entityName %>',
           entity.id,

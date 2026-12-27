@@ -35,7 +35,7 @@ child, EAV.
 | `PATCH` on a missing row | 404. With events installed, 500 (`BaseService` snapshots `undefined`) | 404 |
 | `PATCH` on a soft-deleted row | 200, and the deleted row is changed (a family child: 404) | 404 |
 | `DELETE` on a missing row, or a second `DELETE` | 200, and `contact.deleted` is announced for it. With `<entity>_deleted` in `emits:`, 404 | 404 |
-| A successful `DELETE` | 200 | 200 |
+| A successful `DELETE` | 200 | 200 (204 with no body since HTTP-1) |
 
 **The repository.** `update` and `delete` match live rows only: the rows `findById` sees. Each returns the row, or `null`, and
 is typed so. `delete` returns the row it removed, through `RETURNING`; a soft delete matches `deleted_at IS NULL`, so a second
@@ -95,8 +95,8 @@ found, so four things have to hold together.
   version it asks about the owner first, a family child's base's owner too. Any other part keeps its one check, in `update`.
   Two exceptions. Where only its tenant hides the owner, the version is asked first, so an update of a row in a frozen one is the 409
   whatever owner it names (VERSION-1). And an update of a missing row that names another user, another tenant or a column derived from
-  a parent (`match:`) is not found with events, and without them still an error with no status of its own, a 500. A generated body
-  that refuses those keys will close that for a request; a call from code still gets the error.
+  a parent (`match:`) is not found with events, and without them was an error with no status of its own, a 500, until HTTP-1: it is
+  not found in both.
 
 A family child's update asks once for both its halves, before the first is written: the base's half may take the row out of the
 caller's scope (a patch that sets `deletedAt`). The guard locks a version's own row as strongly as the update will (`lockFor`), so

@@ -16,19 +16,29 @@ const _create = _of('create');
 const _update = _of('update');
 const _search = _of('search');
 // The input schema, printed from the derived `input` (never decided here): a base schema chosen by the DTO or the
-// query it carries, plus the `id` and `include` the flags name.
+// query it carries, plus the `id` and `include` the flags name. Each refuses a key it doesn't take, by name (HTTP-1).
 const _BASE_SCHEMAS = {
   create: classNames.createSchema,
   update: classNames.updateSchema,
+  // The list's query has the include already.
   list: classNames.listQuerySchema,
   search: searchQuery ? searchQuery.filtersSchemaName : undefined,
 };
 const _input = (c) => {
   const base = _BASE_SCHEMAS[c.input.dto ?? c.input.query];
-  const fields = [...(c.input.id ? ['id: z.guid()'] : []), ...(c.input.include ? ['include: z.string().optional()'] : [])];
-  if (!base) return `z.object({${fields.length > 0 ? ` ${fields.join(', ')} ` : ''}})`;
-  return fields.length > 0 ? `${base}.extend({ ${fields.join(', ')} })` : base;
+  const fields = [...(c.input.id ? ['id: z.guid()'] : []), ...(c.input.include && !base ? ['include: z.string().optional()'] : [])];
+  if (base) return fields.length > 0 ? `${base}.extend({ ${fields.join(', ')} })` : base;
+  return fields.length > 0 ? `requestSchema({ ${fields.join(', ')} })` : 'noQuerySchema';
 };
+const _inputs = _cmds.map(_input);
+// HTTP-1: what an answer made of a whole row goes through, where the entity keeps a column back.
+const _pickNames = answers.picks
+  ? [
+      ...(_cmds.some((c) => isInheritanceChild ? c.kind !== 'delete' : ['create', 'update', 'list_with_fields', 'find_by_id_with_fields'].includes(c.kind)) ? ['pickOutput'] : []),
+      ...(isInheritanceChild ? ['pickOutputPage'] : []),
+    ]
+  : [];
+const _requestNames = ['noQuerySchema', 'requestSchema'].filter((name) => _inputs.some((i) => i.startsWith(name)));
 _%>
 /**
  * <%= classNames.entity %>'s commands (H-1): each of its use cases as every way in calls it (HTTP, MCP tools, a CLI),
@@ -46,7 +56,14 @@ import { resolveAllowedInclude<% if (!isInheritanceChild && _cmds.some((c) => c.
 import { <%= shapes.shapesConst %> } from './<%= entityFileStem %>.shapes';
 <% } -%>
 <% if (_search) { -%>
-import { ListQuerySchema } from '<%= paginationImport %>';
+import { listQuerySchema } from '<%= paginationImport %>';
+<% } -%>
+<% if (_pickNames.length > 0) { -%>
+import { <%= _pickNames.join(', ') %> } from '<%= outputImport %>';
+import { <%= classNames.outputSchema %> } from './dto/<%= outputDtoStem %>.dto';
+<% } -%>
+<% if (_requestNames.length > 0) { -%>
+import { <%= _requestNames.join(', ') %> } from '<%= requestImport %>';
 <% } -%>
 import { <%= classNames.listQuerySchema %> } from './dto/list-<%= entityPluralFileStem %>.query';
 <% if (_create) { -%>
@@ -65,7 +82,7 @@ type UseCases = <%= classNames.entity %>Services['useCases'];
 <% if (_search) { -%>
 
 /** The search's input: the list query (paging, sort) plus the filters declared in <%= entityName %>.yaml. */
-const <%= searchQuery.filtersSchemaName %> = ListQuerySchema.extend({
+const <%= searchQuery.filtersSchemaName %> = listQuerySchema({
 <% searchQuery.filtersSchemaFields.forEach((line) => { -%>
 <%- line %>
 <% }) -%>
@@ -80,7 +97,13 @@ export const <%= apiSurface.commandsConst %> = [
     effect: '<%= c.effect %>',
     input: <%- _input(c) %>,
 <%_ if (c.kind === 'list') { _%>
-<%_ if (isInheritanceChild) { _%>
+<%_ if (isInheritanceChild && answers.picks) { _%>
+    run: (useCases: UseCases, query) =>
+      attempt(async () => {
+        const included = resolveAllowedInclude(query.include, <%- _allow(c) %>);
+        return <%- answers.page(`useCases.${c.useCaseKey}.execute(query, { include: included })`, 'included') %>;
+      }),
+<%_ } else if (isInheritanceChild) { _%>
     run: (useCases: UseCases, query) =>
       attempt(() => useCases.<%= c.useCaseKey %>.execute(query, { include: resolveAllowedInclude(query.include, <%- _allow(c) %>) })),
 <%_ } else { _%>
@@ -93,7 +116,13 @@ export const <%= apiSurface.commandsConst %> = [
       ),
 <%_ } _%>
 <%_ } else if (c.kind === 'find_by_id') { _%>
-<%_ if (isInheritanceChild) { _%>
+<%_ if (isInheritanceChild && answers.picks) { _%>
+    run: (useCases: UseCases, { id, include }) =>
+      attempt(async () => {
+        const included = resolveAllowedInclude(include, <%- _allow(c) %>);
+        return <%- answers.row(`useCases.${c.useCaseKey}.execute(id, included)`, 'included') %>;
+      }),
+<%_ } else if (isInheritanceChild) { _%>
     run: (useCases: UseCases, { id, include }) =>
       attempt(() => useCases.<%= c.useCaseKey %>.execute(id, resolveAllowedInclude(include, <%- _allow(c) %>))),
 <%_ } else { _%>
@@ -103,16 +132,18 @@ export const <%= apiSurface.commandsConst %> = [
       ),
 <%_ } _%>
 <%_ } else if (c.kind === 'list_with_fields') { _%>
-    run: (useCases: UseCases) => attempt(() => useCases.<%= c.useCaseKey %>.execute()),
+    run: (useCases: UseCases) => attempt(<%- answers.thunk %> <%- answers.rows(`useCases.${c.useCaseKey}.execute()`, '{ fields: true }') %>),
 <%_ } else if (c.kind === 'find_by_id_with_fields') { _%>
     // The service throws not-found itself (LAYER-2); `attempt` turns it into the refusal.
-    run: (useCases: UseCases, { id }) => attempt(() => useCases.<%= c.useCaseKey %>.execute(id)),
+    run: (useCases: UseCases, { id }) => attempt(<%- answers.thunk %> <%- answers.row(`useCases.${c.useCaseKey}.execute(id)`, '{ fields: true }') %>),
+<%_ } else if (c.kind === 'search' && isInheritanceChild) { _%>
+    run: (useCases: UseCases, query) => attempt(<%- answers.thunk %> <%- answers.page(`useCases.${c.useCaseKey}.execute(query)`) %>),
 <%_ } else if (c.kind === 'search') { _%>
     run: (useCases: UseCases, query) => attempt(() => useCases.<%= c.useCaseKey %>.execute(query)),
 <%_ } else if (c.kind === 'create') { _%>
-    run: (useCases: UseCases, dto) => attempt(() => useCases.<%= c.useCaseKey %>.execute(dto)),
+    run: (useCases: UseCases, dto) => attempt(<%- answers.thunk %> <%- answers.row(`useCases.${c.useCaseKey}.execute(dto)`) %>),
 <%_ } else if (c.kind === 'update') { _%>
-    run: (useCases: UseCases, { id, ...dto }) => attempt(() => useCases.<%= c.useCaseKey %>.execute(id, dto)),
+    run: (useCases: UseCases, { id, ...dto }) => attempt(<%- answers.thunk %> <%- answers.row(`useCases.${c.useCaseKey}.execute(id, dto)`) %>),
 <%_ } else if (c.kind === 'delete') { _%>
     run: (useCases: UseCases, { id }) => attempt(() => useCases.<%= c.useCaseKey %>.execute(id)),
 <%_ } _%>

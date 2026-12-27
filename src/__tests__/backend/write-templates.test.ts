@@ -208,9 +208,9 @@ describe('backend write templates — controller rendering', () => {
     expect(output).not.toContain("@Headers('x-tenant-id')");
     expect(output).not.toContain("@Headers('x-user-id')");
     expect(output).not.toContain('actor:');
-    expect(output).toContain('return this.createUseCase.execute(dto);');
+    expect(output).toContain('return pickOutput(ContactOutputSchema, await this.createUseCase.execute(dto));');
     expect(output).toContain("@Patch(':id')");
-    expect(output).toContain('return this.updateUseCase.execute(id, dto);');
+    expect(output).toContain('return pickOutput(ContactOutputSchema, await this.updateUseCase.execute(id, dto));');
     // One call: the not-found is the service's (LAYER-3).
     expect(output).not.toContain('NotFoundException');
     expect(output).toContain("@Delete(':id')");

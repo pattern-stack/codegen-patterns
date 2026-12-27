@@ -153,7 +153,7 @@ export async function requesterCheck(url: string): Promise<void> {
     interleaved.forEach((got, i) => same(got, i % 2 === 0 ? ['floor', 'roof'] : ['garden'], `request ${i} of 60 at once`));
 
     // A removed member is refused on the next request.
-    assert((await call('DELETE', `/memberships/${cleo}`, { who: ada, workspace: north })).status === 200, 'DELETE /memberships/:userId removes Cleo');
+    assert((await call('DELETE', `/memberships/${cleo}`, { who: ada, workspace: north })).status === 204, 'DELETE /memberships/:userId removes Cleo');
     refused(await call('GET', '/projects', { who: cleo, workspace: north }), 403, 'not-a-member', 'a removed member');
 
     // Nobody signed in: an unknown route is still a 404, and the document is public.

@@ -223,8 +223,12 @@ d('USER-1 — a user-tracked row is read as that user, or refused', () => {
 		});
 		expect((await getTestDb().select().from(schema.memos)).map((m) => m.body)).toEqual(['theirs']);
 
-		expect(dto.CreateMemoSchema.parse({ body: 'x', userId: USER_B })).toEqual({ body: 'x' });
-		expect(dto.UpdateMemoSchema.parse({ body: 'x', userId: USER_B })).toEqual({ body: 'x' });
+		for (const schema of [dto.CreateMemoSchema, dto.UpdateMemoSchema]) {
+			expect(schema.safeParse({ body: 'x', userId: USER_B }).error?.issues.map((i: any) => [i.code, i.message])).toEqual([
+				['unrecognized_keys', "Unknown 'userId'. This request takes memoBookId, body."],
+			]);
+			expect(schema.parse({ body: 'x' })).toEqual({ body: 'x' });
+		}
 		expect(Object.keys(dto.MemoOutputSchema.shape)).toContain('userId');
 	});
 
