@@ -446,7 +446,7 @@ describe('capability pattern registration', () => {
 			kind: 'capability',
 			mixin: 'WithActor',
 			mixinImport: '@shared/base-classes/with-actor',
-			forwarderMethods: ['findByRole'],
+			forwarderMethods: [{ name: 'findByRole', action: 'read' }],
 		});
 		const def = getPattern('RegTestActor');
 		expect(def).toBeDefined();
@@ -459,9 +459,20 @@ describe('capability pattern registration', () => {
 			registerLibraryPattern({
 				name: 'RegTestForwarderOnly',
 				kind: 'capability',
-				forwarderMethods: ['somethingUseful'],
+				forwarderMethods: [{ name: 'somethingUseful', action: 'read' }],
 			}),
 		).not.toThrow();
+	});
+
+	// An app's pattern file is imported unchecked, so the shapes below are what one written for an older codegen, or by hand, has.
+	test.each([
+		['a bare name', 'rungs', "forwarderMethods[0] 'rungs' says no action"],
+		['no action', { name: 'rungs' }, "forwarderMethods[0] 'rungs' says no action"],
+		['an action of its own', { name: 'rungs', action: 'climb' }, "forwarderMethods[0] 'rungs' has the action 'climb', which isn't a built-in one"],
+	])('a forwarder with %s is refused, with the line to write', (_what, method, says) => {
+		const register = () => registerLibraryPattern({ name: 'RegTestLadder', kind: 'capability', forwarderMethods: [method] } as never);
+		expect(register).toThrow(says);
+		expect(register).toThrow("Write { name: 'rungs', action: 'read' | 'create' | 'update' | 'delete' }");
 	});
 
 	test('a capability contributing nothing is rejected', () => {
@@ -519,7 +530,7 @@ describe('capability pattern registration', () => {
 		registerLibraryPattern({
 			name: 'RegTestShared',
 			kind: 'capability',
-			forwarderMethods: ['x'],
+			forwarderMethods: [{ name: 'x', action: 'read' }],
 		});
 		expect(getAllPatternNames()).toContain('RegTestShared');
 	});

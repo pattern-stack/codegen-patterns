@@ -46,5 +46,5 @@ access:
         - { entity: project, actions: [archive] }
         - { entity: asset, actions: [read, create, update, delete] }
         - { entity: image, actions: [read, create, update] }
-  # An image is only ever removed by the storage sweep.
+  # No role may remove an image, and neither may the app's own jobs.
   nobody: [image.delete]

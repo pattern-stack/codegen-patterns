@@ -104,11 +104,16 @@ export function backendLocalsFor(
 	return { ...built, writeEventPayloads: writeEventPayloads(definition, built) };
 }
 
-/** Render `entities` of `set` through the surface templates; path → text. */
-export function renderEntities(set: DefinitionSet, entities: readonly string[]): Map<string, string> {
+/** Render `entities` of `set` through the surface templates, or those of them named; path → text. `overrides` as `backendLocalsFor` takes them. */
+export function renderEntities(
+	set: DefinitionSet,
+	entities: readonly string[],
+	overrides: Record<string, unknown> = {},
+	surfaceTemplates: readonly string[] = SURFACE_TEMPLATES,
+): Map<string, string> {
 	const files = new Map<string, string>();
-	const base = promptLocals(set);
-	const templates = SURFACE_TEMPLATES.map((rel) => ({ rel, ...readTemplate(rel) }));
+	const base = { ...promptLocals(set), ...overrides };
+	const templates = surfaceTemplates.map((rel) => ({ rel, ...readTemplate(rel) }));
 	for (const name of entities) {
 		const raw = set.entities.find((d) => d.entity.name === name);
 		if (!raw) throw new Error(`render: '${name}' is not in the set`);

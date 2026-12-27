@@ -477,7 +477,7 @@ describe('buildInitPlan', () => {
 		expect(paths).toContain('src/shared/base-classes/tenant-context.ts');
 	});
 
-	test('generated main.ts persists Swagger auth, and refuses to serve while nobody could sign in', async () => {
+	test('generated main.ts persists Swagger auth', async () => {
 		const cwd = mkTempDir('maints');
 		const ctx = await loadContext({ cwd, skipDetection: true });
 		const plan = await buildInitPlan(ctx, { cwd, skipScan: true });
@@ -485,7 +485,6 @@ describe('buildInitPlan', () => {
 		expect(mainTs?.content).toBeDefined();
 		// Swagger "Authorize" token survives reloads → keeps flowing as a header.
 		expect(mainTs!.content).toContain('persistAuthorization: true');
-		expect(mainTs!.content).toContain('assertSignIn(app)');
 	});
 
 	test("generated main.ts serves the document with its tag groups, over the generator's facts", async () => {
@@ -720,9 +719,9 @@ describe('project init, wiring: pattern-stack, http: hono (H-1b)', () => {
 		expect(content('src/generated/settings.ts')).toContain("env: 'PORT'");
 		expect(content('.env.example')).toContain('# PORT=3000');
 		expect(plan.summary.httpPackages).toEqual(['hono@4', '@hono/node-server@1']);
-		// A new app has no sign-in, so its first request is a 401: `main.ts` and init's next steps say what to pass.
+		// A new app has no sign-in, so it doesn't start once an entity has a route: `main.ts` and init's next steps say what to pass.
 		for (const says of [content('src/main.ts'), plan.summary.httpSignInStep!]) {
-			for (const words of ['401', 'createApp(app, { listenOn, requester })', 'codegen subsystem install identity', 'CONSUMER-SETUP.md']) expect(says).toContain(words);
+			for (const words of ['once an entity has', 'createApp(app, { listenOn, requester })', 'codegen subsystem install identity', 'CONSUMER-SETUP.md']) expect(says).toContain(words);
 		}
 	});
 
@@ -731,7 +730,7 @@ describe('project init, wiring: pattern-stack, http: hono (H-1b)', () => {
 		const args = ['project', 'init', '--runtime', 'vendored', '--wiring', 'pattern-stack', '--http', 'hono', '--yes', '--no-skills', '--cwd', cwd];
 		const run = spawnSync('bun', [path.resolve(import.meta.dir, '../../cli/index.ts'), ...args], { encoding: 'utf8' });
 		expect([run.status, run.stderr]).toEqual([0, '']);
-		expect(run.stdout).toContain('5. Say who is asking: every generated route answers 401');
+		expect(run.stdout).toContain('5. Say who is asking: once an entity has a route, the app does not start until createApp knows who is asking');
 	}, 60_000);
 
 	test('refuses an --http the existing config does not say, naming --http', async () => {

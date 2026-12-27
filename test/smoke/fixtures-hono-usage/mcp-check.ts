@@ -207,7 +207,7 @@ export async function mcpCheck(url: string): Promise<void> {
     // Every operation, and the row it left is the one REST reads.
     const account = (await asAda.call('create_record', { entity: 'account', values: { name: 'acme', status: 'active' } })).record;
     const contact = (await asAda.call('create_record', { entity: 'contact', values: { email: 'one@acme.test', accountId: account.id } })).record;
-    same((await asAda.call('get_record', { entity: 'contact', id: contact.id })).record, await rest(`/contacts/${contact.id}`, ada), 'get_record, beside REST');
+    same((await asAda.call('get_record', { entity: 'contact', id: contact.id })).record, await rest(`/contacts/${contact.id}`, ada, north), 'get_record, beside REST');
     same((await asAda.call('update_record', { entity: 'account', id: account.id, values: { status: 'inactive' } })).record['status'], 'inactive', 'update_record');
     for (let i = 0; i < 24; i++) await asAda.call('create_record', { entity: 'account', values: { name: `filler ${i}`, status: 'active' } });
     const found = await asAda.call('find_records', { entity: 'account', filters: { status: 'inactive' } });
@@ -268,7 +268,7 @@ export async function mcpCheck(url: string): Promise<void> {
     await asTheApp(() => app.module('entities').receipt.useCases.create.execute({ title: 'kept', widgetId: some.id }));
     const held = await asAda.refused('still-referenced', 'delete_record', { entity: 'widget', id: some.id });
     assert(!/receipt|constraint|_fk/.test(JSON.stringify(held)), `what holds a record is not named: ${JSON.stringify(held)}`);
-    const overRest = (await (await fetch(`${base}/widgets/${some.id}`, { method: 'DELETE', headers: headersOf(ada) })).json()) as { message: string };
+    const overRest = (await (await fetch(`${base}/widgets/${some.id}`, { method: 'DELETE', headers: headersOf(ada, north) })).json()) as { message: string };
     assert(overRest.message.startsWith('This row is still referenced from receipts (constraint '), `REST says what it said: ${overRest.message}`);
 
     // A base names the kinds this client has. A hidden one's rows are still the base's.
@@ -296,13 +296,12 @@ export async function mcpCheck(url: string): Promise<void> {
     same((await asBen.call('get_record', { entity: 'project', id: garden.id })).record['title'], 'garden', "the other workspace's project is still there");
 
     // One person's rows, and a day is a day.
-    const mine = await as(ada);
-    const draft = (await mine.call('create_record', { entity: 'draft', values: { title: 'mine', dueOn: '2027-03-12', opensAt: '2027-03-12T09:30:00.000Z' } })).record;
+    const draft = (await asAda.call('create_record', { entity: 'draft', values: { title: 'mine', dueOn: '2027-03-12', opensAt: '2027-03-12T09:30:00.000Z' } })).record;
     same([draft['priority'], draft['dueOn'], draft['opensAt']], ['low', '2027-03-12', '2027-03-12T09:30:00.000Z'], 'a default, a day and a moment');
     same(draft['userId'], ada, 'whose it is comes from who is asking');
-    await mine.refused('unknown-value', 'create_record', { entity: 'draft', values: { title: 'x', userId: ben } });
-    same((await mine.call('find_records', { entity: 'draft' })).records.map((d) => [d.id, d['dueOn']]), [[draft.id, '2027-03-12']], 'a day, in a page');
-    same((await (await as(ben)).call('find_records', { entity: 'draft' })).records, [], "Ben's drafts are not Ada's");
+    await asAda.refused('unknown-value', 'create_record', { entity: 'draft', values: { title: 'x', userId: ben } });
+    same((await asAda.call('find_records', { entity: 'draft' })).records.map((d) => [d.id, d['dueOn']]), [[draft.id, '2027-03-12']], 'a day, in a page');
+    same((await asBen.call('find_records', { entity: 'draft' })).records, [], "Ben's drafts are not Ada's");
 
     // Nobody signed in gets 401 and no row, whatever they ask; another's workspace is 403.
     const raw = async (method: string, params: object, headers: Record<string, string>) => {

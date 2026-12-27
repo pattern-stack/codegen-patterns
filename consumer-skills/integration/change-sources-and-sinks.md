@@ -477,7 +477,7 @@ import { IntegrationModule, MemoryRunRecorder } from '@shared/subsystems/integra
 
 const moduleRef = await Test.createTestingModule({
   imports: [
-    AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false }),
+    AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false, routed: [] }),
     IntegrationModule.forRoot({ backend: 'memory' }),
     OpportunityIntegrationTestModule,  // same shape as the real feature module, with fakes
   ],

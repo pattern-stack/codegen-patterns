@@ -51,7 +51,8 @@ export async function stopCheck(url: string): Promise<void> {
   });
   const port = await freePort();
   const env = { ...process.env, DATABASE_URL: url, PORT: String(port), ELECTRIC_URL: `http://127.0.0.1:${electric.port}`, ELECTRIC_INSECURE: 'true' };
-  const child = spawn('bun', ['src/main.ts'], { env });
+  // With the tripwire of this check (`watched`), whose report it adds to: the app's own work is held too.
+  const child = spawn('bun', ['--preload', './src/actor-tripwire.ts', 'src/main.ts'], { env });
   let out = '';
   child.stdout.on('data', (chunk) => (out += String(chunk)));
   child.stderr.on('data', (chunk) => (out += String(chunk)));

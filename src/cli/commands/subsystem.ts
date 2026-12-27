@@ -71,7 +71,9 @@ import {
 	patternStackSubsystem,
 	patternStackSubsystemRefusal,
 } from '../shared/pattern-stack-subsystems.js';
+import { hasTenants, turnEventsTenantOn } from '../shared/event-tenants.js';
 import { principalSourceFile, installIdentity } from '../shared/identity-install.js';
+import { keepFromEveryone, type InstallAccessResult } from '../shared/install-access.js';
 import { rowFor } from '../../utils/keyed-row.js';
 import { CONNECTIONS_AUTH_MODULE_FILE } from '../shared/subsystem-detect.js';
 import { authInstalled } from '../shared/pattern-stack-composition.js';
@@ -410,7 +412,7 @@ export class SubsystemInstallCommand extends Command {
 		}
 		const error = `${named}\nNothing was written. Leave --force-config out to keep them, or add --yes to replace the block all the same.`;
 		if (isJsonMode()) printJson({ command: 'subsystem install', status: 'error', error });
-		else printError(error, { whole: true });
+		else printError(error);
 		return 1;
 	}
 
@@ -560,7 +562,7 @@ export class SubsystemInstallCommand extends Command {
 		if (!this.force) {
 			const gitCheck = checkGitSafety([path.relative(ctx.cwd, subsystemTarget) || subsystemTarget], ctx.cwd);
 			if (gitCheck.problem) {
-				printError(gitCheck.problem, { whole: true });
+				printError(gitCheck.problem);
 				return 1;
 			}
 			if (gitCheck.inRepo && !gitCheck.clean) {
@@ -569,7 +571,6 @@ export class SubsystemInstallCommand extends Command {
 				printError(
 					`Uncommitted changes under ${subsystemTarget}. Codegen wrote the files in this folder, and an earlier install may ` +
 						'have left them there. Commit them, or pass --force to overwrite them.',
-					{ whole: true },
 				);
 				return 1;
 			}
@@ -866,6 +867,7 @@ export class SubsystemInstallCommand extends Command {
 				outcome: configBlockOutcome,
 				json: isJsonMode(),
 				backend,
+				multiTenant: hasTenants(ctx),
 			});
 			if (!configResult.ok) {
 				return reportFailure(
@@ -1047,13 +1049,20 @@ export class SubsystemInstallCommand extends Command {
 		}
 		const configPath = this.configPath ? path.resolve(ctx.cwd, this.configPath) : path.join(ctx.cwd, 'codegen.config.yaml');
 		const result = await installIdentity(ctx, { force: this.force, dryRun: this.dryRun, configPath });
+		// A workspace is a tenant, so the events of an app that has them have to say whose they are.
+		const events = turnEventsTenantOn(await this.loadInstallContext(), { dryRun: this.dryRun });
 		if (!this.dryRun) {
 			const refreshed = await this.loadInstallContext();
+			if (events.rewriteTable) {
+				const table = runEventsScaffold(ctx.cwd, refreshed.config, { dryRun: false, json: true, forceConfig: false, backend: 'drizzle' });
+				if (!table.ok) return reportFailure('subsystem install', scaffoldFailure('events', table));
+			}
 			regenerateSubsystemSchemaBarrel({ ctx: refreshed });
 		}
+		const access: InstallAccessResult = await keepFromEveryone(await this.loadInstallContext(), 'identity', { dryRun: this.dryRun });
 		if (isJsonMode()) {
 			const ignored = this.forceConfig ? { forceConfig: 'ignored: the identity: block is not replaced' } : {};
-			printJson({ command: 'subsystem install', subsystem: 'identity', dryRun: this.dryRun, ...result, ...ignored });
+			printJson({ command: 'subsystem install', subsystem: 'identity', dryRun: this.dryRun, ...result, access, events: events.message, ...ignored });
 			return 0;
 		}
 		for (const f of result.written) printInfo(`${this.dryRun ? 'would write' : 'wrote'} ${path.relative(ctx.cwd, f)}`);
@@ -1064,6 +1073,8 @@ export class SubsystemInstallCommand extends Command {
 		}
 		for (const n of result.notes) printWarning(n);
 		printSuccess('identity installed: workspaces, membership and the requester.');
+		if (events.message) printWarning(events.message);
+		if (access.message) printInfo(access.message);
 		const next = patternStackSubsystem('identity')?.nextStep;
 		if (next) printInfo(next);
 		return 0;
@@ -1123,6 +1134,7 @@ export class SubsystemInstallCommand extends Command {
 			);
 			return 1;
 		}
+		const access = await keepFromEveryone(await this.loadInstallContext(), 'auth-integrations', { dryRun: this.dryRun });
 
 		if (isJsonMode()) {
 			printJson({
@@ -1133,6 +1145,7 @@ export class SubsystemInstallCommand extends Command {
 				written: scaffold.written ?? [],
 				skipped: scaffold.skipped ?? [],
 				authModuleRegistered: scaffold.authModuleRegistered ?? false,
+				access,
 			});
 			return 0;
 		}
@@ -1146,6 +1159,7 @@ export class SubsystemInstallCommand extends Command {
 					`  ${theme.muted(icons.arrow)} ${path.relative(ctx.cwd, p) || p}`,
 				);
 			}
+			if (access.message) printInfo(access.message);
 			return 0;
 		}
 
@@ -1154,6 +1168,7 @@ export class SubsystemInstallCommand extends Command {
 		printSuccess(
 			`auth-integrations starter vendored (${writtenCount} files written, ${skippedCount} skipped).`,
 		);
+		if (access.message) printInfo(access.message);
 
 		if (patternStack) {
 			printInfo(
@@ -1245,6 +1260,8 @@ interface ConfigBlockActionInput {
 	 * Nest module both read `backend:` from the block, so a memory install must not write `drizzle`.
 	 */
 	backend?: SubsystemBackend;
+	/** The events block's `multi_tenant:`: `true` in a project that has tenants (`hasTenants`). */
+	multiTenant?: boolean;
 }
 
 interface ConfigBlockActionResult {
@@ -1313,7 +1330,7 @@ function invokeConfigBlockHygen(
 		generator: 'subsystem',
 		action: input.actionFolder,
 		cwd: input.cwd,
-		args: ['--configPath', input.configPath, ...(input.backend ? ['--backend', input.backend] : [])],
+		args: ['--configPath', input.configPath, ...(input.backend ? ['--backend', input.backend] : []), ...(input.multiTenant === undefined ? [] : ['--multiTenant', String(input.multiTenant)])],
 		inherit: !input.json,
 	});
 	if (!result.ok) {
@@ -1584,9 +1601,17 @@ function runEventsScaffold(
 	config: Context['config'],
 	opts: ScaffoldOptions,
 ): ScaffoldOutcome {
+	const configPath = path.resolve(cwd, 'codegen.config.yaml');
+
+	// #121 (F13): inspect config BEFORE invoking the main scaffold. Main
+	// scaffold no longer emits the config block — `subsystem/events-config`
+	// handles that under CLI control. The table and the block are written from
+	// one answer: does an event name its tenant?
+	const configBlockOutcome = planConfigBlockAction(configPath, 'events', opts.forceConfig);
 	const locals = resolveEventsScaffoldLocals({
 		cwd,
 		config,
+		newBlock: configBlockOutcome === 'skipped' ? null : hasTenants({ cwd, config }),
 		fileExists: (p: string) => fs.existsSync(p),
 	});
 
@@ -1597,15 +1622,6 @@ function runEventsScaffold(
 		locals.schemaPath,
 		locals.generatedKeepPath,
 	];
-
-	// #121 (F13): inspect config BEFORE invoking the main scaffold. Main
-	// scaffold no longer emits the config block — `subsystem/events-config`
-	// handles that under CLI control.
-	const configBlockOutcome = planConfigBlockAction(
-		locals.configPath,
-		'events',
-		opts.forceConfig,
-	);
 
 	if (configBlockOutcome === 'parse-error') {
 		return { ok: false, planned, configBlockOutcome };
@@ -1641,6 +1657,7 @@ function runEventsScaffold(
 		outcome: configBlockOutcome,
 		json: opts.json,
 		backend: opts.backend,
+		multiTenant: locals.multiTenant,
 	});
 
 	if (!configResult.ok) {
@@ -2063,14 +2080,27 @@ function copyTreeIdempotent(
 const AUTH_BARE_IMPORT_RE =
 	/(['"])@pattern-stack\/codegen\/runtime\/subsystems\/auth\1/g;
 
-/** The specifier a starter file (`destPath`) imports the auth subsystem by. */
-type AuthImport = (destPath: string, subsystemsRoot: string) => string;
+/**
+ * The starter's other runtime import: `Access`, which its facade asks with (ACCESS-2c-2). It has to be the copy the app's
+ * generated services use, because the requester it reads is that copy's.
+ */
+const ACCESS_BARE_IMPORT = '@pattern-stack/codegen/runtime/access/index';
+const ACCESS_BARE_IMPORT_RE = new RegExp(`(['"])${ACCESS_BARE_IMPORT}\\1`, 'g');
+
+/** The specifier a starter file (`destPath`) imports the auth subsystem by, or `Access`. */
+type StarterImport = (destPath: string, subsystemsRoot: string) => string;
 
 /** Relative to the vendored auth folder, so it holds for any `paths.modules_dir`. */
 const vendoredAuth =
-	(...entry: string[]): AuthImport =>
+	(...entry: string[]): StarterImport =>
 	(destPath, subsystemsRoot) =>
 		importSpecifier(destPath, path.join(subsystemsRoot, 'auth', ...entry));
+
+/** Where `Access` comes from, by runtime mode: as written in the starter, or the vendored runtime's. */
+const ACCESS_IMPORT: Readonly<Record<RuntimeMode, StarterImport>> = {
+	package: () => ACCESS_BARE_IMPORT,
+	vendored: (destPath, subsystemsRoot) => importSpecifier(destPath, path.join(path.dirname(subsystemsRoot), 'access', 'index')),
+};
 
 /** How the auth-integrations starter installs under each wiring (S-2). */
 interface AuthIntegrationsInstall {
@@ -2080,7 +2110,7 @@ interface AuthIntegrationsInstall {
 	 * Where the starter's imports point, by runtime mode: where the rest of the app takes auth from, or they reach a
 	 * folder that isn't there (package mode vendors none).
 	 */
-	authImport: Readonly<Record<RuntimeMode, AuthImport>>;
+	authImport: Readonly<Record<RuntimeMode, StarterImport>>;
 	/** Whether the install adds the app.module.ts TODO (a pattern-stack project has no app.module.ts). */
 	appModuleTodo: boolean;
 }
@@ -2158,18 +2188,18 @@ function runAuthIntegrationsScaffold(
 		};
 	}
 
-	// Vendor the adapters tree, its auth imports pointed at this app's auth subsystem.
+	// Vendor the adapters tree, its imports pointed at this app's auth subsystem and `Access`.
 	const subsystemsRoot = projectLayout(cwd, config).subsystems;
 	const authImport = rowFor('runtime mode', install.authImport, resolveRuntimeMode(config));
+	const accessImport = rowFor('runtime mode', ACCESS_IMPORT, resolveRuntimeMode(config));
 	const adapterCopy = copyTreeIdempotent(
 		adaptersSrc,
 		adaptersDest,
 		opts.force,
 		(content, destPath) =>
-			content.replace(
-				AUTH_BARE_IMPORT_RE,
-				(_match, quote: string) => `${quote}${authImport(destPath, subsystemsRoot)}${quote}`,
-			),
+			content
+				.replace(AUTH_BARE_IMPORT_RE, (_match, quote: string) => `${quote}${authImport(destPath, subsystemsRoot)}${quote}`)
+				.replace(ACCESS_BARE_IMPORT_RE, (_match, quote: string) => `${quote}${accessImport(destPath, subsystemsRoot)}${quote}`),
 		(name) => install.skip.has(name),
 	);
 
@@ -2469,7 +2499,7 @@ export class SubsystemRemoveCommand extends Command {
 			const rel = path.relative(ctx.cwd, subsystemDir) || subsystemDir;
 			const gitCheck = checkGitSafety([rel], ctx.cwd);
 			if (gitCheck.problem) {
-				printError(gitCheck.problem, { whole: true });
+				printError(gitCheck.problem);
 				return 1;
 			}
 			if (gitCheck.inRepo && !gitCheck.clean) {

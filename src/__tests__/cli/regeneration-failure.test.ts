@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Cli } from 'clipanion';
 
+import { grantEverything } from '../../../test/_grant-everything.js';
 import entityNoun from '../../cli/commands/entity.js';
 import subsystemNoun from '../../cli/commands/subsystem.js';
 import { setJsonMode } from '../../cli/ui/json.js';
@@ -44,6 +45,7 @@ function block(root: string, rel: string): string {
 }
 
 async function run(argv: string[]): Promise<{ code: number; out: string }> {
+	if (argv[0] === 'entity' && argv[1] === 'new') grantEverything(argv[argv.indexOf('--cwd') + 1]!);
 	const cli = new Cli({ binaryName: 'codegen', binaryVersion: '0.0.0' });
 	for (const Cls of [...entityNoun.commandClasses, ...subsystemNoun.commandClasses]) cli.register(Cls);
 	const chunks: string[] = [];

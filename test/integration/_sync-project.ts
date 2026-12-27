@@ -14,6 +14,7 @@ import type { PgTable } from 'drizzle-orm/pg-core';
 import type { Pool } from 'pg';
 
 import type { TableScope } from '../../runtime/base-classes/scope-filters';
+import { grantEverything } from '../_grant-everything';
 
 const REPO = resolve(import.meta.dir, '../..');
 /** Inside the repo, where the emitted imports resolve: its `node_modules`, and its tsconfig's `@shared/*`. */
@@ -45,6 +46,7 @@ export async function generateSyncProject(fixture: 'sync' | 'sync-follows' = 'sy
 	const dir = mkdtempSync(join(SCRATCH, 'sync-'));
 	try {
 		cpSync(join(REPO, 'test/fixtures', fixture), dir, { recursive: true });
+		grantEverything(dir);
 		for (const noun of existsSync(join(dir, 'junctions')) ? ['entity', 'junction'] : ['entity']) {
 			const run = spawnSync('bun', [join(REPO, 'src/cli/index.ts'), noun, 'new', '--all', '--cwd', dir], { cwd: REPO, encoding: 'utf-8' });
 			if (run.status !== 0) throw new Error(`${noun} new --all failed (${run.status}):\n${run.stdout}${run.stderr}`);

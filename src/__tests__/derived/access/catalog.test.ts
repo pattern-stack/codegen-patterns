@@ -3,10 +3,16 @@
  * checks. Every case is a small closed set through the CLI's own loader.
  */
 
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { readPermissionOf, type OperationRequirement } from '../../../derived/access';
-import { accessOf, entity, junction, messages, names, partOf } from './_access';
+import { readPermissionsOf, type OperationRequirement, type PermissionCatalog } from '../../../derived/access';
+import { VERSION_OPERATIONS } from '../../../derived/api/versions';
+import { _resetRegistryForTests, _unregisterLibraryPatternForTests, loadAppPatterns, registerLibraryPattern } from '../../../patterns/registry';
+import { formatAccessTable, renderAccessMarkdown } from '../../../emitters/access';
+import { accessOf, entity, junction, messages, names, partOf, type Doc } from './_access';
 
 /** The permissions an operation checks, by name. */
 const perms = (r: OperationRequirement) => r.requires.map((q) => q.permission);
@@ -30,6 +36,9 @@ describe('which permissions exist', () => {
 			'service:read',
 			'service:get',
 			'service:page',
+			// `count` and `exists`, from the library's base, which asks for it.
+			'service:inherited',
+			'service:inherited',
 			'use_case:find_by_id',
 			'use_case:list',
 		]);
@@ -216,6 +225,9 @@ describe('families and what the table reads', () => {
 		expect(upsertOf(access, 'visit').requires).toEqual([{ permission: 'visit.create' }]);
 		expect(perms(upsertOf(access, 'tag'))).toEqual(['tag.create', 'tag.update']);
 
+		// A kind of its own, so the `create` row alone gates it: the method that is printed asks for one permission.
+		expect([upsertOf(access, 'visit').kind, upsertOf(access, 'tag').kind]).toEqual(['upsert_add', 'upsert_own']);
+
 		// With its writes off the service has no `create` and so no upsert (LAYER-3b): there is nothing to permit but a read.
 		const quiet = accessOf([entity('visit', { insert_only: true, generate: { writes: false }, ...key })]);
 		expect(names(quiet)).toEqual(['visit.read']);
@@ -275,6 +287,8 @@ describe('a base that does not grant its kinds automatically', () => {
 			// The API reads (LAYER-2) read the base's own shape: its columns and references, never a kind's row.
 			['get', [{ permission: 'asset.read' }]],
 			['page', [{ permission: 'asset.read' }]],
+			['count', [{ permission: 'asset.read' }]],
+			['exists', [{ permission: 'asset.read' }]],
 			['FindAssetByIdUseCase', [{ permission: 'asset.read' }]],
 			['ListAssetsUseCase', [{ permission: 'asset.read' }]],
 			['CreateAssetUseCase', [{ permission: 'asset.create' }]],
@@ -292,13 +306,13 @@ describe('a base that does not grant its kinds automatically', () => {
 	});
 });
 
-describe('readPermissionOf (ACCESS-2a)', () => {
+describe('readPermissionsOf (ACCESS-2a)', () => {
 	const access = accessOf(
 		[
 			entity('invoice'),
 			partOf('line', 'invoice', 'lines'),
 			partOf('line_tax', 'line', 'taxes'),
-			partOf('note', 'invoice', 'notes', { permissions: ['read'] }),
+			partOf('note', 'invoice', 'notes', { permissions: ['delete'] }),
 			...family,
 			entity('hidden', { api: false }),
 		],
@@ -306,13 +320,13 @@ describe('readPermissionOf (ACCESS-2a)', () => {
 		[junction('invoice', 'hidden')],
 	);
 
-	it("is the entity's own, a part's top owner's, a part's own when it declares it, a kind's own", () => {
-		const read = (name: string) => readPermissionOf(access.catalog, name);
+	it("is the entity's own, a part's top owner's (whatever the part declares), a kind's own", () => {
+		const read = (name: string) => readPermissionsOf(access.catalog, name).join(' and ');
 		expect(['invoice', 'line', 'line_tax', 'note', 'document', 'memo', 'hidden'].map((e) => [e, read(e)])).toEqual([
 			['invoice', 'invoice.read'],
 			['line', 'invoice.read'],
 			['line_tax', 'invoice.read'],
-			['note', 'note.read'],
+			['note', 'invoice.read'],
 			['document', 'document.read'],
 			['memo', 'memo.read'],
 			['hidden', 'hidden.read'],
@@ -322,11 +336,11 @@ describe('readPermissionOf (ACCESS-2a)', () => {
 	it("reads the catalog's requirement, never the owner chain again: an edited one is the answer", () => {
 		const catalog = structuredClone(access.catalog);
 		catalog.requirements.find((r) => r.entity === 'line' && r.kind === 'get')!.requires = [{ permission: 'elsewhere.read' }];
-		expect(readPermissionOf(catalog, 'line')).toBe('elsewhere.read');
+		expect(readPermissionsOf(catalog, 'line')).toEqual(['elsewhere.read']);
 	});
 
 	it('refuses a name that is no entity, a junction included, naming the entities', () => {
-		expect(() => readPermissionOf(access.catalog, 'invoice_hidden')).toThrow(
+		expect(() => readPermissionsOf(access.catalog, 'invoice_hidden')).toThrow(
 			/'invoice_hidden' has no permission to read it: it is not an entity\. Entities: document, hidden, invoice, [^]*A junction is read through one of its parents/,
 		);
 	});
@@ -354,24 +368,262 @@ describe('junctions gate their parents', () => {
 	});
 });
 
-describe('what is not gated yet', () => {
-	it("a capability's forwarders are listed with the reason, and gate nothing", () => {
-		const access = accessOf([
-			entity('contact'),
-			entity('meeting', { roles: { host: { target: 'contact', cardinality: 'one' } } }, { patterns: ['Activity', 'Communication'] }),
+describe("a part's own `read` (ACCESS-2c-1)", () => {
+	it("is refused: a part is read with its owner's permission", () => {
+		const access = accessOf([entity('invoice'), partOf('invoice_note', 'invoice', 'notes', { permissions: ['read', 'delete'] })]);
+		expect(messages(access, 'reference')).toEqual([
+			'entity invoice_note: permissions[0]: invoice_note is a part, read with the permission of its invoice. Only a log (insert_only) or a version ' +
+				'can have a read permission of its own. Make it an entity of its own, or drop the line.',
 		]);
-		const forwarders = access.catalog.ungated.filter((u) => u.kind === 'capability_forwarder');
-		expect(forwarders.map((u) => `${u.entity}.${u.name}`)).toEqual(['meeting.findByRole', 'meeting.participants']);
-		expect(forwarders[0]!.reason).toContain('ACCESS-2');
-		expect(access.catalog.requirements.some((r) => r.name === 'findByRole')).toBe(false);
+		// It takes nothing back from the invoice, and the part's own delete stays.
+		expect(names(access).filter((n) => n.startsWith('invoice_note.'))).toEqual(['invoice_note.delete']);
+		expect(readPermissionsOf(access.catalog, 'invoice_note')).toEqual(['invoice.read']);
 	});
 
-	it("the pattern's base-class methods an entity's service has without generating them are listed too", () => {
-		const access = accessOf([entity('audit_entry', { generate: { writes: false } })]);
-		const inherited = access.catalog.ungated.filter((u) => u.kind === 'inherited');
-		// No write among them: `BaseService` has no public one (LAYER-3b).
-		expect(inherited.map((u) => u.name)).toEqual(['count', 'exists']);
-		expect(inherited.every((u) => u.entity === 'audit_entry' && u.layer === 'service')).toBe(true);
-		expect(inherited[0]!.reason).toContain("inherits from its pattern's base class");
+	it.each([
+		['rows that are only ever added', partOf('invoice_event', 'invoice', 'events', { insert_only: true, permissions: ['read'] })],
+		['a version', entity('invoice_event', { relationships: { invoice: { type: 'version_of', target: 'invoice', foreign_key: 'invoice_id', inverse: 'versions' } }, permissions: ['read'] })],
+	])('is its own where the owner’s read leaves the part out: %s', (_what, part) => {
+		const access = accessOf([entity('invoice'), part]);
+		expect(messages(access, 'reference')).toEqual([]);
+		expect(names(access)).toContain('invoice_event.read');
+		expect(readPermissionsOf(access.catalog, 'invoice_event')).toEqual(['invoice_event.read']);
+	});
+});
+
+describe('the operations on a version (VERSION-1)', () => {
+	const version = (extra = {}) =>
+		entity('price_list_version', { relationships: { price_list: { type: 'version_of', target: 'price_list', foreign_key: 'price_list_id', inverse: 'versions' } }, ...extra });
+	const checks = (access: ReturnType<typeof accessOf>) =>
+		access.catalog.requirements.filter((r) => r.kind === 'version_operation').map((r) => `${r.name}: ${perms(r).join(', ')}`);
+
+	it("each checks the owner's update, or the version's own when it names one", () => {
+		const all = VERSION_OPERATIONS.map((o) => o.name);
+		expect(all).toContain('publish');
+		expect(checks(accessOf([entity('price_list'), version()]))).toEqual(all.map((name) => `${name}: price_list.update`));
+		// A new draft is a new version too, and making one is still the owner's `update`: whoever may only edit a version makes none.
+		expect(checks(accessOf([entity('price_list'), version({ permissions: ['update'] })]))).toEqual(
+			all.map((name) => `${name}: price_list_version.update${name === 'draftFrom' ? ', price_list.update' : ''}`),
+		);
+	});
+
+	it('an action named like one is refused: it would be in the table, and the operation would never ask for it', () => {
+		const access = accessOf([entity('price_list'), version({ permissions: ['publish', 'draft_from', 'approve'] })]);
+		expect(messages(access, 'reference')).toEqual([
+			"entity price_list_version: permissions[0]: codegen generates publish() for price_list_version, and it checks price_list.update, so a permission 'publish' would check nothing. Name an action of your own, or drop the line.",
+			"entity price_list_version: permissions[1]: codegen generates draftFrom() for price_list_version, and it checks price_list.update, so a permission 'draft_from' would check nothing. Name an action of your own, or drop the line.",
+		]);
+		expect(names(access)).toContain('price_list_version.approve');
+		expect(names(access)).not.toContain('price_list_version.publish');
+	});
+});
+
+describe("a capability's forwarders (ACCESS-2c-1)", () => {
+	const meeting = (extra = {}) => [
+		entity('contact'),
+		entity('meeting', { roles: { host: { target: 'contact', cardinality: 'one' } }, ...extra }, { patterns: ['Activity', 'Communication'] }),
+	];
+
+	it('are gated by the action their definition names, and none is left ungated', () => {
+		const { catalog } = accessOf(meeting());
+		for (const name of ['findByRole', 'participants']) {
+			expect(catalog.requirements.find((r) => r.entity === 'meeting' && r.name === name)!.requires).toEqual([{ permission: 'meeting.read' }]);
+		}
+		expect(catalog.ungated.some((u) => u.kind === 'capability_forwarder')).toBe(false);
+	});
+
+	/** An asset with a capability of the app's own: a method for each action, on a base with two kinds. */
+	const assets = (extra: Doc = {}, block: Doc = {}, image: Doc = {}) => {
+		const forwarderMethods = (['read', 'create', 'update', 'delete'] as const).map((action) => ({ name: `${action}Old`, action }));
+		registerLibraryPattern({ name: 'Retirement', kind: 'capability', mixin: 'WithRetirement', mixinImport: '@x/retirement', columnsRead: () => [], forwarderMethods });
+		try {
+			const kind = { kind: { type: 'enum', choices: ['image', 'sound'], required: true } };
+			return accessOf([
+				entity('asset', { discriminator: 'kind', fields: kind, ...extra }, { patterns: ['Retirement'], ...block }),
+				entity('image', { inherits: 'asset' }, image),
+				entity('sound', { inherits: 'asset' }, block),
+			]);
+		} finally {
+			_unregisterLibraryPatternForTests('Retirement');
+		}
+	};
+
+	it("one that changes rows is refused on a base whose kinds are asked for separately: it can't say whose row it reaches", () => {
+		const refused = assets({ access: { grant_children_automatically: false } });
+		expect(messages(refused, 'kind_unasked')).toEqual([
+			"entity asset: patterns: updateOld(), from the capability 'Retirement', is an 'update' and asks for asset.update alone. A row of asset may be of the kind image or sound, " +
+				"where image.update or sound.update has to be asked for too, and codegen can't tell which rows it reaches. Take 'updateOld' out of the capability's forwarderMethods, " +
+				"which takes it off every entity that has 'Retirement', or give asset a second capability without it. Then write it on a subclass of AssetService: this.access.require('asset.update'), then the same for the kind of each row (this.repository.kindOf(id)), before it writes.",
+			expect.stringContaining('asks for asset.delete alone. A row of asset may be of the kind image or sound, where image.delete or sound.delete has'),
+		]);
+		expect(refused.issues.filter((i) => i.rule === 'kind_unasked').map((i) => i.severity)).toEqual(['error', 'error']);
+		// Only the kind a grant on the base doesn't reach is named.
+		const elsewhere = messages(assets({}, { context: 'work' }, { context: 'archive' }), 'kind_unasked');
+		expect(elsewhere).toHaveLength(2);
+		expect(elsewhere[0]).toContain('of the kind image, where image.update has');
+	});
+
+	it('it is not where a grant on the base gives its kinds, nor with the writes off', () => {
+		expect(messages(assets(), 'kind_unasked')).toEqual([]);
+		expect(messages(assets({ access: { grant_children_automatically: false }, generate: { writes: false } }), 'kind_unasked')).toEqual([]);
+	});
+});
+
+describe("a link's own service (ACCESS-2c-2)", () => {
+	it("is no entity, and is listed with what the same operation asks through either end: a part's is its owner's", () => {
+		const access = accessOf(
+			[entity('account'), entity('contact'), partOf('note', 'account', 'remarks')],
+			{},
+			[junction('account', 'contact'), junction('note', 'contact'), junction('account', 'note')],
+		);
+		expect(access.links).toEqual([
+			{ name: 'account_contact', ends: ['account', 'contact'], read: [['account.read'], ['contact.read']], write: [['account.update'], ['contact.update']] },
+			{ name: 'account_note', ends: ['account', 'note'], read: [['account.read']], write: [['account.update']] },
+			{ name: 'note_contact', ends: ['note', 'contact'], read: [['account.read'], ['contact.read']], write: [['account.update'], ['contact.update']] },
+		]);
+		// The same as on the ends' services, which is where it is read from.
+		const attach = access.catalog.requirements.filter((r) => r.kind === 'junction_attach' && r.name.includes('ontact')).map((r) => r.requires[0]!.permission);
+		expect(attach.every((p) => access.links[0]!.write.flat().includes(p))).toBe(true);
+		expect(formatAccessTable(access)).toContain('  account_contact: read by account.read or contact.read; changed by account.update or contact.update');
+		expect(renderAccessMarkdown(access)).toContain('| account_contact | account, contact | account.read, contact.read | account.update, contact.update |');
+	});
+});
+
+describe('what one permission does not say (ACCESS-2c-2)', () => {
+	const EAV = [
+		entity('lead', { eav: true, behaviors: ['user_tracking'] }, { pattern: 'Integrated' }),
+		entity('field_definition', { fields: { entity_type: { type: 'string', required: true }, key: { type: 'string', required: true } } }),
+		entity('field_value', { eav_value_table: true, eav_definition_table: 'field_definition', fields: { entity_id: { type: 'uuid', required: true }, entity_type: { type: 'string', required: true }, field_definition_id: { type: 'uuid', required: true }, user_id: { type: 'uuid', required: true } } }),
+	];
+	const needs = (access: ReturnType<typeof accessOf>, name: string) => {
+		const { requires } = access.catalog.requirements.find((r) => r.entity === 'lead' && r.name === name)!;
+		return requires.map((q) => [q.permission, q.askedBy?.when ?? (q.askedBy ? 'always' : null)]);
+	};
+
+	it('custom fields: the operations that go through their service need its permissions too, and the printers say so', () => {
+		const access = accessOf(EAV);
+		const saved = [['field_value.create', 'custom fields are sent'], ['field_value.update', 'custom fields are sent']];
+		expect(needs(access, 'findByIdWithFields')).toEqual([['lead.read', null], ['field_value.read', 'always']]);
+		expect(needs(access, 'listWithFields')).toEqual([['lead.read', null], ['field_value.read', 'always']]);
+		expect(needs(access, 'CreateLeadUseCase')).toEqual([['lead.create', null], ...saved]);
+		expect(needs(access, 'UpdateLeadUseCase')).toEqual([['lead.update', null], ...saved]);
+		expect(needs(access, 'create')).toEqual([['lead.create', null]]);
+		expect(formatAccessTable(access)).toContain('  lead.CreateLeadUseCase needs lead.create, and field_value.create and field_value.update when custom fields are sent');
+		expect(renderAccessMarkdown(access)).toContain('| `lead.findByIdWithFields` | lead.read, and field_value.read |');
+		// The other way: that service asks nothing about the record.
+		expect(access.alsoShown.find((s) => s.permission === 'field_value.read')!.shows).toEqual([{ entity: 'lead', ways: ["any lead's custom fields, by its id"] }]);
+		expect(access.catalog.permissions.find((p) => p.name === 'field_value.update')!.note).toBe('It saves the custom fields of any lead, by its id, whoever may change that record.');
+	});
+
+	it('a sync saves them as the app itself: a role `system` that may not is said, naming what it lacks', () => {
+		const synced = (actions: string[]) =>
+			accessOf(EAV, {
+				ownWork: { installed: new Set(['integration'] as const), eventsNameTheirTenant: true },
+				access: { roles: { system: { about: 's', grants: [{ entity: 'lead', actions: ['read'] }, ...(actions.length > 0 ? [{ entity: 'field_value', actions }] : [])] } } },
+			});
+		const [issue] = synced(['create']).issues.filter((i) => i.rule === 'synced_fields');
+		expect(issue).toMatchObject({ severity: 'warning', at: 'access.roles' });
+		expect(issue!.message).toContain("a sync saves the custom fields of lead as the role 'system', which doesn't hold field_value.update");
+		expect(synced([]).issues.find((i) => i.rule === 'synced_fields')!.message).toContain('field_value.create and field_value.update');
+		expect(synced(['create', 'update']).issues.filter((i) => i.rule === 'synced_fields')).toEqual([]);
+	});
+
+	it('a new draft copies the parts of a version, so it asks for the `create` one keeps for itself, however deep; nothing else about a version does', () => {
+		const version = { relationships: { price_list: { type: 'version_of', target: 'price_list', foreign_key: 'price_list_id', inverse: 'versions' } } };
+		const line = (permissions: string[]) => partOf('line', 'price_version', 'lines', { permissions });
+		const requires = (lines: string[], deeper: string[]) => {
+			const access = accessOf([entity('price_list'), entity('price_version', version), line(lines), partOf('surcharge', 'line', 'surcharges', { permissions: deeper })]);
+			return Object.fromEntries(access.catalog.requirements.filter((r) => r.kind === 'version_operation').map((r) => [r.name, perms(r).join(', ')]));
+		};
+		const plain = requires([], []);
+		expect(new Set(Object.values(plain))).toEqual(new Set(['price_list.update']));
+		expect(requires(['create'], [])).toEqual({ ...plain, draftFrom: 'price_list.update, line.create' });
+		expect(requires([], ['create', 'delete'])).toEqual({ ...plain, draftFrom: 'price_list.update, surcharge.create' });
+	});
+
+	it('and the `create` the version keeps for itself, with nothing under it too: nobody may make a version means nobody drafts one', () => {
+		const version = (permissions: string[]) =>
+			entity('edition', { permissions, relationships: { task: { type: 'version_of', target: 'task', foreign_key: 'task_id', inverse: 'editions' } } });
+		const drafts = (permissions: string[], below: Parameters<typeof accessOf>[0] = []) => {
+			const access = accessOf([entity('task'), version(permissions), ...below], {
+				access: {
+					roles: { member: { about: 'm', grants: [{ entity: 'task', actions: ['read', 'create', 'update', 'delete'] }] } },
+					...(permissions.length > 0 ? { nobody: permissions.map((action) => `edition.${action}`) } : {}),
+				},
+			});
+			const draft = access.catalog.requirements.find((r) => r.entity === 'edition' && r.layer === 'service' && r.name === 'draftFrom')!;
+			const held = new Set(access.table.ticks.map((tick) => tick.permission));
+			return { access, asks: perms(draft), somebodyCan: perms(draft).every((p) => held.has(p)) };
+		};
+		const kept = drafts(['create']);
+		expect(kept).toMatchObject({ asks: ['task.update', 'edition.create'], somebodyCan: false });
+		expect(drafts(['create'], [partOf('caption', 'edition', 'captions')]).asks).toEqual(['task.update', 'edition.create']);
+		expect(formatAccessTable(kept.access)).toContain('  edition.draftFrom needs task.update, and edition.create for the edition rows it copies');
+		// A version that keeps nothing for itself is its owner's to change, and a draft is such a change.
+		expect(drafts([])).toMatchObject({ asks: ['task.update'], somebodyCan: true });
+	});
+
+	it('nor is a new draft a way to add a kind: it copies the kinds of a part too, so it asks what creating one asks', () => {
+		const version = { relationships: { price_list: { type: 'version_of', target: 'price_list', foreign_key: 'price_list_id', inverse: 'versions' } } };
+		const clause = (extra: object) => partOf('clause', 'price_version', 'clauses', { discriminator: 'kind', fields: { kind: { type: 'enum', choices: ['memo', 'text'], required: true } }, ...extra });
+		const draftFrom = (clauseIs: object, memoIs: object) => {
+			const access = accessOf([entity('price_list'), entity('price_version', version), clause(clauseIs), entity('memo', { inherits: 'clause', ...memoIs })]);
+			const of = (name: string, method: string) => perms(access.catalog.requirements.find((r) => r.entity === name && r.layer === 'service' && r.name === method)!);
+			return { access, memo: of('memo', 'create'), draft: of('price_version', 'draftFrom'), publish: of('price_version', 'publish') };
+		};
+		// The kinds told apart; and one that keeps `create` for itself.
+		const apart = draftFrom({ access: { grant_children_automatically: false } }, {});
+		expect([apart.memo, apart.draft, apart.publish]).toEqual([['price_list.update', 'memo.create'], ['price_list.update', 'memo.create'], ['price_list.update']]);
+		const kept = draftFrom({}, { permissions: ['create'] });
+		expect([kept.memo, kept.draft]).toEqual([['memo.create'], ['price_list.update', 'memo.create']]);
+		// One that asks nothing of its own adds nothing.
+		expect(draftFrom({}, {}).draft).toEqual(['price_list.update']);
+		// And it is said, where whoever writes `nobody: [memo.create]` looks.
+		expect(formatAccessTable(apart.access)).toContain('  price_version.draftFrom needs price_list.update, and memo.create for the memo rows it copies');
+		expect(renderAccessMarkdown(apart.access)).toContain('| `price_version.draftFrom` | price_list.update, and memo.create for the memo rows it copies |');
+	});
+
+	it('a delete a part keeps for itself: its owner’s takes it too, and it says so', () => {
+		const access = accessOf([entity('invoice'), partOf('invoice_note', 'invoice', 'notes', { permissions: ['delete'] })]);
+		expect(access.catalog.permissions.find((p) => p.name === 'invoice_note.delete')!.note).toBe('Deleting the invoice takes it too, and asks for invoice.delete alone.');
+		expect(formatAccessTable(access).join('\n')).toContain('Beside a permission\n  invoice_note.delete: Deleting the invoice takes it too');
+	});
+});
+
+describe('what a service has from a base class (ACCESS-2c-2)', () => {
+	afterEach(() => _resetRegistryForTests());
+	const spine = (extra: object) => async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'access-pattern-'));
+		try {
+			writeFileSync(join(dir, 'crm.pattern.mjs'), `export const CrmPattern = ${JSON.stringify({ name: 'Crm', kind: 'domain', serviceClass: 'CrmService', serviceImport: '@/crm-service', ...extra })};\n`);
+			const loaded = await loadAppPatterns([join(dir, '*.pattern.mjs')], dir);
+			expect(loaded.errors).toEqual([]);
+			return accessOf([entity('lead', {}, { pattern: 'Crm' })]);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	};
+	const reads = (catalog: PermissionCatalog) => catalog.requirements.filter((r) => r.kind === 'inherited').map((r) => [r.name, r.requires.map((q) => q.permission)]);
+
+	it("the library's own reads are gated by `read`, on an entity with its writes off too, and nothing is left ungated", () => {
+		const { catalog } = accessOf([entity('audit_entry', { generate: { writes: false } })]);
+		expect(reads(catalog)).toEqual([['count', ['audit_entry.read']], ['exists', ['audit_entry.read']]]);
+		expect(catalog.ungated).toEqual([]);
+	});
+
+	it("an app's base under a library one: its own methods are listed as ungated, the library's are gated whether or not its pattern lists them", async () => {
+		const access = await spine({ extends: ['Integrated'], serviceInheritedMethods: ['findByOwner, count'] })();
+		const { catalog } = access;
+		expect(reads(catalog).map(([name]) => name).sort()).toEqual(['count', 'exists', 'findByExternalId', 'findManyByExternalIds']);
+		expect(catalog.ungated.map((u) => u.name)).toEqual(['findByOwner']);
+		expect(formatAccessTable(access)).toContain('Not gated by codegen (1 service method)');
+		expect(renderAccessMarkdown(access)).toContain('## Not gated by codegen');
+		expect(catalog.ungated[0]!.reason).toContain('Start it with this.requireRead()');
+	});
+
+	it("an app's base whose pattern names no library one: `count` and `exists` are the library's all the same, and the rest it lists is its own", async () => {
+		const { catalog } = await spine({ serviceInheritedMethods: ['findByExternalId'] })();
+		expect(reads(catalog).map(([name]) => name)).toEqual(['count', 'exists']);
+		expect(catalog.ungated.map((u) => u.name)).toEqual(['findByExternalId']);
 	});
 });

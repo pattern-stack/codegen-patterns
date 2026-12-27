@@ -14,7 +14,8 @@
 import path from 'node:path';
 
 import type { AnalysisIssue } from '../../analyzer/types.js';
-import { printError } from '../ui/output.js';
+import type { AccessFix } from '../../derived/access/types.js';
+import { printError, printInfo } from '../ui/output.js';
 import { isJsonMode, printJson } from '../ui/json.js';
 
 /** One rejected input. `file` is `null` only for an issue no file carries. */
@@ -22,6 +23,8 @@ export interface RunRejection {
 	file: string | null;
 	message: string;
 	details?: string[];
+	/** What to write in the config, when a permission no role is granted is why (ACCESS-2c-1). */
+	fix?: AccessFix;
 }
 
 /** One failed target, as a `--json` payload reports it. */
@@ -30,6 +33,7 @@ export interface RejectionEntry {
 	file: string | null;
 	message: string;
 	details: string[];
+	fix?: AccessFix;
 }
 
 export function rejectionEntry(r: RunRejection): RejectionEntry {
@@ -38,6 +42,7 @@ export function rejectionEntry(r: RunRejection): RejectionEntry {
 		file: r.file,
 		message: r.message,
 		details: r.details ?? [],
+		...(r.fix ? { fix: r.fix } : {}),
 	};
 }
 
@@ -92,20 +97,21 @@ export function rejectionIssues(rejections: readonly RunRejection[], reported: r
 	});
 }
 
-/** Print each rejection, whole: a reason that lists a table's columns, or names a file, says what to do at its end. */
+/** Print each rejection. */
 export function printRejections(rejections: RunRejection[]): void {
 	for (const r of rejections) {
-		printError(r.file === null ? r.message : `${path.basename(r.file)} — ${r.message}`, { whole: true });
+		printError(r.file === null ? r.message : `${path.basename(r.file)} — ${r.message}`);
 		for (const detail of r.details ?? []) {
-			printError(`   • ${detail}`, { whole: true });
+			printError(`   • ${detail}`);
 		}
 	}
 }
 
 /**
  * The command stopped in its pre-flight: JSON mode gets
- * `{ command, stopped: 'pre-flight', totals, succeeded: [], failed }` (text mode
- * already printed the rejections). Returns the exit code, `1`.
+ * `{ command, stopped: 'pre-flight', totals, succeeded: [], failed }`; text mode
+ * already printed the rejections, and is told that the project is as it was.
+ * Returns the exit code, `1`.
  */
 export function reportPreflightStop(command: string, rejections: RunRejection[]): 1 {
 	if (isJsonMode()) {
@@ -117,5 +123,6 @@ export function reportPreflightStop(command: string, rejections: RunRejection[])
 			failed: rejections.map(rejectionEntry),
 		});
 	}
+	printInfo('nothing was written.');
 	return 1;
 }

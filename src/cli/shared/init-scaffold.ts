@@ -26,9 +26,9 @@ import {
 import { buildApiIncludes, emptyRelationsManifest, RELATIONS_MANIFEST_FILE } from '../../emitters/relations/index.js';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../config/drizzle-version.js';
 import { DEFAULT_CODEGEN_CONFIG, parseCodegenConfigText } from '../../config/project-config.js';
-import { PERMISSIONS_FILE } from '../../emitters/access/index.js';
+import { PERMISSIONS_FILE, renderPermissionsModule } from '../../emitters/access/index.js';
 import { OPENAPI_GROUPS_FILE, renderOpenApiGroups } from '../../emitters/openapi-groups.js';
-import { regenerateAccess } from './project-access.js';
+import { AccessIssuesError, projectAccess } from './project-access.js';
 import { DEFAULT_TARGET_PAIR } from '../../targets/pairs.js';
 import { DEFAULT_TARGET_APP, TARGET_WIRINGS, targetApp, targetWiring, type TargetApp, type TargetHttp, type TargetWiring } from '../../targets/apps.js';
 import { rowFor } from '../../utils/keyed-row.js';
@@ -43,7 +43,8 @@ import { buildSubsystemSchemaBarrel } from './subsystem-schema-generator.js';
 import { ENTITIES_SCHEMA_MODULE, SCHEMA_MODULE, SUBSYSTEMS_SCHEMA_MODULE } from '../../config/schema-modules.js';
 import { emptyPatternStackComposition } from './pattern-stack-composition.js';
 import { DATABASE_SYSTEM } from '../../emitters/composition/emit-composition.js';
-import { roleSourceOf, SCAFFOLD_GRANT_SET, systemRoleYaml } from '../../derived/access/index.js';
+import { ACTION_NAMES } from '../../access/actions.js';
+import { SCAFFOLD_CONTEXT, accessBlockYaml, grantLine, issuesOfSeverity, roleSourceOf } from '../../derived/access/index.js';
 import { DATABASE_URL_ENV, deriveProjectSettings } from '../../derived/settings/index.js';
 import { databaseUrlExpression, envExampleContent } from '../../emitters/settings/emit-settings.js';
 import {
@@ -563,27 +564,8 @@ export class AppModule {}
  * bootstrap file. Consumers with a pre-authored main.ts should copy the
  * Swagger block verbatim (see CONSUMER-SETUP §OpenAPI).
  */
-/** What `project upgrade-auth` and the package-mode scaffold both write into `main.ts`: the check, and why it is there. */
-export const SIGN_IN_CHECK = `  // Refuses to serve when no IUserContext is bound, so nobody could ever sign in (ADR-043 §4). Here and not in a module:
-  // a worker, which serves nothing, runs without one.
-  assertSignIn(app);
-`;
-
-/**
- * The vendored-mode hint: a bare vendored scaffold has no sign-in to check for, so its generated routes answer 401 and its
- * own answer everybody, which is stated here. `project upgrade-auth` writes `SIGN_IN_CHECK` in its place.
- */
-export const SIGN_IN_HINT = `  // Nobody can sign in to this app yet (ADR-043): its generated routes answer 401, and its own answer everybody.
-  //   1. bind your IUserContext under AUTH_USER_CONTEXT in app.module.ts, and whoever it names is let in
-  //   2. codegen subsystem install auth     # vendors the guard for every route, the app's own too, and the OAuth runtime
-  //   3. codegen project upgrade-auth       # adds AuthModule.forRoot to app.module.ts, and assertSignIn(app) here
-`;
-
 export function mainTsContent(mode: RuntimeMode, layout: ProjectLayout): string {
 	const openApiFrom = openApiImportFrom(mode, layout, layout.mainTs);
-	// Closed-by-default data plane (ADR-043): in package mode the app refuses to serve until a sign-in is bound. A vendored
-	// scaffold gets the hint, and the line with `project upgrade-auth`.
-	const checksSignIn = mode === 'package';
 	return `import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -592,7 +574,7 @@ import { openapiConfig } from '${importSpecifier(layout.mainTs, path.join(layout
 import { OPENAPI_REGISTRY, OpenApiRegistry, withTagGroups } from '${openApiFrom}';
 import { OPENAPI_GROUPS } from '${importSpecifier(layout.mainTs, path.join(layout.generated, 'openapi-groups'))}';
 import { NEST_SWAGGER_PLUGINS } from '${tagGroupHeadingsImportFrom(mode, layout, layout.mainTs)}';
-${checksSignIn ? `import { assertSignIn } from '${runtimeImport(mode, 'nest-access.module')}';\n` : ''}
+
 async function bootstrap(): Promise<void> {
   // \`abortOnError: false\`: a failure surfaces as a thrown error (logged by
   // the catch below) instead of Nest's own process.exit(1). Who each request is
@@ -662,7 +644,8 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-${checksSignIn ? SIGN_IN_CHECK : SIGN_IN_HINT}
+  // Once an entity has routes this refuses until you bind your sign-in, an IUserContext under AUTH_USER_CONTEXT in app.module.ts:
+  // with none, every one of them would answer 401 (docs/CONSUMER-SETUP.md, "An app nobody can sign in to").
   const port = Number(process.env.PORT ?? 3000);
   await app.listen(port);
   // eslint-disable-next-line no-console
@@ -1170,36 +1153,15 @@ export const INSTALL_LINES: Record<TargetWiring, readonly string[]> = {
 export const CONFIG_SCHEMA_MODELINE =
 	'# yaml-language-server: $schema=./node_modules/@pattern-stack/codegen/src/schema/codegen-config.schema.json';
 
-/** The context the scaffold's grants cover: an entity that says `context: work` is in it. */
-export const SCAFFOLD_CONTEXT = 'work';
-
 /**
  * The `access:` and `contexts:` blocks init writes (ADR-049 §4, ACCESS-1): three roles for people and `system` for the
- * app's own work, one grant set over the `work` context, and `member` as the role of an actor whose way in names none. Written as text, not through the YAML
- * stringifier, so each line reads as the sentence it is and carries its comment.
+ * app's own work, one grant set over the `work` context, and `member` as the role of an actor whose way in names none.
  */
 export const DEFAULT_ACCESS_YAML = `
-# Who can do what (ADR-049). A permission is <entity>.<action>. A role is granted permissions here; a service checks a
-# permission, never a role. \`codegen project access\` prints the resolved table and where each grant comes from.
-access:
-  # The role of an actor whose way in names none.
-  default_role: member
-  grant_sets:
-    ${SCAFFOLD_GRANT_SET}:
-      about: Read and change everything in the ${SCAFFOLD_CONTEXT} context.
-      grants:
-        - { context: ${SCAFFOLD_CONTEXT}, actions: [read, create, update, delete] }
-  roles:
-    member:
-      about: Does the work.
-      grants: [${SCAFFOLD_GRANT_SET}]
-    admin:
-      about: Runs the app. Has what a member has until you grant it more.
-      includes: [member]
-    owner:
-      about: Owns the app. Has what an admin has until you grant it more.
-      includes: [admin]
-${systemRoleYaml(SCAFFOLD_GRANT_SET)}
+${accessBlockYaml({
+	about: `Read and change everything in the ${SCAFFOLD_CONTEXT} context.`,
+	grants: [grantLine({ context: SCAFFOLD_CONTEXT }, ACTION_NAMES)],
+})}
 
 contexts:
   # A grant on this context covers every entity that says \`context: ${SCAFFOLD_CONTEXT}\`, including ones added later.
@@ -1258,13 +1220,17 @@ function fileEntry(
 /**
  * `<generated>/permissions.ts` over the project's own entities (none, in a new one). Never overwritten: `entity new`
  * keeps it current. A project whose definitions or grants are wrong gets none from init, and `entity new` says what is.
+ * A permission no role is granted is not a wrong grant: the file is true without it, the composition imports it, and
+ * `entity new`, init's next step, stops on it.
  */
 async function permissionsEntry(ctx: Context, file: string): Promise<PlanEntry> {
 	const skipped = (reason: string): PlanEntry => ({ path: file, relPath: relOf(ctx.cwd, file), action: 'skip', reason });
 	if (fs.existsSync(file)) return skipped('exists — `entity new` keeps it current');
 	try {
-		const { permissionsContent } = await regenerateAccess({ ctx, dryRun: true });
-		return fileEntry(ctx.cwd, file, permissionsContent, {});
+		const access = await projectAccess(ctx);
+		const wrong = issuesOfSeverity(access, 'error').filter((i) => i.rule !== 'coverage');
+		if (wrong.length > 0) throw new AccessIssuesError(wrong, undefined);
+		return fileEntry(ctx.cwd, file, renderPermissionsModule(access), {});
 	} catch (err: unknown) {
 		return skipped(`\`entity new\` writes it once this is fixed: ${err instanceof Error ? err.message : String(err)}`);
 	}
@@ -1502,7 +1468,7 @@ export async function buildInitPlan(
 	}
 
 	// 7. <generated>/modules.ts and the schema barrels, over no entity. The first still lists the runtime's own modules, so an
-	// app with no entity yet knows who is asking (`assertSignIn`). No Nest modules barrel under pattern-stack: its composition
+	// app with no entity yet knows who is asking. No Nest modules barrel under pattern-stack: its composition
 	// (`wiring.ts`, `composition.ts`, `openapi.ts`), over no entity yet, so `compose.ts` compiles before the first
 	// `entity new` rewrites it (PW-4).
 	if (patternStack) {

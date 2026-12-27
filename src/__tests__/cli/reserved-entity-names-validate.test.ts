@@ -11,6 +11,7 @@ import type { CommandClass } from 'clipanion';
 
 import entityNoun from '../../cli/commands/entity.js';
 import { setJsonMode } from '../../cli/ui/json.js';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const tempDirs: string[] = [];
 
@@ -29,6 +30,7 @@ function mkProject(name: string): string {
 		path.join(root, 'entities', `${name}.yaml`),
 		`entity:\n  name: ${name}\n  plural: ${name}s\nfields:\n  body:\n    type: string\n`,
 	);
+	grantEverything(root);
 	return root;
 }
 

@@ -154,7 +154,7 @@ function refuse(command: string, ctx: Context, root: string, files: readonly str
 	const more = shown.length > NAMED ? [`  and ${shown.length - NAMED} more`] : [];
 	const error = [`${message(shown.length)}`, ...shown.slice(0, NAMED).map((f) => `  ${f}`), ...more].join('\n');
 	if (isJsonMode()) printJson({ command, status: 'error', error, files: shown });
-	else printError(error, { whole: true });
+	else printError(error);
 	return null;
 }
 
@@ -222,7 +222,7 @@ export function guardOutput(
 			return { remember: () => {} };
 		}
 		const way = err instanceof GitUnavailableError ? ' Install git, or pass --force to generate without the check.' : '';
-		printError(`${said}. Nothing was written.${way}`, { whole: true });
+		printError(`${said}. Nothing was written.${way}`);
 		return null;
 	}
 }

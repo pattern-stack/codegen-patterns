@@ -7,6 +7,7 @@
  * Deliberately NOT here (ADR-046 §4): TypeScript type strings, import paths, file paths, method bodies, SQL,
  * decorator text, DTO fields. Names, kinds, provenance, parameter names and result shape only.
  */
+import type { ActionName } from '../../access/actions.js';
 import type { RelationshipType } from '../../schema/relationship-kinds.js';
 import type { CommandHttp } from '../../../runtime/commands.js';
 import type { Effect } from '@pattern-stack/wiring/commands';
@@ -90,6 +91,11 @@ export interface RepositoryMethod {
 		| 'count_kind'
 		/** A base's `findOrphans` — a kind with a child table but no child row. */
 		| 'orphans'
+		/**
+		 * A base's `kindOf`: which kind a live row is, or that there is none. Only for a base whose grant doesn't cover its
+		 * kinds: its service asks for the row's kind's permission before it changes one (ACCESS-2c-2).
+		 */
+		| 'kind_of'
 		/** A child's `create` — both rows in one transaction (`inherits:`, RFC-0006 §4.1). */
 		| 'pair_create'
 		/** A child's `update` — patch split across the two rows, one transaction. */
@@ -137,6 +143,8 @@ export interface ServiceMethod {
 		| 'junction_set_primary'
 		| 'eav_read'
 		| 'eav_write'
+		/** Asks what `eav_write` asks and writes nothing: a use case that saves custom fields after a row calls it first. */
+		| 'eav_ask'
 		/** The repository's `with_base` reads, forwarded. */
 		| 'with_base'
 		/** The repository's `listFlat` / `countFlat`, forwarded. */
@@ -159,6 +167,8 @@ export interface ServiceMethod {
 		| 'delete'
 		/** `upsertByNaturalKey` on the entity's own natural key, forwarded; emits the pair's events. */
 		| 'upsert_own'
+		/** The same on an `insert_only` entity: it adds a row, or returns the one that is there as it is. */
+		| 'upsert_add'
 		/** `upsertByNaturalKey` through the base's natural key, forwarded; emits the pair's events. */
 		| 'upsert_through_base'
 		/** An operation on a version, forwarded; announces every version that changed. None with `generate: { writes: false }`. */
@@ -190,6 +200,11 @@ export interface ServiceMethod {
 	 * `count` when a child column sorts or a filter applies (RFC-0006 §3.3, S5); a plain entity's reads `count`.
 	 */
 	alsoCalls?: MethodRef[];
+	/**
+	 * The action that gates it, on a kind that has no one action: a capability's forwarder says which it is (ACCESS-2c-1), and a
+	 * read inherited from the library's own bases is a `read` (ACCESS-2c-2).
+	 */
+	action?: ActionName;
 	origin: Origin;
 }
 

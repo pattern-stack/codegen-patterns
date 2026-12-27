@@ -11,6 +11,7 @@ import yaml from 'yaml';
 
 import { applyEdits } from '../derived/_edits';
 import type { Doc } from '../derived/sync/_sync';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
 const STARTER = path.resolve(import.meta.dir, '../../../examples/auth-integrations/definitions/entities/connection.yaml');
@@ -49,6 +50,7 @@ function project(config: string, connection: string): { root: string; file: stri
 	fs.writeFileSync(path.join(root, 'codegen.config.yaml'), `runtime: package\n${config}`);
 	const file = path.join(root, 'entities', 'connection.yaml');
 	fs.writeFileSync(file, connection);
+	grantEverything(root);
 	return { root, file };
 }
 const filesIn = (root: string) => (fs.readdirSync(root, { recursive: true }) as string[]).sort();

@@ -20,6 +20,9 @@ import path from 'node:path';
 
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../config/drizzle-version.js';
 import { resolveCliEntry } from '../server/cli-runner.js';
+import { ACTION_NAMES } from '../../access/actions.js';
+import { addToAccessList, applyAccessEdits } from '../../cli/shared/access-edit.js';
+import { SCAFFOLD_GRANT_SET, grantLine } from '../../derived/access/index.js';
 
 export interface MaterializeOptions {
 	/** Where to build the project. Created if missing; reused if present. */
@@ -111,6 +114,15 @@ export function materializeDemoProject(options: MaterializeOptions): Materialize
 		entityFiles.push(dest);
 	}
 	log?.(`copied ${entityFiles.length} demo entities into ${entitiesDir}`);
+
+	// Who may do what (ACCESS-2c-1): the demo's entities are in no context, so each is granted by name, as an author does.
+	const configFile = path.join(projectDir, 'codegen.config.yaml');
+	const config = fs.readFileSync(configFile, 'utf8');
+	const granted = addToAccessList(config, ['access', 'grant_sets', SCAFFOLD_GRANT_SET, 'grants'], [
+		{ items: entityFiles.map((file) => grantLine({ entity: path.basename(file).replace(/\.ya?ml$/, '') }, ACTION_NAMES)) },
+	]);
+	if (granted === null) throw new Error(`${configFile} has no grant set '${SCAFFOLD_GRANT_SET}' to grant the demo's entities in`);
+	fs.writeFileSync(configFile, applyAccessEdits(config, [granted]));
 
 	if (doGenerate) {
 		// One run settles the baseline commit: `entity new --all` wires every

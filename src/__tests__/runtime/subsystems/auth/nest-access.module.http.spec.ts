@@ -8,7 +8,7 @@ import 'reflect-metadata';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Catch, Controller, Get, Injectable, Module, Post, RequestMethod, Scope, UnauthorizedException, type ArgumentsHost, type CanActivate, type ExceptionFilter, type INestApplication, type MiddlewareConsumer } from '@nestjs/common';
+import { Catch, Controller, Get, Injectable, Module, Post, RequestMethod, UnauthorizedException, type ArgumentsHost, type CanActivate, type ExceptionFilter, type INestApplication, type MiddlewareConsumer } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import type { ExpressAdapter } from '@nestjs/platform-express';
 import type { FastifyAdapter } from '@nestjs/platform-fastify';
@@ -32,7 +32,7 @@ import {
 import { ACCESS, AUTH_USER_CONTEXT, REQUESTER_OF } from '../../../../../runtime/constants/tokens';
 import { ForbiddenError } from '../../../../../runtime/errors';
 import { getLoggerFactory, setLoggerFactory } from '../../../../../runtime/logger';
-import { AccessModule, assertSignIn, type RequesterOf } from '../../../../../runtime/nest-access.module';
+import { AccessModule, type RequesterOf } from '../../../../../runtime/nest-access.module';
 import { KnownErrorsModule } from '../../../../../runtime/nest-error-filter';
 import { AuthModule, Public } from '../../../../../runtime/subsystems/auth';
 import type { IUserContext } from '../../../../../runtime/user-context';
@@ -40,7 +40,7 @@ import { ADAPTERS, type AdapterName } from './_oauth-app';
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const HOLDS = { member: { 'task.read': ['tenant'] }, system: { 'key.read': ['tenant'] } };
-const ROLES = { source: 'config', grants: HOLDS, defaultRole: 'member', tenants: true } as const;
+const ROLES = { source: 'config', grants: HOLDS, defaultRole: 'member', tenants: true, routed: [] } as const;
 
 /** Throws with no header (a plain error), and finds nobody for `bad`. */
 const byBearer: IUserContext = {
@@ -601,12 +601,9 @@ for (const adapter of Object.keys(ADAPTERS) as AdapterName[]) {
 			});
 		}
 
-		it('an app with no sign-in: every request is nobody, also in a server that listens inside a requester; assertSignIn refuses to serve it, and lets one with a sign-in through', async () => {
-			const open = await start({ users: null, signIn: false, inside: SOMEBODY });
+		it('an app with no sign-in: every request is nobody, also in a server that listens inside a requester', async () => {
+			await start({ users: null, signIn: false, inside: SOMEBODY });
 			expect(await ask('guarded')).toEqual({ status: 200, body: twice(NOBODY_SEEN) });
-			expect(() => assertSignIn(open)).toThrow('nobody can sign in to this app, so its generated routes would answer 401 and its own would answer strangers. Bind an IUserContext under AUTH_USER_CONTEXT');
-			await open.close();
-			assertSignIn(await start());
 		});
 	});
 }
@@ -631,16 +628,4 @@ describe('REQUESTER_OF, for a request the boundary never saw', () => {
 		expect(await alone.requesterOf(handshake('ann'))).toBe(NOBODY);
 		await alone.context.close();
 	});
-});
-
-it("a request-scoped sign-in, which Nest can't hand over, stops the app with Nest's own message: never as one that isn't bound", async () => {
-	@Injectable()
-	class PerRequest implements IUserContext {
-		getCurrentUserId = async () => 'ann';
-	}
-	@Module({ imports: [AccessModule.forRoot(ROLES)], providers: [{ provide: AUTH_USER_CONTEXT, useClass: PerRequest, scope: Scope.REQUEST }] })
-	class AppModule {}
-	const context = await NestFactory.createApplicationContext(AppModule, { logger: false });
-	expect(() => assertSignIn(context)).toThrow(/scoped provider/);
-	await context.close();
 });

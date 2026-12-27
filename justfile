@@ -267,6 +267,11 @@ test-smoke-pattern-stack:
 test-smoke-hono:
     bun test/smoke/run-smoke-hono.ts
 
+# Access smoke (ACCESS-2c-2): a Hono app in which every service method asks. A member, an owner and nobody call the same four
+# operations over REST, tRPC and MCP, on a Postgres in the check's own process: no Docker.
+test-smoke-access:
+    bun test/smoke/run-smoke-access.ts
+
 # Hono parity gate (H-1c): one YAML as the Nest target and as pattern-stack + Hono, one request script, every answer
 # and /docs-json compared and held to the named known differences. Needs a Postgres; runs in `test-integration`.
 #   just test-parity-hono postgresql://postgres:postgres@localhost:<port>/postgres
@@ -317,7 +322,7 @@ test-migrations: build-jobs
 # Run all tests. Docker-free by design — `just test-integration` needs Docker
 # and runs as its own CI job (see .github/workflows/ci.yml) so a Docker flake
 # cannot mask this suite.
-test-all: typecheck test-unit test-jobs test-migrations test-drizzle-next test-baseline test-smoke test-smoke-subsystems test-smoke-relationship test-smoke-junction test-smoke-junction-cross-domain test-smoke-capability test-junction test-sqlite test-integration-emit test-smoke-integration test-smoke-frontend test-studio test-wiring test-smoke-pattern-stack test-smoke-hono
+test-all: typecheck test-unit test-jobs test-migrations test-drizzle-next test-baseline test-smoke test-smoke-subsystems test-smoke-relationship test-smoke-junction test-smoke-junction-cross-domain test-smoke-capability test-junction test-sqlite test-integration-emit test-smoke-integration test-smoke-frontend test-studio test-wiring test-smoke-pattern-stack test-smoke-hono test-smoke-access
 
 # ─── Domain Analysis ──────────────────────────────────────────────────────────
 

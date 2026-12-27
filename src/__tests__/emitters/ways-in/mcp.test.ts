@@ -128,7 +128,7 @@ describe('the generated MCP server', () => {
 
 	it('names an entity exposed to MCP alone among those that need to know who is asking', () => {
 		const http = generated([entity('draft', 'drafts', { head: '  expose: [mcp]\n', rest: 'behaviors:\n  - user_tracking\n' })]).get('http.ts')!;
-		expect(http).toContain("noRequesterStep(['draft'])");
+		expect(http).toContain("assertSignIn(options?.requester, { routed: ['draft'] });");
 	});
 
 	it('is refused under Nest, which has no commands yet, saying where it is generated', () => {

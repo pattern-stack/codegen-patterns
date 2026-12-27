@@ -25,7 +25,8 @@ queries:
     unique: true
 
 # No HTTP routes and no generated commands: identity's own operations are the way in, each checked against the
-# requester's rights. The app creates users through the service directly (sign-in does, from the next release).
+# requester's rights. The app creates users through the service directly (sign-in does, from the next release), as the
+# role `system`: grant it `user.read` and `user.create` (the install lists both under `access.nobody`).
 api: false
 
 generate:

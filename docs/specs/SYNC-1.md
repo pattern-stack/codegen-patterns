@@ -52,7 +52,7 @@ Plain data, no SQL text (ADR-046, ADR-047). `deriveProjectFeeds(...)` gives, per
 | `primaryKey`, `columns` (SQL names) | `entityTableColumns`; the `columns` that leave the server, `outputColumns` (SYNC-2) |
 | `tenantColumn`, or null | the entity's scope |
 | `readsTables` | every SQL table its rule reads: its own, and each followed row's (a base, an owner; a link's ends, SYNC-4; a base's kind and that kind's owner, FAM-2), nested |
-| `readPermissions` | the access catalog's name for its list read (`readPermissionOf`: what `page` checks; a part's is its owner's, unless it declares its own `read`). A list since SYNC-4: a junction's feed takes both its ends' |
+| `readPermissions` | the ways to open the feed: one is enough, and a list inside one goes together. From `requirementsFor`, as the services ask: `ofEveryRow` (what `page` checks; a part's is its owner's, unless it is a version or `insert_only` and names its own `read`), and `ofLink` for a link. A list since SYNC-4, which gave a junction's feed both its ends'; ACCESS-2c-2 changed what is in it |
 
 - **`readsTables` follows the scope, not the relationships.** The table's scope already says which rows its rows follow,
   and leaves out a base or an owner that can never put one out of sight (it has no soft delete). Such a table is not read

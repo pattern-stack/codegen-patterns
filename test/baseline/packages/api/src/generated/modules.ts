@@ -32,7 +32,13 @@ import { WarehousesModule } from '../modules/warehouses/warehouses.module';
 
 export const GENERATED_MODULES = [
 	KnownErrorsModule,
-	AccessModule.forRoot({ source: 'config', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE, tenants: true }),
+	AccessModule.forRoot({
+		source: 'config',
+		grants: ROLE_GRANTS,
+		defaultRole: DEFAULT_ROLE,
+		tenants: true,
+		routed: ['account', 'catalog_entry', 'communication', 'contact', 'customer', 'deal', 'deal_state', 'email', 'email_thread', 'field_definition', 'field_option', 'invoice', 'meeting', 'meeting_transcript', 'opportunity', 'opportunity_line_item', 'organization', 'person', 'price_change', 'price_list', 'price_list_line', 'price_list_version', 'tenant', 'user', 'warehouse'],
+	}),
 	AccountsModule,
 	CatalogEntriesModule,
 	CommunicationsModule,

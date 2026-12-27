@@ -16,10 +16,11 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Hono } from 'hono';
 
 import { scopedClient } from '../../../runtime/base-classes/scoped-client';
-import { withRequester } from '../../../runtime/base-classes/tenant-context';
-import { DRIZZLE } from '../../../runtime/constants/tokens';
+import { AUTH_USER_CONTEXT, DRIZZLE } from '../../../runtime/constants/tokens';
 import type { RequesterPort } from '../../../runtime/requester';
 import { OPENAPI_REGISTRY, OpenApiRegistry } from '../../../runtime/shared/openapi';
+import type { IUserContext } from '../../../runtime/user-context';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 setDefaultTimeout(180_000);
@@ -56,6 +57,7 @@ function project(target: string, file: string, block: string): (module: string) 
 	};
 	write('codegen.config.yaml', `runtime: vendored\n${target}paths:\n  entities: entities\n  backend_src: src\n`);
 	for (const [name, yaml] of Object.entries(ENTITIES)) write(`entities/${name}.yaml`, yaml);
+	grantEverything(root);
 	const run = spawnSync('bun', [path.join(REPO, 'src/cli/index.ts'), 'entity', 'new', '--all', '--cwd', root], { cwd: REPO, encoding: 'utf8' });
 	if (run.status !== 0) throw new Error(`entity new failed:\n${run.stdout}${run.stderr}`);
 
@@ -104,11 +106,14 @@ const TARGETS: Record<string, () => Promise<Send>> = {
 				exports: [DRIZZLE, OPENAPI_REGISTRY],
 			})
 			class Globals {}
-			@Module({ imports: [Globals, ...GENERATED_MODULES, OpportunityFieldsModule] })
+			const signIn: IUserContext = { getCurrentUserId: async () => ASKING, resolveRequester: async () => ({ userId: ASKING, tenantId }) };
+			@Module({
+				imports: [Globals, ...GENERATED_MODULES, OpportunityFieldsModule],
+				providers: [{ provide: AUTH_USER_CONTEXT, useValue: signIn }],
+			})
 			class AppModule {}
 			const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
 			try {
-				app.use((_req: unknown, _res: unknown, next: () => void) => withRequester({ userId: ASKING, tenantId }, next));
 				await app.listen(0, '127.0.0.1');
 				const [url, init] = request(id);
 				const res = await fetch((await app.getUrl()).replace('[::1]', '127.0.0.1') + url, init);

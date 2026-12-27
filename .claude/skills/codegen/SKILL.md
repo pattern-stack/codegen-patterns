@@ -323,10 +323,11 @@ Full field reference: `consumer-skills/entities/yaml-reference.md`.
 
 **EAV.** `eav: true` gives the service `findByIdWithFields` (throws not-found on a missing row) / `listWithFields`, and
 create/update use cases accept a `fields` bag written through
-`FieldValueService.upsertFieldsTransactional` inside one transaction. The service
+`FieldValueService.upsertFieldsTransactional` inside one transaction, after `requireFieldsWrite()` asked for its
+permissions: before the first write, because Redis and memory buses don't roll back. The service
 never injects the value repository directly. `eav_value_table: true` gives the
 value table `upsertCurrentValues(rows, tx)` and
-`upsertFieldsTransactional` / `findMergedByEntity`.
+`upsertFieldsTransactional` / `requireFieldsWrite` / `findMergedByEntity`.
 
 ## `codegen.config.yaml`
 
@@ -391,9 +392,11 @@ app's own work, over a `work` context. They are read
 by one derivation, `src/derived/access/` (`deriveProjectAccess`), which `codegen project access`,
 `<generated>/permissions.ts`, `<generated>/ACCESS.md` and Studio's Access tab print. The built-in actions are the
 `ACTIONS` table (`src/access/actions.ts`); a new generated service method kind must be placed in a row or in
-`UNGATED_SERVICE_KINDS`, or `tsc` fails. The running app answers from the same table (`runtime/access/`, ACCESS-2a): a
-requester's roles become its grants once, at the edge (`withGrants`), and `Access` / `grantedLevels` read them. No
-generated service asks until ACCESS-2c. Specs: `docs/specs/ACCESS-1.md`, `docs/specs/ACCESS-2a.md`.
+`UNGATED_SERVICE_KINDS`, or `tsc` fails. A permission no role is granted stops `entity new` before it writes: a test or a
+harness that generates a project calls `grantEverything(dir)` (`test/_grant-everything.ts`) first. The running app answers from the same table (`runtime/access/`, ACCESS-2a): a
+requester's roles become its grants once, at the edge (`withGrants`), and `Access` / `grantedLevels` read them. Every
+generated service method asks first, for what `requirementsFor` says (`src/derived/access/requirements.ts`, ACCESS-2c-2): never
+write a permission's name in a template. Specs: `docs/specs/ACCESS-1.md`, `docs/specs/ACCESS-2a.md`, `docs/specs/ACCESS-2c-2.md`.
 
 `sync:` in the entity YAML is the one key that streams an entity's rows (SYNC-1). What it resolves to, the feeds, the
 tables each feed's rule reads and what a database is missing for them are derived once in `src/derived/sync/`
@@ -497,9 +500,10 @@ context. `<Entity>Result<TWith, TColumns>` (both defaulted — REL-2's
 
 ## Generated HTTP surface + auth (ADR-043, 0.30.0)
 
-- Under Hono the same holds in `resolveRequester` (`runtime/requester.ts`): no port, or a port that names nobody, is a
+- Under Hono the same holds in `whoIsAsking` and `requesterStep` (`runtime/http/hono.ts`): a port that names nobody is a
   401 on REST, tRPC, MCP and the live feeds (`src/__tests__/cli/hono-routes-sign-in.test.ts`; the feeds in
   `src/__tests__/targets/http.test.ts`). A feed also needs a user (`signedIn`, `runtime/sync/open-feed.ts`): a role alone is a 401 there, on Nest too.
+  `openFeed` then asks what the entity's service asks, from `requirementsFor` (`ofEveryRow`, `ofLink`), at the level `tenant`: 403 `not_granted`.
 - The data plane is **closed by default**. Every generated controller is printed with
   `@UseGuards(SignedInGuard)` (`runtime/nest-signed-in.guard.ts`, which also owns `@Public()`): 401 unless the
   requester names somebody, with or without the auth subsystem. A new kind of generated controller prints it too;
@@ -515,9 +519,10 @@ context. `<Entity>Result<TWith, TColumns>` (both defaulted — REL-2's
 - **Every request is somebody or `NOBODY`** (ACCESS-2b-2): the generated `AccessModule` installs the boundary on the HTTP
   adapter in its constructor, so it is there before any line of `main.ts` after `NestFactory.create`. No middleware in
   `main.ts`. `REQUESTER_OF` answers for a request it never saw (a socket's handshake).
-- The package-mode `main.ts` calls `assertSignIn(app)`, which refuses to `listen()` when no `IUserContext` is bound
-  under `AUTH_USER_CONTEXT`; `project upgrade-auth` writes the line in a vendored one. There is no switch. `worker.ts`
-  never gets this check.
+- An app that serves an entity or a live feed and has no sign-in doesn't start: `refuseToServeNobody`
+  (`runtime/requester.ts`), called by `AccessModule.configure()` on Nest and by `createApp`'s first line on Hono
+  (`assertSignIn`, `runtime/http/hono.ts`). The generator prints what is served (`routed`, `feeds`). There is no line for it in `main.ts` and no
+  switch. A worker never gets this check. `src/__tests__/runtime/start-up.spec.ts` holds it.
 - Controllers take **no** `x-user-id` / `x-tenant-id` headers. Use cases get the
   actor from `tryGetRequester()` (ALS). Don't reintroduce header-sourced identity.
 - Upgrading an existing app: `codegen project upgrade-auth` (idempotent AST
@@ -545,9 +550,9 @@ table). Each line says what holds today and what changes, and when.
 - **Events** — the service records its own writes' events, in the write's transaction (LAYER-3): the lifecycle events of
   every write when a bus is installed, and the declared one (`emits:`). `BaseService.writing` / `recordWrite` are the one
   path. An event that can't be written fails the write.
-- **Access** — *today* no generated service checks a permission. From ACCESS-2c every public service method does
-  (`this.access.require('<entity>.<action>')`). Until then an app's own authorization stays where it is written
-  today, in a use case or a controller (ADR-043); it moves into the service's check at ACCESS-2.
+- **Access** — every public method of a generated service starts by asking for its permission
+  (`this.access.require('<entity>.<action>')`, ACCESS-2c-2), printed from `requirementsFor`, which the catalog reads too.
+  An app's own service method asks the same way; a use case and a controller ask nothing.
 - **Use case / query** — only for two or more service calls; injects services only and orders their calls. *Today*
   every operation has a generated use case, and each is one line onto the service, except an EAV entity's create and
   update, which write the custom fields in the same transaction (until LAYER-4). LAYER-5 deletes the files.

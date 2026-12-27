@@ -131,12 +131,12 @@ hand-written code to the rules, except where a line says it can't be done yet.
   follow-up after its commit). Injects services only, and orders their calls:
   starting a job, sending mail or publishing an event is a service method the
   use case calls. Never wraps a single service call.
-- **Access** — *today* no generated service checks a permission. Keep your
-  hand-written authorization where it is (a use case or a controller); it can
-  ask with `new Access<Permission>().require('task.reassign')` (see `access:` in
-  [yaml-reference.md](yaml-reference.md), and what Nest still needs for it). A
-  coming release checks a permission in every public service method (roles and
-  grants in `codegen.config.yaml`); your checks move there then.
+- **Access** — every public method of a generated service starts by asking for
+  its permission (roles and grants are in `codegen.config.yaml`; `access:` in
+  [yaml-reference.md](yaml-reference.md)). Start yours the same way:
+  `this.access.require('task.reassign')`, or `this.requireRead()` for a read.
+  Codegen can't see whether it does; `assertEveryMethodAsks` finds the one that
+  doesn't. A use case and a controller ask nothing: the service does.
 - **Controller / routes** — thin adapter: one call, a service method or a use
   case. `@Body()` is run through `ZodValidationPipe` (400 on failure, with an
   `issues` list; a key the body doesn't take is refused by name, a misspelt

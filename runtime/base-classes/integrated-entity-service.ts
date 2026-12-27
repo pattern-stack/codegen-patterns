@@ -5,6 +5,7 @@
  * Delegates to a CRM repository that provides external ID lookups.
  */
 import { BaseService, type IBaseRepository } from './base-service';
+import { declareLibraryReads } from './read-surface';
 
 export interface IIntegratedEntityRepository<TEntity> extends IBaseRepository<TEntity> {
   findByExternalId(externalId: string): Promise<TEntity | null>;
@@ -19,14 +20,18 @@ export abstract class IntegratedEntityService<
   /**
    * Find a single entity by its external CRM identifier.
    */
-  findByExternalId(externalId: string): Promise<TEntity | null> {
+  async findByExternalId(externalId: string): Promise<TEntity | null> {
+    this.requireRead();
     return this.repository.findByExternalId(externalId);
   }
 
   /**
    * Find multiple entities by external CRM identifiers.
    */
-  findManyByExternalIds(externalIds: string[]): Promise<TEntity[]> {
+  async findManyByExternalIds(externalIds: string[]): Promise<TEntity[]> {
+    this.requireRead();
     return this.repository.findManyByExternalIds(externalIds);
   }
 }
+
+declareLibraryReads(IntegratedEntityService, ['findByExternalId', 'findManyByExternalIds']);

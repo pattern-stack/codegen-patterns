@@ -1,7 +1,8 @@
 /**
  * A generated route needs somebody signed in, in every Nest app: with the auth subsystem's `AuthModule`, without it, and with
- * no sign-in at all. Over real HTTP, on the generated files of every kind that has a controller, with a stand-in database that
- * records what reached it. The app's own routes, and its own global guard, stay its own.
+ * a sign-in that names nobody. An app with none at all doesn't start. Over real HTTP, on the generated files of every kind that
+ * has a controller, with a stand-in database that records what reached it. The app's own routes, and its own global guard, stay
+ * its own.
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
@@ -24,6 +25,7 @@ import { IS_PUBLIC_KEY, Public, SignedInGuard } from '../../../runtime/nest-sign
 import { nobodySignedIn } from '../../../runtime/requester';
 import { OPENAPI_REGISTRY, OpenApiRegistry } from '../../../runtime/shared/openapi';
 import { AuthModule } from '../../../runtime/subsystems/auth';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 setDefaultTimeout(180_000);
@@ -70,6 +72,7 @@ beforeAll(async () => {
 	write('tsconfig.json', JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', experimentalDecorators: true, emitDecoratorMetadata: true, paths } }));
 	write('database/database.module.ts', "import { Module } from '@nestjs/common';\n@Module({})\nexport class DatabaseModule {}\n");
 	fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(root, 'node_modules'));
+	grantEverything(root);
 	for (const noun of ['entity', 'junction']) {
 		const run = spawnSync('bun', [path.join(REPO, 'src/cli/index.ts'), noun, 'new', '--all', '--force', '--cwd', root], { cwd: REPO, encoding: 'utf8' });
 		if (run.status !== 0) throw new Error(`${noun} new failed:\n${run.stdout}${run.stderr}`);
@@ -128,8 +131,8 @@ class OwnRoutes {}
 class OwnGuardModule {}
 
 interface Options {
-	/** The app's own `IUserContext`. */
-	signIn?: boolean;
+	/** The app's own `IUserContext`: whoever a header says, one that never names anybody, or none bound. */
+	signIn?: 'header' | 'nobody' | 'none';
 	auth?: boolean;
 	/** Where the app's own global guard is registered: a module before the generated ones, after them, or in `main.ts`. */
 	ownGuard?: 'before' | 'after' | 'main.ts';
@@ -137,14 +140,17 @@ interface Options {
 	inside?: RequesterContext;
 }
 let asked = 0;
+/** How often the app got as far as a module's `onModuleInit`. */
+let initialized = 0;
 let app: INestApplication | undefined;
-async function start({ signIn = true, auth = false, ownGuard, inside }: Options = {}): Promise<void> {
+async function start({ signIn = 'header', auth = false, ownGuard, inside }: Options = {}): Promise<void> {
 	await app?.close();
-	const userContext = { getCurrentUserId: async (req: unknown) => (asked++, (req as { headers: Record<string, string> }).headers['x-user'] ?? '') };
+	const userOf = (req: unknown) => (signIn === 'nobody' ? '' : ((req as { headers: Record<string, string> }).headers['x-user'] ?? ''));
+	const userContext = { getCurrentUserId: async (req: unknown) => (asked++, userOf(req)) };
 	const providers = [
 		{ provide: DRIZZLE, useValue: database() },
 		{ provide: OPENAPI_REGISTRY, useValue: new OpenApiRegistry() },
-		...(signIn ? [{ provide: AUTH_USER_CONTEXT, useValue: userContext }] : []),
+		...(signIn !== 'none' ? [{ provide: AUTH_USER_CONTEXT, useValue: userContext }] : []),
 	];
 	@Global()
 	@Module({ providers, exports: providers.map((p) => p.provide) })
@@ -159,7 +165,11 @@ async function start({ signIn = true, auth = false, ownGuard, inside }: Options 
 			OwnRoutes,
 		],
 	})
-	class AppModule {}
+	class AppModule {
+		onModuleInit() {
+			initialized++;
+		}
+	}
 	app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
 	if (ownGuard === 'main.ts') app.useGlobalGuards(new OwnGuard());
 	const listen = () => app!.listen(0, '127.0.0.1');
@@ -167,6 +177,10 @@ async function start({ signIn = true, auth = false, ownGuard, inside }: Options 
 	asked = 0;
 	ownGuardSaw.length = 0;
 }
+const INSIDE: [string, RequesterContext][] = [
+	['the app itself', systemActor(null)],
+	['a person', { userId: 'somebody', roles: ['owner'] }],
+];
 afterAll(() => app?.close());
 
 const ANN = { 'x-user': 'ann' };
@@ -236,11 +250,13 @@ for (const [name, options] of Object.entries(APPS)) {
 			for (const [method, url] of generatedRoutes()) expect([method, url, (await ask(method, url, ANN)).status]).not.toEqual([method, url, 401]);
 		});
 
-		it('a generated route the app marks `@Public()` answers a stranger; the others beside it do not', async () => {
+		it('`@Public()` takes the guard off one generated route, and its service answers a stranger 401 all the same', async () => {
 			const handler = Object.getOwnPropertyDescriptor(controllers.find((c) => c.name === 'NoteController')!.prototype, 'getAll')!;
 			Public()({}, 'getAll', handler);
 			try {
-				expect((await ask('GET', '/notes')).status).toBe(200);
+				// The words are the service's, not the guard's: it asks for its permission, and nobody holds one.
+				expect(await ask('GET', '/notes')).toEqual({ status: 401, body: errorBody(nobodySignedIn('the permission note.read')), reached: 0 });
+				expect((await ask('GET', '/notes', ANN)).status).toBe(200);
 				expect(await ask('GET', `/notes/${ID}`)).toEqual(UNAUTHORIZED);
 				expect(await ask('POST', '/notes')).toEqual(UNAUTHORIZED);
 			} finally {
@@ -267,17 +283,30 @@ describe('a whole app', () => {
 });
 
 describe('an app with no sign-in', () => {
+	it.each<[string, Options]>([
+		['on its own', {}],
+		['with AuthModule, which binds none', { auth: true }],
+		...INSIDE.map(([who, inside]): [string, Options] => [`listening inside a context, as ${who}`, { inside }]),
+	])("doesn't start, and nothing of it has run: %s", async (_how, options) => {
+		statements.length = initialized = 0;
+		await expect(start({ ...options, signIn: 'none' })).rejects.toThrow(
+			/^nobody can sign in to this app, so every route of [^]* would answer 401\. Bind an IUserContext under AUTH_USER_CONTEXT in AppModule's providers\./,
+		);
+		expect([initialized, statements, app!.getHttpServer().listening]).toEqual([0, [], false]);
+		await start(options);
+		expect(initialized).toBe(1);
+	});
+});
+
+describe('an app whose sign-in names nobody', () => {
 	it('answers 401 on every generated route, and its own routes as before', async () => {
-		await start({ signIn: false });
+		await start({ signIn: 'nobody' });
 		for (const [method, url] of generatedRoutes()) expect([method, url, await ask(method, url, ANN)]).toEqual([method, url, UNAUTHORIZED]);
 		expect((await ask('GET', '/mine')).status).toBe(200);
 	});
 
-	it.each<[string, RequesterContext]>([
-		['the app itself', systemActor(null)],
-		['a person', { userId: 'somebody', roles: ['owner'] }],
-	])('still answers 401 when it listens inside a context: no stranger runs as %s', async (_who, inside) => {
-		await start({ signIn: false, inside });
+	it.each(INSIDE)('still answers 401 when it listens inside a context: no stranger runs as %s', async (_who, inside) => {
+		await start({ signIn: 'nobody', inside });
 		for (const [method, url] of generatedRoutes()) expect([method, url, await ask(method, url)]).toEqual([method, url, UNAUTHORIZED]);
 	});
 });

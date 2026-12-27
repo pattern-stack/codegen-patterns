@@ -1,8 +1,10 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { TicketRepository } from './ticket.repository';
 import type {
   TicketColumns,
@@ -23,6 +25,8 @@ export class TicketService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'ticket';
   protected override readonly entityLabel = 'Ticket';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -35,7 +39,12 @@ export class TicketService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(TicketService, ['get', 'page']);
+    this.claimGeneratedReads(TicketService, ['get', 'page'], 'ticket.read');
+  }
+
+  /** What every read of a ticket asks for, those inherited from BaseService among them. */
+  protected override requireRead(): void {
+    this.access.require('ticket.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -47,23 +56,26 @@ export class TicketService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<W extends TicketInclude = TicketNoInclude, C extends TicketColumns | undefined = undefined>(
+  override async findById<W extends TicketInclude = TicketNoInclude, C extends TicketColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<W, C>,
   ): Promise<TicketResult<W, C> | null> {
+    this.access.require('ticket.read');
     return this.repository.findById<W, C>(id, opts);
   }
 
-  override findByIds<W extends TicketInclude = TicketNoInclude, C extends TicketColumns | undefined = undefined>(
+  override async findByIds<W extends TicketInclude = TicketNoInclude, C extends TicketColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<W, C>,
   ): Promise<Array<TicketResult<W, C>>> {
+    this.access.require('ticket.read');
     return this.repository.findByIds<W, C>(ids, opts);
   }
 
-  override list<W extends TicketInclude = TicketNoInclude, C extends TicketColumns | undefined = undefined>(
+  override async list<W extends TicketInclude = TicketNoInclude, C extends TicketColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof tickets> & ReadOptions<W, C>,
   ): Promise<Array<TicketResult<W, C>>> {
+    this.access.require('ticket.read');
     return this.repository.list<W, C>(listOptions);
   }
 
@@ -76,15 +88,18 @@ export class TicketService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  create(input: CreateTicketDto & globalThis.Partial<Ticket>, tx?: DrizzleTx): Promise<Ticket> {
+  async create(input: CreateTicketDto & globalThis.Partial<Ticket>, tx?: DrizzleTx): Promise<Ticket> {
+    this.access.require('ticket.create');
     return this.createRow(input, tx);
   }
 
-  update(id: string, patch: globalThis.Partial<Ticket>, tx?: DrizzleTx): Promise<Ticket> {
+  async update(id: string, patch: globalThis.Partial<Ticket>, tx?: DrizzleTx): Promise<Ticket> {
+    this.access.require('ticket.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('ticket.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -113,6 +128,7 @@ export class TicketService extends WithAnalytics(
     id: string,
     read?: R,
   ): Promise<TicketResultOfRead<R>> {
+    this.access.require('ticket.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.findById(id, (read ?? TicketShapes.detailed) as never)) as unknown as
@@ -151,6 +167,7 @@ export class TicketService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof tickets> } = {},
   ): Promise<RuntimePage<TicketResultOfRead<R>>> {
+    this.access.require('ticket.read');
     const { read: readShape = TicketShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -211,28 +228,32 @@ export class TicketService extends WithAnalytics(
   // cross-cutting concerns (analytics, events) stay uniform.
   // ═══════════════════════════════════════════════════════════════════════
 
-  findByAccountId<W extends TicketInclude = TicketNoInclude, C extends TicketColumns | undefined = undefined>(
+  async findByAccountId<W extends TicketInclude = TicketNoInclude, C extends TicketColumns | undefined = undefined>(
     accountId: string,
     opts?: ReadOptions<W, C>,
   ): Promise<Array<TicketResult<W, C>>> {
+    this.access.require('ticket.read');
     return this.repository.findByAccountId<W, C>(accountId, opts);
   }
 
-  findByAssigneeId<W extends TicketInclude = TicketNoInclude, C extends TicketColumns | undefined = undefined>(
+  async findByAssigneeId<W extends TicketInclude = TicketNoInclude, C extends TicketColumns | undefined = undefined>(
     assigneeId: string,
     opts?: ReadOptions<W, C>,
   ): Promise<TicketResult<W, C> | null> {
+    this.access.require('ticket.read');
     return this.repository.findByAssigneeId<W, C>(assigneeId, opts);
   }
 
-  findByTitle<W extends TicketInclude = TicketNoInclude, C extends TicketColumns | undefined = undefined>(
+  async findByTitle<W extends TicketInclude = TicketNoInclude, C extends TicketColumns | undefined = undefined>(
     title: string,
     opts?: ReadOptions<W, C>,
   ): Promise<Array<TicketResult<W, C>>> {
+    this.access.require('ticket.read');
     return this.repository.findByTitle<W, C>(title, opts);
   }
 
   async findTitlesByAccountId(accountId: string): Promise<string[]> {
+    this.access.require('ticket.read');
     return this.repository.findTitlesByAccountId(accountId);
   }
 

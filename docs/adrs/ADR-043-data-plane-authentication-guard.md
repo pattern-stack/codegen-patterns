@@ -28,6 +28,8 @@
 >   of which controllers are ours, and a controller's guards run after the app's global ones, in any order of registration.
 > - It asks what `AuthModule`'s guard asks, and sends the same 401. `@Public()` works on both, and has one definition.
 
+> **Revision, 2026-12-24 (ACCESS-2c-2, `docs/specs/ACCESS-2c-2.md`).** §4's check is no longer a line of `main.ts`: `assertSignIn(app)` is gone. The generated `AccessModule` refuses to start a server when an entity or a relationship has routes, or something is a live feed, and no `IUserContext` is bound. So it holds in every app that lists `GENERATED_MODULES`, on both runtimes. Hono's `createApp` makes the same check. An app for strangers says so with a role, `public`, and a sign-in that answers with it.
+
 ## Context
 
 The generated data plane ships **unauthenticated**. Surfaced during a security audit of a consumer (swe-brain @ codegen 0.28.3), GitHub #557:

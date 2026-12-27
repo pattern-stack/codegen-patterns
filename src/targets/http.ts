@@ -59,7 +59,7 @@ export const HTTP_LAYERS = {
 		runtimeFiles: ['http/hono.ts', 'http/api-page.ts'],
 		runtimeModule: 'http/hono',
 		packages: ['hono@4', '@hono/node-server@1'],
-		signInStep: 'every generated route answers 401 until createApp knows who is asking: pass it your sign-in, createApp(app, { listenOn, requester }), or run `codegen subsystem install identity` (docs/CONSUMER-SETUP.md has one for development)',
+		signInStep: 'once an entity has a route, the app does not start until createApp knows who is asking (every route would answer 401): pass it your sign-in, createApp(app, { listenOn, requester }), or run `codegen subsystem install identity` (docs/CONSUMER-SETUP.md has one for development)',
 		settings: [
 			{ group: 'http', key: 'port', env: 'PORT', default: '3000', format: 'port', description: 'The port the HTTP server listens on.' },
 			{

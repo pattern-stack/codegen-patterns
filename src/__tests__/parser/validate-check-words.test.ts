@@ -4,15 +4,19 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'check-words-'));
 afterAll(() => fs.rmSync(temp, { recursive: true, force: true }));
 
+/** Who may use the two: without it `entity validate` has an error of its own to say (ACCESS-2c-1). */
+const ACCESS = `access:\n  roles:\n    member:\n      about: Does everything.\n      grants:\n${['owner', 'note'].map((name) => `        - { entity: ${name}, actions: [read, create, update, delete] }\n`).join('')}`;
+
 /** What `entity validate --json` warns of, on a table of columns of every origin, for these rules. */
 function warnings(rules: string[], { columns = '' }: { columns?: string } = {}, ...flags: string[]) {
 	fs.mkdirSync(path.join(temp, 'entities'), { recursive: true });
-	fs.writeFileSync(path.join(temp, 'codegen.config.yaml'), 'runtime: package\ntables: { prefix: app_ }\n');
+	fs.writeFileSync(path.join(temp, 'codegen.config.yaml'), `runtime: package\ntables: { prefix: app_ }\n${ACCESS}`);
 	fs.writeFileSync(path.join(temp, 'entities/owner.yaml'), 'entity:\n  name: owner\n  plural: owners\nfields:\n  title: { type: string }\n');
 	fs.writeFileSync(
 		path.join(temp, 'entities/note.yaml'),
@@ -21,6 +25,7 @@ function warnings(rules: string[], { columns = '' }: { columns?: string } = {}, 
 			'relationships:\n  owner: { type: belongs_to, target: owner, foreign_key: owner_id }\n' +
 			`checks:\n${rules.map((sql, i) => `  - { name: notes_rule_${i}, sql: ${JSON.stringify(sql)} }\n`).join('')}`,
 	);
+	grantEverything(temp);
 	const { status, stdout } = spawnSync('bun', [CLI, 'entity', 'validate', '--json', ...flags], { cwd: temp, encoding: 'utf8' });
 	const payload = JSON.parse(stdout) as { valid: boolean; errors: unknown[]; warnings: { entity: string; message: string }[] };
 	expect(payload.errors).toEqual([]);

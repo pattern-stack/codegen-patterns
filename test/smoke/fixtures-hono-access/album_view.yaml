@@ -1,0 +1,21 @@
+# The same, and `album.yaml` lists it under `api.includes`: its author shows it to whoever reads the album, and says so.
+entity:
+  name: album_view
+  plural: album_views
+  context: hr
+
+insert_only: true
+
+permissions: [read]
+
+relationships:
+  album:
+    type: part_of
+    target: album
+    foreign_key: album_id
+    inverse: views
+
+fields:
+  seen_from:
+    type: string
+    required: true

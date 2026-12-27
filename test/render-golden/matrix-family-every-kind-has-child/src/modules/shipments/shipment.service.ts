@@ -1,8 +1,10 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { ShipmentRepository } from './shipment.repository';
 import type {
   ShipmentColumns,
@@ -25,6 +27,8 @@ export class ShipmentService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'shipment';
   protected override readonly entityLabel = 'Shipment';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -37,7 +41,12 @@ export class ShipmentService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(ShipmentService, ['get', 'page']);
+    this.claimGeneratedReads(ShipmentService, ['get', 'page'], 'shipment.read');
+  }
+
+  /** What every read of a shipment asks for, those inherited from BaseService among them. */
+  protected override requireRead(): void {
+    this.access.require('shipment.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -49,49 +58,57 @@ export class ShipmentService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<W extends ShipmentInclude = ShipmentNoInclude, C extends ShipmentColumns | undefined = undefined>(
+  override async findById<W extends ShipmentInclude = ShipmentNoInclude, C extends ShipmentColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<W, C>,
   ): Promise<ShipmentResult<W, C> | null> {
+    this.access.require('shipment.read');
     return this.repository.findById<W, C>(id, opts);
   }
 
-  override findByIds<W extends ShipmentInclude = ShipmentNoInclude, C extends ShipmentColumns | undefined = undefined>(
+  override async findByIds<W extends ShipmentInclude = ShipmentNoInclude, C extends ShipmentColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<W, C>,
   ): Promise<Array<ShipmentResult<W, C>>> {
+    this.access.require('shipment.read');
     return this.repository.findByIds<W, C>(ids, opts);
   }
 
-  override list<W extends ShipmentInclude = ShipmentNoInclude, C extends ShipmentColumns | undefined = undefined>(
+  override async list<W extends ShipmentInclude = ShipmentNoInclude, C extends ShipmentColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof shipments> & ReadOptions<W, C>,
   ): Promise<Array<ShipmentResult<W, C>>> {
+    this.access.require('shipment.read');
     return this.repository.list<W, C>(listOptions);
   }
 
   // RFC-0006 §3.3 — reading across kinds: the repository's, forwarded.
-  findAllKinds(
+  async findAllKinds(
     query?: ListOptions<typeof shipments> & { kinds?: readonly ShipmentKind[] },
   ): Promise<ShipmentOfKind[]> {
+    this.access.require('shipment.read');
     return this.repository.findAllKinds(query);
   }
 
-  findKindById(id: string): Promise<ShipmentOfKind | null> {
+  async findKindById(id: string): Promise<ShipmentOfKind | null> {
+    this.access.require('shipment.read');
     return this.repository.findKindById(id);
   }
 
-  listKind<K extends keyof ShipmentFlatByKind>(
+  async listKind<K extends keyof ShipmentFlatByKind>(
     kind: K,
     query?: ListOptions<typeof shipments>,
   ): Promise<Array<ShipmentFlatByKind[K]>> {
+    this.access.require('shipment.read');
     return this.repository.listKind<K>(kind, query);
   }
 
-  countKind(kind: ShipmentKind, where?: RuntimeRowFilter<typeof shipments>): Promise<number> {
+  async countKind(kind: ShipmentKind, where?: RuntimeRowFilter<typeof shipments>): Promise<number> {
+    this.access.require('shipment.read');
     return this.repository.countKind(kind, where);
   }
 
-  findOrphans(opts?: { limit?: number }): Promise<Shipment[]> {
+  async findOrphans(opts?: { limit?: number }): Promise<Shipment[]> {
+    this.access.require('shipment.read');
     return this.repository.findOrphans(opts);
   }
 
@@ -104,11 +121,13 @@ export class ShipmentService extends WithAnalytics(
   // `generate: { writes: false }` this service has none of them.
   // ═══════════════════════════════════════════════════════════════════════
 
-  update(id: string, patch: globalThis.Partial<Shipment>, tx?: DrizzleTx): Promise<Shipment> {
+  async update(id: string, patch: globalThis.Partial<Shipment>, tx?: DrizzleTx): Promise<Shipment> {
+    this.access.require('shipment.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('shipment.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -137,6 +156,7 @@ export class ShipmentService extends WithAnalytics(
     id: string,
     read?: R,
   ): Promise<ShipmentResultOfRead<R>> {
+    this.access.require('shipment.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.findById(id, (read ?? ShipmentShapes.detailed) as never)) as unknown as
@@ -176,6 +196,7 @@ export class ShipmentService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof shipments> } = {},
   ): Promise<RuntimePage<ShipmentResultOfRead<R>>> {
+    this.access.require('shipment.read');
     const { read: readShape = ShipmentShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 

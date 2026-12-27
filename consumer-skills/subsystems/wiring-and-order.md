@@ -130,9 +130,10 @@ Three coordinated steps — never a runtime-only toggle:
 
 1. Flip the config flag, e.g. `events.multi_tenant: true` in
    `codegen.config.yaml`.
-2. Re-run the install to re-emit the tenancy-aware schema:
+2. With `runtime: vendored`, re-run the install to re-emit the tenancy-aware schema:
    `codegen subsystem install <name> --force`.
    It writes over that subsystem's runtime files and its schema file and keeps your config block (commit first).
+   (Not `--force-config`: it replaces your whole block with the default one.)
 3. Pass `multiTenant: true` to that subsystem's `forRoot(...)`, and cut an Atlas
    migration for the new `tenant_id` column(s).
 
@@ -140,6 +141,10 @@ With `multiTenant: true`, the enforcement sites throw a `MissingTenantIdError`
 when a tenant id is required but absent (explicit `null` is allowed for
 tenant-less / cross-tenant work). An event takes its requester's tenant when it
 names none.
+
+**For events it isn't opt-in in an app that has tenants.** Once an entity is `tenant_scoped`, `entity new` stops until
+`events.multi_tenant` is on, and prints the line: a handler has no tenant otherwise, and can't read that entity.
+`subsystem install events` turns it on in such a project, and `subsystem install identity` in an app that has events.
 
 ## Why ordering matters (the dependency graph)
 

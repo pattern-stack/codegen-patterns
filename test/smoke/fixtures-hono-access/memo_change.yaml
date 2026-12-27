@@ -1,0 +1,23 @@
+# A log of a kind, whose service takes its includes another way than a plain entity's does.
+entity:
+  name: memo_change
+  plural: memo_changes
+  context: hr
+
+insert_only: true
+api: false
+generate: { commands: false }
+
+permissions: [read]
+
+relationships:
+  memo:
+    type: part_of
+    target: memo
+    foreign_key: memo_id
+    inverse: changes
+
+fields:
+  what:
+    type: string
+    required: true

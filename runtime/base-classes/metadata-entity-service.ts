@@ -6,6 +6,7 @@
  * lookups and history.
  */
 import { BaseService, type IBaseRepository } from './base-service';
+import { declareLibraryReads } from './read-surface';
 
 export interface IMetadataEntityRepository<TEntity> extends IBaseRepository<TEntity> {
   findByEntityIdAndType(entityId: string, entityType: string): Promise<TEntity[]>;
@@ -20,21 +21,26 @@ export abstract class MetadataEntityService<
   /**
    * Find metadata records by entity ID and entity type (EAV polymorphic lookup).
    */
-  findByEntityIdAndType(entityId: string, entityType: string): Promise<TEntity[]> {
+  async findByEntityIdAndType(entityId: string, entityType: string): Promise<TEntity[]> {
+    this.requireRead();
     return this.repository.findByEntityIdAndType(entityId, entityType);
   }
 
   /**
    * List all metadata records for an entity.
    */
-  listByEntity(entityId: string): Promise<TEntity[]> {
+  async listByEntity(entityId: string): Promise<TEntity[]> {
+    this.requireRead();
     return this.repository.listByEntityId(entityId);
   }
 
   /**
    * List metadata history for an entity, ordered by validFrom desc.
    */
-  listHistory(entityId: string): Promise<TEntity[]> {
+  async listHistory(entityId: string): Promise<TEntity[]> {
+    this.requireRead();
     return this.repository.listHistoryByEntityId(entityId);
   }
 }
+
+declareLibraryReads(MetadataEntityService, ['findByEntityIdAndType', 'listByEntity', 'listHistory']);

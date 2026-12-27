@@ -53,6 +53,8 @@ const idParam = (paramExamples) => ({
 	description: paramExamples.idDescription,
 });
 const errors = (...statuses) => statuses.map((s) => (typeof s === 'number' ? { kind: 'response', status: s, schema: ERROR_REF } : s));
+/** Every route's service asks who is there and what they may do (ACCESS-2c-2): nobody signed in, or no role that grants it. */
+const ASKS = [401, 403];
 const UNIQUE = { kind: 'response', status: 409, description: 'A unique value is already taken (code unique_violation).', schema: ERROR_REF };
 /** The values themselves refused: a foreign key always can be; a rule only on a table that has one (DDL-1). */
 const UNPROCESSABLE = ({ hasValueRules }) => ({
@@ -82,29 +84,29 @@ const OPERATIONS = {
 			...PAGE_PARAMS({ paramExamples, defaultSort }),
 			includeParam('list', includeRoutes.includes('list'), paramExamples.include.list),
 			{ kind: 'success', page: summaryDto },
-			...errors(400, 401),
+			...errors(400, ...ASKS),
 		],
 		block: false,
 	},
-	list_with_fields: { items: () => [{ kind: 'success' }, ...errors(400, 401)], block: true },
+	list_with_fields: { items: () => [{ kind: 'success' }, ...errors(400, ...ASKS)], block: true },
 	find_by_id: {
 		items: ({ paramExamples, includeRoutes, detailedDto }) => [
 			{ kind: 'success', schema: detailedDto },
-			...errors(400, 401, 404),
+			...errors(400, ...ASKS, 404),
 			idParam(paramExamples),
 			includeParam('find_by_id', includeRoutes.includes('find_by_id'), paramExamples.include.find_by_id),
 		],
 		block: false,
 	},
 	find_by_id_with_fields: {
-		items: ({ paramExamples }) => [{ kind: 'success' }, ...errors(400, 401, 404), idParam(paramExamples)],
+		items: ({ paramExamples }) => [{ kind: 'success' }, ...errors(400, ...ASKS, 404), idParam(paramExamples)],
 		block: true,
 	},
 	create: {
 		items: ({ createDto, outputDto, hasValueRules }) => [
 			{ kind: 'body', schema: createDto },
 			{ kind: 'success', schema: outputDto },
-			...errors(400, UNIQUE, UNPROCESSABLE({ hasValueRules }), 401),
+			...errors(400, UNIQUE, UNPROCESSABLE({ hasValueRules }), ...ASKS),
 		],
 		block: false,
 	},
@@ -112,13 +114,13 @@ const OPERATIONS = {
 		items: ({ paramExamples, updateDto, outputDto, hasValueRules }) => [
 			{ kind: 'body', schema: updateDto },
 			{ kind: 'success', schema: outputDto },
-			...errors(400, UNIQUE, UNPROCESSABLE({ hasValueRules }), 401, 404),
+			...errors(400, UNIQUE, UNPROCESSABLE({ hasValueRules }), ...ASKS, 404),
 			idParam(paramExamples),
 		],
 		block: false,
 	},
 	delete: {
-		items: ({ paramExamples }) => [{ kind: 'success' }, ...errors(401, 404), STILL, CLEARED, idParam(paramExamples)],
+		items: ({ paramExamples }) => [{ kind: 'success' }, ...errors(...ASKS, 404), STILL, CLEARED, idParam(paramExamples)],
 		block: false,
 	},
 	// The list, with the filters the YAML declares: the same page of the same rows.
@@ -127,7 +129,7 @@ const OPERATIONS = {
 			...PAGE_PARAMS({ paramExamples, defaultSort }),
 			...FILTER_PARAMS({ filterParams }),
 			{ kind: 'success', page: summaryDto },
-			...errors(400, 401),
+			...errors(400, ...ASKS),
 		],
 		block: false,
 	},

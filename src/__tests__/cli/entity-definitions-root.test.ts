@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Cli } from 'clipanion';
 
+import { grantEverything } from '../../../test/_grant-everything.js';
 import entityNoun from '../../cli/commands/entity.js';
 import junctionNoun from '../../cli/commands/junction.js';
 import projectNoun from '../../cli/commands/project.js';
@@ -35,6 +36,7 @@ const USER = 'entity:\n  name: user\n  plural: users\nfields:\n  email:\n    typ
 const BAD = 'entity:\n  name: bad\n  plural: bads\nconfig:\n  x: 1\nfields:\n  title:\n    type: string\n';
 
 async function run(argv: string[]): Promise<{ code: number; out: string }> {
+	if (argv[0] === 'entity' && argv[1] === 'new') grantEverything(argv[argv.indexOf('--cwd') + 1]!);
 	const cli = new Cli({ binaryName: 'codegen', binaryVersion: '0.0.0' });
 	for (const noun of [entityNoun, junctionNoun, projectNoun]) {
 		for (const Cls of noun.commandClasses) cli.register(Cls);
@@ -150,6 +152,7 @@ describe('one rule for which files are entities (#915 review)', () => {
 describe('every reader of the entity set uses the one rule (#915 review F1, F4)', () => {
 	test('entity validate --json exits 0 — the job, provider and event are not entities', async () => {
 		const root = mkDefinitionsRoot();
+		grantEverything(root);
 		const { code, out } = await run(['entity', 'validate', '--json', '--cwd', root]);
 		expect(out).not.toContain('note_poll');
 		expect((JSON.parse(out) as { valid: boolean }).valid).toBe(true);

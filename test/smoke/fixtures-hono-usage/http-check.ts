@@ -18,7 +18,7 @@ export async function httpCheck(url: string): Promise<void> {
   try {
     // The document is served only when `openapi.enabled` (as on the Nest target); this check turns it on.
     const openApi = { enabled: true };
-    // Everybody is signed in here. With no requester port nobody is, and each way in is a 401 (the last assertion).
+    // Everybody is signed in here. Where the sign-in finds nobody, a way in is a 401 (the last assertion).
     const http = createApp(app, { listenOn: '127.0.0.1', openApi, requester: { resolve: async () => ({ requester: { userId: '00000000-0000-4000-8000-00000000a11c' } }) } });
     const call = async (method: string, path: string, body?: unknown, raw?: string) => {
       const res = await http.request(path, {
@@ -69,7 +69,7 @@ export async function httpCheck(url: string): Promise<void> {
     const ops2 = paths as unknown as Record<string, Record<string, { security?: unknown; responses?: Record<string, unknown> }>>;
     assert(ops2['/accounts']!.get!.security !== undefined, 'an entity operation names the bearer scheme');
     assert(ops2['/accounts/search']!.get!.security !== undefined, 'and so does its search');
-    same(Object.keys(ops2['/accounts/search']!.get!.responses ?? {}), ['200', '400', '401'], "search documents its page and its refusals");
+    same(Object.keys(ops2['/accounts/search']!.get!.responses ?? {}), ['200', '400', '401', '403'], "search documents its page and its refusals");
     assert(paths['/accounts/search']!.get!.parameters!.some((p) => p.name === 'status'), 'and the filters it takes');
     assert(
       paths['/accounts']!.get!.parameters!.map((p) => p.name).join(',') === 'page,pageSize,cursor,sort_by,sort_order,include',
@@ -149,8 +149,8 @@ export async function httpCheck(url: string): Promise<void> {
     assert(unknown.status === 404, `an unknown route is 404: ${unknown.status}`);
     same(unknown.body, { message: 'Cannot GET /nope', error: 'Not Found', statusCode: 404 }, "the unknown route's body is Nest's");
 
-    const stranger = await createApp(app, { listenOn: '127.0.0.1' }).request('/accounts', { headers: { host: 'localhost' } });
-    same([stranger.status, ((await stranger.json()) as { code: string }).code], [401, 'unauthenticated'], 'a list with no requester port');
+    const stranger = await createApp(app, { listenOn: '127.0.0.1', requester: { resolve: async () => ({ requester: {} }) } }).request('/accounts', { headers: { host: 'localhost' } });
+    same([stranger.status, ((await stranger.json()) as { code: string }).code], [401, 'unauthenticated'], 'a list with nobody signed in');
   } finally {
     await app.stop();
   }

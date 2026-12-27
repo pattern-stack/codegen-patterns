@@ -12,9 +12,8 @@
  *     name no context, are in `Other`;
  *   - `GET <openapi.path>-json` answers with `info.title` / `info.version` as
  *     configured (a non-default path, so the mount point is proven too);
- *   - `--expect-refusal`: an app with no sign-in bound exits 1 before it serves,
- *     saying what to bind (`assertSignIn`, ADR-043 §4). Only where `main.ts` has
- *     the check (package mode; `project upgrade-auth` writes it in a vendored one).
+ *   - `--expect-refusal`: an app with entity routes and no sign-in bound exits 1 before it
+ *     serves, saying what to bind (`AccessModule`, ACCESS-2c-2), in either runtime mode.
  *
  * Usage: verify-main.ts <tmpDir> <main.ts, project-relative> <openapi-json>
  *        [--expect-refusal]

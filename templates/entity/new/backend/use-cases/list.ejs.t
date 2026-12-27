@@ -25,7 +25,7 @@ export class <%= classNames.listUseCase %> {
   constructor(private readonly service: <%= classNames.service %>) {}
 
 <% if (isInheritanceChild) { -%>
-  execute<TWith extends <%= classNames.entity %>Include & { <%= familyChild.relKey %>?: never } = <%= classNames.entity %>NoInclude>(
+  execute<TWith extends <%= classNames.entity %>Include & { <%= familyChild.relKey %>?: never }<%- serviceAccess.readApart %> = <%= classNames.entity %>NoInclude>(
     listQuery?: ListQuery,
     listOptions: { include?: TWith; where?: RowFilter<typeof <%= entityNamePlural %>> } = {},
   ): Promise<Page<<%= classNames.entity %>Flat<TWith>>> {

@@ -1,6 +1,6 @@
 /**
- * A project `project init` has just made, with no entity yet: it compiles, and it starts once a sign-in is bound
- * (ACCESS-2b-2). Its modules barrel is the one `entity new` writes, over no entity, so the runtime's own modules are in it.
+ * A project `project init` has just made, with no entity yet: it compiles, and it starts: nothing in it needs somebody
+ * signed in yet (ACCESS-2c-2). Its modules barrel is the one `entity new` writes, over no entity, so the runtime's own modules are in it.
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
@@ -43,23 +43,12 @@ describe.each(['package', 'vendored'] as const)('a new project with no entity, r
 		expect(run.code).toBe(0);
 	});
 
-	test('starts once a sign-in is bound, and is refused with none', async () => {
+	test('starts with no sign-in, because nothing in it needs one yet', async () => {
 		const { GENERATED_MODULES } = await import(path.join(root, 'src/generated/modules.ts'));
-		const runtime = runtimeMode === 'vendored' ? path.join(root, 'src/shared') : path.join(REPO, 'runtime');
-		const { assertSignIn } = await import(path.join(runtime, 'nest-access.module.ts'));
-		const { AUTH_USER_CONTEXT } = await import(path.join(runtime, 'constants/tokens.ts'));
-		const start = async (providers: { provide: symbol; useValue: unknown }[]) => {
-			@Module({ imports: [...GENERATED_MODULES], providers })
-			class AppModule {}
-			return await NestFactory.create(AppModule, { logger: false, abortOnError: false });
-		};
-
-		const signedIn = await start([{ provide: AUTH_USER_CONTEXT, useValue: { getCurrentUserId: async () => 'ann' } }]);
-		expect(() => assertSignIn(signedIn)).not.toThrow();
-		await signedIn.close();
-
-		const nobody = await start([]);
-		expect(() => assertSignIn(nobody)).toThrow('nobody can sign in to this app');
-		await nobody.close();
+		@Module({ imports: [...GENERATED_MODULES] })
+		class AppModule {}
+		const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+		await app.init();
+		await app.close();
 	});
 });

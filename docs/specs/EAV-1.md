@@ -74,8 +74,8 @@ without the value table's; a value saved with somebody else's user.
 1. **Generation newly stops** for an app whose value table is open and whose custom fields are somebody's. The message says which way out fits.
 2. **Closing it** ends `/field_values`, its procedures, tools and commands, and its feed.
    - Reads go through the entity that has the fields: `GET /leads/:id/with-fields`.
-   - **Writes don't.** Nothing generated can write a custom field over the network once the table is closed. A generated create or update body has no `fields`: one
-     sent there is dropped behind a 201 or a 200 (LAYER-4 opens it). An app that wrote custom fields through `/field_values` needs a route of its own, and there is
+   - **Writes don't.** Nothing generated can write a custom field over the network once the table is closed. A generated create or update body has no `fields`: a
+     request that sends one is a 400 that names it (HTTP-1; LAYER-4 opens it). An app that wrote custom fields through `/field_values` needs a route of its own, and there is
      one recipe: read the entity through its own service, then save.
 
      ```ts
@@ -85,7 +85,7 @@ without the value table's; a value saved with somebody else's user.
 
      `get` throws the not-found (LAYER-2), so nobody can forget the check. Both services are exported by their modules, and it works with the entity's writes off, with no
      `timestamps`, and with events or without. `docs/CONSUMER-SETUP.md` has the whole route for Nest and for Hono, where `attempt` and `answer` make the not-found a 404.
-     - `upsertFieldsTransactional` checks nothing: it saves onto whatever row the id names. Never call it with an id the app hasn't read for this caller.
+     - `upsertFieldsTransactional` asks for `field_value.create` and `field_value.update` (since ACCESS-2c-2), and nothing about the row: it saves onto whatever one the id names. Never call it with an id the app hasn't read for this caller.
      - A key with no definition is skipped in silence. No `updated` event is recorded, and the entity's `updated_at` doesn't move.
      - **Not the update use case** (ran in review): with only `fields` it updates the entity with an empty body, which throws on an entity without `timestamps`, and
        with events installed an id nobody has is a crash.

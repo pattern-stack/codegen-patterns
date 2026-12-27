@@ -123,7 +123,7 @@ describe('children', () => {
 			access: oneRole([{ entity: 'document', actions: ALL }]),
 		});
 		expect(grantedTo(access, 'member')).toEqual(['document.read', 'document.create', 'document.update', 'document.delete']);
-		expect(access.issues.filter((i) => i.rule === 'coverage').map((i) => i.at)).toEqual(['memo.read', 'memo.create', 'memo.update', 'memo.delete']);
+		expect(access.issues.filter((i) => i.rule === 'coverage').map((i) => i.at)).toEqual(['memo']);
 	});
 
 	it('an action only the kinds have is a valid grant on the base', () => {
@@ -175,7 +175,7 @@ describe('children', () => {
 			{ contexts: { work: { grant_children_automatically: true } }, access: oneRole([{ context: 'work', actions: ALL }]) },
 		);
 		expect(grantedTo(access, 'member')).toEqual(['document.read', 'document.create', 'document.update', 'document.delete']);
-		expect(messages(access, 'coverage').map((m) => m.split(':')[0])).toEqual(['memo.read', 'memo.create', 'memo.update', 'memo.delete']);
+		expect(messages(access, 'coverage').map((m) => m.split(':')[0])).toEqual(['memo']);
 	});
 
 	it('a kind in the granted context is covered by the context, whatever its base says', () => {
@@ -341,9 +341,9 @@ describe('nothing is open or closed by accident', () => {
 	it('removing one grant names that permission, and only that one', () => {
 		const access = accessOf([entity('task')], { access: oneRole([{ entity: 'task', actions: ['read', 'create', 'update'] }]) });
 		expect(messages(access)).toEqual([
-			'task.delete: task.delete is granted to no role. Grant it (`{ entity: task, actions: [delete] }` in a role or a grant set), or list it under `access.nobody`.',
+			'task: no role is granted task.delete, so nobody could. Grant it in a role or a grant set, or list it under `access.nobody`.',
 		]);
-		expect(access.issues[0]).toMatchObject({ rule: 'coverage', severity: 'warning' });
+		expect(access.issues[0]).toMatchObject({ rule: 'coverage', severity: 'error' });
 	});
 
 	it('`nobody` settles it', () => {
@@ -354,7 +354,15 @@ describe('nothing is open or closed by accident', () => {
 
 	it('a declared action is covered like any other', () => {
 		const access = accessOf([entity('task', { permissions: ['reassign'] })], { access: full });
-		expect(access.issues.map((i) => i.at)).toEqual(['task.reassign']);
+		expect(messages(access)).toEqual(['task: no role is granted task.reassign, so nobody could. Grant it in a role or a grant set, or list it under `access.nobody`.']);
+	});
+
+	it('an entity is one issue, however many of its permissions no role is granted', () => {
+		const access = accessOf([entity('task'), entity('project')], { access: oneRole([]) });
+		expect(messages(access)).toEqual([
+			'project: no role is granted project.read, project.create, project.update, project.delete, so nobody could. Grant them in a role or a grant set, or list them under `access.nobody`.',
+			'task: no role is granted task.read, task.create, task.update, task.delete, so nobody could. Grant them in a role or a grant set, or list them under `access.nobody`.',
+		]);
 	});
 
 	it('a permission `nobody` lists that a role is also granted is refused, naming the role', () => {
@@ -368,18 +376,6 @@ describe('nothing is open or closed by accident', () => {
 		const access = accessOf([entity('task')], { access: { ...full, nobody: ['task.reassign'] } });
 		expect(messages(access, 'reference')).toEqual(['access.nobody[0]: lists task.reassign, which does not exist.']);
 	});
-
-	it('an uncovered entity in a context a grant can cover is told so', () => {
-		const access = accessOf([work('task')], { contexts: { work: { grant_children_automatically: true } }, access: oneRole([]) });
-		expect(messages(access, 'coverage')[0]).toBe(
-			'task.read: task.read is granted to no role. Grant it (`{ entity: task, actions: [read] }` in a role or a grant set, or `{ context: work, actions: [read] }`), or list it under `access.nobody`.',
-		);
-	});
-
-	it('an uncovered entity in no context is told about the context a grant covers', () => {
-		const access = accessOf([entity('task')], { contexts: { work: { grant_children_automatically: true } }, access: oneRole([]) });
-		expect(messages(access, 'coverage')[0]).toContain('or put task in a context a grant covers (`context: work`)');
-	});
 });
 
 describe('no `access:` block', () => {
@@ -388,7 +384,7 @@ describe('no `access:` block', () => {
 		expect(access.table).toMatchObject({ configured: false, roles: [], ticks: [], nobody: [], source: 'config' });
 		expect(access.catalog.permissions).toHaveLength(4);
 		expect(access.table.coverage.every((c) => c.state === 'ungranted')).toBe(true);
-		expect(access.issues.map((i) => [i.rule, i.severity, i.at])).toEqual([['coverage', 'warning', 'access']]);
+		expect(access.issues.map((i) => [i.rule, i.severity, i.at])).toEqual([['coverage', 'error', 'access']]);
 		expect(access.issues[0]!.message).toContain('none of the 4 permissions is granted to a role');
 		expect(access.notices).toEqual(['No `access:` block in codegen.config.yaml: no roles are declared, so no permission is granted to anyone.']);
 	});

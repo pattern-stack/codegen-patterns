@@ -16,6 +16,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { grantEverything } from '../../../test/_grant-everything';
+
 const REPO = path.resolve(import.meta.dir, '../../..');
 const CLI = path.join(REPO, 'src/cli/index.ts');
 let root = '';
@@ -100,6 +102,7 @@ beforeAll(() => {
 	);
 	write('junctions/ticket_tag.yaml', 'pattern: Junction\nbetween: [ticket, tag]\n');
 
+	grantEverything(root);
 	bun([CLI, 'entity', 'new', '--all', '--force']);
 	bun([CLI, 'junction', 'new', '--all', '--force']);
 	// Two CLI processes (`entity new --all`, then `junction new --all`): ~2 s locally, but past bun's 5 s hook default

@@ -42,6 +42,7 @@ import { loadOwnedTableNames } from "../../entity/new/prompt.js";
 import { linkFeed } from "../../../src/derived/sync/link.js";
 import { asksForFeed, projectSyncMode } from "../../../src/derived/sync/mode.js";
 import { configOrDefaults, loadProjectConfig } from "../../../src/config/project-config.js";
+import { linkAccessLocals } from "../../_shared/access.mjs";
 import { TABLE_CALLBACK_PARAM } from "../../_shared/table-callback.mjs";
 import { junctionTableName } from "../../../src/config/junction-naming.js";
 import { camelCase, pascalCase } from '../../../src/config/file-naming.js';
@@ -298,13 +299,16 @@ export default {
     // repository's own directory, and resolved through `paths.generated` so a
     // project that moves the generated dir still compiles.
     const generatedDirRel = config_?.paths?.generated || 'src/generated';
-    const relationsImport = (() => {
+    const generatedImport = (file) => {
       const spec = path.posix.relative(
         path.posix.dirname(path.posix.normalize(outputPaths.repository)),
-        path.posix.normalize(`${generatedDirRel}/relations`),
+        path.posix.normalize(file),
       );
       return spec.startsWith('.') ? spec : `./${spec}`;
-    })();
+    };
+    const relationsImport = generatedImport(`${generatedDirRel}/relations`);
+    // ACCESS-2c-2: the app's own permissions, which its service is typed over.
+    const permissionsImport = generatedImport(`${generatedDirRel}/permissions`);
 
     // ======================================================================
     // Endpoint naming — from each endpoint's OWN YAML (NAME-0, #611)
@@ -324,6 +328,8 @@ export default {
     };
     const leftNaming = endpointNaming(leftEntity);
     const rightNaming = endpointNaming(rightEntity);
+    // ACCESS-2c-2: what its service asks for, which is either end's.
+    const linkAccess = linkAccessLocals({ definitions: entityLookup.definitions(), ends: config.between });
     // SYNC-2: whether this link is a live feed, by the rule the feeds are derived with: when both its ends are.
     const syncMode = projectSyncMode(config_);
     const hasFeed = linkFeed(config.between, (name) => asksForFeed(entityLookup.definition(name), syncMode)).live;
@@ -454,6 +460,7 @@ export default {
       'base-classes/junction-integration-repository',
     );
     const withAnalyticsImport = runtimeImport(runtimeMode, 'base-classes/with-analytics');
+    const accessImport = runtimeImport(runtimeMode, 'access/index');
     const baseServiceImport = runtimeImport(runtimeMode, 'base-classes/base-service');
 
     // @generated DO-NOT-EDIT banner — stamped at the top of every
@@ -475,6 +482,7 @@ export default {
       drizzleTypeImport,
       junctionIntegrationRepositoryImport,
       withAnalyticsImport,
+      accessImport,
       baseServiceImport,
 
       // Identity
@@ -551,6 +559,8 @@ export default {
 
       // REL-2 (#587): the relation manifest specifier for this repository file.
       relationsImport,
+      permissionsImport,
+      linkAccess,
 
       // Parent table Drizzle var names (for FK .references())
       leftTable,

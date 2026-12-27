@@ -10,34 +10,20 @@
  *    fan-out, a natural-key upsert): it has no write use cases, and nothing is hand-listed.
  * 2. The entity's YAML declares it (`permissions: [reassign]`), for a hand-written method.
  *
- * **Parts follow their owner.** A part's operation requires its owner's permission, never the part's own: `read` on
- * the owner for a read, `update` on the owner for any write (the row's `onOwner`). A chain resolves upward until an
- * entity that is not a part, or a part that declares the action itself (`permissions: [delete]` on a part gives it
- * its own `delete`).
- *
- * **A base that does not grant its kinds automatically** (`access: { grant_children_automatically: false }`): a base
- * operation that reaches a kind's row (`ACTIONS[action].onKindRows`: a delete, an update, `findKindById`, …) also
- * requires the row kind's own permission for that action, recorded with `onRowKind` (the discriminator and the kind's
- * value) so the check reads the row. So `nobody: [image.delete]` holds for a role granted `asset.delete` too.
+ * What an operation asks for (a part follows its owner, a base may ask for its row's kind too) is `requirementsFor`
+ * (`requirements.ts`), which a service's render reads as well.
  *
  * Pure: it reads the derived surface and the definitions it is handed, and no file.
  */
 
-import {
-	ACTIONS,
-	ACTION_NAMES,
-	UNGATED_SERVICE_KINDS,
-	actionGatingUseCase,
-	actionsGatingService,
-	actionsReachingKindRows,
-	isBuiltInAction,
-	type ActionName,
-} from '../../access/actions.js';
-import { BASE_GRANTS_CHILDREN_BY_DEFAULT } from '../../schema/access-rules.js';
-import { inheritanceChildrenOf, inheritsOf, type InheritanceChild } from '../../schema/inheritance.js';
-import { ownsTarget } from '../../schema/relationship-kinds.js';
-import type { ProjectApiSurface, YamlRef } from '../api/types.js';
+import { ACTIONS, ACTION_NAMES, UNGATED_SERVICE_KINDS, isBuiltInAction, type ActionName } from '../../access/actions.js';
+import { camelCase } from '../../config/file-naming.js';
+import { grantsItsKinds } from '../../schema/access-rules.js';
+import { inheritanceChildrenOf, inheritsOf } from '../../schema/inheritance.js';
+import type { ProjectApiSurface, ServiceMethod, YamlRef } from '../api/types.js';
+import { EAV_FIELD_VALUE_ENTITY } from '../wiring/classes.js';
 import { accessIssue } from './issues.js';
+import { permissionName, requirementsFor, unreachable, type AccessEntityInput } from './requirements.js';
 import type {
 	AccessEntity,
 	AccessIssue,
@@ -45,71 +31,24 @@ import type {
 	OperationRequirement,
 	Permission,
 	PermissionCatalog,
-	Requirement,
 } from './types.js';
 
-/** What the catalog reads of an entity definition: raw YAML and the zod-parsed definition both satisfy it. */
-export interface AccessEntityInput {
-	entity: { name: string; context?: string };
-	relationships?: Readonly<Record<string, { type: string; target: string }>> | null;
-	inherits?: string | { base: string; as?: string };
-	discriminator?: string;
-	permissions?: readonly (string | { name: string; about?: string })[] | null;
-	access?: { grant_children_automatically?: boolean } | null;
-	/** Rows are only ever added, so an upsert of one changes nothing. */
-	insert_only?: boolean;
-}
-
-interface Declared {
-	name: string;
-	about: string;
-	index: number;
-}
-
-function declaredActions(def: AccessEntityInput): Declared[] {
-	return (def.permissions ?? []).map((entry, index) =>
-		typeof entry === 'string' ? { name: entry, about: '', index } : { name: entry.name, about: entry.about ?? '', index },
-	);
-}
-
-/** The entity a part is `part_of`, or undefined. P1 (`validate-parts.ts`) holds a part to one owner. */
-function ownerOf(def: AccessEntityInput): string | undefined {
-	for (const rel of Object.values(def.relationships ?? {})) {
-		if (ownsTarget(rel)) return rel.target;
-	}
-	return undefined;
-}
-
-/** Whether a grant on this base covers its kinds: its `access.grant_children_automatically`, else the default. */
-function grantsChildren(def: AccessEntityInput): boolean {
-	return def.access?.grant_children_automatically ?? BASE_GRANTS_CHILDREN_BY_DEFAULT;
-}
-
-export function permissionName(entity: string, action: string): string {
-	return `${entity}.${action}`;
-}
-
 /**
- * The permission a read of `entity` checks: its own, or its owner's for a part. What a reader that passes no service (a
- * sync feed) asks the requester's grants for. It is the catalog's own requirement for the entity's `get`, which every
- * entity has, so no chain is resolved a second time.
+ * The permissions a read of `entity` checks, all of them: its own, or its owner's for a part. What "What a read also shows"
+ * goes by. (A live feed gives every row of a table, so it asks for `ofEveryRow`.) It is the catalog's own requirement for the entity's `get`, which
+ * every entity has, so no chain is resolved a second time.
  */
-export function readPermissionOf(catalog: PermissionCatalog, entity: string): string {
+export function readPermissionsOf(catalog: PermissionCatalog, entity: string): [string, ...string[]] {
 	const get = catalog.requirements.find((r) => r.entity === entity && r.layer === 'service' && r.kind === 'get');
-	// A base's `get` reads its own shape, so it has no requirement on a row's kind: one permission, on every call.
-	const permission = get?.requires.find((q) => q.onRowKind === undefined)?.permission;
-	if (permission === undefined) {
+	// A base's `get` reads its own shape, so it has no requirement on a row's kind.
+	const permissions = (get?.requires ?? []).filter((q) => q.onRowKind === undefined).map((q) => q.permission);
+	if (permissions.length === 0) {
 		throw new Error(
 			`[codegen] '${entity}' has no permission to read it: it is not an entity. Entities: ` +
 				`${catalog.entities.map((e) => e.name).join(', ') || 'none'}. A junction is read through one of its parents: ask for the parent's.`,
 		);
 	}
-	return permission;
-}
-
-/** An input the validators refuse before the catalog runs: a bug if it gets here, so it is thrown, never skipped. */
-function unreachable(message: string): never {
-	throw new Error(`[codegen] access catalog: ${message}`);
+	return permissions as [string, ...string[]];
 }
 
 export function derivePermissionCatalog(
@@ -121,39 +60,7 @@ export function derivePermissionCatalog(
 	const names = [...defs.keys()].sort((a, b) => a.localeCompare(b));
 	const issues: AccessIssue[] = [];
 
-	const declared = new Map<string, Declared[]>(names.map((n) => [n, declaredActions(defs.get(n)!)]));
-	const owners = new Map<string, string | undefined>(names.map((n) => [n, ownerOf(defs.get(n)!)]));
-	const declares = (entity: string, action: string) => (declared.get(entity) ?? []).some((d) => d.name === action);
-
-	/**
-	 * The permission an operation gated by `action` on `entity` checks: the entity's own, or, for a part that has not
-	 * declared the action itself, its owner's (`onOwner`), walking up the chain.
-	 */
-	const resolve = (entity: string, action: ActionName): { entity: string; action: ActionName; through: string[] } => {
-		const through: string[] = [];
-		let at = entity;
-		let needs = action;
-		for (;;) {
-			const owner = owners.get(at);
-			if (owner === undefined || declares(at, needs)) break;
-			// P2 refuses a part whose owner has no YAML, P3 an ownership cycle (`validate-parts.ts`).
-			if (!defs.has(owner)) unreachable(`${at} is a part of '${owner}', which has no definition`);
-			if (through.includes(at)) unreachable(`the parts ${[...through, at].join(' → ')} own each other in a cycle`);
-			through.push(at);
-			needs = ACTIONS[needs].onOwner;
-			at = owner;
-		}
-		return { entity: at, action: needs, through: through.length > 0 ? [...through, at] : [] };
-	};
-
-	/** Each base whose grant does not cover its kinds, with those kinds: its operations over their rows check them. */
-	const kindsChecked = new Map<string, InheritanceChild[]>();
-	for (const name of names) {
-		const def = defs.get(name)!;
-		if (typeof def.discriminator === 'string' && !grantsChildren(def)) {
-			kindsChecked.set(name, inheritanceChildrenOf(name, defs.values()));
-		}
-	}
+	const requirementsOf = requirementsFor(defs.values());
 
 	// ── What each generated operation requires ──────────────────────────────
 	const requirements: OperationRequirement[] = [];
@@ -161,81 +68,98 @@ export function derivePermissionCatalog(
 	const gates = new Map<string, OperationRef[]>();
 	const gate = (permission: string, op: OperationRef) => {
 		const list = gates.get(permission) ?? [];
-		// An upsert on a part checks its owner's `update` under both of its actions: one entry.
 		if (!list.includes(op)) list.push(op);
 		gates.set(permission, list);
 	};
-	const require = (op: OperationRef, actions: readonly ActionName[], reachingKindRows: readonly ActionName[]) => {
-		const requires: Requirement[] = [];
-		for (const action of actions) {
-			const r = resolve(op.entity, action);
-			const permission = permissionName(r.entity, r.action);
-			gate(permission, op);
-			if (requires.some((q) => q.permission === permission)) continue;
-			requires.push({ permission, ...(r.through.length > 0 ? { through: r.through } : {}) });
-		}
-		const discriminator = defs.get(op.entity)!.discriminator;
-		for (const action of reachingKindRows) {
-			for (const kind of kindsChecked.get(op.entity) ?? []) {
-				const r = resolve(kind.name, action);
-				const permission = permissionName(r.entity, r.action);
-				gate(permission, op);
-				requires.push({
-					permission,
-					...(r.through.length > 0 ? { through: r.through } : {}),
-					onRowKind: {
-						discriminator: discriminator!,
-						value: kind.as,
-						entity: kind.name,
-						label: `${permission} on a row whose ${discriminator} is ${kind.as}`,
-					},
-				});
-			}
-		}
+	const require = (op: OperationRef, requires: OperationRequirement['requires']) => {
+		for (const q of requires) gate(q.permission, op);
 		requirements.push({ ...op, requires });
+	};
+
+	/**
+	 * A capability's method that changes or removes rows of a base whose kinds are asked for separately. What it does with a
+	 * row is the capability's, so no line codegen prints can say which kind to ask for, and it would ask for the base's alone.
+	 */
+	const goesRoundKinds = (base: string, service: string, m: ServiceMethod): AccessIssue[] => {
+		const action = m.action!;
+		const kinds = ACTIONS[action].writes && ACTIONS[action].onKindRows.service.length > 0 ? requirementsOf.kindsAsked(base, action) : [];
+		if (kinds.length === 0) return [];
+		const own = requirementsOf.of(base, action);
+		const missing = [...new Set(kinds.flatMap((kind) => requirementsOf.of(kind.name, action)))].filter((p) => !own.includes(p));
+		const capability = m.origin.from === 'capability' ? m.origin.capability : '';
+		return [
+			accessIssue(
+				'kind_unasked',
+				`entity ${base}: patterns`,
+				`${m.name}(), from the capability '${capability}', is an '${action}' and asks for ${own.join(' and ')} alone. A row of ${base} may be of the kind ` +
+					`${kinds.map((kind) => kind.name).join(' or ')}, where ${missing.join(' or ')} has to be asked for too, and codegen can't tell which rows it reaches. ` +
+					`Take '${m.name}' out of the capability's forwarderMethods, which takes it off every entity that has '${capability}', or give ${base} a second capability without it. Then write it on a subclass of ${service}: ` +
+					`${own.map((p) => `this.access.require('${p}')`).join(', ')}, then the same for the kind of each row (this.repository.kindOf(id)), before it writes.`,
+			),
+		];
 	};
 
 	for (const name of names) {
 		const entity = surface.entities[name];
 		if (!entity) unreachable(`the entity ${name} has a definition and no entry in the API surface`);
-		// With every write off there is no upsert to ask about, so the surface's own answer is enough.
-		const onlyAdds = entity.changesDisabledBy !== undefined;
 		for (const m of entity.service.methods) {
 			const op: OperationRef = { entity: name, layer: 'service', name: m.name, kind: m.kind };
-			const gating = actionsGatingService(m.kind);
-			// Its upsert adds a row or returns the one that is there as it is, so it needs `create` and no `update`.
-			const actions = onlyAdds && m.kind === 'upsert_own' ? gating.filter((action) => action !== 'update') : gating;
-			if (actions.length === 0) {
+			const requires = requirementsOf.ofMethod(name, m);
+			if (requires === null) {
 				// Listed whether or not it is emitted: an inherited base-class method can be called all the same.
 				const reason = (UNGATED_SERVICE_KINDS as Readonly<Record<string, string>>)[m.kind];
 				if (reason === undefined) unreachable(`the service method kind '${m.kind}' is in no ACTIONS row and not in UNGATED_SERVICE_KINDS`);
 				ungated.push({ ...op, reason });
 				continue;
 			}
-			require(op, actions, actionsReachingKindRows({ layer: 'service', kind: m.kind }));
+			require(op, requires);
+			if (m.kind === 'capability_forwarder') issues.push(...goesRoundKinds(name, entity.service.className, m));
 		}
 		for (const u of entity.useCases) {
-			require(
-				{ entity: name, layer: 'use_case', name: u.className, kind: u.kind },
-				[actionGatingUseCase(u.kind)],
-				actionsReachingKindRows({ layer: 'use_case', kind: u.kind }),
-			);
+			require({ entity: name, layer: 'use_case', name: u.className, kind: u.kind }, requirementsOf.ofUseCase(name, u.kind));
 		}
 	}
 
 	// ── The permissions ─────────────────────────────────────────────────────
 	const permissions: Permission[] = [];
+	const withFields = names.filter((name) => defs.get(name)!.eav === true);
+	const noteOf = (name: string, action: ActionName): Pick<Permission, 'note'> => {
+		const owner = requirementsOf.ownerOf(name);
+		// A cascade: the parts go with the row they are part of, and nobody is asked about each.
+		if (action === 'delete' && owner !== undefined && inheritsOf(defs.get(name)!)?.base !== owner) {
+			return { note: `Deleting the ${owner} takes it too, and asks for ${requirementsOf.of(owner, 'delete').join(' and ')} alone.` };
+		}
+		if (name === EAV_FIELD_VALUE_ENTITY && action !== 'read' && withFields.length > 0) {
+			return { note: `It saves the custom fields of any ${withFields.join(' or ')}, by its id, whoever may change that record.` };
+		}
+		return {};
+	};
 	for (const name of names) {
 		const def = defs.get(name)!;
 		const context = def.entity.context;
-		const isPart = owners.get(name) !== undefined;
-		const own = declared.get(name) ?? [];
+		const owner = requirementsOf.ownerOf(name);
+		const isPart = owner !== undefined;
+		const own = requirementsOf.declaredBy(name);
 		const yamlRef = (index: number): YamlRef => ({ doc: { kind: 'entity', name }, path: ['permissions', index] });
 
 		for (const action of ACTION_NAMES) {
 			const full = permissionName(name, action);
 			const gated = gates.get(full) ?? [];
 			const named = own.find((d) => d.name === action);
+			if (named && action === 'read' && requirementsOf.readComesWithOwner(name)) {
+				issues.push(
+					accessIssue(
+						'reference',
+						`entity ${name}: permissions[${named.index}]`,
+						inheritsOf(def)?.base === owner
+							? `a ${name} is a ${owner}, which is read by whoever may read what it is a part of, so ${name} has no read of its own. ` +
+									`Drop the line, or give ${owner} 'access: { grant_children_automatically: false }': each kind then has permissions of its own, asked for beside the owner's.`
+							: `${name} is a part, read with the permission of its ${owner}. Only a log (insert_only) or a version can have a read ` +
+									'permission of its own. Make it an entity of its own, or drop the line.',
+					),
+				);
+				continue;
+			}
 			// Only a part's naming of a built-in action means anything: it takes the action back from its owner.
 			const decl = isPart ? named : undefined;
 			if (named && !isPart) {
@@ -265,6 +189,7 @@ export function derivePermissionCatalog(
 				action,
 				builtIn: true,
 				about: decl?.about || ACTIONS[action].about,
+				...noteOf(name, action),
 				...(context ? { context } : {}),
 				origin: decl ? { from: 'yaml', at: yamlRef(decl.index) } : { from: 'action', action },
 				gates: gated,
@@ -272,6 +197,19 @@ export function derivePermissionCatalog(
 		}
 		for (const d of own) {
 			if (isBuiltInAction(d.name)) continue;
+			// `publish` beside a version's own `publish()`: the table would promise what the operation never asks.
+			const generated = requirements.find((r) => r.entity === name && r.layer === 'service' && r.name === camelCase(d.name));
+			if (generated) {
+				issues.push(
+					accessIssue(
+						'reference',
+						`entity ${name}: permissions[${d.index}]`,
+						`codegen generates ${generated.name}() for ${name}, and it checks ${[...new Set(generated.requires.map((q) => q.permission))].join(' and ')}, ` +
+							`so a permission '${d.name}' would check nothing. Name an action of your own, or drop the line.`,
+					),
+				);
+				continue;
+			}
 			permissions.push({
 				name: permissionName(name, d.name),
 				entity: name,
@@ -286,18 +224,23 @@ export function derivePermissionCatalog(
 	}
 
 	// ── The entities, as the table resolution reads them ────────────────────
+	const asksOf = (name: string): Pick<AccessEntity, 'asks'> => {
+		const asks = ACTION_NAMES.map((action) => [action, requirementsOf.of(name, action)] as const).filter(([action, all]) => all.length > 1 || all[0] !== permissionName(name, action));
+		return asks.length > 0 ? { asks: Object.fromEntries(asks) } : {};
+	};
 	const entities: AccessEntity[] = names.map((name) => {
 		const def = defs.get(name)!;
 		const base = inheritsOf(def)?.base;
-		const owner = owners.get(name);
+		const owner = requirementsOf.ownerOf(name);
 		const isBase = typeof def.discriminator === 'string';
 		return {
 			name,
 			...(def.entity.context ? { context: def.entity.context } : {}),
 			...(owner ? { owner } : {}),
+			...asksOf(name),
 			...(base ? { base } : {}),
 			children: isBase ? inheritanceChildrenOf(name, defs.values()).map((c) => c.name) : [],
-			...(isBase ? { grantChildrenAutomatically: grantsChildren(def) } : {}),
+			...(isBase ? { grantChildrenAutomatically: grantsItsKinds(def) } : {}),
 			actions: permissions.filter((p) => p.entity === name).map((p) => p.action),
 		};
 	});

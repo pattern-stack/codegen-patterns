@@ -1,0 +1,19 @@
+# A kind of document that is a part: what an album is asked for, a photo is, through its base too.
+entity:
+  name: photo
+  plural: photos
+  context: hr
+
+inherits: document
+
+fields:
+  width:
+    type: integer
+    required: true
+
+relationships:
+  album:
+    type: part_of
+    target: album
+    foreign_key: album_id
+    inverse: photos

@@ -390,7 +390,7 @@ export class DevUpCommand extends Command {
 			schema = { pushed: error === null, error };
 			warnings.push(migrationsWarning(pushPlan.configFile, ctx.cwd, devEnv(ctx)));
 			// An error, and still not the end: the app starts, over the schema the database has.
-			if (error !== null) printError(error, { whole: true });
+			if (error !== null) printError(error);
 			else printSuccess('schema pushed');
 		}
 		const said = warnings.filter((warning) => warning !== null);

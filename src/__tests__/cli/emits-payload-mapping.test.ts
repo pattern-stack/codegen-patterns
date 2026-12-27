@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 let dir: string;
@@ -59,6 +60,7 @@ beforeAll(() => {
 		const payload = 'payload:\n  created_at: { type: date }\n  tenant_id: { type: uuid, nullable: true }\n';
 		fs.writeFileSync(path.join(dir, `events/${type}.yaml`), `type: ${type}\ndirection: change\naggregate: order\n${payload}`);
 	}
+	grantEverything(dir);
 	const r = generate(dir);
 	expect(r.status, r.stdout + r.stderr).toBe(0);
 });

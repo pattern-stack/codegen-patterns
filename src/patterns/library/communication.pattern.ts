@@ -22,7 +22,10 @@ export const CommunicationPattern = defineCapabilityPattern({
 	kind: 'capability',
 	mixin: 'WithCommunication',
 	mixinImport: '@shared/base-classes/with-communication',
-	forwarderMethods: ['findByRole', 'participants'],
+	forwarderMethods: [
+		{ name: 'findByRole', action: 'read' },
+		{ name: 'participants', action: 'read' },
+	],
 	// The role FK columns are derived belongs_to columns of the entity that declares `roles:`, so they are its own.
 	columnsRead: () => [],
 	description:

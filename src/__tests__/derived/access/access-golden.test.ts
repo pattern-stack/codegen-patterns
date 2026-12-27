@@ -21,12 +21,12 @@
  */
 
 import { describe, expect, it } from 'bun:test';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { loadContext } from '../../../cli/shared/context';
 import { projectAccess } from '../../../cli/shared/project-access';
-import type { CodegenConfig } from '../../../config/project-config';
 import type { ProjectAccess } from '../../../derived/access';
 import { formatAccessTable, renderAccessMarkdown, renderPermissionsModule } from '../../../emitters/access';
 import { BASELINE_CONFIG_FILE, REPO_ROOT } from '../_inputs';
@@ -38,19 +38,31 @@ const UPDATE = process.env.UPDATE_ACCESS_GOLDEN === '1';
 const FIXTURE_ROOT = join(REPO_ROOT, 'test/fixtures/access');
 const FIXTURE_CONFIG = join(FIXTURE_ROOT, 'codegen.config.yaml');
 
-/** A project as `codegen project access` reads it: the CLI's context, its loader, its config (or `config`). */
-async function projectAccessOf(root: string, configFile: string, edit?: (config: CodegenConfig) => CodegenConfig): Promise<ProjectAccess> {
-	const ctx = await loadContext({ cwd: root, configPath: configFile, skipDetection: true });
-	return projectAccess(edit ? { ...ctx, config: edit(ctx.config!) } : ctx);
+/** A project as `codegen project access` reads it: the CLI's context and its loader. */
+async function projectAccessOf(root: string, configFile: string): Promise<ProjectAccess> {
+	return projectAccess(await loadContext({ cwd: root, configPath: configFile, skipDetection: true }));
 }
 
-/** The fixture's config without admin's invoice delete, and with member's task grant naming `tsak`. */
-function withProblems(config: CodegenConfig): CodegenConfig {
-	const access = structuredClone(config.access!);
-	const isLine = (g: unknown, entity: string) => typeof g !== 'string' && g !== null && typeof g === 'object' && 'entity' in g && g.entity === entity;
-	access.roles.admin!.grants = access.roles.admin!.grants.filter((g) => !isLine(g, 'invoice'));
-	access.roles.member!.grants = access.roles.member!.grants.map((g) => (isLine(g, 'task') ? { ...(g as { actions: string[] }), entity: 'tsak' } : g));
-	return { ...config, access };
+/** admin's line, the only grant of invoice.delete, taken out. */
+const NO_INVOICE_DELETE: [string, string] = ['        - { entity: invoice, actions: [delete] }\n', ''];
+/** member's task grant, naming `tsak`. */
+const TYPO: [string, string] = ['        - { entity: task, actions: [reassign] }\n', '        - { entity: tsak, actions: [reassign] }\n'];
+
+/** The fixture with its config's text edited: what the message says to paste is worked out from the text. */
+async function fixtureWith(edits: [string, string][]): Promise<ProjectAccess> {
+	const root = mkdtempSync(join(tmpdir(), 'access-golden-'));
+	try {
+		cpSync(FIXTURE_ROOT, root, { recursive: true });
+		const file = join(root, 'codegen.config.yaml');
+		const text = edits.reduce((at, [from, to]) => {
+			expect(at.split(from)).toHaveLength(2);
+			return at.replace(from, to);
+		}, readFileSync(file, 'utf8'));
+		writeFileSync(file, text);
+		return await projectAccessOf(root, file);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
 }
 
 /** What each printer prints, by the file it is pinned in. */
@@ -70,7 +82,7 @@ const PROJECTS: Record<string, { derive: () => Promise<ProjectAccess>; pins: rea
 		pins: ['access.json', 'table.txt', 'ACCESS.md', 'permissions.ts'],
 		clean: true,
 	},
-	'fixture-with-problems': { derive: () => projectAccessOf(FIXTURE_ROOT, FIXTURE_CONFIG, withProblems), pins: ['access.json'], clean: false },
+	'fixture-with-problems': { derive: () => fixtureWith([NO_INVOICE_DELETE, TYPO]), pins: ['access.json'], clean: false },
 };
 
 async function files(project: (typeof PROJECTS)[string]): Promise<Record<string, string>> {
@@ -121,19 +133,14 @@ describe('access golden', () => {
 		const problems = await PROJECTS['fixture-with-problems']!.derive();
 		expect(problems.issues.map((i) => [i.rule, i.at])).toEqual([
 			['reference', 'access.roles.member.grants[1]'],
-			['coverage', 'invoice.delete'],
-			['coverage', 'task.reassign'],
+			['coverage', 'invoice'],
+			['coverage', 'task'],
 		]);
 	});
 
 	it('the golden can fail on its own subject: one grant fewer names the permission it stops covering', async () => {
-		const without = await projectAccessOf(FIXTURE_ROOT, FIXTURE_CONFIG, (config) => {
-			const access = structuredClone(config.access!);
-			// admin's `{ entity: invoice, actions: [delete] }` is the only grant of invoice.delete.
-			access.roles.admin!.grants = access.roles.admin!.grants.filter((g) => !(typeof g !== 'string' && 'entity' in g && g.entity === 'invoice'));
-			return { ...config, access };
-		});
-		expect(without.issues.map((i) => [i.rule, i.at])).toEqual([['coverage', 'invoice.delete']]);
+		const without = await fixtureWith([NO_INVOICE_DELETE]);
+		expect(without.issues.map((i) => [i.rule, i.at])).toEqual([['coverage', 'invoice']]);
 		expect(renderAccessMarkdown(without)).not.toBe(current.fixture!['ACCESS.md']);
 	});
 });

@@ -1,8 +1,10 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { TaskRepository } from './task.repository';
 import type {
   TaskColumns,
@@ -28,6 +30,8 @@ export class TaskService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'task';
   protected override readonly entityLabel = 'Task';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -40,7 +44,12 @@ export class TaskService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(TaskService, ['get', 'page', 'search']);
+    this.claimGeneratedReads(TaskService, ['get', 'page', 'search'], 'task.read');
+  }
+
+  /** What every read of a task asks for, those inherited from BaseService among them. */
+  protected override requireRead(): void {
+    this.access.require('task.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -52,23 +61,26 @@ export class TaskService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<W extends TaskInclude = TaskNoInclude, C extends TaskColumns | undefined = undefined>(
+  override async findById<W extends TaskInclude = TaskNoInclude, C extends TaskColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<W, C>,
   ): Promise<TaskResult<W, C> | null> {
+    this.access.require('task.read');
     return this.repository.findById<W, C>(id, opts);
   }
 
-  override findByIds<W extends TaskInclude = TaskNoInclude, C extends TaskColumns | undefined = undefined>(
+  override async findByIds<W extends TaskInclude = TaskNoInclude, C extends TaskColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<W, C>,
   ): Promise<Array<TaskResult<W, C>>> {
+    this.access.require('task.read');
     return this.repository.findByIds<W, C>(ids, opts);
   }
 
-  override list<W extends TaskInclude = TaskNoInclude, C extends TaskColumns | undefined = undefined>(
+  override async list<W extends TaskInclude = TaskNoInclude, C extends TaskColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof tasks> & ReadOptions<W, C>,
   ): Promise<Array<TaskResult<W, C>>> {
+    this.access.require('task.read');
     return this.repository.list<W, C>(listOptions);
   }
 
@@ -97,6 +109,7 @@ export class TaskService extends WithAnalytics(
     id: string,
     read?: R,
   ): Promise<TaskResultOfRead<R>> {
+    this.access.require('task.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.findById(id, (read ?? TaskShapes.detailed) as never)) as unknown as
@@ -136,6 +149,7 @@ export class TaskService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof tasks> } = {},
   ): Promise<RuntimePage<TaskResultOfRead<R>>> {
+    this.access.require('task.read');
     const { read: readShape = TaskShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -201,6 +215,7 @@ export class TaskService extends WithAnalytics(
     searchInput: SearchTasksInput,
     searchOptions: { read?: R } = {},
   ): Promise<RuntimePage<TaskResultOfRead<R>>> {
+    this.access.require('task.read');
     // A ROW FILTER, not a rendered SQL: the list renders it against the table
     // handle its executing path holds — the aliased root on the relational path
     // (READ-1 §4). Built from `t`, never from the imported table.
@@ -230,10 +245,11 @@ export class TaskService extends WithAnalytics(
   // cross-cutting concerns (analytics, events) stay uniform.
   // ═══════════════════════════════════════════════════════════════════════
 
-  findByTitle<W extends TaskInclude = TaskNoInclude, C extends TaskColumns | undefined = undefined>(
+  async findByTitle<W extends TaskInclude = TaskNoInclude, C extends TaskColumns | undefined = undefined>(
     title: string,
     opts?: ReadOptions<W, C>,
   ): Promise<Array<TaskResult<W, C>>> {
+    this.access.require('task.read');
     return this.repository.findByTitle<W, C>(title, opts);
   }
 

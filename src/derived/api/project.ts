@@ -27,6 +27,7 @@ import type { RelationEdge, RelationsEmitContext } from '../../emitters/relation
 import type { PatternDeclaringEntity } from '../../patterns/compose.js';
 import { resolvePatternComposition } from '../../patterns/resolve-composition.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
+import { asksRowKind } from '../access/requirements.js';
 import { discriminatorKindsOf, INHERITS_PATH, inheritanceBaseOf, inheritanceChildrenOf, inheritsOf, inheritsRelationId } from '../../schema/inheritance.js';
 import {
 	deriveEntityApiSurface,
@@ -88,6 +89,7 @@ export function patternComposition(entity: PatternDeclaringEntity & { name: stri
 		serviceBaseClass: resolved.serviceBaseClass ?? '',
 		repositoryInheritedMethods: resolved.repositoryInheritedMethods,
 		serviceInheritedMethods: resolved.serviceInheritedMethods,
+		libraryServiceReads: resolved.libraryServiceReads,
 		capabilities: resolved.capabilities,
 	};
 }
@@ -118,6 +120,7 @@ export function projectEntityApiInputs(rel: ProjectApiContext['relations']): Ent
 			parts: partsOf(definition.entity.name, definitions),
 			inheritanceBase: inheritanceBaseOf(definition, definitions),
 			discriminatorKinds: discriminatorKindsOf(definition, definitions),
+			asksRowKind: asksRowKind(definition, definitions),
 			entityLookup,
 		};
 	});

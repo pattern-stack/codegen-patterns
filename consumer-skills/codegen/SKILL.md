@@ -73,27 +73,32 @@ The generated data plane is **closed by default**:
 - Every generated controller carries `@UseGuards(SignedInGuard)`: 401 unless
   somebody is signed in, with or without the auth subsystem. No option turns it
   off. A sign-in of the app's own is an `IUserContext` bound under
-  `AUTH_USER_CONTEXT`; nothing goes in `main.ts` for it. Never give a stranger a
-  role: a requester with a role is somebody.
+  `AUTH_USER_CONTEXT`; nothing goes in `main.ts` for it. A requester with a role
+  is somebody, so never give a stranger one, but for the role `public` of an app
+  that is for everybody (below).
 - On Hono (`target.http: hono`) every generated way in asks one requester port:
-  401 with no port, or when it names nobody. Pass `createApp(app, { listenOn, requester })`
+  401 when it names nobody. Pass `createApp(app, { listenOn, requester })`
   (`listenOn` is `app.system('settings').http.listenOn`, the address `serve` is given)
   or install identity and say who is signed in, in its `principal-source.ts`
   (as written, nobody). A blank user id or role is nobody, on Nest too.
 - `AuthModule.forRoot` binds `AuthenticatedGuard` globally, for the app's own
   routes too. Any route not marked `@Public()` returns 401 when the request has
   no authenticated requester.
-- `main.ts` calls `assertSignIn(app)` (with `runtime: vendored`, once `codegen project
-  upgrade-auth` has written it), which **refuses to start** when no
-  `IUserContext` is bound under `AUTH_USER_CONTEXT`. No config key turns that
-  off: for development bind one that names a fixed user (`docs/CONSUMER-SETUP.md`
-  in the package's repository, › A sign-in for development).
+- **An app with entity routes, relationship routes or a live feed and no sign-in doesn't start**, on
+  either target: no `IUserContext` under `AUTH_USER_CONTEXT`, or no `requester`
+  and no identity on Hono. Nothing in `main.ts` does it and no config key turns it
+  off. A worker or a script starts. The ways out are in `docs/CONSUMER-SETUP.md`
+  in the package's repository, › An app nobody can sign in to: the app's own
+  sign-in, a fixed user for development, or, only when the user says that the app is for
+  everybody, a role `public` under `access.roles` and a sign-in that answers
+  `{ roles: ['public'] }`.
 - **Every request is somebody or nobody.** The generated `AccessModule` asks the
   `IUserContext` before anything else, and again before the guards when that found
   nobody, and enters the request with that person's grants. Don't write a middleware for it. With nobody signed in,
   `tryGetRequester()` gives a requester that names nobody, never `undefined`: ask
   `namesNobody(requester)`. A `@Public()` route runs as whoever signed in, or as
-  nobody; a workspace's or a person's rows are a 401 there for nobody.
+  nobody. For nobody every method of a generated service is a 401 there, and so are
+  a workspace's or a person's rows read through a repository.
 - A step of the app's own that gives nobody a tenant (from the host) goes in
   `main.ts` after `NestFactory.create`, and calls `enterRequest({ ...requester,
   tenantId }, next)` only where `namesNobody(requester)`: without that a member of
@@ -119,8 +124,8 @@ The generated data plane is **closed by default**:
 
 **Upgrading from before 0.30.0:** after bumping the package, run
 `codegen project update`, then `codegen project upgrade-auth`. The latter is
-idempotent: it wires `AuthModule` into `app.module.ts` and `assertSignIn` into
-`main.ts`. An older `main.ts`'s own check no longer compiles: delete it. Then bind your own `IUserContext`, backed by your session or
+idempotent: it wires `AuthModule` into `app.module.ts`. An older `main.ts`'s own
+check for a sign-in no longer compiles: delete it. Then bind your own `IUserContext`, backed by your session or
 JWT scheme.
 
 ## Routing — load the focused skill for deep work
@@ -235,7 +240,7 @@ feed.
   way. `api: false` with `sync: electric` contradicts itself and stops it too.
 - **An `api: false` entity is not in the frontend**, and an edge to it is dropped with a warning.
 - **A junction is a feed exactly when both the entities it joins are**, with no key to write and whatever the project's mode:
-  the links whose two ends the person may both read. To stream links, write `sync: electric` on both entities; to keep them
+  the links whose two ends are both in sight, for whoever may read either end. To stream links, write `sync: electric` on both entities; to keep them
   out, `sync: api` on one, and in a project with a frontend on both. `entity new` names a link that only one end keeps out.
   A junction's feed sends its whole table, the fields you declared on it included.
 - Run Electric with `ELECTRIC_MANUAL_TABLE_PUBLISHING=true`, as `electric_user`. The file makes that role with no login:
@@ -245,7 +250,7 @@ feed.
   browser. `--check` fails on a table it may read, or that is published, and no feed reads, and says how to end it.
 
 **The app serves the feeds** (`http: nest` and `http: hono`). `entity new` writes `<generated>/sync/feeds.ts` and the route:
-`GET /sync/shape?feed=<name>`, for whoever is signed in, beside the entities' routes. Never
+`GET /sync/shape?feed=<name>`, for whoever holds the permission the entity's service asks for, beside the entities' routes. Never
 point a browser at Electric, and never write a route that proxies it.
 
 - Set `ELECTRIC_URL` (no user or password in it) and `ELECTRIC_SECRET`;
@@ -257,8 +262,9 @@ point a browser at Electric, and never write a route that proxies it.
 - A client sends each feed request what it sends to every other route: the sign-in, and the workspace. It leaves `liveSse` off: event streams are refused.
 - Each person has a feed of their own, so what was deleted before they opened it isn't in it. They can read back four hours of their own. **Give each person a `userId` of their own.**
 - Run Electric with `ELECTRIC_MAX_SHAPES` far above people × feeds × 7, and start it with an empty disk now and then: it tidies up nothing by itself.
-- **A feed doesn't run the app's use cases, controllers or guards. Every signed-in member of the workspace can read all of
-  it.** If one of those decides who may see an entity, write `sync: api` on it; its links stay out with it. Look for such a check before you write
+- **A feed doesn't run the app's services, use cases or controllers. Everybody in the workspace who holds the entity's `read` can read all of
+  it:** a part's is its owner's, a link's either end's, and anybody else gets a 403 `not_granted`. A grant for only some rows opens none.
+  If the app's own code narrows who may see an entity further, write `sync: api` on it; its links stay out with it. Look for such a check before you write
   `sync: electric`, or `mode: electric`, which makes every entity with routes and no `sync:` of its own a feed.
 - Which rows a feed gives is the entity's own read scope. Don't filter a feed anywhere else: change the entity's YAML.
 - Somebody taken out of a workspace is refused as soon as the app's sign-in says so: at once when it looks the membership up on each request, not when it reads the
@@ -276,11 +282,11 @@ codegen init                       # scaffold this project's shared layer + conf
 codegen project scan               # detect framework/ORM/architecture → propose config
 codegen project config             # print the resolved codegen.config.yaml
 codegen project access             # who can do what: permissions, roles, where each grant comes from
-codegen project access --check     # exit 1 on any problem: a grant that names nothing, a permission no role is granted, no access: block
-codegen project sync               # what streams to the browser: feeds, the tables each reads, the permission that reads it
+codegen project access --check     # exit 1 on any problem, a warning included. A permission no role is granted also stops `entity new`, which prints the lines to paste
+codegen project sync               # what streams to the browser: feeds, the tables each reads, the permission that opens it
 codegen project sync --check --database-url "$DATABASE_URL"  # exit 1 when that Postgres is missing something a feed needs
 codegen update                     # re-sync vendored runtime + subsystems + skills after a package bump (when a release moves Drizzle, that comes first: see below)
-codegen project upgrade-auth       # wire the ADR-043 auth guard + boot check (idempotent)
+codegen project upgrade-auth       # wire the ADR-043 auth guard (idempotent)
 
 # Entities
 codegen entity new entities/<file>.yaml   # generate one entity

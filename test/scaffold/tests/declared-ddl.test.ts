@@ -17,6 +17,7 @@ import { join, resolve } from 'node:path';
 import { Global, Module } from '@nestjs/common';
 import { scaffoldEnv } from '../harness-env';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { accessStep, as, signIn } from './sign-in';
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
 const TENANT_B = '22222222-2222-4222-8222-222222222222';
@@ -41,9 +42,7 @@ beforeAll(async () => {
   ({ getTestDb, truncateAll, closeDb } = await import('./setup'));
   ({ sql, desc } = await import('drizzle-orm'));
   ({ invoices, accounts } = await import('../schema'));
-  const { withRequester } = await import('@shared/base-classes/tenant-context');
   const { OPENAPI_REGISTRY, OpenApiRegistry } = await import('@shared/openapi');
-  const { KnownErrorsModule } = await import('@shared/nest-error-filter');
   const { DatabaseModule } = await import('../shared/database/database.module');
   const { InvoicesModule } = await import('@gen/modules/invoices/invoices.module');
   const { CommunicationNotesModule } = await import('@gen/modules/communication-notes/communication-notes.module');
@@ -56,14 +55,11 @@ beforeAll(async () => {
   class OpenApiModule {}
 
   const moduleRef = await Test.createTestingModule({
-    imports: [KnownErrorsModule, DatabaseModule, OpenApiModule, InvoicesModule, CommunicationNotesModule],
+    imports: [...(await accessStep()), await signIn(), DatabaseModule, OpenApiModule, InvoicesModule, CommunicationNotesModule],
   }).compile();
   app = moduleRef.createNestApplication();
-  app.use((_req: any, _res: any, next: () => void) =>
-    withRequester({ userId: USER, organizationId: null, tenantId: TENANT_A }, () => next()),
-  );
   await app.init();
-  request = supertest(app.getHttpServer());
+  request = as(supertest, app, { userId: USER, tenantId: TENANT_A });
 });
 
 beforeEach(async () => {

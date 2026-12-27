@@ -18,14 +18,17 @@
  *    - `tsc` over the project, scoped by location only (`_consumer-errors.ts`), like every smoke;
  *    - `bun src/main.ts` composes, starts and stops the app (the pool connects on first use, so no database).
  *
- * With `--postgres <url>` (the integration job, Docker), it also pushes the schema and runs CRUD, the bridge and a killed
- * and resumed job on Postgres, each process with the actor tripwire in it (`_actor-tripwire.ts`, ACCESS-2b-1).
+ * With `--postgres <url>` (the integration job, Docker), it also pushes the schema and runs a sign-in through identity's
+ * `UserService`, before and after the install's note is followed (ACCESS-2c-2), then CRUD, the bridge and a killed and
+ * resumed job on Postgres, each process with the actor tripwire in it (`_actor-tripwire.ts`, ACCESS-2b-1).
  */
 
 import { execSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { grantEverything } from '../_grant-everything';
+import { followIdentityNote } from './_identity-note';
 import { actorProblem, addTripwire, holdActors, readActorReport, runWatched, watched } from './_actor-report';
 import { tscGateErrors } from './_consumer-errors';
 import { addJobsPackage } from './_package-runtime';
@@ -44,6 +47,7 @@ const USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage'
 /** J-1: the jobs check (the bridge, the kill and restart) and the jobs it runs, copied into `src/` and `src/jobs/`. */
 const JOBS_USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'jobs-check.ts');
 const ACCESS_USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'access-check.ts');
+const SIGN_IN_USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'sign-in-check.ts');
 const WRITES_USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'writes-off-check.ts');
 const JOBS_FIXTURES_DIR = path.join(import.meta.dirname, 'fixtures-pattern-stack-jobs');
 // `--postgres <url>` (the integration job): after the compile gate, push the schema into a fresh database on that
@@ -288,6 +292,8 @@ async function main(): Promise<number> {
 		for (const f of fs.readdirSync(JUNCTIONS_DIR).filter((n) => n.endsWith('.yaml'))) {
 			fs.copyFileSync(path.join(JUNCTIONS_DIR, f), path.join(junctionsDir, f));
 		}
+		// The scaffold's grant covers `billing` (above). Nobody has the crm context's: `access-check.ts` is refused one.
+		grantEverything(tmpDir, CLI, 'nobody');
 		run(`${CLI} entity new --all --force`, tmpDir);
 		run(`${CLI} junction new --all --force`, tmpDir);
 		// The consumer's usage, compiled with the project: every key it reads is the composition's real API.
@@ -296,6 +302,8 @@ async function main(): Promise<number> {
 		// ACCESS-1: the permission catalog and the resolved grants, as a consumer reads them (its `@ts-expect-error`s
 		// hold "an unknown permission is a compile error").
 		fs.copyFileSync(ACCESS_USAGE_FILE, path.join(tmpDir, 'src', 'access-check.ts'));
+		// ACCESS-2c-2: a sign-in that adds people through UserService.
+		fs.copyFileSync(SIGN_IN_USAGE_FILE, path.join(tmpDir, 'src', 'sign-in-check.ts'));
 		// LAYER-3b: which writes a service has, to the compiler and when the app runs.
 		fs.copyFileSync(WRITES_USAGE_FILE, path.join(tmpDir, 'src', 'writes-off-check.ts'));
 		for (const f of ['src/generated/permissions.ts', 'src/generated/ACCESS.md']) {
@@ -402,6 +410,22 @@ async function main(): Promise<number> {
 			try {
 				execSync('bunx drizzle-kit push --force', { cwd: tmpDir, stdio: 'inherit', env: { ...process.env, DATABASE_URL: dbUrl } });
 				log('schema pushed');
+				// Not with the tripwire, which fails a process that reaches no entity: this one is refused before it does.
+				const refused = execSync(`bun src/sign-in-check.ts refused '${dbUrl}'`, { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, DATABASE_URL: dbUrl } });
+				const permissions = followIdentityNote(configPath);
+				// The first thing the sign-in was refused is the first the note names, or the note is about something else.
+				if (!refused.includes(`"permission":"${permissions[0]}"`)) fail(`with the note not followed, the sign-in should be refused ${permissions[0]}: ${refused}`);
+				run(`${CLI} entity new --all --force`, tmpDir);
+				try {
+					runWatched(tmpDir, 'sign-in-added', 'resolved', ['src/sign-in-check.ts', 'added', dbUrl]);
+				} catch (err) {
+					fail(`identity's note says to grant ${permissions.join(' and ')}, and with that done a sign-in that adds people doesn't work (why is above): ${(err as Error).message}`);
+				}
+				log(`sign-in: a person is added on first sight and found again, with ${permissions.join(' and ')} granted as identity's note says, and refused without`);
+				// From here on a member works in every context, and the app's own jobs with them.
+				fs.writeFileSync(configPath, fs.readFileSync(configPath, 'utf8').replace(/^  nobody:\n(?: {4}.*\n)+/m, ''));
+				grantEverything(tmpDir, CLI);
+				run(`${CLI} entity new --all --force`, tmpDir);
 				runWatched(tmpDir, 'crud-check', 'resolved', ['src/crud-check.ts', dbUrl]);
 				log('CRUD through the composed use cases OK (create, findById, list, query, update, delete, NotFoundError); an integration run on the integration system; OAuth state, a stored grant and a refresh on the auth and connections systems; workspaces, membership and the requester, evicted across apps and cleared on reconnect; the workspace commands, each with its refusals');
 				// J-1: an event starts a job and its step completes; then a process killed mid-step, and a restart that resumes it.

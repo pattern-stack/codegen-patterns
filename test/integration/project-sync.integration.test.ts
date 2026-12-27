@@ -27,6 +27,7 @@ import { Client } from 'pg';
 
 import type { SyncIssue } from '../../src/derived/sync';
 import { renderElectricSql } from '../../src/emitters/sync';
+import { grantEverything } from '../_grant-everything';
 
 setDefaultTimeout(180_000);
 
@@ -119,6 +120,7 @@ beforeAll(async () => {
 	mkdirSync(join(REPO, 'test/tmp'), { recursive: true });
 	project = mkdtempSync(join(REPO, 'test/tmp/project-sync-'));
 	cpSync(join(REPO, 'test/fixtures/sync'), project, { recursive: true });
+	grantEverything(project);
 	const generated = codegen('entity', 'new', '--all', '--force');
 	if (generated.code !== 0) throw new Error(`entity new failed:\n${generated.out}`);
 	electricSql = readFileSync(join(project, 'src/generated/sync/electric.sql'), 'utf8');
@@ -516,6 +518,9 @@ describe('an entity that stops being a feed', () => {
 
 	it('one whose YAML is deleted is no longer known: the file leaves its table, and the check names it', async () => {
 		rmSync(join(project, 'entities/country.yaml'));
+		// Its grants go with it: one that names no entity is refused.
+		const config = join(project, 'codegen.config.yaml');
+		writeFileSync(config, readFileSync(config, 'utf8').replace(/^.*\{ entity: country,.*\n/gm, ''));
 		stop([]);
 		expect(await apply(readFileSync(file(), 'utf8'))).toEqual([]);
 		const { code, found, issues } = check();

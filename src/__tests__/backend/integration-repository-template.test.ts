@@ -19,6 +19,7 @@ import {
   buildBackendLocals,
   buildIntegrationSurface,
 } from '../../../templates/entity/new/backend/entity-locals.js';
+import { renderEntities } from '../derived/_render';
 import { withEntities } from './_entity-lookup';
 import { entityLookupFrom } from '../../../templates/_shared/entity-naming.mjs';
 
@@ -320,6 +321,34 @@ describe('integrated repository emission — a family base whose parent is its o
   it('imports each table once', () => {
     expect(importsOf('devices')).toHaveLength(1);
     expect(importsOf('lamps')).toHaveLength(1);
+  });
+});
+
+describe('integrated repository emission — a base, which knows its kind column (ACCESS-2c-1)', () => {
+  const integratedBase = (children: string[]) => ({
+    entities: [
+      {
+        entity: { name: 'asset', plural: 'assets', pattern: 'Integrated' },
+        discriminator: 'kind',
+        fields: { kind: { type: 'enum', choices: ['image', 'upload'], required: true }, name: { type: 'string', required: true } },
+        relationships: {},
+        behaviors: ['timestamps'],
+      },
+      ...children.map((name) => ({ entity: { name, plural: `${name}s` }, inherits: 'asset', fields: { width: { type: 'integer', required: true } } })),
+    ],
+    junctions: [],
+  });
+  const repositoryOf = (children: string[]) =>
+    [...renderEntities(integratedBase(children) as never, ['asset'])].find(([path]) => path.endsWith('asset.repository.ts'))![1];
+
+  it('names what writes both rows of each kind with a table, so a sync is refused one as the base’s create is', () => {
+    const repo = repositoryOf(['image']);
+    expect(repo).toContain('protected override readonly childKinds = ASSET_CHILD_CREATE_PATH;');
+    expect(repo).toContain("writeColumns: ['kind', 'name'],");
+  });
+
+  it('a base with no kind that has a table refuses none', () => {
+    expect(repositoryOf([])).not.toContain('childKinds');
   });
 });
 

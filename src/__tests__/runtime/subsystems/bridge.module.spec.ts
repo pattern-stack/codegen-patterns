@@ -44,7 +44,7 @@ import type { DrizzleClient } from '../../../../runtime/types/drizzle';
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 /** What the generated modules barrel gives every app: the access step the bus runs its handlers with. */
-const APP_ACCESS = AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false });
+const APP_ACCESS = AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false, routed: [] });
 
 /**
  * `EventFlowService` injects `DRIZZLE` unconditionally (its

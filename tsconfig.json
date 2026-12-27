@@ -4,6 +4,10 @@
     "baseUrl": ".",
     "paths": {
       "@gen/*": ["./*"],
+      // The package by its own name, as the starters in `examples/` import it. Its `exports` lead to `dist/`, which a
+      // checkout has only after a build, and which would be a second copy of the runtime. Bun reads this file for what it
+      // runs from this checkout; the typecheck and the build read `tsconfig.build.json`, a generated project its own.
+      "@pattern-stack/codegen/runtime/*": ["./runtime/*"],
       // Same split-runtime resolution as test/scaffold/tsconfig.json, one
       // level up. The root config overrides `paths` wholesale, so the two must
       // be kept in step (GATE-1, #599).

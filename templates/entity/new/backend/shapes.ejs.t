@@ -49,7 +49,10 @@ export const <%= shapes.shapesConst %> = {
 
 /** Any read option a `<%= entityName %>` read takes (READ-1 §2): the shapes above, or the caller's own. */
 export type <%= classNames.entity %>ReadOptions = {
-  readonly with?: <%= classNames.entity %>Include;
+<%_ if (serviceAccess.readApart !== '') { _%>
+  /** Never what asks for a read of its own beside a <%= entityName %>'s: that is read through its own service (ACCESS-2c-2). */
+<%_ } _%>
+  readonly with?: <%= classNames.entity %>Include<%- serviceAccess.readApart %>;
   readonly columns?: <%= classNames.entity %>Columns;
 };
 

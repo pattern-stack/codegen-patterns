@@ -17,6 +17,7 @@ import entityNoun, {
 	EntityListCommand,
 	EntityValidateCommand,
 } from '../../cli/commands/entity.js';
+import { grantEverything } from '../../../test/_grant-everything.js';
 import { buildNounSummaryCommand } from '../../cli/noun-module.js';
 import { setJsonMode } from '../../cli/ui/json.js';
 
@@ -53,6 +54,7 @@ function mkSelfContainedProject(): string {
 		].join('\n')
 	);
 	fs.writeFileSync(path.join(dir, 'codegen.config.yaml'), 'paths:\n  entities: entities\n');
+	grantEverything(dir);
 	return dir;
 }
 
@@ -360,6 +362,7 @@ describe('entity noun — new --dry-run', () => {
 				'',
 			].join('\n'),
 		);
+		grantEverything(root);
 		const cli = buildCli();
 		const { result, out } = await captureStdoutWrite(() =>
 			cli.run([

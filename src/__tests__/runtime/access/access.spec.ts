@@ -4,11 +4,12 @@
  */
 import { describe, expect, it } from 'bun:test';
 
-import { Access, grantedLevels, MissingGrantsError } from '../../../../runtime/access';
+import { Access, createGrantResolver, grantedLevels, MissingGrantsError } from '../../../../runtime/access';
 import { asActor, TEST_ACTOR_ID } from '../../../../runtime/access/testing';
-import { requireRequester, withRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
-import { errorBody, ForbiddenError, UnauthorizedError } from '../../../../runtime/errors';
+import { requireRequester, withAllTenants, withRequester, withTenantScope, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
+import { errorBody, ForbiddenError, UnauthorizedError, type BadRequestError } from '../../../../runtime/errors';
 import { knownErrorAnswer } from '../../../../runtime/known-errors';
+import { workspaceRequired } from '../../../../runtime/requester';
 
 type Permission = 'invoice.read' | 'invoice.delete';
 const access = new Access<Permission>();
@@ -28,7 +29,7 @@ const asking = (requester: RequesterContext, permission: Permission) =>
 const HOLDS_READ = new Map([['invoice.read', new Set(['tenant'])]]);
 
 describe('what each requester gets', () => {
-	it('none at all: nobody is signed in, and nothing is allowed', () => {
+	it('none at all: code nobody gave an actor. Nothing is allowed, and it says how to give one, the handler first', () => {
 		expect(access.allows('invoice.read')).toBe(false);
 		const refusal = thrownBy(() => access.require('invoice.read'));
 		expect(refusal).toBeInstanceOf(UnauthorizedError);
@@ -36,7 +37,10 @@ describe('what each requester gets', () => {
 			statusCode: 401,
 			error: 'Unauthorized',
 			code: 'unauthenticated',
-			message: 'nobody is signed in, and this needs the permission invoice.read: sign in, then try again',
+			message:
+				'nobody has said who is asking, and this needs the permission invoice.read. In a socket or message handler: ' +
+				'access.runAs(await requesterOf(handshake), fn). In a script or a cron, where nobody is behind it: ' +
+				'access.runAs(systemActor(tenantId), fn). In a test: asActor(…).',
 		});
 	});
 
@@ -61,6 +65,7 @@ describe('what each requester gets', () => {
 			const { allows, refusal } = await asking(requester, 'invoice.read');
 			expect(allows).toBe(false);
 			expect(refusal).toBeInstanceOf(UnauthorizedError);
+			expect((refusal as Error).message).toBe('nobody is signed in, and this needs the permission invoice.read: sign in, then try again');
 		}
 		for (const requester of [{ userId: 'u', grants: none }, { roles: ['auditor'], grants: none }]) {
 			const { allows, refusal } = await asking(requester, 'invoice.read');
@@ -97,6 +102,82 @@ describe('what a refusal says', () => {
 			permission: 'invoice.delete',
 			message: `this needs the permission invoice.delete, ${why}`,
 		});
+	});
+});
+
+describe('requireAny: a link asks for either end\'s permission', () => {
+	const either = () => thrownBy(() => access.requireAny(['invoice.read', 'invoice.delete']));
+
+	it('passes on one of them, whichever it is', async () => {
+		for (const holds of [['invoice.read'], ['invoice.delete']]) {
+			await asActor({ holds }, () => expect(either()).toBeUndefined());
+		}
+	});
+
+	it('refuses naming them all, and one alone is refused as `require` does', async () => {
+		await asActor({ holds: ['other.read'], roles: ['member'] }, () => {
+			expect(errorBody(either() as ForbiddenError)).toEqual({
+				statusCode: 403,
+				error: 'Forbidden',
+				code: 'not_granted',
+				permissions: ['invoice.read', 'invoice.delete'],
+				message:
+					"this needs one of the permissions invoice.read, invoice.delete, which the role member doesn't have: ask whoever manages access for a role that does",
+			});
+			expect(errorBody(thrownBy(() => access.requireAny(['invoice.read'])) as ForbiddenError)).toEqual(
+				errorBody(thrownBy(() => access.require('invoice.read')) as ForbiddenError),
+			);
+		});
+	});
+
+	it('an end that needs several is a list, passed by all of them together and by no one alone', async () => {
+		const wide = new Access<string>();
+		const ask = () => thrownBy(() => wide.requireAny(['album.read', ['folder.read', 'memo.read']]));
+		for (const holds of [['album.read'], ['folder.read', 'memo.read']]) await asActor({ holds }, () => expect(ask()).toBeUndefined());
+		for (const holds of [['folder.read'], ['memo.read'], []]) {
+			await asActor({ holds, roles: ['member'] }, () => {
+				expect((ask() as Error).message).toStartWith('this needs one of the permissions album.read, folder.read and memo.read, which');
+			});
+		}
+	});
+
+	it('nobody, and a requester that skipped the step, are what they are for `require`', async () => {
+		expect(either()).toBeInstanceOf(UnauthorizedError);
+		await withRequester({ userId: 'u' }, () => expect(either()).toBeInstanceOf(MissingGrantsError));
+	});
+});
+
+describe('somebody who named no workspace, in an app that has them (ACCESS-2c-2)', () => {
+	const refusedIn = async (tenants: boolean, requester: RequesterContext, inside: (fn: () => unknown) => unknown = (fn) => fn()) => {
+		const step = createGrantResolver({ source: 'config', grants: { member: {} }, defaultRole: null, tenants });
+		return step.runAs(requester, () => inside(() => thrownBy(() => access.require('invoice.read')))) as Promise<BadRequestError | ForbiddenError>;
+	};
+	const NO_ROLE = { userId: 'u', roles: [] };
+
+	it('is told to name one: 400, not a role they may already have', async () => {
+		const refusal = await refusedIn(true, NO_ROLE);
+		expect(errorBody(refusal)).toEqual(errorBody(workspaceRequired()));
+		expect(refusal.status).toBe(400);
+	});
+
+	it.each<[string, boolean, RequesterContext]>([
+		['the app has no tenants', false, NO_ROLE],
+		['`null` is a tenant somebody named', true, { ...NO_ROLE, tenantId: null }],
+		['they named one, and have no role there', true, { ...NO_ROLE, tenantId: 't' }],
+		['they have a role, and it grants nothing', true, { userId: 'u', roles: ['member'] }],
+		['the mark came with the requester', false, { ...NO_ROLE, needsWorkspace: true }],
+	])('403 when %s', async (_why, tenants, requester) => {
+		expect((await refusedIn(tenants, requester)).status).toBe(403);
+	});
+
+	it('403 once a tenant was entered, and across all of them: naming one wouldn\'t help there', async () => {
+		expect((await refusedIn(true, NO_ROLE, (fn) => withTenantScope('t', fn))).status).toBe(403);
+		expect((await refusedIn(true, NO_ROLE, (fn) => withTenantScope(null, fn))).status).toBe(403);
+		expect((await refusedIn(true, NO_ROLE, (fn) => withAllTenants(fn))).status).toBe(403);
+	});
+
+	it('nobody signed in is still 401', async () => {
+		expect((await refusedIn(true, { roles: [] })).status as number).toBe(401);
 	});
 });
 

@@ -70,20 +70,16 @@ in, and the OpenAPI document stays public.
 
 - **Identity installed:** the composition's `requester` system. `createApp(app, { listenOn })` uses it, and has no `requester` option:
   passing one is a type error, so there is never a question of which wins.
-- **Not installed:** the app passes its own, `createApp(app, { listenOn, requester })`. With neither, nobody can be signed in:
-  every generated way in (REST, tRPC, MCP, the live feeds) answers 401 and runs nothing. The app still starts, and
-  logs it once, except in the case below. No option opens it. A route the author mounts runs, as nobody (ACCESS-2b-2).
-- **A port that names nobody** (a requester with no user and no role, or blank ones: `namesNobody`) gets the same 401 there, from
+- **Not installed:** the app passes its own, `createApp(app, { listenOn, requester })`. With neither, nobody can be signed in, so an
+  app with a generated way in (REST, tRPC, MCP, the live feeds) doesn't start (below). No option opens it. A route the
+  author mounts runs, as nobody (ACCESS-2b-2).
+- **A port that names nobody** (a requester with no user and no role, or blank ones: `namesNobody`) gets a 401 on each of them, from
   `requesterStep` and from the `who` a `WayInHandler` is handed. `resolveRequester` lets it through as nobody, for the author's own routes.
-- **Neither, and the rows of an entity a request can reach depend on who is asking:** `createApp` throws at startup, naming each entity and
-  the two ways to fix it (`noRequesterStep`). The generator computes the names from each entity's scope (`scopeOfEntity`,
-  the one its repository carries, never the YAML's `tenant_scoped:`, which a family's child has only on its base) and
-  prints them into `http.ts`: the tenant or the user axis, its own or the one it follows through its base or its owner.
-  Both axes, because with no requester an entity scoped by either refuses every read (since USER-1; one scoped by
-  user alone read every user's rows until then). Every
-  entity but an `api: false` one counts, as in the shapes: one with no routes of its own (`generate: { commands: false }`)
-  is still read through a neighbour's. An app whose only scoped entity is `api: false` starts. An app that serves live
-  feeds doesn't start without a port either, whatever its scopes (SYNC-2).
+- **Neither, and the app has a generated way in or a live feed:** `createApp` throws at startup, naming what would be closed
+  and both ways out, whatever the entities' scopes (`assertSignIn`, ACCESS-2c-2, `docs/specs/ACCESS-2c-2.md`). An app whose
+  entities are all `api: false`, with no feed, starts. As this step built it, only an entity whose rows depend on who is
+  asking stopped the start (the tenant or the user axis, its own or one it follows); an app with none started and logged
+  once that nobody could sign in. ACCESS-2c-2 changed that.
 
 ### What `<generated>/http.ts` mounts
 
@@ -116,10 +112,10 @@ same check and ends in the same step (ACCESS-2b-1).
   once per request, never for an unowned route, requests at once, a crash in the port; the command routes and their
   document); `targets/http.test.ts` (the generated `createApp`, run with identity's real resolver: under
   `workspace_from: path` the unprefixed route is 404, the one under `/w/<id>` answers and is the one the document lists;
-  `header`; and the refusal to start); `emitters/composition/http-requester.test.ts` (which entities are named: each axis,
-  a family's child on each, a part, and none for `api: false`).
-- `just test-smoke-hono`, two projects. The first has nothing that says who is asking, so its generated routes answer 401; given a tenant-scoped
-  entity, its `main.ts` exits naming it. The second installs identity, and compiles.
+  `header`; and the refusal to start); `emitters/composition/http-requester.test.ts` (which entities are named: every one
+  with a way in, whatever its scope, and none for `api: false`; since ACCESS-2c-2).
+- `just test-smoke-hono`, two projects. The first has nothing that says who is asking: given entities with routes, its
+  `main.ts` exits naming them, then serves with a port that finds nobody (ACCESS-2c-2). The second installs identity, and compiles.
 - The second's Postgres leg (`fixtures-hono-usage/requester-check.ts`), over a real port, two workspaces:
   - nobody signed in is 401, a malformed workspace 400, another's workspace 403, each on six routes; no workspace named is
     400 `workspace_required` on what is in one, and answered on what isn't;

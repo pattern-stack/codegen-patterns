@@ -24,6 +24,7 @@ describe('resolveEventsScaffoldLocals', () => {
 		const locals = resolveEventsScaffoldLocals({
 			cwd: CWD,
 			config: null,
+			newBlock: null,
 			fileExists: () => false,
 		});
 
@@ -40,10 +41,17 @@ describe('resolveEventsScaffoldLocals', () => {
 		);
 	});
 
+	test('a block this install writes says what the project is, whatever the block before it said', () => {
+		const say = (newBlock: boolean | null) =>
+			resolveEventsScaffoldLocals({ cwd: CWD, config: { events: { multi_tenant: true } }, newBlock, fileExists: () => false }).multiTenant;
+		expect([say(true), say(false), say(null)]).toEqual([true, false, true]);
+	});
+
 	test('events.multi_tenant: true flows into multiTenant local', () => {
 		const locals = resolveEventsScaffoldLocals({
 			cwd: CWD,
 			config: { events: { multi_tenant: true } } as any,
+			newBlock: null,
 			fileExists: () => false,
 		});
 		expect(locals.multiTenant).toBe(true);
@@ -56,6 +64,7 @@ describe('resolveEventsScaffoldLocals', () => {
 			const locals = resolveEventsScaffoldLocals({
 				cwd: CWD,
 				config: { events: { multi_tenant: raw } } as any,
+				newBlock: null,
 				fileExists: () => false,
 			});
 			expect(locals.multiTenant).toBe(false);
@@ -66,6 +75,7 @@ describe('resolveEventsScaffoldLocals', () => {
 		const locals = resolveEventsScaffoldLocals({
 			cwd: CWD,
 			config: { paths: { backend_src: 'packages/api/src' } } as any,
+			newBlock: null,
 			fileExists: () => false,
 		});
 		expect(locals.schemaPath).toBe(
@@ -90,6 +100,7 @@ describe('resolveEventsScaffoldLocals', () => {
 			resolveEventsScaffoldLocals({
 				cwd: CWD,
 				config: null,
+				newBlock: null,
 				fileExists: () => {
 					throw new Error('should not be called');
 				},

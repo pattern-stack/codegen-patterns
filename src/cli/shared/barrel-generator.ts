@@ -40,7 +40,8 @@ import { junctionsDirFor } from '../../config/junctions-dir.js';
 import { findYamlFiles, listEntityYamls } from '../../utils/find-yaml-files';
 
 import type { Context } from './context.js';
-import { SYNC_MODULE_FILE } from '../../emitters/sync/routes.js';
+import { FEEDS_FILE, SYNC_MODULE_FILE } from '../../emitters/sync/routes.js';
+import { exposure } from '../../derived/api/exposure.js';
 import { syncLayerOf } from './sync-layer.js';
 import { roleSourceOf } from '../../derived/access/index.js';
 import type { RoleSourceName } from '../../../runtime/access/names.js';
@@ -123,6 +124,8 @@ export interface EntityInfo {
 	tenantScoped?: boolean;
 	/** Whether the YAML says `custom_fields:`: its value tables are in the schema barrel too (FIELDS-1). */
 	customFields?: boolean;
+	/** Whether it has generated routes, which need somebody signed in: `AccessModule` is told which do. */
+	routed?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -143,6 +146,7 @@ function collectEntities(entitiesDir: string, nonEntityDirs: readonly string[]):
 			context: def.entity.context,
 			tenantScoped: isTenantScoped(def.tenant_scoped),
 			customFields: def.custom_fields !== undefined,
+			routed: exposure(def, 'rest').exposed,
 		});
 	}
 	// Deterministic: sort by singular name.
@@ -217,21 +221,31 @@ export function entityFilePaths(
 
 const HEADER = `${CODEGEN_BANNER}\n\n`;
 
+/** What the barrel tells `AccessModule` of the project. */
+interface AccessFacts {
+	roleSource: RoleSourceName;
+	tenants: boolean;
+	/** The entities with generated routes, by name. */
+	routed: readonly string[];
+	feeds: boolean;
+}
+
 /**
  * The runtime modules the barrel lists before the entities', in order. In the barrel because it is the one generated
  * file every app imports into its `AppModule`, so regenerating is enough to get them.
  *
  * - `KnownErrorsModule`: the global filter that answers an error the runtime knows with its own status instead of a 500.
  * - `AccessModule`: who every request is from, or nobody (ACCESS-2b-2), and `ACCESS`, the step that resolves a requester's
- *   roles into grants, over `./permissions` (ACCESS-2a), and whether the app has tenants (ACCESS-2b-1).
+ *   roles into grants, over `./permissions` (ACCESS-2a), whether the app has tenants (ACCESS-2b-1), and what it serves that
+ *   needs somebody: with any of it and no sign-in the app doesn't start (ACCESS-2c-2).
  */
 const RUNTIME_MODULES = [
 	{ moduleClass: 'KnownErrorsModule', runtimePath: 'nest-error-filter', entry: () => 'KnownErrorsModule' },
 	{
 		moduleClass: 'AccessModule',
 		runtimePath: 'nest-access.module',
-		entry: (roleSource: RoleSourceName, tenants: boolean) =>
-			`AccessModule.forRoot({ source: '${roleSource}', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE, tenants: ${tenants} })`,
+		entry: ({ roleSource, tenants, routed, feeds }: AccessFacts) =>
+			`AccessModule.forRoot({\n\t\tsource: '${roleSource}',\n\t\tgrants: ROLE_GRANTS,\n\t\tdefaultRole: DEFAULT_ROLE,\n\t\ttenants: ${tenants},\n\t\trouted: [${routed.map((e) => `'${e}'`).join(', ')}],\n${feeds ? '\t\tfeeds: globalThis.Object.keys(FEEDS),\n' : ''}\t})`,
 	},
 ] as const;
 /** What `<generated>/sync/sync.module.ts` exports (SYNC-2). */
@@ -250,8 +264,8 @@ export function buildModulesBarrel(
 		...RUNTIME_MODULES.map((m) => `import { ${m.moduleClass} } from '${runtimeImport(runtimeMode, m.runtimePath)}';`),
 		"import { DEFAULT_ROLE, ROLE_GRANTS } from './permissions';",
 	];
-	const tenants = entities.some((e) => e.tenantScoped);
-	const exportsList: string[] = RUNTIME_MODULES.map((m) => m.entry(roleSource, tenants));
+	const facts: AccessFacts = { roleSource, tenants: entities.some((e) => e.tenantScoped), routed: entities.filter((e) => e.routed).map((e) => e.name), feeds };
+	const exportsList: string[] = RUNTIME_MODULES.map((m) => m.entry(facts));
 
 	const taken = new Set<string>([...RUNTIME_MODULES.map((m) => m.moduleClass), ...(feeds ? [SYNC_MODULE] : [])]);
 	for (const ent of entities) {
@@ -267,7 +281,7 @@ export function buildModulesBarrel(
 		exportsList.push(moduleClass);
 	}
 	if (feeds) {
-		imports.push(`import { ${SYNC_MODULE} } from './sync/${SYNC_MODULE_FILE.replace(/\.ts$/, '')}';`);
+		imports.push(`import { FEEDS } from './sync/${FEEDS_FILE.replace(/\.ts$/, '')}';`, `import { ${SYNC_MODULE} } from './sync/${SYNC_MODULE_FILE.replace(/\.ts$/, '')}';`);
 		exportsList.push(SYNC_MODULE);
 	}
 

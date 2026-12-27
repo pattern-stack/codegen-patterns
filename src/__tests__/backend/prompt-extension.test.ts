@@ -590,7 +590,7 @@ describe('buildBackendLocals — PATTERN-5 registry integration', () => {
       kind: 'capability',
       mixin: 'WithPeGetter',
       mixinImport: '@shared/base-classes/with-pe-getter',
-      forwarderMethods: ['get'],
+      forwarderMethods: [{ name: 'get', action: 'read' }],
     });
     const def = (patterns: string[], queries: unknown[] = []) => ({
       entity: { name: 'page', plural: 'pages', patterns },
@@ -639,7 +639,7 @@ describe('buildBackendLocals — PATTERN-5 registry integration', () => {
       kind: 'capability',
       mixin: 'WithPeLead',
       mixinImport: '@shared/base-classes/with-pe-lead',
-      forwarderMethods: ['leads'],
+      forwarderMethods: [{ name: 'leads', action: 'read' }],
     });
     const def = {
       entity: {
@@ -792,14 +792,14 @@ describe('capability composition emission (ADR-041)', () => {
       // Authored as a library capability would be, so the package-mode rewrite
       // below has something to act on.
       mixinImport: '@shared/base-classes/with-ce-group',
-      forwarderMethods: ['members'],
+      forwarderMethods: [{ name: 'members', action: 'read' }],
     });
     registerLibraryPattern({
       name: 'CeIndividual',
       kind: 'capability',
       mixin: 'WithCeIndividual',
       mixinImport: '@shared/base-classes/with-ce-individual',
-      forwarderMethods: ['principal'],
+      forwarderMethods: [{ name: 'principal', action: 'read' }],
     });
     registerLibraryPattern({
       name: 'CeAudited',
@@ -807,7 +807,7 @@ describe('capability composition emission (ADR-041)', () => {
       mixin: 'WithCeAudited',
       // An APP capability's alias — must survive both runtime modes untouched.
       mixinImport: '@modules/capabilities/with-audited',
-      forwarderMethods: ['auditCount'],
+      forwarderMethods: [{ name: 'auditCount', action: 'read' }],
     });
   };
 
@@ -885,6 +885,25 @@ describe('capability composition emission (ADR-041)', () => {
         ')',
       ].join('\n'),
     );
+  });
+
+  it('`generate: { writes: false }` takes a forwarder that writes off the service, and `insert_only` one that changes a row', () => {
+    registerLibraryPattern({
+      name: 'CeArchived',
+      kind: 'capability',
+      mixin: 'WithCeArchived',
+      mixinImport: '@shared/base-classes/with-ce-archived',
+      forwarderMethods: [
+        { name: 'archivedSince', action: 'read' },
+        { name: 'archiveAll', action: 'update' },
+        { name: 'importArchive', action: 'create' },
+      ],
+    });
+    const forwarders = (declared: Record<string, unknown>) =>
+      capabilityForwarders(buildBackendLocals({ ...entityWith(['CeArchived']), ...declared }, EMPTY_BASE_LOCALS)).map((f: { method: string }) => f.method);
+    expect(forwarders({})).toEqual(['archivedSince', 'archiveAll', 'importArchive']);
+    expect(forwarders({ insert_only: true })).toEqual(['archivedSince', 'importArchive']);
+    expect(forwarders({ generate: { writes: false } })).toEqual(['archivedSince']);
   });
 
   it('forwarders carry the contributing capability, in declaration order', () => {
@@ -979,7 +998,7 @@ describe('capability composition emission (ADR-041)', () => {
       kind: 'capability',
       mixin: 'WithCeRepoColliding',
       mixinImport: '@shared/base-classes/with-ce-repo-colliding',
-      forwarderMethods: ['integrationUpsert'],
+      forwarderMethods: [{ name: 'integrationUpsert', action: 'read' }],
     });
     expect(() =>
       buildBackendLocals(entityWith(['CeRepoColliding', 'Integrated']), EMPTY_BASE_LOCALS),
@@ -992,7 +1011,7 @@ describe('capability composition emission (ADR-041)', () => {
       kind: 'capability',
       mixin: 'WithCeColliding',
       mixinImport: '@shared/base-classes/with-ce-colliding',
-      forwarderMethods: ['findByName'],
+      forwarderMethods: [{ name: 'findByName', action: 'read' }],
     });
     const def = {
       ...entityWith(['CeColliding']),
@@ -1011,7 +1030,7 @@ describe('capability composition emission (ADR-041)', () => {
       kind: 'capability',
       mixin: 'WithCeFkColliding',
       mixinImport: '@shared/base-classes/with-ce-fk-colliding',
-      forwarderMethods: ['findByOwnerId'],
+      forwarderMethods: [{ name: 'findByOwnerId', action: 'read' }],
     });
     const def = {
       ...entityWith(['CeFkColliding']),
@@ -1032,7 +1051,7 @@ describe('capability composition emission (ADR-041)', () => {
       kind: 'capability',
       mixin: 'WithCeSpineColliding',
       mixinImport: '@shared/base-classes/with-ce-spine-colliding',
-      forwarderMethods: ['findByExternalId'],
+      forwarderMethods: [{ name: 'findByExternalId', action: 'read' }],
     });
     expect(() =>
       buildBackendLocals(entityWith(['CeSpineColliding', 'Integrated']), EMPTY_BASE_LOCALS),

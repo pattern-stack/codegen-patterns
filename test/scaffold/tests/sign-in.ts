@@ -1,6 +1,7 @@
 /**
  * The one sign-in of the scaffold's HTTP tests: two headers the test sends say who is asking and in which tenant. Without
- * `x-user` nobody is signed in, and a generated route answers 401.
+ * `x-user` nobody is signed in, and a generated route answers 401. It names no role, so whoever is signed in has the default one,
+ * which holds every permission (`grantEverything`).
  *
  *   createTestingModule({ imports: [AppModule, await signIn()] })
  *   request = as(supertest, app, { userId: USER });    // every request of it is theirs
@@ -38,7 +39,8 @@ export async function signIn(): Promise<Type> {
 export async function accessStep() {
 	const { KnownErrorsModule } = await import('@shared/nest-error-filter');
 	const { AccessModule } = await import('@shared/nest-access.module');
-	return [KnownErrorsModule, AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: true })];
+	const { DEFAULT_ROLE, ROLE_GRANTS } = await import('@gen/generated/permissions');
+	return [KnownErrorsModule, AccessModule.forRoot({ source: 'config', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE, tenants: true, routed: ['probe'] })];
 }
 
 /** supertest over `app`, each request signed in as `userId`. */

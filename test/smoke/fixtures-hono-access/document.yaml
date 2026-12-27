@@ -1,0 +1,17 @@
+# A base with the default setting: it passes a grant on to its kinds. That covers a grant that names it, and neither of the
+# two below: `memo` is in another context, and `photo` is a part of an album (ACCESS-2c-2).
+entity:
+  name: document
+  plural: documents
+  context: work
+
+discriminator: kind
+
+fields:
+  kind:
+    type: enum
+    choices: [memo, photo, upload]
+    required: true
+  title:
+    type: string
+    required: true

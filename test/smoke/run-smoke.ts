@@ -27,6 +27,7 @@ import { execSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { grantEverything } from '../_grant-everything';
 import { composeSubsystemModules } from './_compose-subsystems';
 import { tscGateErrors } from './_consumer-errors';
 import { cli, installTarballs, TARBALL } from './_tarball';
@@ -966,6 +967,9 @@ async function main(): Promise<number> {
 			composeSubsystemModules(tmpDir);
 		}
 
+		// Who may do what: no role has the fixtures' permissions until this says so (ACCESS-2c-1).
+		grantEverything(tmpDir, cli(tmpDir));
+
 		// 5. Run `codegen entity new --all`.
 		//
 		// ONE run is the whole subject (#815): every `has_many` onto an entity in
@@ -1083,17 +1087,13 @@ async function main(): Promise<number> {
 		}
 
 		// 5.6a. ADR-043 — wire the auth subsystem via the AST codemod, then
-		// assert it landed: AuthModule.forRoot in app.module.ts imports +
-		// assertSignIn in main.ts. Idempotent (run twice).
+		// assert it landed: AuthModule.forRoot in app.module.ts imports. Idempotent (run twice).
 		run(`${cli(tmpDir)} project upgrade-auth`, tmpDir);
 		run(`${cli(tmpDir)} project upgrade-auth`, tmpDir); // idempotency
 		const appModuleAfterUpgrade = fs.readFileSync(appModulePath, 'utf8');
 		if (!/imports:\s*\[[^\]]*AuthModule\.forRoot/.test(appModuleAfterUpgrade)) {
 			throw new Error('project upgrade-auth did not add AuthModule.forRoot to AppModule.imports');
 		}
-		const mainTsAfterUpgrade = fs.readFileSync(path.join(tmpDir, 'src/main.ts'), 'utf8');
-		const checks = (mainTsAfterUpgrade.match(/^\s*assertSignIn\(app\);$/gm) ?? []).length;
-		if (checks !== 1) throw new Error(`project upgrade-auth should write assertSignIn(app) into main.ts once, and it is there ${checks} times`);
 
 		// 5.6a. READ-1 (§8.1) — the read surface's TYPES under the consumer posture:
 		// exact result types for masks / includes / finders and `@ts-expect-error`

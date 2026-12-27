@@ -28,12 +28,6 @@ export abstract class MetadataEntityRepository<
   protected readonly uniqueKeys: readonly ConflictKey[] = [];
 
   /**
-   * On a family's base, the kinds that have a child table, each with the call that writes both rows. A row of one of
-   * them, written here alone, would have no child, so `upsertMany` refuses it.
-   */
-  protected readonly childKinds: Readonly<Record<string, string>> = {};
-
-  /**
    * Insert each row, or update the row already under its key, each with its own values (`upsertRows`, UPSERT-1).
    *
    * `conflictTarget` is the columns of one unique this table declares, in any order; leave the tenant column out, it is

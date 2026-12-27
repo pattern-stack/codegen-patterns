@@ -18,6 +18,7 @@ import projectNoun from '../../cli/commands/project.js';
 import type { SyncStepReport } from '../../cli/shared/project-sync.js';
 import { setJsonMode } from '../../cli/ui/json.js';
 import type { ProjectSync } from '../../derived/sync/index.js';
+import { grantEverything } from '../../../test/_grant-everything';
 
 // Each `entity new` runs hygen once per entity.
 setDefaultTimeout(180_000);
@@ -42,6 +43,7 @@ function mkProject(entities: Doc[], config: Doc = {}): string {
 	fs.writeFileSync(path.join(root, 'codegen.config.yaml'), yaml.stringify({ paths: { entities: 'entities' }, ...config }));
 	fs.mkdirSync(path.join(root, 'entities'));
 	for (const doc of entities) writeEntity(root, doc);
+	grantEverything(root);
 	return root;
 }
 function writeEntity(root: string, doc: Doc): void {
@@ -450,7 +452,7 @@ describe('the post-step', () => {
 		expect(code).toBe(0);
 		expect(syncOf(out)).toMatchObject({ feeds: ['notes', 'tags', 'note_tags'], warnings: [] });
 		expect(fs.readFileSync(sqlFile(root), 'utf8')).toContain('ALTER TABLE "note_tags" REPLICA IDENTITY FULL;');
-		expect((await run(['project', 'sync'], root)).out).toMatch(/note_tags +note_tags +whole +none +note\.read and tag\.read +note_tags/);
+		expect((await run(['project', 'sync'], root)).out).toMatch(/note_tags +note_tags +whole +none +note\.read or tag\.read +note_tags/);
 	});
 
 	test('with a frontend asked for, `mode: electric` and pattern-stack wiring no frontend is emitted, so nothing syncs by default', async () => {

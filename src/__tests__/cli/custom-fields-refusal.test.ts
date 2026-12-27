@@ -16,6 +16,7 @@ import type { CommandClass } from 'clipanion';
 import entityNoun from '../../cli/commands/entity.js';
 import projectNoun from '../../cli/commands/project.js';
 import { setJsonMode } from '../../cli/ui/json.js';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -49,6 +50,7 @@ function project(target: string, values: string, definitions: string): string {
 	for (const [name, text] of [['lead', LEAD], ['field_definition', definition(definitions)], ['field_value', valueTable(values)]] as const) {
 		fs.writeFileSync(path.join(root, 'entities', `${name}.yaml`), text);
 	}
+	grantEverything(root);
 	return root;
 }
 const filesIn = (root: string) => (fs.readdirSync(root, { recursive: true }) as string[]).sort();

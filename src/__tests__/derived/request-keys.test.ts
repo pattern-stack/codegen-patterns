@@ -10,6 +10,7 @@ import { NestFactory } from '@nestjs/core';
 import { withRequester } from '../../../runtime/base-classes/tenant-context';
 import { invokeCommand } from '../../../runtime/commands';
 import type { Command } from '@pattern-stack/wiring/commands';
+import { acting } from '../../../test/_acting';
 import { anyClass, evaluate } from './_evaluate';
 import { renderAllBackendFiles } from './_render';
 import { RENDER_MATRIX, type MatrixCase } from './_render-matrix';
@@ -138,8 +139,8 @@ describe('an update of custom fields alone, from code (no body has them on this 
 			const eventBus = { publishMany: async (published: { type: string }[]) => void events.push(...published.map((e) => e.type)) };
 			const repository = { findForWrite: async () => row, update: async () => (written.push('row'), row), tenantOf: () => undefined, isEncrypted: () => false };
 			const useCase = new (UpdateLeadUseCase as new (...args: unknown[]) => { execute(id: string, dto: object): Promise<unknown> })(
-				Object.assign(new (LeadService as new (...args: unknown[]) => object)(repository), { eventBus }),
-				{ upsertFieldsTransactional: async (...args: unknown[]) => void written.push(JSON.stringify(args[3])) },
+				acting({ holds: ['lead.update'] }, Object.assign(new (LeadService as new (...args: unknown[]) => object)(repository), { eventBus })),
+				{ requireFieldsWrite: () => undefined, upsertFieldsTransactional: async (...args: unknown[]) => void written.push(JSON.stringify(args[3])) },
 				{ transaction: (fn: (tx: object) => Promise<unknown>) => fn({}) },
 			);
 			await useCase.execute(ID, { fields: {} });
@@ -174,7 +175,7 @@ describe("a list's default sort, where `created_at` is declared and no behavior 
 			};
 			const sorts: { column: string }[][] = [];
 			const read = async (options: { sort: { column: string }[] }) => (sorts.push(options.sort), []);
-			const page = new Service({ [list]: read, list: read, listFlat: read, count: async () => 0, countFlat: async () => 0 });
+			const page = acting({ holds: ['offer.read', 'gift.read'] }, new Service({ [list]: read, list: read, listFlat: read, count: async () => 0, countFlat: async () => 0 }));
 			await page.page({});
 			await page.page({ sort_by: 'created_at', sort_order: 'asc' });
 			expect(sorts.map((terms) => terms.map((t) => t.column))).toEqual([['id'], ['createdAt', 'id']]);
@@ -194,7 +195,7 @@ describe('the events of a row, where a declared field has a column name of a beh
 		const events: { type: string; payload: { fieldName?: string; snapshot?: object } }[] = [];
 		const made = new Service({ findForWrite: async () => BEFORE, update: async () => AFTER, tenantOf: () => undefined, isEncrypted: () => false, transaction: (fn: (tx: object) => Promise<unknown>) => fn({}) });
 		Object.assign(made, { eventBus: { publishMany: async (published: typeof events) => void events.push(...published) } });
-		await made.update(ID, { name: 'b' });
+		await acting({ holds: ['offer.update', 'gift.update'] }, made).update(ID, { name: 'b' });
 		const changes = events.flatMap((e) => (e.type.endsWith('.field_changed') ? [`${e.type.split('.')[0]}.${e.payload.fieldName}`] : []));
 		// What the snapshot holds is what can be announced as changed.
 		const own = events[0]!.payload.snapshot as Record<string, unknown>;

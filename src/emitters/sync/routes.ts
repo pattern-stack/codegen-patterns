@@ -34,7 +34,7 @@ function feedsContent({ banner, feeds, feedsImport }: SyncRoutesInput): string {
 	const rows = feeds.map(
 		(f) =>
 			`  ${f.id}: {\n    id: ${quote(f.id)},\n    scope: SCOPES.${f.schemaExport},\n    columns: [${f.columns.map(quote).join(', ')}],\n` +
-			`    load: ${quote(f.load)},\n    permissions: [${f.readPermissions.map(quote).join(', ')}],\n  },`,
+			`    load: ${quote(f.load)},\n    permissions: [${f.readPermissions.map((way) => (typeof way === 'string' ? quote(way) : `[${way.map(quote).join(', ')}]`)).join(', ')}],\n  },`,
 	);
 	return `${banner}
 /**

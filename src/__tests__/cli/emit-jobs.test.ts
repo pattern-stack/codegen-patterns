@@ -16,6 +16,7 @@ import { resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { JobDefinitionSchema, type JobDefinition } from '../../schema/job-definition.schema';
 import { emitJobHandlers, jobLoadRejections, jobSubsystemRejections } from '../../cli/shared/emit-jobs';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const CLI = resolve(__dirname, '../../cli/index.ts');
 const FIXTURE_DIR = resolve(__dirname, '../../../test/fixtures/jobs');
@@ -70,6 +71,7 @@ describe('emitJobHandlers', () => {
 				'type: note_poll\npool: batch\ntriggers:\n  - schedule: { every: 15m, align: true }\narms:\n  - kind: poll\n    domain: note\n    read:\n' +
 					'      mode: poll\n      poll:\n        cursor: { kind: timestamp, field: updated_at }\n      mapping:\n        - { source: id, target: external_id }\n',
 			);
+			grantEverything(root);
 			const run = () => {
 				const { status, stdout, stderr } = spawnSync('bun', [CLI, 'entity', 'new', '--all'], { cwd: root, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
 				expect({ status, out: status === 0 ? '' : stdout + stderr }).toEqual({ status: 0, out: '' });

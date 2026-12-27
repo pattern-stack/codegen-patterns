@@ -24,9 +24,10 @@
 import { apiIncludes, INCLUDE_ROUTES } from '../../schema/entity-definition.schema';
 import { hasTypedInclude } from '../../derived/api/entity';
 import { closedBy, waysInOf } from '../../derived/api/exposure';
+import { requirementsFor } from '../../derived/access/requirements';
 import { answerColumns } from '../../derived/tables/columns';
 import { entityTableColumns } from '../../derived/tables/entity';
-import { inheritanceChildrenOf } from '../../schema/inheritance';
+import { inheritanceChildrenOf, inheritsOf } from '../../schema/inheritance';
 import type { RelationGraph } from './build-graph';
 import { nearestName } from '../../utils/edit-distance';
 import { camelCase, type RelationEdge, type RelationsEmitContext } from './types';
@@ -236,6 +237,15 @@ export function buildIncludeAllowlists(
                 `which declares ${closedBy(targetDef)}. An entity with no way in is not reachable ` +
                 `through an exposed neighbour — drop the path, or drop ${closedBy(targetDef)} on ` +
                 `'${targetEntity}' (ADR-043 §6, ADR-044 §7 revision 2026-09-20).`,
+            );
+          }
+          // ACCESS-2c-1, 2c-2: who may read a base may not, for that, read a kind that asks for more. The hop would send them the whole of it.
+          const from = entityByTable.get(table);
+          const fromDef = from === undefined ? undefined : ctx.definitions.get(from);
+          if (targetDef !== undefined && fromDef !== undefined && inheritsOf(targetDef)?.base === from && requirementsFor(ctx.definitions.values()).kindsAsked(from!, 'read').some((k) => k.name === targetEntity)) {
+            throw new IncludeAllowlistError(
+              `${entity.name}.api.includes.${route}: '${declared}' reads the ${targetEntity} itself, and who may read '${from}' may not ` +
+                `for that read '${targetEntity}' (its permission is ${requirementsFor(ctx.definitions.values()).of(targetEntity!, 'read').join(' and ')}). Read it through ${targetEntity}'s own routes, or drop the path.`,
             );
           }
           table = edge.targetTable;

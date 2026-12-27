@@ -162,7 +162,7 @@ Swap the backend to memory and assert on what was published:
 Test.createTestingModule({
   imports: [
     // What `GENERATED_MODULES` gives the app: subscribers run as `system`, with what that role is granted.
-    AccessModule.forRoot({ source: 'config', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE, tenants: true }),
+    AccessModule.forRoot({ source: 'config', grants: ROLE_GRANTS, defaultRole: DEFAULT_ROLE, tenants: true, routed: [] }),
     EventsModule.forRoot({ backend: 'memory' }),
   ],
 });

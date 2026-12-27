@@ -3,11 +3,13 @@
  * `entity new`, which goes on after a warning. No entity that generated before is refused for what it links; an end whose
  * scope can't be read, which never generated, is a sentence and not a stack.
  */
-import { afterAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+
+import { grantEverything } from '../../../test/_grant-everything';
 
 const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
 const roots: string[] = [];
@@ -42,6 +44,7 @@ const LINE = "Write 'tenant_scoped: true'";
 
 describe('an unscoped link to a tenant’s row', () => {
 	const root = project({ company_topic: link('company', 'topic') });
+	beforeAll(() => grantEverything(root));
 
 	it('entity validate warns, and fails only when asked to be strict', () => {
 		const { code, out } = codegen(root, 'entity', 'validate');
@@ -76,6 +79,7 @@ describe('entities that hold a user and one of their rows', () => {
 		memo_user: link('memo', 'user', 'behaviors: [user_tracking]\n'),
 	};
 	const root = project(set);
+	beforeAll(() => grantEverything(root));
 	/** The entities a run says something about, by the first name in each warning about a link. */
 	const warned = (out: string) => [...out.matchAll(/'(\w+)' links '/g)].map((m) => m[1]).sort();
 

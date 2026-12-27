@@ -411,7 +411,7 @@ export class ProjectUpdateCommand extends Command {
 			);
 			if (gate.problem) {
 				if (isJsonMode()) printJson({ command: 'project update', status: 'error', error: gate.problem });
-				else printError(gate.problem, { whole: true });
+				else printError(gate.problem);
 				return 1;
 			}
 			if (gate.inRepo && !gate.clean) {

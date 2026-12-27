@@ -6,12 +6,14 @@ force: true
 <% if (!patternStackWiring) { -%>
 import { Injectable, Inject, Optional } from '@nestjs/common';
 <% } -%>
+import type { Access as RuntimeAccess } from '<%= accessImport %>';
 import { WithAnalytics } from '<%= withAnalyticsImport %>';
 <% if (!patternStackWiring) { -%>
 import { EVENT_BUS } from '<%= drizzleTokenImport %>';
 <% } -%>
 import { BaseService<% if (patternStackWiring) { %>, type ServiceEventBus<% } %> } from '<%= baseServiceImport %>';
 import type { DrizzleTx } from '<%= drizzleTypeImport %>';
+import type { Permission as AppPermission } from '<%= permissionsImport %>';
 import { <%= classNames.repository %> } from './<%= entityFileStem %>.repository';
 import type { <%= classNames.entity %> } from './<%= entityFileStem %>.entity';
 import { <%= leftRepositoryClass %> } from '<%= leftRepoImportFromJunction %>';
@@ -38,6 +40,8 @@ export class <%= classNames.service %> extends WithAnalytics(
 ) {
   protected override readonly entityName = '<%= name %>';
   protected override readonly entityLabel = '<%= classNames.entity %>';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 <% if (!patternStackWiring) { -%>
 
   /** Injected by NestJS when EventsModule is registered. */
@@ -56,6 +60,14 @@ export class <%= classNames.service %> extends WithAnalytics(
     super(repository);
   }
 
+  /**
+   * A link has no permission of its own. Each method here asks for what the same operation asks through a <%= leftEntity %> or
+   * through a <%= rightEntity %>, either of the two: reading a link for the one's read, changing one for its update (ACCESS-2c-2).
+   */
+  protected override requireRead(): void {
+<%- linkAccess.askRead.map((line) => `    ${line}\n`).join('') -%>
+  }
+
   /** A link has no `id`: its events are known by the pair. */
   protected override eventEntityId(row: <%= classNames.entity %>): string {
     return `${row.<%= leftColumnCamel %>}:${row.<%= rightColumnCamel %>}`;
@@ -72,6 +84,7 @@ export class <%= classNames.service %> extends WithAnalytics(
     <%= leftColumnCamel %>: string,
     opts?: { cursor?: string; limit?: number },
   ): Promise<<%= classNames.entity %>[]> {
+    this.requireRead();
     return this.repository.findBy<%= leftEntityPascal %>Id(<%= leftColumnCamel %>, opts);
   }
 
@@ -82,6 +95,7 @@ export class <%= classNames.service %> extends WithAnalytics(
     <%= rightColumnCamel %>: string,
     opts?: { cursor?: string; limit?: number },
   ): Promise<<%= classNames.entity %>[]> {
+    this.requireRead();
     return this.repository.findBy<%= rightEntityPascal %>Id(<%= rightColumnCamel %>, opts);
   }
 
@@ -111,6 +125,7 @@ export class <%= classNames.service %> extends WithAnalytics(
     link<%= linkInputRequiredKeys ? '' : '?' %>: <%= entityNamePascal %>LinkInput,
     tx?: DrizzleTx,
   ): Promise<<%= classNames.entity %>> {
+<%- linkAccess.ask('junction_attach').map((line) => `    ${line}\n`).join('') -%>
     return this.createRow(
       {
         <%= leftColumnCamel %>: <%= leftEntityCamel %>Id,
@@ -132,6 +147,7 @@ export class <%= classNames.service %> extends WithAnalytics(
     <%= rightEntityCamel %>Id: string,
     tx?: DrizzleTx,
   ): Promise<void> {
+<%- linkAccess.ask('junction_detach').map((line) => `    ${line}\n`).join('') -%>
     await this.writing(tx, async (handle) => {
       const [removed] = await this.repository.deleteLink(<%= leftEntityCamel %>Id, <%= rightEntityCamel %>Id, handle);
       if (removed) await this.recordWrite('deleted', removed, undefined, handle);
@@ -152,6 +168,7 @@ export class <%= classNames.service %> extends WithAnalytics(
     anchorId: string,
     opts?: { cursor?: string; limit?: number },
   ): Promise<Array<{ entity: <%= leftEntityPascal %> | <%= rightEntityPascal %>; link: <%= classNames.entity %> }>> {
+    this.requireRead();
     if (side === 'left') {
       const links = await this.repository.findBy<%= leftEntityPascal %>Id(anchorId, opts);
       const targetIds = links.map((l) => l.<%= rightColumnCamel %>);
@@ -185,6 +202,7 @@ export class <%= classNames.service %> extends WithAnalytics(
     <%= rightEntityCamel %>Id: string,
     tx?: DrizzleTx,
   ): Promise<void> {
+<%- linkAccess.ask('junction_set_primary').map((line) => `    ${line}\n`).join('') -%>
     await this.writing(tx, async (handle) => {
       const rows = await this.repository.updateLink(
         <%= leftEntityCamel %>Id,

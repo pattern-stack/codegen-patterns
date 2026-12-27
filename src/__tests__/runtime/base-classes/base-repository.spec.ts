@@ -26,6 +26,7 @@ import { tenantPredicateFor } from '../../../../runtime/base-classes/base-reposi
 import type { DrizzleClient } from '../../../../runtime/types/drizzle';
 import { pgTable, text, timestamp, QueryBuilder } from 'drizzle-orm/pg-core';
 import { eq, type SQL } from 'drizzle-orm';
+import { acting } from '../../../../test/_acting';
 
 // ============================================================================
 // Test entity and table setup
@@ -328,7 +329,7 @@ describe('BaseRepository', () => {
     const pageOver = async (repository: TestRepository) => {
       const generated = join(import.meta.dir, '../../../../test/baseline/packages/api/src/modules/contacts/contact.service.ts');
       const { ContactService } = await import(generated);
-      return new ContactService(repository).page() as Promise<{ total: number }>;
+      return acting({ holds: ['contact.read'] }, new ContactService(repository)).page() as Promise<{ total: number }>;
     };
 
     it('a count of 0 is 0, and any other is itself', async () => {
@@ -597,6 +598,9 @@ describe('BaseRepository — a tenant-only context on a user_tracking repo (#853
       class WidgetService extends BaseService<MockDbScopingRepo, { id: string; userId: string }> {
         protected override entityName = 'widget';
         protected override entityLabel = 'Widget';
+        protected override requireRead(): void {
+          this.access.require('widget.read');
+        }
         protected override eventBus = events ? { publishMany: async () => undefined } : null;
       }
       const update = (found: unknown[]) => {

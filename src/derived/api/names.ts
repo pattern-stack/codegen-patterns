@@ -403,6 +403,8 @@ export const FAMILY_METHOD = {
 	listKind: 'listKind',
 	countKind: 'countKind',
 	findOrphans: 'findOrphans',
+	/** A base whose grant doesn't cover its kinds: which kind a row is, asked before it is changed (ACCESS-2c-2). */
+	kindOf: 'kindOf',
 	/** A child's list over its base's rows, flat — the base's `listKind`, hoisted; what the HTTP list reads (S5). */
 	listFlat: 'listFlat',
 	countFlat: 'countFlat',

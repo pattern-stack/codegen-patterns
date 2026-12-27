@@ -33,7 +33,9 @@ import { execSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { grantEverything } from '../_grant-everything';
 import { composeSubsystemModules } from './_compose-subsystems';
+import { bindSmokeSignIn } from './_sign-in';
 import { tscGateErrors } from './_consumer-errors';
 import { addJobsPackage, installPackageRuntime } from './_package-runtime';
 import { cli, installTarballs, TARBALL } from './_tarball';
@@ -155,6 +157,7 @@ async function vendoredLeg(): Promise<number> {
 		}
 
 		// 4. Generate the entity layer.
+		grantEverything(tmpDir);
 		run(`bun ${CLI_PATH} entity new --all --force`, tmpDir);
 
 		// 5. Install events + jobs + bridge (drizzle defaults — the real
@@ -253,6 +256,7 @@ async function vendoredLeg(): Promise<number> {
 		//     events-side `generated/bus.ts` is regenerated the same way.
 		//     One additional run is cheap. (It exists for the bridge install,
 		//     not for has_many wiring, which one run settles, #815.)
+		grantEverything(tmpDir);
 		run(`bun ${CLI_PATH} entity new --all --force`, tmpDir);
 
 		// 5a-post. Re-install events with --force (NO --force-config — we
@@ -339,6 +343,8 @@ async function vendoredLeg(): Promise<number> {
 		// 5c. Wire SUBSYSTEM_MODULES into AppModule — the manual step the CLI's install leaves (see the helper), so the
 		//     boot check exercises the bridge ↔ jobs ↔ events dependency graph for real.
 		composeSubsystemModules(tmpDir);
+		// And a sign-in: the boot check starts an app with an entity's routes, which refuses without one.
+		bindSmokeSignIn(path.join(tmpDir, 'src', 'app.module.ts'), 'vendored');
 
 		// 6. Acceptance #2 — assert no subsystem excludes leaked into the
 		//    generated tsconfig.json. Consumers who hand-excluded

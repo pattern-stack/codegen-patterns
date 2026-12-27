@@ -10,6 +10,7 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { pgTable, uuid } from 'drizzle-orm/pg-core';
 
+import { TENANT_LEVEL } from '../../../../../runtime/access/names';
 import { tableScope, UNSCOPED } from '../../../../../runtime/base-classes/scope-filters';
 import { withRequester } from '../../../../../runtime/base-classes/tenant-context';
 import { FeedsModule } from '../../../../../runtime/sync/nest';
@@ -31,12 +32,12 @@ const electric = createServer((socket) => {
 });
 await new Promise<void>((ready) => electric.listen(0, '127.0.0.1', ready));
 
-const feeds: Feeds = { labels: { id: 'labels', scope: tableScope(pgTable('labels', { id: uuid('id').primaryKey() }), UNSCOPED), columns: ['id'], load: 'whole', permissions: [] } };
+const feeds: Feeds = { labels: { id: 'labels', scope: tableScope(pgTable('labels', { id: uuid('id').primaryKey() }), UNSCOPED), columns: ['id'], load: 'whole', permissions: ['label.read'] } };
 const settings = { electricUrl: `http://127.0.0.1:${(electric.address() as AddressInfo).port}`, electricSecret: undefined, electricInsecure: 'true' };
 class AppModule {}
 Module({ imports: [FeedsModule.forRoot({ feeds, settings: () => ({ sync: settings, http: { origins: undefined } }) })] })(AppModule);
 const app = await NestFactory.create(AppModule, { logger: false });
-app.use((_req: unknown, _res: unknown, next: () => void) => void withRequester({ userId: 'ada' }, next));
+app.use((_req: unknown, _res: unknown, next: () => void) => void withRequester({ userId: 'ada', grants: new Map([['label.read', new Set([TENANT_LEVEL])]]) }, next));
 await app.listen(0, '127.0.0.1');
 const { port } = app.getHttpServer().address() as AddressInfo;
 const url = `http://127.0.0.1:${port}/sync/shape`;

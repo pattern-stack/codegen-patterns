@@ -124,7 +124,7 @@ function makeAppModule(db: DrizzleClient): DynamicModule {
   @Module({
     imports: [
       DatabaseModule,
-      AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false }),
+      AccessModule.forRoot({ source: 'config', grants: { system: {} }, defaultRole: null, tenants: false, routed: [] }),
       EventsModule.forRoot({ backend: 'drizzle', listenNotify: true }),
     ],
   })

@@ -7,6 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'json-failures-'));
@@ -20,6 +21,7 @@ function project(files: Record<string, string> = {}, config = 'runtime: package\
 		fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
 		fs.writeFileSync(path.join(dir, rel), text);
 	}
+	if (Object.keys(files).some((f) => f.startsWith('entities/'))) grantEverything(dir);
 	return dir;
 }
 

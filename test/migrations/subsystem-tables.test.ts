@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { grantEverything } from '../_grant-everything';
 
 const ROOT = path.resolve(import.meta.dir, '../..');
 const CLI = path.join(ROOT, 'src/cli/index.ts');
@@ -80,6 +81,7 @@ function project(runtime: Runtime, wiring: Wiring, installs: string[][]): string
 		path.join(dir, 'entities/note.yaml'),
 		'entity:\n  name: note\n  plural: notes\n  table: notes\nfields:\n  title: { type: string }\n',
 	);
+	grantEverything(dir);
 	ok(codegen(dir, 'entity', 'new', '--all'));
 	for (const install of installs) ok(codegen(dir, 'subsystem', 'install', ...install));
 	return dir;

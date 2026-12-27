@@ -6,7 +6,7 @@
 
 import path from 'node:path';
 
-import type { Permission, PermissionCatalog, ProjectAccess, Tick } from '../../derived/access/types.js';
+import type { AccessLink, Permission, PermissionCatalog, ProjectAccess, Tick } from '../../derived/access/types.js';
 import { CODEGEN_BANNER, writeGeneratedFile } from '../../utils/generated-file.js';
 
 export const PERMISSIONS_FILE = 'permissions.ts';
@@ -112,6 +112,45 @@ function kindRowChecks(catalog: PermissionCatalog): { operation: string; checks:
 		return checks.length > 0 ? [{ operation: `${r.entity}.${r.name}`, checks }] : [];
 	});
 }
+const KIND_CHECKS = 'Checked on the row\'s kind (holding the base\'s permission doesn\'t mean holding the kind\'s)';
+
+/** What needs more than the permission named after it: an entity's operations on every call, and those another service asks about too. */
+function askedTogether(catalog: PermissionCatalog): { operation: string; needs: string }[] {
+	const entities = catalog.entities.flatMap((e) =>
+		Object.entries(e.asks ?? {}).flatMap(([action, all]) => (all!.length > 1 ? [{ operation: `${e.name}: ${action}`, needs: all!.join(' and ') }] : [])),
+	);
+	const others = catalog.requirements.flatMap((r) => {
+		const by = r.requires.filter((q) => q.askedBy !== undefined);
+		if (by.length === 0) return [];
+		const own = r.requires.filter((q) => q.askedBy === undefined && q.onRowKind === undefined).map((q) => q.permission);
+		const when = by[0]!.askedBy!.when;
+		return [{ operation: `${r.entity}.${r.name}`, needs: `${own.join(' and ')}, and ${by.map((q) => q.permission).join(' and ')}${when ? ` when ${when}` : ''}` }];
+	});
+	const copies = catalog.requirements.flatMap((r) => {
+		const copied = r.requires.filter((q) => q.copies !== undefined);
+		if (copied.length === 0) return [];
+		const own = r.requires.filter((q) => q.copies === undefined).map((q) => q.permission);
+		return [{ operation: `${r.entity}.${r.name}`, needs: `${own.join(' and ')}, and ${copied.map((q) => `${q.permission} for the ${q.copies} rows it copies`).join(' and ')}` }];
+	});
+	return [...entities, ...others, ...copies];
+}
+const TOGETHER = 'Asks for more than one';
+
+/** The heading of the links, and what one's row says it asks for. */
+const LINKS = "Links (no permission of their own: each asks for one of its ends')";
+const together = (way: readonly string[]) => way.join(' and ');
+const oneOf = (ways: readonly (readonly string[])[]) => ways.map(together).join(' or ');
+const linkLine = (l: AccessLink) => `${l.name}: read by ${oneOf(l.read)}; changed by ${oneOf(l.write)}`;
+
+/** The heading of what a read shows of other entities. */
+const ALSO_SHOWN = 'What a read also shows (the check is on the entity asked for)';
+/** The heading of who sees a row by writing it. */
+const BY_WRITING = 'Who sees a row by writing it (the operation answers with the whole row)';
+/** The heading of the live feeds. */
+const FEEDS = 'Live feeds and what opens each (for every row of the workspace: a grant for some of them opens none)';
+/** The heading of what can be called and has no permission. */
+const OUTSIDE = 'Has no permission, and what decides instead';
+const beyondLine = (b: { role: string; entities: string[] }) => `${b.role} can't read ${b.entities.join(', ')}, and sees it here`;
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
@@ -154,12 +193,32 @@ export function formatAccessTable(access: ProjectAccess): string[] {
 
 	const kindChecks = kindRowChecks(catalog);
 	if (kindChecks.length > 0) {
-		lines.push('', 'Checked on the row\'s kind (a base that does not grant its kinds automatically)');
+		lines.push('', KIND_CHECKS);
 		for (const k of kindChecks) lines.push(`  ${k.operation}`, ...k.checks.map((c) => `    ${c}`));
 	}
 
+	const more = askedTogether(catalog);
+	if (more.length > 0) lines.push('', TOGETHER, ...more.map((m) => `  ${m.operation} needs ${m.needs}`));
+	const notes = catalog.permissions.filter((p) => p.note !== undefined);
+	if (notes.length > 0) lines.push('', 'Beside a permission', ...notes.map((p) => `  ${p.name}: ${p.note}`));
+
+	if (access.links.length > 0) lines.push('', LINKS, ...access.links.map((l) => `  ${linkLine(l)}`));
+
+	if (access.alsoShown.length > 0) {
+		lines.push('', ALSO_SHOWN);
+		for (const s of access.alsoShown) {
+			lines.push(`  ${s.permission}`);
+			for (const e of s.shows) lines.push(`    ${e.entity}: ${e.ways.join('; ')}`);
+			for (const b of s.beyond) lines.push(`    ${beyondLine(b)}`);
+		}
+	}
+	if (access.shownByWriting.length > 0) lines.push('', BY_WRITING, ...access.shownByWriting.map((w) => `  ${w.entity}: ${w.label}`));
+	if (access.feeds.length > 0) lines.push('', FEEDS, ...access.feeds.map((f) => `  ${f.id}: ${oneOf(f.read)}`));
+
+	if (access.outside.length > 0) lines.push('', OUTSIDE, ...access.outside.map((o) => `  ${o.operations.join(', ')}: ${o.decides}`));
+
 	if (catalog.ungated.length > 0) {
-		lines.push('', `Not gated yet (${plural(catalog.ungated.length, 'service method')})`);
+		lines.push('', `Not gated by codegen (${plural(catalog.ungated.length, 'service method')})`);
 		for (const group of ungatedGroups(catalog)) {
 			lines.push(`  ${group.reason}:`);
 			for (const e of group.entities) lines.push(`    ${e.entity}: ${e.methods.join(', ')}`);
@@ -238,6 +297,36 @@ export function renderAccessMarkdown(access: ProjectAccess): string {
 		}
 	}
 
+	if (access.alsoShown.length > 0) {
+		out.push('## What a read also shows', '');
+		out.push("The check is on the entity that is asked for. These come with it, through its own relationships and `api.includes`.", '');
+		out.push(
+			...mdTable(
+				['Permission', 'Also shows', 'How', 'Roles that can\'t read it otherwise'],
+				access.alsoShown.flatMap((s) =>
+					s.shows.map((e) => [s.permission, e.entity, e.ways.map((w) => mdCell(w)).join('; '), s.beyond.filter((b) => b.entities.includes(e.entity)).map((b) => b.role).join(', ')]),
+				),
+			),
+			'',
+		);
+	}
+	if (access.shownByWriting.length > 0) {
+		out.push('## Who sees a row by writing it', '', "These operations answer with the whole row, and the role has no permission to read one. An update that changes nothing is enough.", '');
+		out.push(...mdTable(['Entity', 'Role', 'Gets the row back from', "Doesn't have"], access.shownByWriting.map((w) => [w.entity, w.role, w.by.join(', '), w.lacks.join(', ')])), '');
+	}
+	if (access.links.length > 0) {
+		out.push('## Links', '', "A link between two entities has no permission of its own. Each method of its service asks for one of these: what the same operation asks for through either end.", '');
+		out.push(...mdTable(['Link', 'Joins', 'Read by either', 'Changed by either'], access.links.map((l) => [l.name, l.ends.join(', '), l.read.map(together).join(', '), l.write.map(together).join(', ')])), '');
+	}
+	if (access.feeds.length > 0) {
+		out.push('## Live feeds', '', "A feed streams rows to the browser without a service, and asks for what the service would. It gives every row of the workspace, so a grant for some of them opens none.", '');
+		out.push(...mdTable(['Feed', 'Opened by'], access.feeds.map((f) => [f.id, oneOf(f.read)])), '');
+	}
+	if (access.outside.length > 0) {
+		out.push('## Without a permission', '', 'These are not operations of an entity, so the table above does not cover them.', '');
+		out.push(...mdTable(['Operation', 'What decides'], access.outside.map((o) => [o.operations.join(', '), mdCell(o.decides)])), '');
+	}
+
 	if (catalog.permissions.length > 0) {
 		out.push('## Permissions', '');
 		out.push(
@@ -245,7 +334,7 @@ export function renderAccessMarkdown(access: ProjectAccess): string {
 				['Permission', 'What it means', 'Why it exists', 'Checked by'],
 				catalog.permissions.map((p) => [
 					p.name,
-					mdCell(p.about),
+					mdCell(p.note === undefined ? p.about : `${p.about} ${p.note}`),
 					originLabel(p),
 					p.gates.length === 0 ? 'hand-written methods' : plural(p.gates.length, 'generated operation'),
 				]),
@@ -276,16 +365,22 @@ export function renderAccessMarkdown(access: ProjectAccess): string {
 	if (kindChecks.length > 0) {
 		out.push('## Checked on the row\'s kind', '');
 		out.push(
-			'A base that does not grant its kinds automatically: each of its operations that reaches a kind\'s row also checks',
-			'that kind\'s permission, on a row of that kind.',
+			"A base's operation that reaches a kind's row also checks that kind's permission, on a row of that kind, where holding the",
+			"base's doesn't mean holding the kind's: the base doesn't pass its grants on, the kind is in another context, or one of the two is a part.",
 			'',
 		);
 		out.push(...mdTable(['Operation', 'Also checks'], kindChecks.map((k) => [`\`${k.operation}\``, k.checks.join('; ')])), '');
 	}
 
+	const more = askedTogether(catalog);
+	if (more.length > 0) {
+		out.push('## Asks for more than one', '', 'An operation that needs every permission in its row.', '');
+		out.push(...mdTable(['Operation', 'Needs'], more.map((m) => [`\`${m.operation}\``, m.needs])), '');
+	}
+
 	if (catalog.ungated.length > 0) {
-		out.push('## Not gated yet', '');
-		out.push('Service methods no permission gates yet, by why:', '');
+		out.push('## Not gated by codegen', '');
+		out.push("Service methods codegen didn't generate and can't vouch for, by why:", '');
 		for (const group of ungatedGroups(catalog)) {
 			out.push(`- ${mdCell(group.reason)}:`);
 			for (const e of group.entities) out.push(`  - \`${e.entity}\`: ${e.methods.map((m) => `\`${m}\``).join(', ')}`);

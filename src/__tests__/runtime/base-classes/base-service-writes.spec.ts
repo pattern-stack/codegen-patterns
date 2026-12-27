@@ -78,6 +78,9 @@ function harness(over: { row?: Contact | null; failBus?: boolean; typed?: readon
 	class ContactService extends BaseService<IBaseRepository<Contact>, Contact> {
 		protected override entityName = 'contact';
 		protected override entityLabel = 'Contact';
+		protected override requireRead(): void {
+			this.access.require('contact.read');
+		}
 		protected override eventBus = over.bus === false ? null : bus;
 		protected override emitLifecycleEvents = over.lifecycle ?? true;
 		protected override readonly typedWriteEvents = Object.fromEntries(

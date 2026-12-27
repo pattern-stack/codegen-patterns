@@ -3,7 +3,7 @@
  * restricted create, and the three domain errors as HTTP answers (acceptance A10, and the rest of A2).
  *
  * It mounts the GENERATED `MeetingsModule`, `CommunicationsModule`, `CommunicationPartsModule` and
- * `CommunicationNotesModule` as emitted, behind a boundary that installs the requester context from a header
+ * `CommunicationNotesModule` as emitted, behind a sign-in that reads who is asking from headers
  * (the one `inheritance-scope-http.test.ts` uses). Rows are read back with raw SQL, bypassing every repository,
  * so what a route left in the tables is asserted, not what a read path chose to show.
  *
@@ -17,6 +17,7 @@ import 'reflect-metadata';
 import { Global, Module } from '@nestjs/common';
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { accessStep, as, signIn } from './sign-in';
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
 const TENANT_B = '22222222-2222-4222-8222-222222222222';
@@ -36,11 +37,8 @@ let gen: any;
 
 /** An app that mounts the given generated modules behind the tenant boundary. */
 async function mount(modules: any[], overrides: Array<{ provide: any; useValue: any }> = [], controllers: any[] = []) {
-  const { withRequester } = await import('@shared/base-classes/tenant-context');
   const { OPENAPI_REGISTRY, OpenApiRegistry } = await import('@shared/openapi');
   const { DatabaseModule } = await import('../shared/database/database.module');
-  // What the generated modules barrel lists first: a service's own 404 or 400 answers as itself, not as a 500.
-  const { KnownErrorsModule } = await import('@shared/nest-error-filter');
 
   @Global()
   @Module({
@@ -52,14 +50,9 @@ async function mount(modules: any[], overrides: Array<{ provide: any; useValue: 
   const moduleRef = await Test.createTestingModule(
     controllers.length > 0
       ? { controllers, providers: overrides }
-      : { imports: [KnownErrorsModule, DatabaseModule, OpenApiModule, ...modules] },
+      : { imports: [...(await accessStep()), await signIn(), DatabaseModule, OpenApiModule, ...modules] },
   ).compile();
   const created = moduleRef.createNestApplication();
-  created.use((req: any, _res: any, next: () => void) => {
-    const tenant = req.headers['x-tenant-id'];
-    if (typeof tenant !== 'string') return next();
-    return withRequester({ userId: USER, organizationId: null, tenantId: tenant }, () => next());
-  });
   await created.init();
   return created;
 }
@@ -89,7 +82,7 @@ beforeAll(async () => {
     gen.DocumentsModule,
     gen.ReportDocumentsModule,
   ]);
-  request = supertest(app.getHttpServer());
+  request = as(supertest, app, { userId: USER });
 });
 
 beforeEach(async () => {
@@ -102,6 +95,12 @@ afterAll(async () => {
   await app?.close();
   await closeDb();
 });
+
+/** A call without a request, as the same person. */
+async function inTenantA<T>(fn: () => Promise<T>): Promise<T> {
+  const { ACCESS } = await import('@shared/constants/tokens');
+  return app.get(ACCESS, { strict: false }).runAs({ userId: USER, organizationId: null, tenantId: TENANT_A }, fn);
+}
 
 const rows = async (stmt: any) => (await getTestDb().execute(stmt)).rows as any[];
 const at = (hour: number) => `2026-03-01T${String(hour).padStart(2, '0')}:00:00.000Z`;
@@ -207,9 +206,7 @@ d('a child over HTTP is flat (A10)', () => {
   test('a base-column sort_by together with a child filter is a 400, not another order (RFC-0006 §8)', async () => {
     await createMeeting({ title: 'quarterly review' });
     const { SearchMeetingsUseCase } = await import('@gen/modules/meetings/use-cases/search-meetings.use-case');
-    const { withRequester } = await import('@shared/base-classes/tenant-context');
-    const asA = (input: any) =>
-      withRequester({ userId: USER, organizationId: null, tenantId: TENANT_A }, () => app.get(SearchMeetingsUseCase).execute(input));
+    const asA = (input: any) => inTenantA(() => app.get(SearchMeetingsUseCase).execute(input));
     // The service throws the runtime's error on both targets; the bytes are the ones Nest's own exception sent.
     const refused = await request
       .get('/meetings/search?search=quarterly&sort_by=occurred_at')
@@ -240,9 +237,7 @@ d('a child over HTTP is flat (A10)', () => {
 
   test('an UNFILTERED child search is the plain list: its default order and a base-column sort, never a 400', async () => {
     const { SearchMeetingsUseCase } = await import('@gen/modules/meetings/use-cases/search-meetings.use-case');
-    const { withRequester } = await import('@shared/base-classes/tenant-context');
-    const asA = (input: any) =>
-      withRequester({ userId: USER, organizationId: null, tenantId: TENANT_A }, () => app.get(SearchMeetingsUseCase).execute(input));
+    const asA = (input: any) => inTenantA(() => app.get(SearchMeetingsUseCase).execute(input));
     await createMeeting({ title: 'first' });
     await createMeeting({ title: 'second' });
     await createMeeting({ title: 'third' });
@@ -266,10 +261,7 @@ d('a child over HTTP is flat (A10)', () => {
     await createMeeting({ title: 'quarterly review (theirs)' }, TENANT_B);
     const { SearchMeetingsUseCase } = await import('@gen/modules/meetings/use-cases/search-meetings.use-case');
     const useCase = app.get(SearchMeetingsUseCase);
-    const { withRequester } = await import('@shared/base-classes/tenant-context');
-    const page = await withRequester({ userId: USER, organizationId: null, tenantId: TENANT_A }, () =>
-      useCase.execute({ search: 'quarterly' }),
-    );
+    const page = await inTenantA(() => useCase.execute({ search: 'quarterly' }));
     expect(page.items.map((m: any) => m.title)).toEqual(['quarterly review']);
     expect(page.total).toBe(1);
     expect(page.items[0]).toMatchObject({ kind: 'meeting', source: 'cal' });

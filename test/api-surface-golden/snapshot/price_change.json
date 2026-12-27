@@ -273,7 +273,7 @@
 			},
 			{
 				"name": "upsertByNaturalKey",
-				"kind": "upsert_own",
+				"kind": "upsert_add",
 				"emitted": true,
 				"params": [
 					{
@@ -358,6 +358,7 @@
 			{
 				"name": "count",
 				"kind": "inherited",
+				"action": "read",
 				"emitted": false,
 				"params": [],
 				"returns": "forwarded",
@@ -369,6 +370,7 @@
 			{
 				"name": "exists",
 				"kind": "inherited",
+				"action": "read",
 				"emitted": false,
 				"params": [],
 				"returns": "forwarded",

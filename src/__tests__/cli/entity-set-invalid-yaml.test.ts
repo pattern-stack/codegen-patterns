@@ -171,16 +171,25 @@ describe('an invalid definition YAML (entity, junction) is a named run-level rej
 		}
 	}
 
-	test('an invalid target OUTSIDE the entities directory is named too (`extra.entities`)', async () => {
+	test('a target OUTSIDE the entities directory is refused by name, whatever is in it (ACCESS-2c-1)', async () => {
 		const root = mkProject('junction');
 		const outside = path.join(root, 'staging', 'bad.yaml');
 		fs.mkdirSync(path.dirname(outside));
 		fs.writeFileSync(outside, BAD);
-		const { code, out } = await run(['entity', 'new', outside, '--force', '--json', '--cwd', root]);
+		const { code, out } = await run(['entity', 'new', outside, '--force', '--cwd', root]);
+		expect(code).toBe(1);
+		expect(out).toContain('staging/bad.yaml is not an entity file under ');
+		expectNothingWritten(root);
+	});
+
+	test('a target that is not there is named (`extra.entities`)', async () => {
+		const root = mkProject('junction');
+		const missing = path.join(root, 'entities', 'nope.yaml');
+		const { code, out } = await run(['entity', 'new', missing, '--force', '--json', '--cwd', root]);
 		expect(code).toBe(1);
 		const payload = JSON.parse(out);
 		expect(payload.stopped).toBe('pre-flight');
-		expect(payload.failed.map((f: { file: string }) => f.file)).toContain(outside);
+		expect(payload.failed.map((f: { file: string }) => f.file)).toContain(missing);
 		expectNothingWritten(root);
 	});
 });

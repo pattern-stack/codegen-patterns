@@ -12,6 +12,7 @@
  */
 import { $ } from 'bun';
 import { composeProjectName, scaffoldEnv } from './harness-env';
+import { grantEverything } from '../_grant-everything';
 
 const REPO_ROOT = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 const SCAFFOLD_DIR = new URL('.', import.meta.url).pathname.replace(/\/$/, '');
@@ -97,6 +98,9 @@ async function run() {
       );
 
       try {
+        // Who may do what, into the throwaway config above (ACCESS-2c-1).
+        grantEverything(REPO_ROOT);
+
         // Invoke the CLI entrypoint directly, as every other harness does.
         // `bun codegen …` resolved a package script that does not exist
         // (package.json has `cdp`; `codegen` is a published bin), and the

@@ -729,6 +729,7 @@
 			{
 				"name": "count",
 				"kind": "inherited",
+				"action": "read",
 				"emitted": false,
 				"params": [],
 				"returns": "forwarded",
@@ -740,6 +741,7 @@
 			{
 				"name": "exists",
 				"kind": "inherited",
+				"action": "read",
 				"emitted": false,
 				"params": [],
 				"returns": "forwarded",
@@ -751,6 +753,7 @@
 			{
 				"name": "findByExternalId",
 				"kind": "inherited",
+				"action": "read",
 				"emitted": false,
 				"params": [],
 				"returns": "forwarded",
@@ -762,6 +765,7 @@
 			{
 				"name": "findManyByExternalIds",
 				"kind": "inherited",
+				"action": "read",
 				"emitted": false,
 				"params": [],
 				"returns": "forwarded",

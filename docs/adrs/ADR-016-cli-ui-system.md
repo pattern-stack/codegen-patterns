@@ -107,6 +107,9 @@ Commands call these functions; they do not reach into `theme` or `icons` directl
 
 Error truncation mirrors `pts` behavior: errors are capped at 500 characters in interactive output. Full error detail is available via `--verbose` or written to a log file (future).
 
+*Revision 2026-12-23 (ACCESS-2c-1): an error is printed whole.* Neither way to the rest of it was built, so the cut lost the end of the message, and
+that is where a message says how to fix it: the lines to paste for a permission no role is granted came out as far as their second comment.
+
 ### Spinners
 
 `spinner.ts` wraps Ora in an async context function mirroring `pts` `with_status()`:

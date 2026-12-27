@@ -5,13 +5,18 @@
  */
 import { describe, it, expect, mock } from 'bun:test';
 import { IntegratedEntityService, type IIntegratedEntityRepository } from '../../../../runtime/base-classes/integrated-entity-service';
+import { acting } from '../../../../test/_acting';
 
 interface TestEntity {
   id: string;
   name: string;
 }
 
-class TestCrmService extends IntegratedEntityService<IIntegratedEntityRepository<TestEntity>, TestEntity> {}
+class TestCrmService extends IntegratedEntityService<IIntegratedEntityRepository<TestEntity>, TestEntity> {
+  protected override requireRead(): void {
+    this.access.require('contact.read');
+  }
+}
 
 function makeMockRepo(
   overrides: Partial<IIntegratedEntityRepository<TestEntity>> = {},
@@ -37,7 +42,7 @@ describe('IntegratedEntityService', () => {
     it('delegates to repository.findByExternalId', async () => {
       const entity: TestEntity = { id: '1', name: 'Contact' };
       const repo = makeMockRepo({ findByExternalId: mock(async () => entity) });
-      const service = new TestCrmService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestCrmService(repo));
 
       const result = await service.findByExternalId('sf-001');
       expect(result).toEqual(entity);
@@ -49,7 +54,7 @@ describe('IntegratedEntityService', () => {
     it('delegates to repository.findManyByExternalIds', async () => {
       const entities: TestEntity[] = [{ id: '1', name: 'A' }, { id: '2', name: 'B' }];
       const repo = makeMockRepo({ findManyByExternalIds: mock(async () => entities) });
-      const service = new TestCrmService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestCrmService(repo));
 
       const result = await service.findManyByExternalIds(['sf-001', 'sf-002']);
       expect(result).toEqual(entities);
@@ -69,7 +74,7 @@ describe('IntegratedEntityService', () => {
     it('findById delegates to base repository', async () => {
       const entity: TestEntity = { id: '1', name: 'Test' };
       const repo = makeMockRepo({ findById: mock(async () => entity) });
-      const service = new TestCrmService(repo);
+      const service = acting({ holds: ['contact.read'] }, new TestCrmService(repo));
 
       const result = await service.findById('1');
       expect(result).toEqual(entity);

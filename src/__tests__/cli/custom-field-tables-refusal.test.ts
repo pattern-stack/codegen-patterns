@@ -14,6 +14,7 @@ import { stringify } from 'yaml';
 import entityNoun from '../../cli/commands/entity.js';
 import { setJsonMode } from '../../cli/ui/json.js';
 import { exampleDocuments } from '../_custom-fields';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -99,6 +100,7 @@ describe('custom fields through the CLI (FIELDS-1)', () => {
 
 		it(`${target}: the example generates, its value tables in the schema barrel`, async () => {
 			const root = project(target);
+			grantEverything(root);
 			const generated = await run(['entity', 'new', '--all', '--force', '--cwd', root]);
 			expect([generated.code, generated.code === 0 ? '' : generated.out]).toEqual([0, '']);
 			const files = filesIn(root);

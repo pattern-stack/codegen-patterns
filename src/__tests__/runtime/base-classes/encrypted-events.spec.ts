@@ -35,6 +35,9 @@ function serviceOver(table: PgTable, before: Row, after: Row, base?: { name: str
 	}
 	class Service extends BaseService<Repository, Row> {
 		protected override entityName = 'grant';
+		protected override requireRead(): void {
+			this.access.require('grant.read');
+		}
 		protected override baseEntityName = base?.name;
 		protected override baseSliceKeys = base && new Set(base.keys);
 		protected override eventBus = { publishMany: async (published: DomainEvent[]) => void events.push(...published) };

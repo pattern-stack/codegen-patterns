@@ -55,6 +55,7 @@ export class MeetingSearchController {
   })
   @ApiResponse({ status: 400, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
+  @ApiResponse({ status: 403, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @Get('search')
   async search(
     @Query(new ZodValidationPipe(MeetingFiltersSchema))

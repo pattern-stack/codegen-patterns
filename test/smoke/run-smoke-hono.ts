@@ -35,7 +35,9 @@ import { execSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { addTripwire, runWatched } from './_actor-report';
+import { grantEverything } from '../_grant-everything';
+import { followIdentityNote } from './_identity-note';
+import { addTripwire, holdActors, holdNoWork, runWatched } from './_actor-report';
 import { tscGateErrors } from './_consumer-errors';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
 
@@ -133,13 +135,12 @@ async function serveAndStop(tmpDir: string): Promise<void> {
 		// HONO-2: another site's page is refused before anybody is asked who they are.
 		const foreign = await fetch(`http://localhost:${port}/accounts`, { method: 'POST', headers: { origin: 'https://some-site.example' } });
 		if (foreign.status !== 403 || !(await foreign.text()).includes('HTTP_ORIGINS')) fail(`another site's page should get a 403 that names HTTP_ORIGINS, not ${foreign.status}`);
-		// Sent as it should be: nothing says who is asking, so nobody is signed in. Refused before the database that isn't there is asked.
+		// Sent as it should be: its sign-in finds nobody, so nobody is signed in. Refused before the database that isn't there is asked.
 		for (const method of ['GET', 'POST']) {
 			const refused = await fetch(`http://localhost:${port}/accounts`, { method });
 			const { code } = (await refused.json()) as { code?: string };
-			if (refused.status !== 401 || code !== 'unauthenticated') fail(`${method} /accounts with no requester port should be a 401 unauthenticated, and is ${refused.status} ${code}`);
+			if (refused.status !== 401 || code !== 'unauthenticated') fail(`${method} /accounts with nobody signed in should be a 401 unauthenticated, and is ${refused.status} ${code}`);
 		}
-		if (!out.includes('every generated route answers 401')) fail(`main.ts should log that nobody can sign in: ${out}`);
 	} finally {
 		child.kill('SIGTERM');
 	}
@@ -148,22 +149,22 @@ async function serveAndStop(tmpDir: string): Promise<void> {
 	log(`main.ts served on ${port} (Nest's 404 for an unknown route, a 401 for a generated one with nobody signed in) and stopped on SIGTERM`);
 }
 
-/** `bun src/main.ts` over a workspace's entity with nothing that says who is asking: it exits, naming the entity. */
+/** `bun src/main.ts` over routed entities with nothing that says who is asking: it exits, naming them. */
 function refusesToStart(tmpDir: string): void {
 	const port = String(20000 + (process.pid % 20000));
 	const started = spawnSync('bun', ['src/main.ts'], { cwd: tmpDir, encoding: 'utf8', timeout: 30_000, env: { ...process.env, PORT: port } });
 	const out = `${started.stdout}${started.stderr}`;
-	if (started.status !== 1) fail(`main.ts should exit 1 over a tenant-scoped entity with no requester port (exit ${started.status}): ${out}`);
-	for (const says of ['project depends on who is asking', 'codegen subsystem install identity', 'createApp(app, { listenOn, requester })']) {
+	if (started.status !== 1) fail(`main.ts should exit 1 over routed entities with no requester port (exit ${started.status}): ${out}`);
+	for (const says of ['nobody can sign in to this app, so every route of account', 'codegen subsystem install identity', 'createApp(app, { listenOn, requester })']) {
 		if (!out.includes(says)) fail(`the refusal to start should say '${says}': ${out}`);
 	}
 	if (out.includes('listening on')) fail(`main.ts should not listen: ${out}`);
-	log('a tenant-scoped entity and no requester port: main.ts refuses to start, naming it and both ways to fix it');
+	log('routed entities and no requester port: main.ts refuses to start, naming them and both ways to fix it');
 }
 
 /**
  * Push the project's schema into a fresh database on `--postgres`'s server, run a check on it, and drop it. Who each of the
- * check's statements on an entity ran as is held too (ACCESS-2b-1's tripwire), unless its requests are all refused before any (`allRefused`).
+ * check's statements on an entity ran as is held too (ACCESS-2b-1's tripwire); where every request is refused (`allRefused`), that there was none.
  */
 function onPostgres(tmpDir: string, name: string, check: string, allRefused = false): void {
 	const dbName = `${name}_${process.pid}`;
@@ -175,8 +176,7 @@ function onPostgres(tmpDir: string, name: string, check: string, allRefused = fa
 		execSync('bunx drizzle-kit push --force', { cwd: tmpDir, stdio: 'inherit', env: { ...process.env, DATABASE_URL: dbUrl } });
 		// The identity project has a feed (its scoped entity syncs), so its app doesn't start without Electric's address. No check asks this one.
 		const electric = { ELECTRIC_URL: 'http://127.0.0.1:1', ELECTRIC_INSECURE: 'true' };
-		if (allRefused) execSync(`bun ${check} '${dbUrl}'`, { cwd: tmpDir, stdio: 'inherit', env: { ...process.env, ...electric } });
-		else runWatched(tmpDir, name, 'resolved', [check, dbUrl], electric);
+		runWatched(tmpDir, name, 'resolved', [check, dbUrl], electric, allRefused ? holdNoWork : holdActors);
 	} finally {
 		admin(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
 	}
@@ -197,6 +197,7 @@ function withEntities(tmpDir: string, yamls: readonly string[]): void {
 	const entitiesDir = path.join(tmpDir, 'entities');
 	fs.mkdirSync(entitiesDir, { recursive: true });
 	for (const f of yamls) fs.copyFileSync(f, path.join(entitiesDir, path.basename(f)));
+	grantEverything(tmpDir, CLI);
 	run(`${CLI} entity new --all`, tmpDir);
 	addTripwire(tmpDir);
 }
@@ -246,8 +247,12 @@ async function noRequester(tmpDir: string): Promise<void> {
 	// 4c. tsc.
 	typecheck(tmpDir, 'the Hono project');
 	log('tsc OK: the Hono project compiles with no @nestjs');
-	// 4d. Serve and stop.
+	// 4d. Nothing says who is asking: it doesn't start. With a sign-in that knows nobody yet, it serves and stops.
+	refusesToStart(tmpDir);
+	const main = path.join(tmpDir, 'src/main.ts');
+	fs.writeFileSync(main, mainTs.replace('createApp(app, { listenOn, stopping', 'createApp(app, { requester: { resolve: async () => ({ requester: {} }) }, listenOn, stopping'));
 	await serveAndStop(tmpDir);
+	fs.writeFileSync(main, mainTs);
 
 	// 5. On Postgres.
 	if (POSTGRES_URL) {
@@ -259,11 +264,6 @@ async function noRequester(tmpDir: string): Promise<void> {
 	run('bun add swagger-ui-dist@5.18.2', tmpDir);
 	run('bun src/page-check.ts', tmpDir);
 	log('the API page, served: its plugin and policy, its three files and no other');
-
-	// 6. An entity whose rows are a workspace's, and still nothing that says who is asking (WAYS-1).
-	withEntities(tmpDir, [SCOPED_FIXTURE]);
-	typecheck(tmpDir, 'the Hono project with a tenant-scoped entity');
-	refusesToStart(tmpDir);
 }
 
 /** The second project: identity installed, before its entities, so the workspace is their tenant (WAYS-1). */
@@ -280,6 +280,8 @@ async function withIdentity(tmpDir: string): Promise<void> {
 	if (!scoped.includes('sync: electric')) fail('the scoped fixture should become a feed');
 	withEntities(tmpDir, FIXTURES);
 	fs.writeFileSync(path.join(entitiesDir, path.basename(SCOPED_FIXTURE)), scoped);
+	// The checks add their people as `system`, which may do that only once identity's note is followed.
+	followIdentityNote(path.join(tmpDir, 'codegen.config.yaml'));
 	run(`${CLI} entity new --all`, tmpDir);
 	const httpTs = fs.readFileSync(path.join(tmpDir, 'src/generated/http.ts'), 'utf8');
 	if (!httpTs.includes("requesterStep(app.system('requester'), app.system('access'))")) fail(`http.ts should ask identity's requester system who is asking, and the access system what they hold:\n${httpTs}`);
@@ -303,6 +305,7 @@ function withTrpc(tmpDir: string): void {
 	fs.writeFileSync(configPath, config.replace(/^generate:$/m, 'generate:\n  trpc: true'));
 	for (const f of TRPC_FIXTURES) fs.copyFileSync(f, path.join(tmpDir, 'entities', path.basename(f)));
 	fs.copyFileSync(TRPC_CHECK, path.join(tmpDir, 'src', 'trpc-check.ts'));
+	grantEverything(tmpDir, CLI);
 	const generated = spawnSync('sh', ['-c', `${CLI} entity new --all 2>&1`], { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } });
 	const said = generated.stdout;
 	if (generated.status !== 0) fail(`entity new --all with tRPC on failed:\n${said}`);
@@ -332,6 +335,7 @@ function withMcp(tmpDir: string): void {
 	for (const f of MCP_FIXTURES) fs.copyFileSync(f, path.join(tmpDir, 'entities', path.basename(f)));
 	fs.copyFileSync(MCP_CHECK, path.join(tmpDir, 'src', 'mcp-check.ts'));
 	fs.copyFileSync(ADDRESSES_CHECK, path.join(tmpDir, 'src', 'addresses-check.ts'));
+	grantEverything(tmpDir, CLI);
 	const generated = spawnSync('sh', ['-c', `${CLI} entity new --all 2>&1`], { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } });
 	const said = generated.stdout;
 	if (generated.status !== 0) fail(`entity new --all with MCP on failed:\n${said}`);

@@ -422,44 +422,6 @@ export function ensureMainSwaggerBlock(
 	return { changed: true, note: 'inserted Swagger bootstrap block' };
 }
 
-// ---------------------------------------------------------------------------
-// main.ts — refuse to serve when nobody could sign in (ADR-043 §4)
-// ---------------------------------------------------------------------------
-
-/**
- * Best-effort patch of `src/main.ts`: `assertSignIn(app)` where the vendored scaffold left its hint, else right after
- * `NestFactory.create(...)`, with its import. Who is
- * asking needs no line here: the generated `AccessModule` installs that (ACCESS-2b-2).
- *
- * Idempotent: skips if `assertSignIn(` already appears anywhere. Bails when `NestFactory.create(...)` is not found (exotic
- * bootstrap).
- */
-export function ensureMainSignInCheck(sourceFile: SourceFile, { importFrom, check, hint }: { importFrom: string; /** The lines: `SIGN_IN_CHECK`. */ check: string; /** What the scaffold wrote there: `SIGN_IN_HINT`. */ hint: string }): PatchResult {
-	const text = sourceFile.getFullText();
-	if (/^\s*assertSignIn\s*\(/m.test(text)) return { changed: false, note: 'assertSignIn already present' };
-
-	const hinted = text.indexOf(hint);
-	if (hinted !== -1) {
-		sourceFile.replaceText([hinted, hinted + hint.length], check);
-		ensureImport(sourceFile, importFrom, ['assertSignIn']);
-		return { changed: true, note: 'wrote assertSignIn(app) where the hint was' };
-	}
-
-	const createCall = sourceFile.getDescendantsOfKind(SyntaxKind.CallExpression).find((c) => {
-		const expr = c.getExpression();
-		return Node.isPropertyAccessExpression(expr) && expr.getText() === 'NestFactory.create';
-	});
-	if (!createCall) return { changed: false, bail: "couldn't find NestFactory.create(...) — custom bootstrap shape" };
-
-	let stmt: Node | undefined = createCall;
-	while (stmt && !Node.isStatement(stmt)) stmt = stmt.getParent();
-	if (!stmt) return { changed: false, bail: 'NestFactory.create(...) is not inside a statement' };
-
-	sourceFile.insertText(stmt.getEnd(), '\n' + check.trimEnd());
-	ensureImport(sourceFile, importFrom, ['assertSignIn']);
-	return { changed: true, note: 'inserted assertSignIn(app)' };
-}
-
 /**
  * Ensure a DYNAMIC module entry — a call expression like
  * `AuthModule.forRoot({...})` — appears in a class's `@Module({ imports: [...] })`.

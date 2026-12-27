@@ -5,6 +5,7 @@
  */
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { acting } from '../../_acting';
 
 let getTestDb: any;
 let truncateAll: any;
@@ -27,7 +28,7 @@ beforeAll(async () => {
 	const { ContactRepository } = await import('@gen/modules/contacts/contact.repository');
 	const db = getTestDb();
 	repository = new OpportunityContactRepository(db);
-	service = new OpportunityContactService(repository, new OpportunityRepository(db), new ContactRepository(db));
+	service = acting({ holds: ['opportunity.update'] }, new OpportunityContactService(repository, new OpportunityRepository(db), new ContactRepository(db)));
 });
 
 beforeEach(async () => {

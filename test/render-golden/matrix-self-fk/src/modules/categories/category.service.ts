@@ -1,8 +1,10 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { CategoryRepository } from './category.repository';
 import type {
   CategoryColumns,
@@ -23,6 +25,8 @@ export class CategoryService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'category';
   protected override readonly entityLabel = 'Category';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -35,7 +39,12 @@ export class CategoryService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(CategoryService, ['get', 'page']);
+    this.claimGeneratedReads(CategoryService, ['get', 'page'], 'category.read');
+  }
+
+  /** What every read of a category asks for, those inherited from BaseService among them. */
+  protected override requireRead(): void {
+    this.access.require('category.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -47,23 +56,26 @@ export class CategoryService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<W extends CategoryInclude = CategoryNoInclude, C extends CategoryColumns | undefined = undefined>(
+  override async findById<W extends CategoryInclude = CategoryNoInclude, C extends CategoryColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<W, C>,
   ): Promise<CategoryResult<W, C> | null> {
+    this.access.require('category.read');
     return this.repository.findById<W, C>(id, opts);
   }
 
-  override findByIds<W extends CategoryInclude = CategoryNoInclude, C extends CategoryColumns | undefined = undefined>(
+  override async findByIds<W extends CategoryInclude = CategoryNoInclude, C extends CategoryColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<W, C>,
   ): Promise<Array<CategoryResult<W, C>>> {
+    this.access.require('category.read');
     return this.repository.findByIds<W, C>(ids, opts);
   }
 
-  override list<W extends CategoryInclude = CategoryNoInclude, C extends CategoryColumns | undefined = undefined>(
+  override async list<W extends CategoryInclude = CategoryNoInclude, C extends CategoryColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof categories> & ReadOptions<W, C>,
   ): Promise<Array<CategoryResult<W, C>>> {
+    this.access.require('category.read');
     return this.repository.list<W, C>(listOptions);
   }
 
@@ -76,15 +88,18 @@ export class CategoryService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  create(input: CreateCategoryDto & globalThis.Partial<Category>, tx?: DrizzleTx): Promise<Category> {
+  async create(input: CreateCategoryDto & globalThis.Partial<Category>, tx?: DrizzleTx): Promise<Category> {
+    this.access.require('category.create');
     return this.createRow(input, tx);
   }
 
-  update(id: string, patch: globalThis.Partial<Category>, tx?: DrizzleTx): Promise<Category> {
+  async update(id: string, patch: globalThis.Partial<Category>, tx?: DrizzleTx): Promise<Category> {
+    this.access.require('category.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('category.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -113,6 +128,7 @@ export class CategoryService extends WithAnalytics(
     id: string,
     read?: R,
   ): Promise<CategoryResultOfRead<R>> {
+    this.access.require('category.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.findById(id, (read ?? CategoryShapes.detailed) as never)) as unknown as
@@ -152,6 +168,7 @@ export class CategoryService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof categories> } = {},
   ): Promise<RuntimePage<CategoryResultOfRead<R>>> {
+    this.access.require('category.read');
     const { read: readShape = CategoryShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 

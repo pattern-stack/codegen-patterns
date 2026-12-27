@@ -1,8 +1,10 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { SyncCursorRepository } from './sync-cursor.repository';
 import type {
   SyncCursorColumns,
@@ -23,6 +25,8 @@ export class SyncCursorService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'sync_cursor';
   protected override readonly entityLabel = 'SyncCursor';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -35,7 +39,12 @@ export class SyncCursorService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(SyncCursorService, ['get', 'page']);
+    this.claimGeneratedReads(SyncCursorService, ['get', 'page'], 'sync_cursor.read');
+  }
+
+  /** What every read of a sync_cursor asks for, those inherited from BaseService among them. */
+  protected override requireRead(): void {
+    this.access.require('sync_cursor.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -47,23 +56,26 @@ export class SyncCursorService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<W extends SyncCursorInclude = SyncCursorNoInclude, C extends SyncCursorColumns | undefined = undefined>(
+  override async findById<W extends SyncCursorInclude = SyncCursorNoInclude, C extends SyncCursorColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<W, C>,
   ): Promise<SyncCursorResult<W, C> | null> {
+    this.access.require('sync_cursor.read');
     return this.repository.findById<W, C>(id, opts);
   }
 
-  override findByIds<W extends SyncCursorInclude = SyncCursorNoInclude, C extends SyncCursorColumns | undefined = undefined>(
+  override async findByIds<W extends SyncCursorInclude = SyncCursorNoInclude, C extends SyncCursorColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<W, C>,
   ): Promise<Array<SyncCursorResult<W, C>>> {
+    this.access.require('sync_cursor.read');
     return this.repository.findByIds<W, C>(ids, opts);
   }
 
-  override list<W extends SyncCursorInclude = SyncCursorNoInclude, C extends SyncCursorColumns | undefined = undefined>(
+  override async list<W extends SyncCursorInclude = SyncCursorNoInclude, C extends SyncCursorColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof sync_cursors> & ReadOptions<W, C>,
   ): Promise<Array<SyncCursorResult<W, C>>> {
+    this.access.require('sync_cursor.read');
     return this.repository.list<W, C>(listOptions);
   }
 
@@ -76,15 +88,18 @@ export class SyncCursorService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  create(input: CreateSyncCursorDto & globalThis.Partial<SyncCursor>, tx?: DrizzleTx): Promise<SyncCursor> {
+  async create(input: CreateSyncCursorDto & globalThis.Partial<SyncCursor>, tx?: DrizzleTx): Promise<SyncCursor> {
+    this.access.require('sync_cursor.create');
     return this.createRow(input, tx);
   }
 
-  update(id: string, patch: globalThis.Partial<SyncCursor>, tx?: DrizzleTx): Promise<SyncCursor> {
+  async update(id: string, patch: globalThis.Partial<SyncCursor>, tx?: DrizzleTx): Promise<SyncCursor> {
+    this.access.require('sync_cursor.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('sync_cursor.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -113,6 +128,7 @@ export class SyncCursorService extends WithAnalytics(
     id: string,
     read?: R,
   ): Promise<SyncCursorResultOfRead<R>> {
+    this.access.require('sync_cursor.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.findById(id, (read ?? SyncCursorShapes.detailed) as never)) as unknown as
@@ -152,6 +168,7 @@ export class SyncCursorService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof sync_cursors> } = {},
   ): Promise<RuntimePage<SyncCursorResultOfRead<R>>> {
+    this.access.require('sync_cursor.read');
     const { read: readShape = SyncCursorShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 

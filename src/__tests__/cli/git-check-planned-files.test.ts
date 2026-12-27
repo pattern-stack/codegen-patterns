@@ -10,6 +10,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { grantEverything } from '../../../test/_grant-everything';
+
 setDefaultTimeout(180_000);
 
 const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
@@ -33,6 +35,7 @@ function project(config: string): string {
 	fs.cpSync(path.join(FIXTURES, 'integration-patterns', 'definitions'), path.join(root, 'definitions'), { recursive: true });
 	fs.cpSync(path.join(FIXTURES, 'events'), path.join(root, 'events'), { recursive: true });
 	fs.writeFileSync(path.join(root, 'codegen.config.yaml'), config);
+	grantEverything(root);
 	git(root, 'init', '-q');
 	commit(root);
 	return root;

@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, mock } from 'bun:test';
 import { ActivityEntityService, type IActivityEntityRepository } from '../../../../runtime/base-classes/activity-entity-service';
+import { acting } from '../../../../test/_acting';
 
 interface TestEntity {
   id: string;
@@ -14,7 +15,11 @@ interface TestEntity {
 class TestActivityService extends ActivityEntityService<
   IActivityEntityRepository<TestEntity>,
   TestEntity
-> {}
+> {
+  protected override requireRead(): void {
+    this.access.require('activity.read');
+  }
+}
 
 function makeMockRepo(
   overrides: Partial<IActivityEntityRepository<TestEntity>> = {},
@@ -43,7 +48,7 @@ describe('ActivityEntityService', () => {
       const start = new Date('2025-01-01');
       const end = new Date('2025-02-01');
       const repo = makeMockRepo({ findByDateRange: mock(async () => entities) });
-      const service = new TestActivityService(repo);
+      const service = acting({ holds: ['activity.read'] }, new TestActivityService(repo));
 
       const result = await service.findByDateRange(start, end);
       expect(result).toEqual(entities);
@@ -55,7 +60,7 @@ describe('ActivityEntityService', () => {
     it('delegates to repository.findByUserId', async () => {
       const entities: TestEntity[] = [{ id: '1', name: 'Meeting' }];
       const repo = makeMockRepo({ findByUserId: mock(async () => entities) });
-      const service = new TestActivityService(repo);
+      const service = acting({ holds: ['activity.read'] }, new TestActivityService(repo));
 
       const result = await service.findByUser('user-1');
       expect(result).toEqual(entities);
@@ -67,7 +72,7 @@ describe('ActivityEntityService', () => {
     it('delegates to repository.findBySubjectId', async () => {
       const entities: TestEntity[] = [{ id: '1', name: 'Note' }];
       const repo = makeMockRepo({ findBySubjectId: mock(async () => entities) });
-      const service = new TestActivityService(repo);
+      const service = acting({ holds: ['activity.read'] }, new TestActivityService(repo));
 
       const result = await service.findBySubject('subj-1');
       expect(result).toEqual(entities);
@@ -79,7 +84,7 @@ describe('ActivityEntityService', () => {
     it('delegates to repository.findRecentBySubjectId with limit', async () => {
       const entities: TestEntity[] = [{ id: '1', name: 'Email' }];
       const repo = makeMockRepo({ findRecentBySubjectId: mock(async () => entities) });
-      const service = new TestActivityService(repo);
+      const service = acting({ holds: ['activity.read'] }, new TestActivityService(repo));
 
       const result = await service.findRecent('subj-1', 5);
       expect(result).toEqual(entities);

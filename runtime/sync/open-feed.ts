@@ -9,6 +9,8 @@ import { createHash } from 'node:crypto';
 
 import type { PgTable } from 'drizzle-orm/pg-core';
 
+import { requireAnyOf, type AnyOf } from '../access/access';
+import { TENANT_LEVEL } from '../access/names';
 import type { TableScope } from '../base-classes/scope-filters';
 import { MissingTenantIdError, namesUser, personOf, type RequesterContext } from '../base-classes/tenant-context';
 import { BadRequestError, NotFoundError, UnauthorizedError, type AppError, type AppErrorOptions } from '../errors';
@@ -25,8 +27,8 @@ export interface FeedDefinition {
   /** The SQL columns it carries. */
   readonly columns: readonly string[];
   readonly load: FeedLoad;
-  /** The permissions that read it, every one needed: a link takes both its ends'. Data only, until permissions are checked. */
-  readonly permissions: readonly string[];
+  /** What reads it, as its service asks: one of these is enough, and a list goes together. Printed by the generator; nothing here adds to it. */
+  readonly permissions: AnyOf<string>;
 }
 export type Feeds = Readonly<Record<string, FeedDefinition>>;
 
@@ -145,6 +147,8 @@ export function openFeed({ feeds, id, requester, now }: OpenFeedInput): OpenFeed
   // Own keys only: `constructor` names no feed.
   const feed = Object.hasOwn(feeds, id) ? feeds[id] : undefined;
   if (feed === undefined) throw refused('unknown_feed');
+  // `not_granted`, in a service's own words. Every row of the tenant, because a feed sends all its rule allows: a grant for some isn't enough.
+  requireAnyOf(requester, feed.permissions, (levels) => levels.has(TENANT_LEVEL));
   try {
     const { table, where, params } = feedRule(feed.scope, requester, feed.id);
     const own = ownFeedWhere(where, markOf(requester, feed.id, windowOf(requester, now)));

@@ -10,6 +10,7 @@
 import 'reflect-metadata';
 import { test, expect, beforeAll, beforeEach, afterAll, afterEach } from 'bun:test';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { acting } from '../../_acting';
 
 const TENANT = '11111111-1111-4111-8111-111111111111';
 const USER = '33333333-3333-4333-8333-333333333333';
@@ -88,11 +89,17 @@ function clientOf(options: Record<string, unknown>) {
   return drizzle({ client: pool, relations });
 }
 
+/** What the writes of this file ask for: a line of a work order is the order's, a scan its memo's. */
+const HOLDS = [
+  ...['account', 'contact', 'communication', 'meeting', 'transcript_communication_part'].flatMap((e) => [`${e}.create`, `${e}.update`, `${e}.delete`]),
+  ...['work_order.update', 'memo.update', 'opportunity.update'],
+];
+
 /** The generated services over one client, each recording on `bus` (none: no events). */
 function servicesOn(client: any, bus: any = new DrizzleEventBus(client, testAccess())) {
   const communication = new G.CommunicationRepository(client);
   const part = new G.CommunicationPartRepository(client);
-  const on = <T>(service: T): T => Object.assign(service as object, { eventBus: bus }) as T;
+  const on = <T>(service: T): T => acting({ holds: HOLDS }, Object.assign(service as object, { eventBus: bus })) as T;
   const contact = on(new G.ContactService(new G.ContactRepository(client)));
   // The scaffold declares no `emits:` (its generated bus ships in the package), so the rows a service prints are put here,
   // over the bundled registry: it has `contact_created`, and two of its other events stand in for `contact_updated` and

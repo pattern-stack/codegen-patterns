@@ -14,7 +14,7 @@
  */
 
 import { SUCCESS_STATUS } from '../../../runtime/commands.js';
-import { ACTIONS, actionGatingUseCase } from '../../access/actions.js';
+import { ACTIONS, actionGatingUseCase, type ActionName } from '../../access/actions.js';
 import { entityModuleNaming } from '../../config/module-tree.js';
 import { junctionName } from '../../config/junction-naming.js';
 import { baseOnlyKinds, INHERITS_PATH, inheritsOf, naturalKeyIndexOf, type InheritanceBase, type InheritanceChild } from '../../schema/inheritance.js';
@@ -326,12 +326,19 @@ export interface PatternCompositionInput {
 	/** Comma-separated method lists, as the pattern declares them. */
 	repositoryInheritedMethods: readonly string[];
 	serviceInheritedMethods: readonly string[];
-	capabilities: readonly { name: string; forwarderMethods?: readonly string[] }[];
+	/** The reads the service has from the library's own bases (`resolve-composition.ts`), each gated by `read`. */
+	libraryServiceReads: readonly string[];
+	capabilities: readonly { name: string; forwarderMethods?: readonly { name: string; action: ActionName }[] }[];
 }
 
 export interface EntityApiInput {
 	/** The entity's definition. A `roles:` block is merged into `relationships` here (idempotently). */
 	definition: EntityDefinitionInput;
+	/**
+	 * Whether an update or a delete of this base also asks for the permission of the row's kind (`requirementsFor().kindsAsked`,
+	 * ACCESS-2c-2), so its repository says which kind a row is.
+	 */
+	asksRowKind: boolean;
 	/** Every junction in the project; the ones naming this entity in `between:` fan out onto it. */
 	junctions: readonly JunctionInput[];
 	composition: PatternCompositionInput;
@@ -516,6 +523,28 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		);
 	}
 
+	// ── Which writes exist ──────────────────────────────────────────────────
+	// The service's methods, the use cases and the routes all read these three.
+	const writesOff = writesDisabledBy({ entity: definition.entity, generate: definition.generate });
+	const generateWrites = writesOff === null;
+	// A base whose every kind has a child table has no create of its own (RFC-0006 §4.1, S5).
+	const createOff = generateWrites ? createDisabledBy(definition, input.inheritanceChildren, input.discriminatorKinds) : null;
+	const generateCreate = generateWrites && createOff === null;
+	const changesOff = generateWrites ? changesDisabledBy({ insert_only: definition.insert_only }) : null;
+	const generateChanges = generateWrites && changesOff === null;
+
+	if (family.crossKind && generateChanges && input.asksRowKind) {
+		repository.push({
+			name: FAMILY_METHOD.kindOf,
+			kind: 'kind_of',
+			emitted: true,
+			params: [{ name: 'id' }, { name: 'tx' }],
+			returns: 'one',
+			readOptions: 'none',
+			origin: discriminatorOrigin,
+		});
+	}
+
 	// ── The write half (RFC-0006 §4, #875 S4) ───────────────────────────────
 	const writeFamily = familyWriteSurface(definition, input.inheritanceChildren, input.inheritanceBase);
 	const naturalKeyOrigin = (): Origin => {
@@ -645,24 +674,15 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	}
 	// A capability's forwarded methods live on its repository mixin (ADR-041).
 	for (const cap of composition.capabilities) {
-		for (const name of cap.forwarderMethods ?? []) {
+		for (const { name } of cap.forwarderMethods ?? []) {
 			if (emittedRepository.has(name)) continue;
 			emittedRepository.add(name);
 			repository.push(inherited(name, { from: 'capability', capability: cap.name }));
 		}
 	}
 
-	// ── Which writes exist ──────────────────────────────────────────────────
-	// The service's methods, the use cases and the routes all read these three.
-	const writesOff = writesDisabledBy({ entity: definition.entity, generate: definition.generate });
-	const generateWrites = writesOff === null;
-	// A base whose every kind has a child table has no create of its own (RFC-0006 §4.1, S5).
-	const createOff = generateWrites ? createDisabledBy(definition, input.inheritanceChildren, input.discriminatorKinds) : null;
-	const generateCreate = generateWrites && createOff === null;
-	const changesOff = generateWrites ? changesDisabledBy({ insert_only: definition.insert_only }) : null;
-	const generateChanges = generateWrites && changesOff === null;
-
 	// ── Service ─────────────────────────────────────────────────────────────
+	const onlyAdds = changesDisabledBy({ insert_only: definition.insert_only }) !== null;
 	const service: ServiceMethod[] = [
 		{
 			name: 'findById',
@@ -724,7 +744,8 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	if (writeFamily.upsert !== null && generateCreate) {
 		service.push({
 			name: FAMILY_METHOD.upsertByNaturalKey,
-			kind: writeFamily.upsert === 'own' ? 'upsert_own' : 'upsert_through_base',
+			// Rows that are only ever added have an upsert that changes none, so it isn't the one `update` gates.
+			kind: onlyAdds ? 'upsert_add' : writeFamily.upsert === 'own' ? 'upsert_own' : 'upsert_through_base',
 			emitted: true,
 			params: [{ name: 'input' }, { name: 'tx' }],
 			returns: 'one',
@@ -809,10 +830,14 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	}
 
 	for (const cap of composition.capabilities) {
-		for (const name of cap.forwarderMethods ?? []) {
+		for (const { name, action } of cap.forwarderMethods ?? []) {
+			// `generate: { writes: false }` takes off a forwarder that writes, as it does the generated writes, and `insert_only`
+			// one that changes a row that is there.
+			if (ACTIONS[action].writes && (writesOff !== null || (onlyAdds && action !== 'create'))) continue;
 			service.push({
 				name,
 				kind: 'capability_forwarder',
+				action,
 				emitted: true,
 				params: [{ name: '...args' }],
 				returns: 'forwarded',
@@ -907,6 +932,14 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 				origin,
 			},
 			{
+				name: 'requireFieldsWrite',
+				kind: 'eav_ask',
+				emitted: true,
+				params: [],
+				returns: 'none',
+				origin,
+			},
+			{
 				name: 'findMergedByEntity',
 				kind: 'eav_read',
 				emitted: true,
@@ -919,12 +952,15 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	}
 
 	const emittedService = new Set(service.map((m) => m.name));
-	for (const name of splitMethodList(composition.serviceInheritedMethods)) {
+	// The library's own come too when an app's pattern extends one and doesn't list them: the class has them all the same.
+	for (const name of [...splitMethodList(composition.serviceInheritedMethods), ...composition.libraryServiceReads]) {
 		if (emittedService.has(name)) continue;
 		emittedService.add(name);
 		service.push({
 			name,
 			kind: 'inherited',
+			// The library's bases ask for it themselves. An app's own base asks what its author wrote, which nothing here can see.
+			...(composition.libraryServiceReads.includes(name) ? { action: 'read' as const } : {}),
 			emitted: false,
 			params: [],
 			returns: 'forwarded',

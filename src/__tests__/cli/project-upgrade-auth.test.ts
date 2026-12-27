@@ -1,5 +1,5 @@
 /**
- * `project upgrade-auth` (ADR-043, ACCESS-2b-2): `AuthModule` in `app.module.ts` and `assertSignIn(app)` in `main.ts`, each
+ * `project upgrade-auth` (ADR-043, ACCESS-2b-2): `AuthModule` in `app.module.ts`, and nothing in `main.ts`, each
  * where `paths.*` puts it. Who a request is from needs no line: the generated `AccessModule` installs it.
  */
 import { afterEach, describe, expect, test } from 'bun:test';
@@ -40,49 +40,16 @@ const MAIN = 'apps/api/src/main.ts';
 const read = (root: string, file: string) => fs.readFileSync(path.join(root, file), 'utf-8');
 
 describe('runUpgradeAuth', () => {
-	test('writes AuthModule and the sign-in check, and nothing else', async () => {
+	test('writes AuthModule, and nothing else', async () => {
 		const root = seed();
+		const before = read(root, MAIN);
 		const report = await runUpgradeAuth({ projectRoot: root, dryRun: false });
 		expect(report.bail).toBeUndefined();
 		expect(report.changes.map((c) => [c.path, c.action])).toEqual([
 			['apps/api/src/app.module.ts', 'updated'],
-			[MAIN, 'updated'],
 		]);
+		expect(read(root, MAIN)).toBe(before);
 		expect(read(root, 'apps/api/src/app.module.ts')).toContain('AuthModule.forRoot({');
-		const main = read(root, MAIN);
-		expect(main).toContain("import { assertSignIn } from './shared/nest-access.module';");
-		const [created, checked, listens] = ['NestFactory.create(AppModule);', '  assertSignIn(app);', 'app.listen(3000)'].map((line) => main.indexOf(line));
-		expect(created).toBeGreaterThan(0);
-		expect(checked).toBeGreaterThan(created!);
-		expect(listens).toBeGreaterThan(checked!);
-	});
-
-	test("takes the place of the vendored scaffold's hint, which it would make untrue", async () => {
-		const root = seed();
-		const config = loadProjectConfig(root);
-		const mainTs = mainTsContent('vendored', projectLayout(root, config));
-		expect(mainTs).toContain('its own answer everybody');
-		fs.writeFileSync(path.join(root, MAIN), mainTs);
-		await runUpgradeAuth({ projectRoot: root, dryRun: false });
-		const main = read(root, MAIN);
-		expect(main).not.toContain('its own answer everybody');
-		expect(main.match(/^  assertSignIn\(app\);$/gm)).toHaveLength(1);
-		const again = await runUpgradeAuth({ projectRoot: root, dryRun: false });
-		expect(again.changes.every((c) => c.action === 'unchanged')).toBe(true);
-	});
-
-	test('in package mode, from the package', async () => {
-		const root = seed();
-		fs.writeFileSync(path.join(root, 'codegen.config.yaml'), 'paths:\n  backend_src: apps/api/src\n');
-		await runUpgradeAuth({ projectRoot: root, dryRun: false });
-		expect(read(root, MAIN)).toContain("import { assertSignIn } from '@pattern-stack/codegen/runtime/nest-access.module';");
-	});
-
-	test("writes it whatever an older version's comments say", async () => {
-		const root = seed();
-		fs.writeFileSync(path.join(root, MAIN), '// `openapiConfig` / `authConfig` are codegen.config.yaml, validated.\n' + read(root, MAIN));
-		await runUpgradeAuth({ projectRoot: root, dryRun: false });
-		expect(read(root, MAIN)).toMatch(/^  assertSignIn\(app\);$/m);
 	});
 
 	test('is idempotent', async () => {

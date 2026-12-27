@@ -102,7 +102,7 @@
 				"work_projects"
 			],
 			"readPermissions": [
-				"document.read"
+				"project.read"
 			]
 		},
 		{
@@ -128,7 +128,7 @@
 				"work_projects"
 			],
 			"readPermissions": [
-				"image.read"
+				"project.read"
 			]
 		},
 		{

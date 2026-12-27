@@ -31,6 +31,11 @@ interface PartInput {
 	relationships?: Readonly<Record<string, { type: string; target: string; foreign_key?: string; inverse?: string }>> | null;
 }
 
+/** Whether a part's rows come with every whole read of its owner, or only when they are asked for by name. */
+export function comesWithOwner(rel: { readonly type: string }, part: { readonly insert_only?: boolean }): boolean {
+	return readWithOwner(rel) && part.insert_only !== true;
+}
+
 /** The parts that name `ownerName` as their owner, sorted by part then relationship name (a stable order). */
 export function partsOf(ownerName: string, definitions: Iterable<PartInput>): OwnedPart[] {
 	const out: OwnedPart[] = [];
@@ -43,7 +48,7 @@ export function partsOf(ownerName: string, definitions: Iterable<PartInput>): Ow
 				foreignKey: rel.foreign_key ?? '',
 				inverse: rel.inverse ?? '',
 				version: isVersionOf(rel),
-				readWithOwner: readWithOwner(rel) && def.insert_only !== true,
+				readWithOwner: comesWithOwner(rel, def),
 			});
 		}
 	}

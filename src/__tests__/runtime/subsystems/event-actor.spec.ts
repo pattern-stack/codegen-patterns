@@ -73,7 +73,7 @@ const BUSES: Record<string, (event: DomainEvent, handler?: () => unknown) => Pro
 	redis: async (e, handler) => {
 		const app = await Test.createTestingModule({
 			imports: [
-				AccessModule.forRoot({ source: 'config', grants: GRANTS, defaultRole: null, tenants: true }),
+				AccessModule.forRoot({ source: 'config', grants: GRANTS, defaultRole: null, tenants: true, routed: [] }),
 				EventsModule.forRoot({ backend: 'redis', redisUrl: 'redis://stand-in' }),
 			],
 		}).compile();

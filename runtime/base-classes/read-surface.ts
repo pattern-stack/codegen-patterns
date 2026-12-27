@@ -27,14 +27,15 @@ export const GENERATED_READS = ['findById', 'findByIds', 'list'] as const;
 /**
  * Refuse code an older codegen generated, in one sentence that says what to do. Package and generated code go together:
  * a new package under old code can't serve, and without this it stops on a missing name or a spread of `undefined`.
- * `what` is the class or the file that says so.
+ * `what` is the class or the file that says so; `otherwise`, what to do when nobody generated it.
  */
-export function refuseOlderGeneratedCode(what: string): never {
+export function refuseOlderGeneratedCode(what: string, otherwise?: string): never {
   throw new Error(
     `${what}: this app's generated code is from an older codegen, and this version can't run it. ` +
       'Run `codegen entity new --all`, then ' +
       '`codegen junction new --all` if it has junctions, and start it again. ' +
-      'Install and generate are one step: never deploy between the two.',
+      'Install and generate are one step: never deploy between the two.' +
+      (otherwise === undefined ? '' : ` (${otherwise})`),
   );
 }
 
@@ -89,6 +90,50 @@ export function assertGeneratedReadsOwned(
     `${owner.name}: ${found.at} overrides a read the generated ${owner.name} defines itself, ` +
       `so it would never run (READ-1 §3.4). The generated ${reads.join(' / ')} own those names. ${hint}`,
   );
+}
+
+/** The public reads each of the library's service bases has, by its prototype. Each asks for the permission itself (`requireRead`). */
+const LIBRARY_READS = new WeakMap<object, readonly string[]>();
+
+/** Said by each of the library's service bases, under its class: the reads it adds. */
+export function declareLibraryReads<C extends AnyClass>(base: C, reads: readonly (keyof InstanceType<C> & string)[]): void {
+  LIBRARY_READS.set(base.prototype as object, reads);
+}
+
+/** What `declareLibraryReads` was told of this class, or null. */
+export const libraryReadsOf = (base: AnyClass): readonly string[] | null => LIBRARY_READS.get(base.prototype as object) ?? null;
+
+/**
+ * Throw when anything between the library's bases and `owner` replaces a read `owner` has from them: those ask for
+ * `permission`, and a version in their place, a method or a field, may answer without asking while `ACCESS.md` says the read is
+ * gated (ACCESS-2c-2). Which reads is asked of the classes in the chain, not of what the app's pattern says it extends. And
+ * throw when a base class has a field named like a method `owner` declares: it hides the method, and what that asks for.
+ */
+export function assertInheritedReadsAsk(instance: object, owner: AnyClass, permission: string): void {
+  for (const name of Object.getOwnPropertyNames(owner.prototype)) {
+    if (name === 'constructor' || !Object.hasOwn(instance, name)) continue;
+    throw new Error(
+      `${owner.name}: a base class has \`${name}\` as a field, which hides the generated ${owner.name}'s own and what it asks for. ` +
+        'Give yours its own name.',
+    );
+  }
+  /** Each name an app's class in the chain has, and what an error calls it: the nearest to `owner` first. */
+  const apps = new Map(Object.getOwnPropertyNames(instance).map((field) => [field, `the field \`${field}\` on one of its base classes`]));
+  for (let proto = Object.getPrototypeOf(owner.prototype); proto !== null; proto = Object.getPrototypeOf(proto)) {
+    const reads = LIBRARY_READS.get(proto as object);
+    const by = (proto as { constructor?: { name?: string } }).constructor?.name || 'an anonymous class';
+    if (reads === undefined) {
+      for (const name of Object.getOwnPropertyNames(proto)) if (!apps.has(name)) apps.set(name, `${by}.${name}`);
+      continue;
+    }
+    // One `owner` declares itself is its own, and asks.
+    const replaced = reads.find((read) => apps.has(read) && !Object.hasOwn(owner.prototype, read));
+    if (replaced === undefined) continue;
+    throw new Error(
+      `${owner.name}: ${apps.get(replaced)} replaces a read that asks for ${permission}. Give yours its own name and start it ` +
+        `with this.requireRead(), or override it on a subclass of ${owner.name}.`,
+    );
+  }
 }
 
 /** The members of a repository that decide which rows its reads see. A link's lists and finders all go through `baseQuery`. */

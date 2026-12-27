@@ -5,7 +5,7 @@
  * `runAs` is what a way in calls (ACCESS-2b-1): the app's own work as `systemActor(tenantId)`, a person or an agent as
  * whoever they are. App code calls it too, and never `withRequester`.
  */
-import { isTheAppItself, namesNobody, withRequester, withTenantRead, type RequesterContext } from '../base-classes/tenant-context';
+import { isTheAppItself, namesNobody, namesUser, withRequester, withTenantRead, type RequesterContext } from '../base-classes/tenant-context';
 import { createLogger } from '../logger';
 import { SYSTEM_IS_THE_APPS, SYSTEM_ROLE, type Grants, type RoleSourceName, type RowLevel } from './names';
 import { ROLE_SOURCES, type RoleGrants } from './role-sources';
@@ -70,7 +70,10 @@ export function createGrantResolver(options: GrantResolverOptions): GrantResolve
           "Declare it, or correct the name where the requester's roles are set.",
       );
     });
-    return { ...requester, roles, grants: unionOf(held) };
+    const { needsWorkspace: _given, ...rest } = requester;
+    // Their roles come with a workspace, so they hold nothing until they name one. `null` is a tenant somebody named.
+    const needsWorkspace = options.tenants && namesUser(requester) && roles.length === 0 && requester.tenantId === undefined;
+    return { ...rest, roles, grants: unionOf(held), ...(needsWorkspace ? { needsWorkspace } : {}) };
   };
   return {
     tenants: options.tenants,

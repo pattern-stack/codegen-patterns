@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { invokeHygen, templateRoot } from '../../cli/shared/hygen';
+import { grantEverything } from '../../../test/_grant-everything';
 
 const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
 const TREE = 'src/infrastructure/broadcast';
@@ -35,6 +36,7 @@ function project(files: Record<string, string>, config = 'runtime: package\n'): 
 		fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
 		fs.writeFileSync(path.join(root, rel), text);
 	}
+	grantEverything(root);
 	return root;
 }
 const oldTree = (at = '', text = OLD) => Object.fromEntries(OLD_FILES.map((f) => [`${at}${TREE}/${f}`, text]));
@@ -113,6 +115,7 @@ describe('a broadcast gateway from before BCAST-1', () => {
 
 	it("a project whose backend is its own folder isn't asked about the folder above it", () => {
 		const above = project({ ...oldTree(), 'app/codegen.config.yaml': 'runtime: package\npaths: { backend_src: . }\n', 'app/entities/note.yaml': 'entity: { name: note, plural: notes }\nfields:\n  title: { type: string }\n' });
+		grantEverything(path.join(above, 'app'));
 		expect(codegen(path.join(above, 'app'), 'entity', 'validate').json).toMatchObject({ valid: true });
 	}, 60_000);
 });

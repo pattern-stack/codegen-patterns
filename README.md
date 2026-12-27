@@ -462,7 +462,8 @@ entity:
 - Capabilities layer as TypeScript mixins on the **repository**. Declaration order is nesting
   order, rightmost outermost. Two or more stack into a generated
   `<entity>.composed-base.ts`; exactly one is wrapped inline.
-- A capability's `forwarderMethods` are emitted as typed pass-throughs on the **service**, and
+- A capability's `forwarderMethods` (`[{ name: 'findByRole', action: 'read' }]`) are emitted as typed pass-throughs on
+  the **service**, each gated by the built-in action it names (`meeting.read`), and
   are checked for name collisions against each other, the `queries:` methods and the
   FK-traversal finders **at generation time**.
 - A capability's `config:` block lands on the generated repository as a property its mixin
@@ -641,7 +642,7 @@ access:                          # who can do what (ADR-049). Without it no role
       about: Runs the app.
       includes: [member]         # the one inheritance; only roles have it
       grants: [{ entity: invoice, actions: [delete] }]
-  nobody: [image.delete]         # permissions granted to no role, on purpose (images go only by the storage sweep)
+  nobody: [image.delete]         # permissions granted to no role, on purpose (no role may remove an image)
 
 contexts:
   work:
@@ -659,18 +660,25 @@ generates, plus any the entity declares (`permissions: [reassign]` gives `task.r
 false }` entity has no write use cases, and its service has no write, so it has only `read` unless a generated write
 still checks it: the writes of a part it owns check its `update`; a junction's attach, detach and set-primary on it
 check its `update`; a writable base that does not grant its kinds checks a kind's `update` and `delete`; the service of
-a custom-field value table (`eav_value_table: true`) keeps the one write that checks its `create` and `update`. A part has no permission
-of its own: reading it checks its owner's `read`, writing it its owner's `update`. A role is granted permissions in
+a custom-field value table (`eav_value_table: true`) keeps the one write that checks its `create` and `update`. A part has no
+permission of its own: reading it checks its owner's `read`, writing it its owner's `update`. (It may take `create`,
+`update` or `delete` back by naming it. `read` too, when it is a version or a log (`insert_only`): any other part is
+read with its owner's permission.) A role is granted permissions in
 `access:`; grants only add, and a grant that names something that does not exist is an error. A grant on a context
 covers exactly the entities that say `context: <name>`; a grant on a base covers its kinds unless the base says
-`access: { grant_children_automatically: false }`, and then each of the base's operations that reaches a kind's row
+`access: { grant_children_automatically: false }`. Where a role can hold the base's permission and not the kind's (that flag, a kind in another
+context, a kind or a base that is a part), each of the base's operations that reaches a kind's row
 (a delete, an update, `findKindById`, `listKind`, …) also checks that kind's permission on a row of that kind. Every
-permission is granted to a role or listed under `nobody`: `codegen project access --check` fails otherwise, as it does
-with no `access:` block at all, and `entity new` warns. `codegen project access` prints the resolved table and where each
-grant comes from; `entity new` writes it to `<generated>/ACCESS.md` and the catalog to `<generated>/permissions.ts`
+permission is granted to a role or listed under `nobody`. **Otherwise `entity new` stops before it writes a file, and
+prints the lines to paste, with where they go**; an app with no `access:` block gets a whole one. (Upgrading an app:
+[what it has to change](docs/CONSUMER-SETUP.md#to-the-release-where-every-permission-is-somebodys-access-2c-1). One change shows
+only when it runs: a sync that writes to a base now fails on a record whose kind has a table of its own.) `codegen project access`
+prints the resolved table, where each grant comes from, and what a read also shows: the check is on the entity that is
+asked for, so whoever may read invoices sees the account an invoice refers to, and what `api.includes` allows; `entity new` writes it to `<generated>/ACCESS.md` and the catalog to `<generated>/permissions.ts`
 (`Permission`, `Role`, `ROLE_GRANTS`). `docs/specs/ACCESS-1.md` has every rule.
 
-**No generated service checks a permission yet.** Your own code can ask for one (`docs/specs/ACCESS-2a.md`):
+**Every public method of a generated service starts by asking for its permission**: a 401 with nobody signed in, a 403 that
+names the permission when their roles don't grant it. Your own methods ask when you write it (`docs/specs/ACCESS-2c-2.md`):
 
 ```ts
 const access = new Access<Permission>();   // runtime/access; Permission from <generated>/permissions.ts
@@ -680,8 +688,8 @@ if (access.allows('task.delete')) { … }
 
 What an actor may do is resolved once, where the request finds out who is asking, and travels with the request. That happens
 for you, before any route: on Hono the requester port says who and with which `roles`, on Nest your `IUserContext` does, and the
-app's access step turns the roles into grants. With nobody signed in every generated way in answers 401, and so it does in an
-app that binds neither. A route of your own still runs, as nobody, who holds nothing. `roles: []` on a user is somebody with no
+app's access step turns the roles into grants. With nobody signed in every generated way in answers 401, and an app that binds
+neither [doesn't start](docs/CONSUMER-SETUP.md#an-app-nobody-can-sign-in-to). A route of your own still runs, as nobody, who holds nothing. `roles: []` on a user is somebody with no
 role, who holds nothing; leaving `roles` out says the way in names none, and gives `default_role`. A job, an event handler and an integration run act as the
 app itself, with what the role `system` grants. In your own script or test harness, call `app.system('access').runAs(…)`, or
 inject `ACCESS` under Nest ([who runs what](docs/CONSUMER-SETUP.md#who-your-code-runs-as)).

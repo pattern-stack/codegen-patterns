@@ -15,6 +15,7 @@ import { Client, Pool } from 'pg';
 
 import { pgTable, uuid } from 'drizzle-orm/pg-core';
 
+import { TENANT_LEVEL } from '../../runtime/access/names';
 import { tableScope, UNSCOPED } from '../../runtime/base-classes/scope-filters';
 import { feedRule, type FeedRule } from '../../runtime/sync/feed-rule';
 import { createFeedServer } from '../../runtime/sync/feed-server';
@@ -384,8 +385,9 @@ describe.each(projects.map(([target]) => target))('%s: the feeds of a generated 
  */
 describe("a feed is one person's own, for a while", () => {
 	const FEEDS: Feeds = {
-		labels: { id: 'labels', scope: tableScope(pgTable('app_topics', { id: uuid('id').primaryKey() }), UNSCOPED), columns: ['id', 'name'], load: 'whole', permissions: [] },
+		labels: { id: 'labels', scope: tableScope(pgTable('app_topics', { id: uuid('id').primaryKey() }), UNSCOPED), columns: ['id', 'name'], load: 'whole', permissions: ['label.read'] },
 	};
+	const READS_LABELS = new Map([['label.read', new Set([TENANT_LEVEL])]]);
 	const clock = { now: new Date('2026-01-01T00:00:00Z') };
 	/** Who is in no workspace any more. */
 	const takenOut = new Set<string>();
@@ -402,7 +404,7 @@ describe("a feed is one person's own, for a while", () => {
 		const { serve } = await import('@hono/node-server');
 		const answer = (request: Request) => {
 			const userId = request.headers.get(USER)!;
-			return serveFeed(request, takenOut.has(userId) ? undefined : { userId, tenantId: NORTH });
+			return serveFeed(request, takenOut.has(userId) ? undefined : { userId, tenantId: NORTH, grants: READS_LABELS });
 		};
 		const http = await new Promise<ReturnType<typeof serve>>((ready) => {
 			const started: ReturnType<typeof serve> = serve({ fetch: answer, port: 0, hostname: '127.0.0.1' }, () => ready(started));

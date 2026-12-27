@@ -63,6 +63,7 @@ import { withCustomFieldColumns } from '../../../../src/schema/custom-fields.js'
 import { customFieldRules, customFieldTablesOf } from '../../../../src/derived/tables/custom-fields.js';
 import { EAV_VALUE_KEY, eavValueTableIssues } from '../../../../src/schema/eav.js';
 import { apiReadVocabulary, detectMethodCollisions, versionOperationVocabulary, writeVocabulary } from '../../../../src/patterns/compose.js';
+import { forwarderNames } from '../../../../src/patterns/pattern-definition.js';
 import { resolvePatternComposition } from '../../../../src/patterns/resolve-composition.js';
 import '../../../../src/patterns/library/index.js';
 import { deriveEntityApiSurface } from '../../../../src/derived/api/entity.js';
@@ -71,6 +72,8 @@ import { exposure } from '../../../../src/derived/api/exposure.js';
 import { projectWaysIn } from '../../../../src/targets/ways-in.js';
 import { deriveEntityShapes } from '../../../../src/derived/shapes/index.js';
 import { belongsToOptional, hasUserAxis, scopeConstName, scopeOfEntity } from '../../../../src/emitters/relations/scope.js';
+import { entityAccessLocals } from '../../../_shared/access.mjs';
+import { asksRowKind } from '../../../../src/derived/access/requirements.js';
 import { shapesLocals } from '../../../_shared/shapes.mjs';
 import {
   constructorParts,
@@ -1728,6 +1731,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const useCasesDir = `${moduleDir}/use-cases`;
   const relationsImport = relativeFromModule(`${generatedDirRel}/relations`);
   const apiIncludesImport = relativeFromModule(`${generatedDirRel}/api-includes`);
+  const permissionsImport = relativeFromModule(`${generatedDirRel}/permissions`);
 
 
   // EAV (ADR-13) — when true, emit paired reads + transactional compound
@@ -1820,6 +1824,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     serviceBaseImport: rewriteSharedImport(runtimeMode, patternBase.serviceBaseImport),
     repositoryInheritedMethods: patternBase.repositoryInheritedMethods,
     serviceInheritedMethods: patternBase.serviceInheritedMethods,
+    libraryServiceReads: patternBase.libraryServiceReads,
+    appServiceBase: patternBase.appServiceBase,
   };
   // Per-entity pattern config: resolve the matching block from
   // `config: { <PatternName>: {...} }`. When the pattern has no
@@ -2679,6 +2685,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // from here; the templates loop over it and choose a body by `kind`. Built
   // from what this function already holds: the definition, the junction set,
   // the resolved composition and the cross-entity lookup.
+  const wholeSet = [...(entityLookup?.definitions ? entityLookup.definitions().filter((d) => d.entity.name !== entityName) : []), definition];
   const apiInput = {
     definition,
     junctions: baseLocals.junctions ?? [],
@@ -2688,9 +2695,17 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     parts: partsOf(definition.entity.name, entityLookup?.definitions ? entityLookup.definitions() : []),
     inheritanceBase,
     discriminatorKinds: discriminatorKindsOf(definition, entityLookup?.definitions ? entityLookup.definitions() : []),
+    asksRowKind: asksRowKind(definition, wholeSet),
     entityLookup: (name) => (entityLookup ? entityLookup(name) : null),
   };
   const apiSurface = deriveEntityApiSurface(apiInput);
+  // ACCESS-2c-2 — what each service method asks for, over the whole set: a part's permission is its owner's.
+  const serviceAccess = entityAccessLocals({
+    definitions: wholeSet,
+    entityName,
+    methods: apiSurface.service.methods,
+    children: family.base ? family.base.children : [],
+  });
   // PW-3 — `target.wiring: pattern-stack`: no decorators, no Nest module (TARGET_APPS, src/targets/apps.ts).
   const patternStackWiring = isPatternStackWiring(baseLocals.target);
   // PW-1 — the classes this entity emits and what each one's constructor takes (`src/derived/wiring/`). The module
@@ -3320,7 +3335,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       .filter((cap) => (cap.forwarderMethods ?? []).length > 0)
       .map((cap) => ({
         source: `capability '${cap.name}'`,
-        methods: cap.forwarderMethods ?? [],
+        methods: forwarderNames(cap),
         capability: true,
       })),
     {
@@ -3474,6 +3489,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     // controller import, relative to this entity's module folder.
     relationsImport,
     apiIncludesImport,
+    permissionsImport,
+    serviceAccess,
     typedEventBusImport,
     baseServiceImport: runtimeImport(runtimeMode, 'base-classes/base-service'),
     rowColumns: [...rowColumns],

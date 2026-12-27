@@ -32,12 +32,14 @@ import { Injectable, Inject, Optional<% if (junctionFanOut.length > 0) { %>, for
 <% if (isInheritanceChild) { -%>
 import { BadRequestError } from '<%= errorsImport %>';
 <% } -%>
+<%_ /* Aliased: an entity named `access` or `permission` declares a class of that name */ _%>
+import type { Access as RuntimeAccess } from '<%= accessImport %>';
 import { WithAnalytics } from '<%= withAnalyticsImport %>';
 <% if (!patternStackWiring) { -%>
 import { EVENT_BUS } from '<%= drizzleTokenImport %>';
 <% } -%>
 import { <%= serviceBaseClass %> } from '<%= serviceBaseImport %>';
-<%_ const _baseTypes = [...(patternStackWiring ? ['ServiceEventBus'] : []), ...(_publishes.length > 0 ? ['TypedWriteEvents'] : [])]; _%>
+<%_ const _baseTypes = [...(patternStackWiring ? ['ServiceEventBus'] : []), ...(_publishes.length > 0 ? ['TypedWriteEvents'] : []), ...(appServiceBase ? ['KeepsProtected'] : [])]; _%>
 <% if (_baseTypes.length > 0) { -%>
 import type { <%= _baseTypes.join(', ') %> } from '<%= baseServiceImport %>';
 <% } -%>
@@ -54,8 +56,14 @@ import { TypedEventBus } from '<%= typedEventBusImport %>';
 <% if (_systemActor) { -%>
 import { SYSTEM_ACTOR_ID } from '<%= tenantContextImport %>';
 <% } -%>
+import type { Permission as AppPermission } from '<%= permissionsImport %>';
 import { <%= classNames.repository %> } from './<%= entityFileStem %>.repository';
 <%_
+// ACCESS-2c-2 — each public method starts with what it asks for, before it reads or writes. A method that returns a
+// promise is `async`, so a refusal is a rejection and never a throw.
+const _asks = (m) => serviceAccess.asks(m).map((line) => `    ${line}\n`).join('');
+// A base whose grant doesn't cover its kinds: what each kind's row asks for beside the base's own.
+const _kindAsks = serviceAccess.kindAsks;
 // READ-1 §7 — the service forwards the repository's read surface verbatim:
 // the same generics, the same options, the same result.
 const E = classNames.entity;
@@ -70,13 +78,13 @@ const _base = apiSurface.service.methods.some(_isAcross) ? familyBase : null;
 // `BaseService`'s bodies (a child's take and return its flat row), and a natural key's upsert, with its events.
 const _C = familyConstName;
 const _isBodyWrite = (m) => m !== undefined && (m.kind === 'create' || m.kind === 'update' || m.kind === 'delete');
-const _isWrite = (m) => _isBodyWrite(m) || m.kind === 'upsert_own' || m.kind === 'upsert_through_base' || m.kind === 'version_operation';
+const _isWrite = (m) => _isBodyWrite(m) || m.kind === 'upsert_own' || m.kind === 'upsert_add' || m.kind === 'upsert_through_base' || m.kind === 'version_operation';
 // VERSION-1 — the operations on a version, forwarded; none when `generate: { writes: false }` closes them.
 const _versionOps = apiSurface.service.methods.filter((m) => m.kind === 'version_operation');
 const _has = (...kinds) => apiSurface.service.methods.some((m) => kinds.includes(m.kind));
 const _writes = apiSurface.service.methods.some(_isWrite);
 const _readGenerics = _typedInclude
-  ? `<W extends ${E}Include = ${E}NoInclude, C extends ${E}Columns | undefined = undefined>`
+  ? `<W extends ${E}Include${serviceAccess.readApart} = ${E}NoInclude, C extends ${E}Columns | undefined = undefined>`
   : `<C extends ${E}Columns | undefined = undefined>`;
 const _readArgs = _typedInclude ? '<W, C>' : '<C>';
 const _readOpts = _typedInclude ? 'ReadOptions<W, C>' : 'ReadOptions<never, C>';
@@ -163,6 +171,8 @@ export class <%= classNames.service %> extends WithAnalytics(
 ) {
   protected override readonly entityName = '<%= entityName %>';
   protected override readonly entityLabel = '<%= apiSurface.className %>';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 <%_ if (apiSurface.lifecycleEventsDisabledBy) { _%>
 <%_ const _off = apiSurface.lifecycleEventsDisabledBy; _%>
 
@@ -219,7 +229,7 @@ export class <%= classNames.service %> extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(<%= classNames.service %>, [<%- _apiReads.map((m) => `'${m.name}'`).join(', ') %>]);
+    this.claimGeneratedReads(<%= classNames.service %>, [<%- _apiReads.map((m) => `'${m.name}'`).join(', ') %>], '<%= serviceAccess.readPermission %>');
 <%_ /* VERSION-1 — the repository's list, not this service's: with writes off this service has none, and the names are held all the same */ _%>
 <%_ const _operations = apiSurface.repository.methods.filter((m) => m.kind === 'version_operation'); _%>
 <%_ if (_operations.length > 0) { _%>
@@ -227,6 +237,40 @@ export class <%= classNames.service %> extends WithAnalytics(
     this.claimVersionOperations(<%= classNames.service %>, [<%- _operations.map((m) => `'${m.name}'`).join(', ') %>]);
 <%_ } _%>
   }
+
+  /** What every read of a <%= entityName %> asks for, those inherited from <%= serviceBaseClass %> among them. */
+  protected override requireRead(): void {
+<%- serviceAccess.askRead.map((line) => `    ${line}\n`).join('') -%>
+  }
+<%_ if (serviceAccess.checksKinds) { _%>
+<%_ const _kindOf = apiSurface.repository.methods.find((r) => r.kind === 'kind_of'); _%>
+
+  /**
+   * Asks for what a row of each of these kinds needs beside what a <%= entityName %> does: holding the one doesn't mean holding the
+   * other (`ACCESS.md` says which kinds, and why).
+   */
+  private requireForKinds(
+    kinds: readonly <%= E %>Kind[],
+    asks: globalThis.Partial<globalThis.Record<<%= E %>Kind, readonly AppPermission[]>>,
+  ): void {
+    for (const kind of kinds) {
+      for (const permission of asks[kind] ?? []) this.access.require(permission);
+    }
+  }
+<%_ if (_kindOf) { _%>
+
+  /** The same, for the row an update or a delete is about to change, read on the caller's transaction. No such row: not found. */
+  private async requireForKindOf(
+    id: string,
+    asks: globalThis.Partial<globalThis.Record<<%= E %>Kind, readonly AppPermission[]>>,
+    tx?: DrizzleTx,
+  ): Promise<void> {
+    const kind = await this.repository.<%= _kindOf.name %>(id, tx);
+    if (kind === null) throw this.notFound(id);
+    this.requireForKinds([kind], asks);
+  }
+<%_ } _%>
+<%_ } _%>
 
   // ═══════════════════════════════════════════════════════════════════════
   // The read surface (READ-1 §7) — pass-through, not composition
@@ -253,7 +297,7 @@ const _calleeKind = (m) => {
 // inherited-methods comment, the `queries:` forwarders with a blank line.
 const _group = (m) =>
   m.kind.startsWith('junction_') ? 'junction'
-  : m.kind === 'eav_read' || m.kind === 'eav_write' ? 'eav'
+  : m.kind.startsWith('eav_') ? 'eav'
   : _isApiRead(m) ? 'api'
   : m.kind === 'with_base' || m.kind === 'list_flat' || m.kind === 'count_flat' || _isAcross(m) || m.kind === 'orphans' || _isWrite(m) ? 'read'
   : m.kind;
@@ -268,25 +312,28 @@ _%>
 <%_ const _callee = _calleeKind(m); _%>
 <%_ if (_callee === 'find_by_id') { _%>
 
-  override <%= m.name %><%- _readGenerics %>(
+  override async <%= m.name %><%- _readGenerics %>(
     <%= _p %>: string,
     <%= m.params[1].name %>?: <%- _readOpts %>,
   ): Promise<<%- _readResult %> | null> {
+<%- _asks(m) -%>
     return this.repository.<%= m.delegatesTo.method %><%- _readArgs %>(<%= _p %>, <%= m.params[1].name %>);
   }
 <%_ } else if (_callee === 'find_by_ids') { _%>
 
-  override <%= m.name %><%- _readGenerics %>(
+  override async <%= m.name %><%- _readGenerics %>(
     <%= _p %>: readonly string[],
     <%= m.params[1].name %>?: <%- _readOpts %>,
   ): Promise<Array<<%- _readResult %>>> {
+<%- _asks(m) -%>
     return this.repository.<%= m.delegatesTo.method %><%- _readArgs %>(<%= _p %>, <%= m.params[1].name %>);
   }
 <%_ } else { _%>
 
-  override <%= m.name %><%- _readGenerics %>(
+  override async <%= m.name %><%- _readGenerics %>(
     <%= _p %>?: ListOptions<typeof <%= entityNamePlural %>> & <%- _readOpts %>,
   ): Promise<Array<<%- _readResult %>>> {
+<%- _asks(m) -%>
     return this.repository.<%= m.delegatesTo.method %><%- _readArgs %>(<%= _p %>);
   }
 <%_ } _%>
@@ -294,16 +341,18 @@ _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
 
   /** This kind's rows, flat, filtered and sorted on the base's columns — the base's `<%= apiSurface.repository.methods.find((r) => r.name === m.delegatesTo.method).delegatesTo.method %>` (RFC-0006 §3.3). What the HTTP list reads. */
-  <%= m.name %><W extends <%= E %>Include = <%= E %>NoInclude>(
+  async <%= m.name %><W extends <%= E %>Include<%- serviceAccess.readApart %> = <%= E %>NoInclude>(
     <%= _p[0] %>?: ListOptions<typeof <%= _child.baseTable %>>,
     <%= _p[1] %>?: { with?: W },
   ): Promise<Array<<%= E %>Flat<W>>> {
+<%- _asks(m) -%>
     return this.repository.<%= m.delegatesTo.method %><W>(<%= _p[0] %>, <%= _p[1] %>);
   }
 <%_ } else if (m.kind === 'count_flat') { _%>
 
   /** How many rows `<%= apiSurface.service.methods.find((x) => x.kind === 'list_flat').name %>` ranges over, on the same scope. */
-  <%= m.name %>(<%= m.params[0].name %>?: RuntimeRowFilter<typeof <%= _child.baseTable %>>): Promise<number> {
+  async <%= m.name %>(<%= m.params[0].name %>?: RuntimeRowFilter<typeof <%= _child.baseTable %>>): Promise<number> {
+<%- _asks(m) -%>
     return this.repository.<%= m.delegatesTo.method %>(<%= m.params[0].name %>);
   }
 <%_ } else if (m.kind === 'with_base' || _isAcross(m) || m.kind === 'orphans') { _%>
@@ -312,23 +361,26 @@ _%>
 <%_ if (m.kind === 'with_base' && m.returns === 'one') { _%>
 
   // RFC-0006 §3.2 — the base row, flat: the repository's `findWithBase` / `findManyWithBase`, forwarded.
-  <%= m.name %><W extends <%= E %>Include & { <%= familyChild.relKey %>?: never } = <%= E %>NoInclude, C extends <%= E %>Columns | undefined = undefined>(
+  async <%= m.name %><W extends <%= E %>Include & { <%= familyChild.relKey %>?: never }<%- serviceAccess.readApart %> = <%= E %>NoInclude, C extends <%= E %>Columns | undefined = undefined>(
     <%= _p[0] %>: string,
     <%= _p[1] %>?: ReadOptions<W, C>,
   ): Promise<<%= E %>Flat<W, C> | null> {
+<%- _asks(m) -%>
     return this.repository.<%= m.delegatesTo.method %><W, C>(<%= _p[0] %>, <%= _p[1] %>);
   }
 <%_ } else if (m.kind === 'with_base') { _%>
 
-  <%= m.name %><W extends <%= E %>Include & { <%= familyChild.relKey %>?: never } = <%= E %>NoInclude, C extends <%= E %>Columns | undefined = undefined>(
+  async <%= m.name %><W extends <%= E %>Include & { <%= familyChild.relKey %>?: never }<%- serviceAccess.readApart %> = <%= E %>NoInclude, C extends <%= E %>Columns | undefined = undefined>(
     <%= _p[0] %>: readonly string[],
     <%= _p[1] %>?: ReadOptions<W, C>,
   ): Promise<Array<<%= E %>Flat<W, C>>> {
+<%- _asks(m) -%>
     return this.repository.<%= m.delegatesTo.method %><W, C>(<%= _p[0] %>, <%= _p[1] %>);
   }
 <%_ } else if (m.kind === 'orphans') { _%>
 
-  <%= m.name %>(<%= _p[0] %>?: { limit?: number }): Promise<<%= E %>[]> {
+  async <%= m.name %>(<%= _p[0] %>?: { limit?: number }): Promise<<%= E %>[]> {
+<%- _asks(m) -%>
     return this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>);
   }
 <%_ } else { _%>
@@ -337,27 +389,47 @@ _%>
   // RFC-0006 §3.3 — reading across kinds: the repository's, forwarded.
 <%_ } _%>
 <%_ if (m.kind === 'all_kinds') { _%>
-  <%= m.name %>(
+  async <%= m.name %>(
     <%= _p[0] %>?: ListOptions<typeof <%= entityNamePlural %>> & { kinds?: readonly <%= E %>Kind[] },
   ): Promise<<%= E %>OfKind[]> {
+<%- _asks(m) -%>
+<%_ if (_kindAsks(m)) { _%>
+    this.requireForKinds(<%= _p[0] %>?.kinds ?? [<%- _kindAsks(m).kinds %>], <%- _kindAsks(m).text %>);
+<%_ } _%>
     return this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>);
   }
 <%_ } else if (m.kind === 'kind_by_id') { _%>
 
-  <%= m.name %>(<%= _p[0] %>: string): Promise<<%= E %>OfKind | null> {
+  async <%= m.name %>(<%= _p[0] %>: string): Promise<<%= E %>OfKind | null> {
+<%- _asks(m) -%>
+<%_ if (_kindAsks(m)) { _%>
+    const row = await this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>);
+    // Which kind it is, only the row says.
+    if (row !== null) this.requireForKinds([row.<%= _base.discriminatorProp %>], <%- _kindAsks(m).text %>);
+    return row;
+<%_ } else { _%>
     return this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>);
+<%_ } _%>
   }
 <%_ } else if (m.kind === 'list_kind') { _%>
 
-  <%= m.name %><K extends keyof <%= E %>FlatByKind>(
+  async <%= m.name %><K extends keyof <%= E %>FlatByKind>(
     <%= _p[0] %>: K,
     <%= _p[1] %>?: ListOptions<typeof <%= entityNamePlural %>>,
   ): Promise<Array<<%= E %>FlatByKind[K]>> {
+<%- _asks(m) -%>
+<%_ if (_kindAsks(m)) { _%>
+    this.requireForKinds([<%= _p[0] %>], <%- _kindAsks(m).text %>);
+<%_ } _%>
     return this.repository.<%= m.delegatesTo.method %><K>(<%= _p[0] %>, <%= _p[1] %>);
   }
 <%_ } else { _%>
 
-  <%= m.name %>(<%= _p[0] %>: <%= E %>Kind, <%= _p[1] %>?: RuntimeRowFilter<typeof <%= entityNamePlural %>>): Promise<number> {
+  async <%= m.name %>(<%= _p[0] %>: <%= E %>Kind, <%= _p[1] %>?: RuntimeRowFilter<typeof <%= entityNamePlural %>>): Promise<number> {
+<%- _asks(m) -%>
+<%_ if (_kindAsks(m)) { _%>
+    this.requireForKinds([<%= _p[0] %>], <%- _kindAsks(m).text %>);
+<%_ } _%>
     return this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>, <%= _p[1] %>);
   }
 <%_ } _%>
@@ -392,7 +464,8 @@ _%>
 <%_ if (m.kind === 'create') { _%>
 
   /** Takes every field a create request must have, and any other column of the row. */
-  <%= m.name %>(<%= _p[0] %>: <%= classNames.createDto %> & <%- _child ? `${E}Create` : `globalThis.Partial<${E}>` %>, <%= _p[1] %>?: DrizzleTx): Promise<<%= _row %>> {
+  async <%= m.name %>(<%= _p[0] %>: <%= classNames.createDto %> & <%- _child ? `${E}Create` : `globalThis.Partial<${E}>` %>, <%= _p[1] %>?: DrizzleTx): Promise<<%= _row %>> {
+<%- _asks(m) -%>
     return this.createRow(<%= _p[0] %>, <%= _p[1] %>);
   }
 <%_ } else if (m.kind === 'update') { _%>
@@ -400,12 +473,20 @@ _%>
 <%_ if (_p[3]) { _%>
   /** `savedBeside`: custom fields are saved with it, so it is an update even when `<%= _p[1] %>` names no column. */
 <%_ } _%>
-  <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: <%- _child ? `${E}Update` : `globalThis.Partial<${E}>` %>, <%= _p[2] %>?: DrizzleTx<% if (_p[3]) { %>, <%= _p[3] %>?: { savedBeside?: boolean }<% } %>): Promise<<%= _row %>> {
+  async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: <%- _child ? `${E}Update` : `globalThis.Partial<${E}>` %>, <%= _p[2] %>?: DrizzleTx<% if (_p[3]) { %>, <%= _p[3] %>?: { savedBeside?: boolean }<% } %>): Promise<<%= _row %>> {
+<%- _asks(m) -%>
+<%_ if (_kindAsks(m)) { _%>
+    await this.requireForKindOf(<%= _p[0] %>, <%- _kindAsks(m).text %>, <%= _p[2] %>);
+<%_ } _%>
     return this.updateRow(<%= _p.join(', ') %>);
   }
 <%_ } else { _%>
 
-  <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>?: DrizzleTx): Promise<void> {
+  async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>?: DrizzleTx): Promise<void> {
+<%- _asks(m) -%>
+<%_ if (_kindAsks(m)) { _%>
+    await this.requireForKindOf(<%= _p[0] %>, <%- _kindAsks(m).text %>, <%= _p[1] %>);
+<%_ } _%>
     return this.deleteRow(<%= _p[0] %>, <%= _p[1] %>);
   }
 <%_ } _%>
@@ -413,31 +494,33 @@ _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
 
   /** Base on its natural key, then this table on `id`, one transaction; records `created` / `updated` under both names in it. */
-  <%= m.name %>(
+  async <%= m.name %>(
     <%= _p[0] %>: <%= E %>Create,
     <%= _p[1] %>?: DrizzleTx,
   ): Promise<{ row: <%= E %>Flat; created: boolean; baseCreated: boolean }> {
+<%- _asks(m) -%>
     return this.writing(<%= _p[1] %>, async (handle) => {
       const result = await this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>, handle);
       await this.emitUpserted(result.row, result.created, result.baseCreated, handle);
       return result;
     });
   }
-<%_ } else if (m.kind === 'upsert_own') { _%>
+<%_ } else if (m.kind === 'upsert_own' || m.kind === 'upsert_add') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
 
-<%_ if (insertOnly) { _%>
+<%_ if (m.kind === 'upsert_add') { _%>
   // `natural_key: true` on rows that are only ever added: a row that is there is returned as it is, and records nothing.
 <%_ } else { _%>
   // RFC-0006 §4.2 — `natural_key: true`: one statement, `INSERT … ON CONFLICT … DO UPDATE`, and its events beside it.
 <%_ } _%>
-  <%= m.name %>(
+  async <%= m.name %>(
     <%= _p[0] %>: globalThis.Partial<<%= E %>>,
     <%= _p[1] %>?: DrizzleTx,
   ): Promise<{ row: <%= E %>; created: boolean }> {
+<%- _asks(m) -%>
     return this.writing(<%= _p[1] %>, async (handle) => {
       const result = await this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>, handle);
-      <% if (insertOnly) { %>if (result.created) <% } %>await this.emitUpserted(result.row, result.created, result.created, handle);
+      <% if (m.kind === 'upsert_add') { %>if (result.created) <% } %>await this.emitUpserted(result.row, result.created, result.created, handle);
       return result;
     });
   }
@@ -457,11 +540,13 @@ _%>
 
   /** <%- _op.about %> */
 <%_ if (_op.announces === null) { _%>
-  <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %><%= _op.txRequired ? '' : '?' %>: DrizzleTx): Promise<<%= E %>> {
+  async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %><%= _op.txRequired ? '' : '?' %>: DrizzleTx): Promise<<%= E %>> {
+<%- _asks(m) -%>
     return this.repository.<%= m.delegatesTo.method %>(<%= _p.join(', ') %>);
   }
 <%_ } else { _%>
-  <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %><%= _op.txRequired ? '' : '?' %>: DrizzleTx): Promise<<%= E %>> {
+  async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %><%= _op.txRequired ? '' : '?' %>: DrizzleTx): Promise<<%= E %>> {
+<%- _asks(m) -%>
     return this.writing(
       <%= _p[1] %>,
       async (handle) => {
@@ -510,10 +595,11 @@ _%>
    * hoisted to the root — so the base relation is never an include. `<%= _read %>` is a typed include TREE, not a client
    * string: the controller already resolved `?include=` against the route's allowlist (REL-2 §5). A missing row throws.
    */
-  async <%= m.name %><TWith extends <%= E %>Include & { <%= familyChild.relKey %>?: never } = <%= E %>NoInclude>(
+  async <%= m.name %><TWith extends <%= E %>Include & { <%= familyChild.relKey %>?: never }<%- serviceAccess.readApart %> = <%= E %>NoInclude>(
     <%= _id %>: string,
     <%= _read %>?: TWith,
   ): Promise<<%= E %>Flat<TWith>> {
+<%- _asks(m) -%>
     const entity = await this.repository.<%= m.delegatesTo.method %><TWith>(
       <%= _id %>,
       <%= _read %> === undefined ? undefined : { with: <%= _read %> },
@@ -530,6 +616,7 @@ _%>
     <%= _id %>: string,
     <%= _read %>?: R,
   ): Promise<<%= E %>ResultOfRead<R>> {
+<%- _asks(m) -%>
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.<%= m.delegatesTo.method %>(<%= _id %>, (<%= _read %> ?? <%= shapes.shapesConst %>.detailed) as never)) as unknown as
@@ -597,10 +684,11 @@ _%>
    * `OrphanBaseError` (a whole page fails loudly, as the corruption it is), while the child-rooted read starts at
    * this table and never sees the row.
    */
-  async <%= m.name %><TWith extends <%= E %>Include & { <%= familyChild.relKey %>?: never } = <%= E %>NoInclude>(
+  async <%= m.name %><TWith extends <%= E %>Include & { <%= familyChild.relKey %>?: never }<%- serviceAccess.readApart %> = <%= E %>NoInclude>(
     <%= _query %>?: RuntimeListQuery,
     <%= _opts %>: { include?: TWith; where?: RuntimeRowFilter<typeof <%= entityNamePlural %>> } = {},
   ): Promise<RuntimePage<<%= E %>Flat<TWith>>> {
+<%- _asks(m) -%>
     const { include: includeTree, where: whereClause } = <%= _opts %>;
 <%_ } else { _%>
    *
@@ -614,6 +702,7 @@ _%>
     <%= _query %>?: RuntimeListQuery,
     <%= _opts %>: { read?: R; where?: RuntimeRowFilter<typeof <%= _sortTable %>> } = {},
   ): Promise<RuntimePage<<%= E %>ResultOfRead<R>>> {
+<%- _asks(m) -%>
     const { read: readShape = <%= shapes.shapesConst %>.summary, where: whereClause } = <%= _opts %>;
 <%_ } _%>
     const resolvedQuery = resolveListQuery(<%= _query %>);
@@ -769,10 +858,11 @@ _%>
 <%_ if (_child) { _%>
    * `include` is the typed include tree, as `<%= m.delegatesTo.method %>` takes it.
    */
-  async <%= m.name %><TWith extends <%= E %>Include & { <%= familyChild.relKey %>?: never } = <%= E %>NoInclude>(
+  async <%= m.name %><TWith extends <%= E %>Include & { <%= familyChild.relKey %>?: never }<%- serviceAccess.readApart %> = <%= E %>NoInclude>(
     <%= _in %>: <%= searchQuery.inputTypeName %>,
     <%= _opts %>: { include?: TWith } = {},
   ): Promise<RuntimePage<<%= E %>Flat<TWith>>> {
+<%- _asks(m) -%>
 <%_ } else { _%>
    * With no `read`, each row is the `summary`, as `<%= m.delegatesTo.method %>`'s is.
    */
@@ -780,6 +870,7 @@ _%>
     <%= _in %>: <%= searchQuery.inputTypeName %>,
     <%= _opts %>: { read?: R } = {},
   ): Promise<RuntimePage<<%= E %>ResultOfRead<R>>> {
+<%- _asks(m) -%>
 <%_ } _%>
     // A ROW FILTER, not a rendered SQL: the list renders it against the table
     // handle its executing path holds — the aliased root on the relational path
@@ -834,15 +925,17 @@ _%>
 <%_ if (_calleeKind(m) === 'finder_projection') { _%>
 
   async <%= m.name %>(<%- _sig %>): Promise<<%- _t.returnType %>> {
+<%- _asks(m) -%>
     return this.repository.<%= m.delegatesTo.method %>(<%= _args %>);
   }
 <%_ } else { _%>
 <%_ const _opts = m.params[m.params.length - 1].name; _%>
 
-  <%= m.name %><%- _readGenerics %>(
+  async <%= m.name %><%- _readGenerics %>(
     <%- _sig %>,
     <%= _opts %>?: <%- _readOpts %>,
   ): Promise<<%- m.returns === 'one' ? `${_readResult} | null` : `Array<${_readResult}>` %>> {
+<%- _asks(m) -%>
     return this.repository.<%= m.delegatesTo.method %><%- _readArgs %>(<%= _args %>, <%= _opts %>);
   }
 <%_ } _%>
@@ -868,6 +961,7 @@ _%>
   <%= m.name %>(
     <%= m.params[0].name %>: globalThis.Parameters<<%= classNames.repository %>['<%= _callee %>']>
   ): globalThis.ReturnType<<%= classNames.repository %>['<%= _callee %>']> {
+<%- _asks(m) -%>
     return this.repository.<%= _callee %>(<%= m.params[0].name %>);
   }
 <%_ } else if (m.kind.startsWith('junction_')) { _%>
@@ -908,6 +1002,7 @@ _%>
     <%= m.params[2].name %><%= fan.linkRequired ? '' : '?' %>: <%= j.linkInputType %>,
     <%= m.params[3].name %>?: DrizzleTx,
   ): Promise<<%= j.entityClass %>> {
+<%- _asks(m) -%>
     return this.<%= j.serviceProperty %>.<%= m.delegatesTo.method %>(<%= _pair %>, <%= m.params[2].name %>, <%= m.params[3].name %>);
   }
 <%_ } else if (m.kind === 'junction_detach' || m.kind === 'junction_set_primary') { _%>
@@ -917,6 +1012,7 @@ _%>
     <%= m.params[1].name %>: string,
     <%= m.params[2].name %>?: DrizzleTx,
   ): Promise<void> {
+<%- _asks(m) -%>
     return this.<%= j.serviceProperty %>.<%= m.delegatesTo.method %>(<%= _pair %>, <%= m.params[2].name %>);
   }
 <%_ } else if (m.kind === 'junction_list') { _%>
@@ -925,6 +1021,7 @@ _%>
     <%= _self %>: string,
     <%= m.params[1].name %>?: { cursor?: string; limit?: number },
   ): Promise<Array<{ entity: <%= fan.counterpartyPascal %>; link: <%= j.entityClass %> }>> {
+<%- _asks(m) -%>
     return this.<%= j.serviceProperty %>.<%= m.delegatesTo.method %>('<%= fan.side %>', <%= _self %>, <%= m.params[1].name %>) as Promise<
       Array<{ entity: <%= fan.counterpartyPascal %>; link: <%= j.entityClass %> }>
     >;
@@ -948,6 +1045,7 @@ _%>
     <%= _fields %>: globalThis.Record<string, unknown>,
     <%= _tx %>?: DrizzleTx,
   ): Promise<void> {
+<%- _asks(m) -%>
     if (!<%= _fields %> || globalThis.Object.keys(<%= _fields %>).length === 0) return;
     const allDefs = await this.<%= eavDefinitionRepoProperty %>.list();
     const defs = allDefs.filter((d) => (d as any).entityType === <%= _type %>);
@@ -955,6 +1053,15 @@ _%>
     const rows = toEavRows(<%= _eid %>, <%= _type %>, <%= _uid %>, <%= _fields %>, defIdByKey);
     if (rows.length === 0) return;
     await this.repository.<%= m.delegatesTo.method %>(rows as Array<globalThis.Partial<<%= classNames.entity %>>>, <%= _tx %>);
+  }
+<%_ } else if (m.kind === 'eav_ask') { _%>
+
+  /**
+   * Asks for what `<%= _methods.find((w) => w.kind === 'eav_write').name %>` asks, and writes nothing. For a caller that saves
+   * something else first: a refusal after that would leave its event out, on a bus that isn't part of the transaction.
+   */
+  <%= m.name %>(): void {
+<%- _asks(m) -%>
   }
 <%_ } else if (m.kind === 'eav_read') { _%>
 <%_ const _callee = _calleeKind(m); _%>
@@ -970,6 +1077,7 @@ _%>
   async <%= m.name %>(
     <%= _id %>: string,
   ): Promise<<%= classNames.entity %> & { fields: globalThis.Record<string, unknown> }> {
+<%- _asks(m) -%>
     const entity = await this.repository.<%= m.delegatesTo.method %>(<%= _id %>);
     if (!entity) throw this.notFound(<%= _id %>);
     const fields = await this.fieldValues.findMergedByEntity('<%= entityName %>', <%= _id %>);
@@ -983,6 +1091,7 @@ _%>
    * sets; page externally for large collections.
    */
   async <%= m.name %>(): Promise<Array<<%= classNames.entity %> & { fields: globalThis.Record<string, unknown> }>> {
+<%- _asks(m) -%>
     const entities = await this.repository.<%= m.delegatesTo.method %>();
     if (entities.length === 0) return [];
     return Promise.all(
@@ -1005,6 +1114,7 @@ _%>
     <%= _type %>: string,
     <%= _eid %>: string,
   ): Promise<globalThis.Record<string, unknown>> {
+<%- _asks(m) -%>
     const [rows, allDefs] = await Promise.all([
       this.repository.<%= m.delegatesTo.method %>(<%= _eid %>, <%= _type %>),
       this.<%= eavDefinitionRepoProperty %>.list(),
@@ -1033,3 +1143,8 @@ _%>
 <%_ } _%>
 <%_ }) _%>
 }
+<% if (appServiceBase) { -%>
+
+// <%= serviceBaseClass %> is this app's own: with one of the write bodies public there, this doesn't compile, and says which.
+true satisfies KeepsProtected<<%= classNames.service %>>;
+<% } -%>

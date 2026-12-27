@@ -110,30 +110,26 @@ Where each grant comes from
   admin ← member ← work_the_pipeline ← base communication
     email.create, email.update, email.delete, meeting.create, meeting.update, meeting.delete
 
-Not gated yet (58 service methods)
-  a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2):
-    account: count, exists
-    catalog_entry: count, exists
-    communication: count, exists, findByDateRange, findByUser, findBySubject, findRecent
-    contact: count, exists, findByExternalId, findManyByExternalIds
-    customer: count, exists
-    deal: count, exists, findByExternalId, findManyByExternalIds
-    deal_state: count, exists
-    email: count, exists
-    email_thread: count, exists
-    field_definition: count, exists
-    field_option: count, exists
-    invoice: count, exists
-    meeting: count, exists
-    meeting_transcript: count, exists
-    opportunity: count, exists
-    opportunity_line_item: count, exists
-    organization: count, exists
-    person: count, exists
-    price_change: count, exists
-    price_list: count, exists
-    price_list_line: count, exists
-    price_list_version: count, exists
-    tenant: count, exists
-    user: count, exists
-    warehouse: count, exists
+What a read also shows (the check is on the entity asked for)
+  contact.read
+    account: the account, as a reference
+    user: the user, as a reference
+  deal.read
+    account: the account, as a reference
+    user: the owner, as a reference; the closer, as a reference
+  email.read
+    communication: its base's columns
+    email_thread: the thread, as a reference
+  invoice.read
+    account: the customer, as a reference
+  meeting.read
+    communication: its base's columns
+    meeting_transcript: ?include=transcripts
+  meeting_transcript.read
+    meeting: the meeting, as a reference
+  opportunity.read
+    deal_state: the state, as a reference
+    organization: the organization, as a reference
+    user: the owner, as a reference
+  user.read
+    person: the person, as a reference

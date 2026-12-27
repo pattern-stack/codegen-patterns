@@ -1,8 +1,10 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { ActivityEntityService } from '@shared/base-classes/activity-entity-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { MeetingRepository } from './meeting.repository';
 import type {
   MeetingColumns,
@@ -23,6 +25,8 @@ export class MeetingService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'meeting';
   protected override readonly entityLabel = 'Meeting';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -35,7 +39,12 @@ export class MeetingService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(MeetingService, ['get', 'page']);
+    this.claimGeneratedReads(MeetingService, ['get', 'page'], 'meeting.read');
+  }
+
+  /** What every read of a meeting asks for, those inherited from ActivityEntityService among them. */
+  protected override requireRead(): void {
+    this.access.require('meeting.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -47,23 +56,26 @@ export class MeetingService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<W extends MeetingInclude = MeetingNoInclude, C extends MeetingColumns | undefined = undefined>(
+  override async findById<W extends MeetingInclude = MeetingNoInclude, C extends MeetingColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<W, C>,
   ): Promise<MeetingResult<W, C> | null> {
+    this.access.require('meeting.read');
     return this.repository.findById<W, C>(id, opts);
   }
 
-  override findByIds<W extends MeetingInclude = MeetingNoInclude, C extends MeetingColumns | undefined = undefined>(
+  override async findByIds<W extends MeetingInclude = MeetingNoInclude, C extends MeetingColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<W, C>,
   ): Promise<Array<MeetingResult<W, C>>> {
+    this.access.require('meeting.read');
     return this.repository.findByIds<W, C>(ids, opts);
   }
 
-  override list<W extends MeetingInclude = MeetingNoInclude, C extends MeetingColumns | undefined = undefined>(
+  override async list<W extends MeetingInclude = MeetingNoInclude, C extends MeetingColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof meetings> & ReadOptions<W, C>,
   ): Promise<Array<MeetingResult<W, C>>> {
+    this.access.require('meeting.read');
     return this.repository.list<W, C>(listOptions);
   }
 
@@ -76,15 +88,18 @@ export class MeetingService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  create(input: CreateMeetingDto & globalThis.Partial<Meeting>, tx?: DrizzleTx): Promise<Meeting> {
+  async create(input: CreateMeetingDto & globalThis.Partial<Meeting>, tx?: DrizzleTx): Promise<Meeting> {
+    this.access.require('meeting.create');
     return this.createRow(input, tx);
   }
 
-  update(id: string, patch: globalThis.Partial<Meeting>, tx?: DrizzleTx): Promise<Meeting> {
+  async update(id: string, patch: globalThis.Partial<Meeting>, tx?: DrizzleTx): Promise<Meeting> {
+    this.access.require('meeting.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('meeting.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -114,6 +129,7 @@ export class MeetingService extends WithAnalytics(
     id: string,
     read?: R,
   ): Promise<MeetingResultOfRead<R>> {
+    this.access.require('meeting.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.findById(id, (read ?? MeetingShapes.detailed) as never)) as unknown as
@@ -152,6 +168,7 @@ export class MeetingService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof meetings> } = {},
   ): Promise<RuntimePage<MeetingResultOfRead<R>>> {
+    this.access.require('meeting.read');
     const { read: readShape = MeetingShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
@@ -215,6 +232,7 @@ export class MeetingService extends WithAnalytics(
   findByRole(
     ...args: globalThis.Parameters<MeetingRepository['findByRole']>
   ): globalThis.ReturnType<MeetingRepository['findByRole']> {
+    this.access.require('meeting.read');
     return this.repository.findByRole(...args);
   }
 
@@ -222,6 +240,7 @@ export class MeetingService extends WithAnalytics(
   participants(
     ...args: globalThis.Parameters<MeetingRepository['participants']>
   ): globalThis.ReturnType<MeetingRepository['participants']> {
+    this.access.require('meeting.read');
     return this.repository.participants(...args);
   }
 }

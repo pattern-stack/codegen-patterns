@@ -4,6 +4,9 @@
  * The base of every generated service: the plain reads, forwarded to the
  * repository, and the bodies of the three writes.
  *
+ * Its public reads each start with `requireRead`, which every service has to say (ACCESS-2c-2). A public method of your own
+ * asks too: `this.requireRead()`, or `this.access.require('<permission>')`.
+ *
  * It has no public write. A generated service declares `create`, `update` and
  * `delete` itself, over `createRow`, `updateRow` and `deleteRow`, and only when
  * its entity has them: `generate: { writes: false }` leaves them out (LAYER-3b).
@@ -23,10 +26,11 @@
  * the pattern established by BaseRepository.
  */
 
+import { Access } from '../access/access';
 import { NotFoundError } from '../errors';
 import type { DomainEvent, DrizzleTransaction, IEventBus } from '../subsystems/events/event-bus.protocol';
 import { entitySnapshot, diffSnapshots, buildLifecycleEvent, buildChangeEvents } from './lifecycle-events';
-import { assertGeneratedReadsOwned, GENERATED_READS, overrideBetween, refuseOlderGeneratedCode } from './read-surface';
+import { assertGeneratedReadsOwned, assertInheritedReadsAsk, declareLibraryReads, GENERATED_READS, overrideBetween, refuseOlderGeneratedCode } from './read-surface';
 import { aboutUntenantedRow, tryGetRequester, withTenantScope } from './tenant-context';
 
 // ============================================================================
@@ -74,6 +78,18 @@ export interface IBaseRepository<TEntity> {
 export type CreateInput<TRepo extends IBaseRepository<any>> = Parameters<TRepo['create']>[0];
 export type UpdateInput<TRepo extends IBaseRepository<any>> = Parameters<TRepo['update']>[1];
 export type WrittenRow<TRepo extends IBaseRepository<any>> = Awaited<ReturnType<TRepo['create']>>;
+
+/** What writes, or says that something was written, and asks for nothing: a method that calls one asks first. */
+type Unasked = 'createRow' | 'updateRow' | 'deleteRow' | 'writing' | 'recordWrite' | 'emitUpserted' | 'repository';
+
+/**
+ * `true` while none of those is public on the service `S`. A generated service over an app's own base holds itself to it: an
+ * override that leaves `protected` out makes the member public on every service of that base, for anybody to call. Only the
+ * compiler can see it, so the sentence is the type's (ACCESS-2c-2).
+ */
+export type KeepsProtected<S> = [Extract<Unasked, keyof S>] extends [never]
+  ? true
+  : `keep '${Extract<Unasked, keyof S>}' protected on the service's base class: public, anybody writes through it and nothing asks`;
 
 // ============================================================================
 // Events
@@ -162,7 +178,21 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
   /** The typed event each write publishes. Empty unless the entity's `emits:` names one. */
   protected readonly typedWriteEvents: TypedWriteEvents<TEntity> = {};
 
-  constructor(protected readonly repository: TRepo) {}
+  /** What whoever is asking may do. A generated service narrows it to the app's own permissions. */
+  protected readonly access: Access<string> = new Access<string>();
+
+  constructor(protected readonly repository: TRepo) {
+    // `abstract` holds it for whoever compiles. This is for a service generated before services asked.
+    if (typeof this.requireRead !== 'function') {
+      refuseOlderGeneratedCode(this.constructor.name, 'A service written by hand: give it `requireRead()`, which asks for the permission its reads need.');
+    }
+  }
+
+  /**
+   * Asks for the permission every read of this entity needs. The first line of every public read, here and in a base of
+   * your own.
+   */
+  protected abstract requireRead(): void;
 
   /**
    * Fail at CONSTRUCTION when a class between this base and the generated
@@ -174,13 +204,16 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
    * `count` is refused too: `page` counts through the repository, so an override
    * here would not decide its total. So is every write a generated service may
    * declare ({@link GENERATED_WRITES}), on every entity, whether or not this one
-   * has it. Called by the generated constructor with its own class and its API
-   * reads' names (`get`, `page`, and `search` where the entity declares one;
-   * LAYER-2).
+   * has it. And so is a second version of a read the service has from the
+   * library, which asks for `readPermission` where that one may not, and a field
+   * that hides any generated method (ACCESS-2c-2). Called by the generated constructor with its own
+   * class and its API reads' names (`get`, `page`, and `search` where the entity
+   * declares one; LAYER-2).
    */
   protected claimGeneratedReads(
     owner: abstract new (...args: never[]) => unknown,
     apiReads: readonly string[],
+    readPermission: string,
   ): void {
     // Up to 0.37.1 a generated service passed its class alone.
     if (apiReads === undefined) refuseOlderGeneratedCode(owner.name);
@@ -207,6 +240,7 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
       'To wrap a read, give the wrapper its own name or override it on a subclass of the generated service; ' +
         "to narrow which rows it returns, do it on the repository's `scopeAndOn`.",
     );
+    assertInheritedReadsAsk(this, owner, readPermission);
   }
 
   /**
@@ -234,35 +268,40 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
    * Find a single entity by its primary key.
    * Returns null if not found.
    */
-  findById(id: string): Promise<TEntity | null> {
+  async findById(id: string): Promise<TEntity | null> {
+    this.requireRead();
     return this.repository.findById(id);
   }
 
   /**
    * Find multiple entities by their primary keys.
    */
-  findByIds(ids: string[]): Promise<TEntity[]> {
+  async findByIds(ids: string[]): Promise<TEntity[]> {
+    this.requireRead();
     return this.repository.findByIds(ids);
   }
 
   /**
    * List entities with optional filtering/pagination options.
    */
-  list(options?: unknown): Promise<TEntity[]> {
+  async list(options?: unknown): Promise<TEntity[]> {
+    this.requireRead();
     return this.repository.list(options);
   }
 
   /**
    * Count entities matching an optional filter.
    */
-  count(where?: Parameters<TRepo['count']>[0]): Promise<number> {
+  async count(where?: Parameters<TRepo['count']>[0]): Promise<number> {
+    this.requireRead();
     return this.repository.count(where);
   }
 
   /**
    * Check whether an entity with the given id exists.
    */
-  exists(id: string): Promise<boolean> {
+  async exists(id: string): Promise<boolean> {
+    this.requireRead();
     return this.repository.exists(id);
   }
 
@@ -461,3 +500,5 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
     return Object.fromEntries(Object.entries(snapshot).filter(([key]) => this.baseSliceKeys!.has(key)));
   }
 }
+
+declareLibraryReads(BaseService, ['findById', 'findByIds', 'list', 'count', 'exists']);

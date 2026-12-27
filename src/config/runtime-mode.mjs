@@ -135,6 +135,8 @@ export function runtimeImportLocals(mode) {
     // module — emitted only for entities with an inline `detection:` block).
     integrationSubsystemImport: subsystemsImport(mode, "integration"),
     withAnalyticsImport: runtimeImport(mode, "base-classes/with-analytics"),
+    // ACCESS-2c-2: `Access`, which a generated service types over the app's own permissions.
+    accessImport: runtimeImport(mode, "access/index"),
     integrationUpsertConfigImport: runtimeImport(mode, "base-classes/integration-upsert-config"),
     baseRepositoryImport: runtimeImport(mode, "base-classes/base-repository"),
     // Joined-table inheritance read helpers (RFC-0006, #875): flattenBase, asKind, OrphanBaseError.

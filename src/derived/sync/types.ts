@@ -6,6 +6,7 @@
  * these (`src/emitters/sync/`).
  */
 
+import type { LinkAsk } from '../access/requirements.js';
 import type { SyncLoad, SyncMode } from '../../schema/sync.js';
 
 /** An entity's `sync:`, resolved: its own, or what the project gives an entity that declares none. */
@@ -47,10 +48,10 @@ export interface Feed {
 	 */
 	readsTables: string[];
 	/**
-	 * The permissions that read it, every one of them needed, from the access catalog. An entity's is one (a part's is its
-	 * owner's). A junction has none of its own: a link says something of both the rows it joins, so it takes both theirs.
+	 * What reads it, one of these: `requirementsFor`'s, as the services ask it. An entity's is one way (a part's is its owner's
+	 * `read`, a base's may be its own and its kinds' together). A link's is either end's, as its own service's list is.
 	 */
-	readPermissions: string[];
+	readPermissions: [LinkAsk, ...LinkAsk[]];
 }
 
 /** The rules a problem breaks, each a row of `SYNC_RULES` (`./issues.ts`). */

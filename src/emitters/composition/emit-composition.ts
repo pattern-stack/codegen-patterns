@@ -51,7 +51,6 @@ import {
 	servicesFactoryName,
 } from '../../derived/api/names.js';
 import { junctionIdentity } from '../../emitters/relations/build-graph.js';
-import { followedScopes, scopeOfEntity, type ScopeConfigLiteral } from '../../emitters/relations/scope.js';
 import { rowFor } from '../../utils/keyed-row.js';
 import { anyTenantScoped } from '../../schema/tenancy.js';
 import { junctionWiringFile } from '../../config/junction-naming.js';
@@ -69,13 +68,12 @@ import { WAY_IN_RENDERERS, type WayInEntity, type WayInHandWritten, type WayInRe
 import { wayInRow } from '../../targets/ways-in.js';
 import { deriveDays } from '../../derived/api/days.js';
 import { describeEntities } from '../../derived/api/describe.js';
-import { customFieldEntities, exposureIssues } from '../../derived/api/neighbours.js';
+import { exposureIssues } from '../../derived/api/neighbours.js';
 import { deriveEntityApiSurface } from '../../derived/api/entity.js';
 import { projectEntityApiInputs } from '../../derived/api/project.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import type { WayIn } from '../../schema/expose.js';
 import { FEEDS_FILE } from '../sync/routes.js';
-import { inheritsOf } from '../../schema/inheritance.js';
 
 /** The module name of the entities that declare no `context:`. */
 export const ROOT_MODULE = 'entities';
@@ -846,7 +844,7 @@ export function commandNamed(name: string): AppCommand | undefined {
 					: {
 							from: 'option',
 							portImport: input.http.requesterImport,
-							scoped: reachable(definitions, input.waysIn).filter((name) => rowsDependOnRequester(relations, name)),
+							routed: definitions.filter((d) => input.waysIn.some((way) => exposure(d, way).exposed)).map((d) => d.entity.name),
 						},
 				waysIn: waysInFiles.map(({ row }) => ({ handlerFunction: row.handlerFunction!, handlerImport: `./${row.file!.replace(/\.ts$/, '')}`, mountPath: row.mountPath! })),
 			}),
@@ -878,35 +876,6 @@ ${entities.map((e) => `  ${registerSchemasName(e)}(openApi);`).join('\n')}
 	}
 	if (input.jobs) files.push(input.jobs.registry);
 	return files;
-}
-
-/**
- * The entities a request can reach: each exposed to a way in the project generates (`exposureIssues` has every one a read
- * shows be one of them), and the ones that hold their custom fields, which are read whatever they say of themselves.
- */
-function reachable(definitions: readonly EntityDefinition[], waysIn: readonly WayIn[]): string[] {
-	const byName = new Map(definitions.map((d) => [d.entity.name, d]));
-	const exposed = definitions.filter((d) => waysIn.some((way) => exposure(d, way).exposed));
-	return [...new Set(exposed.flatMap((d) => [d.entity.name, ...customFieldEntities(d, byName)]))].sort((a, b) => a.localeCompare(b));
-}
-
-/**
- * Do an entity's rows depend on who is asking (WAYS-1)? Read from its scope, the one the relations manifest carries: its
- * own tenant or user axis, or the one it follows through its base, its owner or its child's owner. A family child lists and
- * writes through its base, so its base's whole scope counts too, and with it the owners of the other kinds (FAM-2).
- */
-function rowsDependOnRequester(relations: ProjectApiContext['relations'], entity: string): boolean {
-	const asks = (scope: ScopeConfigLiteral | null): boolean =>
-		scope !== null && (scope.tenantScoped || scope.userTracking || followedScopes(scope).some((row) => asks(row.scope)));
-	const scopeOf = (name: string) =>
-		scopeOfEntity(name, {
-			definitions: () => relations.definitions.values(),
-			definitionOf: (n) => relations.definitions.get(n),
-			pluralOf: (n) => relations.entities.find((e) => e.name === n)?.plural,
-			tenancyColumn: relations.tenancyColumn,
-		});
-	const base = inheritsOf(relations.definitions.get(entity)!)?.base;
-	return asks(scopeOf(entity)) || (base !== undefined && asks(scopeOf(base)));
 }
 
 /** A system codegen generates, beside `wiring.ts`: its key in `SystemApis`, its API type, its manifest and file. */

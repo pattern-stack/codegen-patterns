@@ -12,7 +12,7 @@
  *   `contexts.<name>.grant_children_automatically` on; it then covers exactly the entities that say `context: <name>`,
  *   whatever their base says (a kind is in a context by its own `context:`, and only a grant on the entity itself
  *   reaches through a base to its kinds).
- * - **Nothing is open or closed by accident.** A permission no role is granted is a coverage issue unless
+ * - **Nothing is open or closed by accident.** An entity with a permission no role is granted is a coverage issue unless
  *   `access.nobody` lists it; one that `nobody` lists and a role is granted is an issue too. A project with
  *   permissions and no `access:` block grants none of them, which is one coverage issue.
  *
@@ -20,10 +20,10 @@
  */
 
 import { DEFAULT_ROLE_SOURCE, SYSTEM_ROLE, TENANT_LEVEL, type RoleSourceName } from '../../../runtime/access/names.js';
-import { ACTIONS, isBuiltInAction } from '../../access/actions.js';
+import { isBuiltInAction } from '../../access/actions.js';
 import { CONTEXT_GRANTS_CHILDREN_BY_DEFAULT } from '../../schema/access-rules.js';
 import type { AccessConfig, ContextsConfig, GrantLine } from '../../schema/codegen-config.schema.js';
-import { permissionName } from './catalog.js';
+import { permissionName } from './requirements.js';
 import { accessIssue } from './issues.js';
 import type {
 	AccessContext,
@@ -111,7 +111,7 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 					'coverage',
 					'access',
 					`codegen.config.yaml has no \`access:\` block, so none of the ${catalog.permissions.length} permissions is granted to a role. ` +
-						'Add the block: roles and their grants, and `nobody` for a permission no role is granted (`codegen project init` writes a starting one).',
+						'Add the block: roles and their grants, and `nobody` for a permission no role is granted.',
 				),
 			);
 		}
@@ -162,16 +162,12 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 		return ticked;
 	};
 
-	/** The entity a part's operations check, for a part granted an action it does not have: its top owner. */
+	/** What a part's operations check, for a part granted an action it does not have: its owner's. */
 	const ownerAnswer = (entity: AccessEntity, action: string): string => {
-		if (entity.owner === undefined || !isBuiltInAction(action)) return '';
-		let at = entity;
-		let needs: keyof typeof ACTIONS = action;
-		while (at.owner !== undefined && entities.has(at.owner) && !at.actions.includes(needs)) {
-			needs = ACTIONS[needs].onOwner;
-			at = entities.get(at.owner)!;
-		}
-		return ` ${entity.name} is a part of ${entity.owner}, and its operations check its owner's permissions: grant ${permissionName(at.name, needs)}.`;
+		const asks = entity.asks?.[action];
+		if (entity.owner === undefined || asks === undefined) return '';
+		const why = entity.base === entity.owner ? `is a ${entity.owner}, which is a part` : `is a part of ${entity.owner}`;
+		return ` ${entity.name} ${why}, and its operations check its owner's permissions: grant ${asks.join(' and ')}.`;
 	};
 
 	const expandLine = (role: string, line: GrantLine, chain: GrantStep[], at: string) => {
@@ -331,23 +327,16 @@ export function resolveAccessTable(input: ResolveAccessInput): { table: AccessTa
 	const nobody = new Set(access.nobody);
 	const stateOf = (permission: string): CoverageState =>
 		grantedBy(permission).length > 0 ? 'granted' : nobody.has(permission) ? 'nobody' : 'ungranted';
-	for (const permission of catalog.permissions) {
-		if (stateOf(permission.name) !== 'ungranted') continue;
-		const entity = entities.get(permission.entity);
-		const context = entity?.context ? contextByName.get(entity.context) : undefined;
-		const open = contexts.filter((c) => c.grantChildrenAutomatically).map((c) => c.name);
-		// An entity in no context is granted by name; a context a grant already covers is the other way to cover it.
-		const otherWay = context?.grantChildrenAutomatically
-			? `, or \`{ context: ${context.name}, actions: [${permission.action}] }\``
-			: !entity?.context && open.length > 0
-				? `, or put ${permission.entity} in a context a grant covers (\`context: ${open[0]}\`)`
-				: '';
+	// One issue for each entity: a new one brings four permissions, and one decision.
+	for (const entity of catalog.entities) {
+		const ungranted = entity.actions.map((a) => permissionName(entity.name, a)).filter((p) => stateOf(p) === 'ungranted');
+		if (ungranted.length === 0) continue;
 		issues.push(
 			accessIssue(
 				'coverage',
-				permission.name,
-				`${permission.name} is granted to no role. Grant it (\`{ entity: ${permission.entity}, actions: [${permission.action}] }\` ` +
-					`in a role or a grant set${otherWay}), or list it under \`access.nobody\`.`,
+				entity.name,
+				`no role is granted ${list(ungranted)}, so nobody could. Grant ${ungranted.length === 1 ? 'it' : 'them'} in a role or a grant set, ` +
+					`or list ${ungranted.length === 1 ? 'it' : 'them'} under \`access.nobody\`.`,
 			),
 		);
 	}

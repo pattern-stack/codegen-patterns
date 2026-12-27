@@ -81,7 +81,7 @@ describe("backend service get — throws not-found (D2, LAYER-2)", () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
     const output = render('service.ejs.t', locals);
 
-    expect(output).toMatch(/override findById<[^]*?\): Promise<ContactResult<[^>]*> \| null> \{/);
+    expect(output).toMatch(/override async findById<[^]*?\): Promise<ContactResult<[^>]*> \| null> \{/);
   });
 
   it('the find-by-id use case is one line onto it', () => {

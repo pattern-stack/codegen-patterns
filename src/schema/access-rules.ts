@@ -17,5 +17,10 @@ export const PERMISSION_NAME_PATTERN = new RegExp(`^${snake}\\.${snake}$`);
 /** A base's default (`access.grant_children_automatically` on the base): a grant on it covers its kinds. */
 export const BASE_GRANTS_CHILDREN_BY_DEFAULT = true;
 
+/** Whether a grant on this base covers its kinds: its `access.grant_children_automatically`, else the default. */
+export function grantsItsKinds(base: { access?: { grant_children_automatically?: boolean } | null }): boolean {
+	return base.access?.grant_children_automatically ?? BASE_GRANTS_CHILDREN_BY_DEFAULT;
+}
+
 /** A context's default (`contexts.<name>.grant_children_automatically`): a grant lists its entities. */
 export const CONTEXT_GRANTS_CHILDREN_BY_DEFAULT = false;

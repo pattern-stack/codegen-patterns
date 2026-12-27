@@ -28,6 +28,7 @@ import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
 
 import type { getTestDb as GetTestDb, truncateAll as TruncateAll, closeDb as CloseDb } from './setup';
 import type * as Schema from '../schema';
+import { acting } from '../../_acting';
 
 type TenantContext = typeof import('@shared/base-classes/tenant-context');
 
@@ -97,7 +98,7 @@ beforeAll(async () => {
 	const db = getTestDb() as any;
 	memos = new MemoRepository(db);
 	books = new MemoBookRepository(db);
-	memoService = new MemoService(memos);
+	memoService = acting({ holds: ['memo.create', 'memo.read', 'memo.update', 'memo.delete'] }, new MemoService(memos));
 	pins = new PinRepository(db);
 	synced = new SyncedMemoRepository(db);
 	catalog = new CatalogEntryRepository(db);
@@ -108,7 +109,12 @@ beforeAll(async () => {
 	connections = new ConnectionRepository(db);
 	crew = new CrewMemberRepository(db);
 	shifts = new ShiftRepository(db);
-	services = { item: new ChecklistItemService(items), photoCard: new PhotoCardService(photoCards), scan: new ScanService(scans) };
+	// An item is a part of its checklist and a scan one of its memo, so each asks for its owner's permission.
+	services = {
+		item: acting({ holds: ['checklist.update'] }, new ChecklistItemService(items)),
+		photoCard: acting({ holds: ['photo_card.update', 'photo_card.delete'] }, new PhotoCardService(photoCards)),
+		scan: acting({ holds: ['memo.update'] }, new ScanService(scans)),
+	};
 });
 
 beforeEach(async () => {
@@ -357,15 +363,17 @@ d('USER-1 — a user-tracked row is read as that user, or refused', () => {
 
 		// Both wirings hand the store the repository: the service's writes are off (LAYER-3b).
 		const store = createConnectionStore(connections, key);
+		// The two a person does ask for a permission (ACCESS-2c-2); whose rows they reach is the scope's answer, and what this holds.
+		const facade = acting({ holds: ['connection.read', 'connection.disconnect'] }, store.connections);
 		const grant = () =>
 			store.grantSink.createOrUpdateFromOAuthGrant({ userId: USER_A, provider: 'crm', accessToken: 'a1', refreshToken: 'r1' });
 		expect(await as(USER_B, () => refusal(grant))).toContain('CrossUserWriteError');
 		await as(USER_A, grant);
-		const id = (await as(USER_A, () => store.connections.listByUser(USER_A)))[0]!.id;
+		const id = (await as(USER_A, () => facade.listByUser(USER_A)))[0]!.id;
 
 		const before = await stored();
 		for (const end of ['disconnect', 'markRequiresReauth'] as const) {
-			const answer = (target: string) => as(USER_B, () => refusal(() => store.connections[end](target)));
+			const answer = (target: string) => as(USER_B, () => refusal(() => facade[end](target)));
 			expect([end, await answer(id), await answer(NO_ROW)]).toEqual([end, 'returned undefined', 'returned undefined']);
 		}
 		const refresh = () => store.tokenWriter.persistRefresh({ connectionId: id, accessToken: 'a2', refreshToken: 'r2', expiresAt: null });
@@ -374,7 +382,7 @@ d('USER-1 — a user-tracked row is read as that user, or refused', () => {
 
 		await as(USER_A, refresh);
 		expect(await stored()).toMatchObject([{ id, accessTokenEncrypted: 'sealed:a2', refreshTokenEncrypted: 'sealed:r2' }]);
-		await as(USER_A, () => store.connections.disconnect(id));
+		await as(USER_A, () => facade.disconnect(id));
 		expect(await stored()).toMatchObject([{ id, status: 'revoked', accessTokenEncrypted: null }]);
 	});
 

@@ -18,7 +18,7 @@ import { hopScope, ownerOfNew, UNSCOPED, type ScopeConfig } from '../../../runti
 import { MissingTenantIdError, requireRequester, systemActor, tenantOfStart, withAllTenants, withOrgScope, withRequester, type RequesterContext } from '../../../runtime/base-classes/tenant-context';
 import { AUTH_USER_CONTEXT } from '../../../runtime/constants/tokens';
 import { attempt, type CommandHttp } from '../../../runtime/commands';
-import { commandRoutes, mountWayIn, noRequesterStep, requesterStep, useNestFallbacks, whoIsAsking } from '../../../runtime/http/hono';
+import { commandRoutes, mountWayIn, requesterStep, useNestFallbacks, whoIsAsking } from '../../../runtime/http/hono';
 import { mcpWayIn, type McpApp } from '../../../runtime/mcp';
 import { AccessModule } from '../../../runtime/nest-access.module';
 import { KnownErrorsModule } from '../../../runtime/nest-error-filter';
@@ -82,7 +82,7 @@ class DoController {
 const TARGETS: Readonly<Record<string, () => Promise<Served>>> = {
 	nest: async () => {
 		@Module({
-			imports: [KnownErrorsModule, AccessModule.forRoot({ source: 'config', grants: { reader: {} }, defaultRole: null, tenants: true })],
+			imports: [KnownErrorsModule, AccessModule.forRoot({ source: 'config', grants: { reader: {} }, defaultRole: null, tenants: true, routed: [] })],
 			controllers: [DoController],
 			providers: [
 				{
@@ -203,7 +203,7 @@ describe('through each way in that runs a command (Hono)', () => {
 	const served = (requester: RequesterPort | null) => {
 		const app = new Hono();
 		app.use('*', whoIsAsking(requester, access));
-		app.route('/', commandRoutes([{ ...command, http }] as never, {}, requester ? requesterStep(requester, access) : noRequesterStep([])));
+		app.route('/', commandRoutes([{ ...command, http }] as never, {}, requesterStep(requester ?? null, access)));
 		mountWayIn(app, { path: '/trpc', prefix: '', handler: trpcWayIn(router({ do: query('thing do', command, () => ({})) }), {}) });
 		mountWayIn(app, { path: '/mcp', prefix: '', handler: mcpWayIn(mcp, {}) });
 		useNestFallbacks(app);

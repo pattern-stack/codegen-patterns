@@ -135,6 +135,8 @@ owners. The include allowlist (`api.includes`) can name the inverse path.
 - **Frontend (FE-REL).** The owner's to-many edge comes through the manifest; nothing is re-derived. The store reads
   `holdsKey`.
 - **Semantic model.** `holdsKey` for the foreign keys. The part is an ordinary entity there.
+- **A kind of a part** (`inherits:` a base that is a part) is under the same owner: its row is the base's. It has no permission of its own either
+  (ACCESS-2c-2), as PART-2 already gives it the owner's scope.
 - **Studio.** A `part_of` row in `edge-kinds.ts` (its own line style and legend copy) and in `relationship-kinds.ts`
   (the form). The server writes a `part_of` and refuses one with no `inverse`. `part_of` is a spine tier: first in
   "ownership first", after `inherits:` in "inheritance first". Studio never imports generator values, so the

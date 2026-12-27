@@ -42,10 +42,13 @@ export class <%= classNames.createUseCase %> {
   async execute(
     dto: <%= classNames.createDto %> & { fields?: globalThis.Record<string, unknown> },
   ): Promise<<%= classNames.entity %><%= isInheritanceChild ? 'Flat' : '' %>> {
+    const { fields, ...core } = dto;
+    const saves = fields !== undefined && globalThis.Object.keys(fields).length > 0;
+    // Every permission is asked for before the first write: an event of a refused one may be out already.
+    if (saves) this.fields.requireFieldsWrite();
     return this.db.transaction(async (tx) => {
-      const { fields, ...core } = dto;
       const entity = await this.service.create(core as <%= classNames.createDto %>, tx);
-      if (fields && globalThis.Object.keys(fields).length > 0) {
+      if (saves) {
         await this.fields.upsertFieldsTransactional(
           '<%= entityName %>',
           entity.id,

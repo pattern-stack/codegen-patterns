@@ -156,6 +156,33 @@ function row(over: Partial<Account> = {}): Account {
 // Tests
 // ============================================================================
 
+describe('IntegratedEntityRepository.integrationUpsertOne — the kind of a joined-table base (ACCESS-2c-1)', () => {
+  // `domain` stands in for the kind column: the runtime knows it by its key alone.
+  class KindedRepository extends AccountRepository {
+    protected override readonly discriminator = 'domain';
+    protected override readonly childKinds = { partner: 'PartnerService.create' };
+  }
+  const write = (kind: string) => ({ externalId: 'ext-1', userId: 'user-1', name: 'Acme', domain: kind });
+
+  it("refuses a kind with a table of its own, before a statement: a row here would have no child", async () => {
+    const m = makeMock();
+    await expect(new KindedRepository(m.db).integrationUpsertOne(write('partner'), 'hubspot')).rejects.toThrow(
+      "kind 'partner' has a child table. Create it through PartnerService.create, which writes both rows.",
+    );
+    expect(m.capture.values).toEqual([]);
+  });
+
+  it('writes a base-only kind on a new row, and leaves the kind of a row that is there alone', async () => {
+    const m = makeMock();
+    m.enqueue([row({ domain: 'plain' })]);
+    await new KindedRepository(m.db).integrationUpsertOne(write('plain'), 'hubspot');
+    expect((m.capture.values[0] as Record<string, unknown>).domain).toBe('plain');
+    const { set } = m.capture.conflict[0] as { set: Record<string, unknown> };
+    expect('domain' in set).toBe(false);
+    expect(set.name).toBe('Acme');
+  });
+});
+
 describe('IntegratedEntityRepository.integrationUpsertOne — FK resolution', () => {
   it('resolves a self-FK opportunistically and writes it into values + set', async () => {
     const m = makeMock();

@@ -10,6 +10,7 @@ import { Global, Module } from '@nestjs/common';
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
 import { accessStep, as, signIn } from './sign-in';
+import { acting } from '../../_acting';
 
 const TENANT = '11111111-1111-4111-8111-111111111111';
 const NOWHERE = '00000000-0000-4000-8000-000000000001';
@@ -46,7 +47,7 @@ beforeAll(async () => {
 	app = moduleRef.createNestApplication();
 	await app.init();
 	request = as(supertest, app, { tenantId: TENANT });
-	versions = app.get(PriceListVersionService, { strict: false });
+	versions = acting({ holds: ['price_list.update'] }, app.get(PriceListVersionService, { strict: false }));
 });
 
 beforeEach(async () => {

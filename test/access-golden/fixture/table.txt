@@ -69,7 +69,7 @@ Where each grant comes from
   admin ← bookkeeper ← send_invoices
     invoice.read, invoice.create, invoice.update
 
-Checked on the row's kind (a base that does not grant its kinds automatically)
+Checked on the row's kind (holding the base's permission doesn't mean holding the kind's)
   asset.findAllKinds
     image.read on a row whose kind is image
   asset.findKindById
@@ -87,20 +87,19 @@ Checked on the row's kind (a base that does not grant its kinds automatically)
   asset.DeleteAssetUseCase
     image.delete on a row whose kind is image
 
-Not gated yet (32 service methods)
-  a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2):
-    asset: count, exists
-    audit_entry: count, exists
-    contact: count, exists
-    document: count, exists
-    image: count, exists
-    invoice: count, exists
-    invoice_line: count, exists
-    invoice_note: count, exists
-    meeting: count, exists, findByDateRange, findByUser, findBySubject, findRecent
-    memo: count, exists
-    project: count, exists
-    report: count, exists
-    task: count, exists
-  a capability's forwarder, declared by name with no read-or-write: it gains an action when the check lands (ACCESS-2):
-    meeting: findByRole, participants
+Beside a permission
+  invoice_note.delete: Deleting the invoice takes it too, and asks for invoice.delete alone.
+
+What a read also shows (the check is on the entity asked for)
+  asset.read
+    image: asset's own columns of each
+  image.read
+    asset: its base's columns
+  meeting.read
+    contact: the host, as a reference
+  memo.read
+    document: its base's columns
+  report.read
+    document: its base's columns
+  task.read
+    project: the project, as a reference

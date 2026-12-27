@@ -22,7 +22,7 @@ export class <%= classNames.findByIdUseCase %> {
   constructor(private readonly service: <%= classNames.service %>) {}
 
 <% if (isInheritanceChild) { -%>
-  execute<TWith extends <%= classNames.entity %>Include & { <%= familyChild.relKey %>?: never } = <%= classNames.entity %>NoInclude>(
+  execute<TWith extends <%= classNames.entity %>Include & { <%= familyChild.relKey %>?: never }<%- serviceAccess.readApart %> = <%= classNames.entity %>NoInclude>(
     id: string,
     include?: TWith,
   ): Promise<<%= classNames.entity %>Flat<TWith>> {

@@ -132,8 +132,8 @@ describe('a feed’s facts', () => {
 		expect(sync.feeds.find((f) => f.id === 'images')!.columns).toEqual(['id', 'kind', 'organization_id', 'name']);
 	});
 
-	it('carry the permission the catalog gives reading it: a part’s is its owner’s, unless it names its own', async () => {
-		const sync = await syncOf([entity('a', E), partOf('b', 'a', E), partOf('c', 'b', E), partOf('d', 'a', E, { permissions: ['read'] })]);
+	it('carry the permission its service asks for reading it: a part’s is its owner’s, unless the owner’s read leaves it out and it names its own', async () => {
+		const sync = await syncOf([entity('a', E), partOf('b', 'a', E), partOf('c', 'b', E), partOf('d', 'a', E, { insert_only: true, permissions: ['read'] })]);
 		expect(Object.fromEntries(sync.feeds.map((f) => [f.id, f.readPermissions]))).toEqual({ as: ['a.read'], bs: ['a.read'], cs: ['a.read'], ds: ['d.read'] });
 	});
 });
@@ -233,7 +233,7 @@ describe('a junction', () => {
 		return { sync, feed: sync.feeds.find((f) => f.entity === 'note_tag') };
 	};
 
-	it('has a feed when the project’s mode is electric: its own columns, its two keys, and what reads both its ends', async () => {
+	it('has a feed when the project’s mode is electric: its own columns, its two keys, and either end’s read', async () => {
 		const { sync, feed } = await link([entity('note'), entity('tag')]);
 		expect(sync.issues).toEqual([]);
 		expect(feed).toEqual({
@@ -289,7 +289,7 @@ describe('a junction', () => {
 		const docs = [entity('book', {}, SOFT), partOf('note', 'book'), entity('tag', { table_prefix: 'ref_' }, { tenant_scoped: true })];
 		const { sync, feed } = await link(docs, { ...withFrontend(), tables: { prefix: 'app_' } });
 		expect(feed).toMatchObject({ table: 'app_note_tags', readsTables: ['app_books', 'app_note_tags', 'app_notes', 'ref_tags'] });
-		// Read with both its ends' permissions: a part's is its owner's.
+		// Read with either end's permission, as its own service's list is: a part's is its owner's.
 		expect(feed!.readPermissions).toEqual(['book.read', 'tag.read']);
 		expect(sync.tables).toEqual(['app_books', 'app_note_tags', 'app_notes', 'ref_tags']);
 	});

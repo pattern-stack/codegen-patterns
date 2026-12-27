@@ -10,7 +10,7 @@ import { Command, Option } from 'clipanion';
 
 import { printRejections } from '../shared/run-rejections.js';
 import { loadContext } from '../shared/context.js';
-import { projectAccess } from '../shared/project-access.js';
+import { accessProblems, projectAccess } from '../shared/project-access.js';
 import { projectLayout } from '../shared/project-layout.js';
 import { rejectionsPayload, surfacePreflight } from '../shared/project-surface.js';
 import { formatAccessTable } from '../../emitters/access/index.js';
@@ -95,11 +95,8 @@ export class ProjectAccessCommand extends Command {
 			}
 			return 0;
 		}
-		for (const issue of access.issues) {
-			const line = `${issue.at}: ${issue.message}`;
-			if (issue.severity === 'error' || failed) printError(line);
-			else printWarning(line);
-		}
+		const say = failed || access.issues.some((i) => i.severity === 'error') ? printError : printWarning;
+		say(accessProblems(access.issues, access.fix));
 		return failed ? 1 : 0;
 	}
 }

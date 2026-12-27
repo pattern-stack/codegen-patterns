@@ -21,6 +21,7 @@
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
+import { acting } from '../../_acting';
 
 import type { getTestDb as GetTestDb, truncateAll as TruncateAll, closeDb as CloseDb } from './setup';
 import type { agents as Agents, calls as Calls } from '../schema';
@@ -124,7 +125,7 @@ d('CAP-2 — a role reads through the repository, in one statement, scoped like 
 
 	test("RR-4 — the service's get and page carry each role as the actor's reference, by default", async () => {
 		const { ada, bo, call } = await seed();
-		const service = new CallService(new CallRepository(countingDb));
+		const service = acting({ holds: ['call.read'] }, new CallService(new CallRepository(countingDb)));
 
 		statementCount = 0;
 		const row = await service.get(call.id);

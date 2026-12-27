@@ -1,8 +1,10 @@
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
+import type { Access as RuntimeAccess } from '@shared/access/index';
 import { WithAnalytics } from '@shared/base-classes/with-analytics';
 import { EVENT_BUS } from '@shared/constants/tokens';
 import { BaseService } from '@shared/base-classes/base-service';
+import type { Permission as AppPermission } from '../../generated/permissions';
 import { ParcelRepository } from './parcel.repository';
 import type {
   ParcelColumns,
@@ -26,6 +28,8 @@ export class ParcelService extends WithAnalytics(
 ) {
   protected override readonly entityName = 'parcel';
   protected override readonly entityLabel = 'Parcel';
+  /** Over this app's own permissions: one it doesn't have is a compile error. */
+  declare protected readonly access: RuntimeAccess<AppPermission>;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -38,7 +42,12 @@ export class ParcelService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(ParcelService, ['get', 'page']);
+    this.claimGeneratedReads(ParcelService, ['get', 'page'], 'parcel.read');
+  }
+
+  /** What every read of a parcel asks for, those inherited from BaseService among them. */
+  protected override requireRead(): void {
+    this.access.require('parcel.read');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -50,49 +59,57 @@ export class ParcelService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override findById<W extends ParcelInclude = ParcelNoInclude, C extends ParcelColumns | undefined = undefined>(
+  override async findById<W extends ParcelInclude = ParcelNoInclude, C extends ParcelColumns | undefined = undefined>(
     id: string,
     opts?: ReadOptions<W, C>,
   ): Promise<ParcelResult<W, C> | null> {
+    this.access.require('parcel.read');
     return this.repository.findById<W, C>(id, opts);
   }
 
-  override findByIds<W extends ParcelInclude = ParcelNoInclude, C extends ParcelColumns | undefined = undefined>(
+  override async findByIds<W extends ParcelInclude = ParcelNoInclude, C extends ParcelColumns | undefined = undefined>(
     ids: readonly string[],
     opts?: ReadOptions<W, C>,
   ): Promise<Array<ParcelResult<W, C>>> {
+    this.access.require('parcel.read');
     return this.repository.findByIds<W, C>(ids, opts);
   }
 
-  override list<W extends ParcelInclude = ParcelNoInclude, C extends ParcelColumns | undefined = undefined>(
+  override async list<W extends ParcelInclude = ParcelNoInclude, C extends ParcelColumns | undefined = undefined>(
     listOptions?: ListOptions<typeof parcels> & ReadOptions<W, C>,
   ): Promise<Array<ParcelResult<W, C>>> {
+    this.access.require('parcel.read');
     return this.repository.list<W, C>(listOptions);
   }
 
   // RFC-0006 §3.3 — reading across kinds: the repository's, forwarded.
-  findAllKinds(
+  async findAllKinds(
     query?: ListOptions<typeof parcels> & { kinds?: readonly ParcelKind[] },
   ): Promise<ParcelOfKind[]> {
+    this.access.require('parcel.read');
     return this.repository.findAllKinds(query);
   }
 
-  findKindById(id: string): Promise<ParcelOfKind | null> {
+  async findKindById(id: string): Promise<ParcelOfKind | null> {
+    this.access.require('parcel.read');
     return this.repository.findKindById(id);
   }
 
-  listKind<K extends keyof ParcelFlatByKind>(
+  async listKind<K extends keyof ParcelFlatByKind>(
     kind: K,
     query?: ListOptions<typeof parcels>,
   ): Promise<Array<ParcelFlatByKind[K]>> {
+    this.access.require('parcel.read');
     return this.repository.listKind<K>(kind, query);
   }
 
-  countKind(kind: ParcelKind, where?: RuntimeRowFilter<typeof parcels>): Promise<number> {
+  async countKind(kind: ParcelKind, where?: RuntimeRowFilter<typeof parcels>): Promise<number> {
+    this.access.require('parcel.read');
     return this.repository.countKind(kind, where);
   }
 
-  findOrphans(opts?: { limit?: number }): Promise<Parcel[]> {
+  async findOrphans(opts?: { limit?: number }): Promise<Parcel[]> {
+    this.access.require('parcel.read');
     return this.repository.findOrphans(opts);
   }
 
@@ -105,15 +122,18 @@ export class ParcelService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  create(input: CreateParcelDto & globalThis.Partial<Parcel>, tx?: DrizzleTx): Promise<Parcel> {
+  async create(input: CreateParcelDto & globalThis.Partial<Parcel>, tx?: DrizzleTx): Promise<Parcel> {
+    this.access.require('parcel.create');
     return this.createRow(input, tx);
   }
 
-  update(id: string, patch: globalThis.Partial<Parcel>, tx?: DrizzleTx): Promise<Parcel> {
+  async update(id: string, patch: globalThis.Partial<Parcel>, tx?: DrizzleTx): Promise<Parcel> {
+    this.access.require('parcel.update');
     return this.updateRow(id, patch, tx);
   }
 
-  delete(id: string, tx?: DrizzleTx): Promise<void> {
+  async delete(id: string, tx?: DrizzleTx): Promise<void> {
+    this.access.require('parcel.delete');
     return this.deleteRow(id, tx);
   }
 
@@ -142,6 +162,7 @@ export class ParcelService extends WithAnalytics(
     id: string,
     read?: R,
   ): Promise<ParcelResultOfRead<R>> {
+    this.access.require('parcel.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
     const entity = (await this.repository.findById(id, (read ?? ParcelShapes.detailed) as never)) as unknown as
@@ -181,6 +202,7 @@ export class ParcelService extends WithAnalytics(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof parcels> } = {},
   ): Promise<RuntimePage<ParcelResultOfRead<R>>> {
+    this.access.require('parcel.read');
     const { read: readShape = ParcelShapes.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 

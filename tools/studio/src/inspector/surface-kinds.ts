@@ -86,6 +86,7 @@ export const REPOSITORY_KINDS: Record<RepositoryKind, KindDescriptor> = {
   kind_by_id: { label: 'kind by id', section: 'repository', order: 12 },
   list_kind: { label: 'list kind', section: 'repository', order: 13 },
   count_kind: { label: 'count kind', section: 'repository', order: 14 },
+  kind_of: { label: 'kind of a row', section: 'repository', order: 27 },
   orphans: { label: 'orphans', section: 'repository', order: 15 },
   pair_create: { label: 'pair create', section: 'repository', order: 16 },
   pair_update: { label: 'pair update', section: 'repository', order: 17 },
@@ -125,9 +126,11 @@ export const SERVICE_KINDS: Record<ServiceKind, KindDescriptor> = {
   update: { label: 'update', section: 'service', order: 21 },
   delete: { label: 'delete', section: 'service', order: 22 },
   upsert_own: { label: 'upsert', section: 'service', order: 23 },
-  upsert_through_base: { label: 'upsert through base', section: 'service', order: 24 },
-  version_operation: { label: 'version', section: 'service', order: 25 },
-  inherited: { label: 'inherited', section: 'service', order: 26 },
+  upsert_add: { label: 'upsert, adds only', section: 'service', order: 24 },
+  upsert_through_base: { label: 'upsert through base', section: 'service', order: 25 },
+  version_operation: { label: 'version', section: 'service', order: 26 },
+  eav_ask: { label: 'EAV ask', section: 'service', order: 27 },
+  inherited: { label: 'inherited', section: 'service', order: 28 },
 };
 
 export const USE_CASE_KINDS: Record<UseCaseKind, KindDescriptor> = {

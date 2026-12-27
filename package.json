@@ -63,6 +63,8 @@
     "src/patterns/resolve-composition.ts",
     "src/roles/derive.ts",
     "src/access/actions.ts",
+    "src/derived/access/requirements.ts",
+    "src/derived/access/types.ts",
     "src/derived/api/types.ts",
     "src/derived/api/names.ts",
     "src/derived/api/entity.ts",

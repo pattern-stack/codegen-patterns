@@ -40,6 +40,8 @@ export interface EventsScaffoldLocalsInput {
 	cwd: string;
 	/** Parsed codegen.config.yaml (may be null on a brand-new init). */
 	config: CodegenConfig | null;
+	/** `multi_tenant` as the block this install writes will have it (`hasTenants`, ACCESS-2c-1). Null: the block that is there says it. */
+	newBlock: boolean | null;
 	/** Injected fs probe. Implementations: `(p) => fs.existsSync(p)`. */
 	fileExists: (absolutePath: string) => boolean;
 }
@@ -47,9 +49,9 @@ export interface EventsScaffoldLocalsInput {
 /**
  * Resolve all Hygen locals for `subsystem install events` from config + cwd.
  *
- * - `events.multi_tenant` defaults to `false` when the block is absent (first
- *   install case). Only the literal `true` flips the flag — defends against
- *   YAML truthy surprises like `'yes'` / `1`.
+ * - `events.multi_tenant` is what the block says; only the literal `true` flips
+ *   the flag — defends against YAML truthy surprises like `'yes'` / `1`. A block
+ *   this install writes says `true` in a project that has tenants.
  * - `schemaPath` resolves from the subsystems root
  *   (`<paths.backend_src>/shared/subsystems`; see `project-layout.ts`),
  *   then appends `events/domain-events.schema.ts`
@@ -92,7 +94,7 @@ export function resolveEventsScaffoldLocals(
 
 	return {
 		appName: path.basename(cwd),
-		multiTenant: normaliseMultiTenant(eventsBlock.multi_tenant),
+		multiTenant: input.newBlock ?? normaliseMultiTenant(eventsBlock.multi_tenant),
 		configPath,
 		schemaPath,
 		generatedKeepPath,

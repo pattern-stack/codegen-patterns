@@ -55,6 +55,7 @@ process.env.TMPDIR = PRIVATE_TMP;
 
 import { materializeDemoProject } from '../../src/studio/demo/materialize.js';
 import { createStudioServer } from '../../src/studio/server/index.js';
+import { grantEverything } from '../_grant-everything.js';
 import type {
 	DiffResponse,
 	FileListResponse,
@@ -463,8 +464,8 @@ async function main(): Promise<number> {
 
 		// ── 2c. who can do what ──────────────────────────────────────────────
 		// The demo is `project init` plus three entities in no context. So the scaffold's roles are there, every
-		// entity has its four permissions, and none is granted yet: the scaffold's grant covers the `work` context
-		// only, which no demo entity is in, and each problem is named in the payload, not a failed request.
+		// entity has its four permissions, granted by name: the scaffold's own grant covers the `work` context, which no demo
+		// entity is in. A problem is named in the payload, not a failed request.
 		step('GET /api/access — the demo set');
 		const access = (await expectApi<AccessResponse>('GET', '/api/access', 200)).access;
 		assertDeepEqual(
@@ -482,11 +483,15 @@ async function main(): Promise<number> {
 			],
 			"the roles are the scaffold's: member (the default), admin, owner, and system for the app's own work",
 		);
-		assertDeepEqual(access.table.ticks, [], 'no role is granted anything yet: no demo entity is in the work context');
+		assertDeepEqual(
+			access.table.ticks.map((t) => `${t.role} ${t.permission}`),
+			['member', 'admin', 'owner', 'system'].flatMap((r) => access.catalog.permissions.map((p) => `${r} ${p.name}`)),
+			'every role is granted every permission: the demo names its entities in the scaffold\'s grant set',
+		);
 		assertDeepEqual(
 			access.issues.map((i) => `${i.severity} ${i.rule} ${i.at}`),
-			['warning unused contexts.work', ...access.catalog.permissions.map((p) => `warning coverage ${p.name}`)],
-			"the scaffold's `work` context is reported as reaching nothing, and each of the 12 permissions as granted to no one, by name: warnings, not errors",
+			['warning unused contexts.work'],
+			"the scaffold's `work` context is reported as reaching nothing, and nothing else",
 		);
 		assertDeepEqual(
 			access.table.contexts,
@@ -709,6 +714,9 @@ async function main(): Promise<number> {
 			[`${LINK_NAME}.relationships.contact`, `${LINK_NAME}.relationships.opportunity`],
 			'and one relation per end',
 		);
+
+		// Its permissions are nobody's yet, and generating stops until they are somebody's (ACCESS-2c-1): grant them, as the message says.
+		grantEverything(projectDir);
 
 		// ── 10. generate ─────────────────────────────────────────────────────
 		step('POST /api/generate + consume the run stream');
