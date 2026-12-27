@@ -89,6 +89,7 @@ const OPERATIONS = {
 		block: false,
 	},
 	list_with_fields: { items: () => [{ kind: 'success' }, ...errors(400, ...ASKS)], block: true },
+	custom_fields: { items: () => [{ kind: 'success' }, ...errors(400, ...ASKS)], block: true },
 	find_by_id: {
 		items: ({ paramExamples, includeRoutes, detailedDto }) => [
 			{ kind: 'success', schema: detailedDto },

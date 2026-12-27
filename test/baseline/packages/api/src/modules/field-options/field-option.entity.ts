@@ -8,6 +8,7 @@ import {
   text,
   unique,
   uuid,
+  varchar,
   type PgTableExtraConfigValue,
 } from 'drizzle-orm/pg-core';
 import { sql, type InferSelectModel } from 'drizzle-orm';
@@ -19,10 +20,10 @@ export const field_options = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     fieldId: uuid('field_id').notNull(),
     // match: derived from the target column; never client input, filled by the insert (RFC-0006 §2.4)
-    type: text('type', { enum: ['text', 'number', 'boolean', 'date', 'moment', 'option', 'options', 'warehouse'] }).notNull(),
+    type: text('type', { enum: ['text', 'number', 'boolean', 'date', 'moment', 'option', 'options', 'catalog_entry', 'warehouse'] }).notNull(),
     tenantId: uuid('tenant_id').notNull(),
     label: text('label').notNull(),
-    key: text('key').notNull(),
+    key: varchar('key', { length: 255 }).notNull(),
     position: integer('position').notNull(),
   },
   (tCols): PgTableExtraConfigValue[] => [

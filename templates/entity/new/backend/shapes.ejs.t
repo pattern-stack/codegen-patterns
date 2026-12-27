@@ -14,6 +14,9 @@ import { <%= classNames.outputSchema %> } from './dto/<%= outputDtoStem %>.dto';
 <%_ shapes.imports.forEach((imp) => { _%>
 import { <%= imp.names.join(', ') %> } from '<%= imp.from %>';
 <%_ }) _%>
+<%_ if (customFieldStore) { _%>
+import type { FieldsRead as RuntimeFieldsRead, ReadsCustomFields as RuntimeReadsCustomFields } from '<%= customFieldsImport %>';
+<%_ } _%>
 import type { <%= classNames.entity %>Columns, <%= classNames.entity %>Include, <%= classNames.entity %>NoInclude, <%= classNames.entity %>Result } from './<%= entityFileStem %>.repository';
 
 /**
@@ -54,13 +57,18 @@ export type <%= classNames.entity %>ReadOptions = {
 <%_ } _%>
   readonly with?: <%= classNames.entity %>Include<%- serviceAccess.readApart %>;
   readonly columns?: <%= classNames.entity %>Columns;
+<%_ if (customFieldStore) { _%>
+  /** `<%= customFieldStore.extrasConst %>`: the custom fields, as `fields`. */
+  readonly extras?: RuntimeReadsCustomFields;
+<%_ } _%>
 };
 
 /** The row a read with options `R` resolves to. */
 export type <%= classNames.entity %>ResultOfRead<R extends <%= classNames.entity %>ReadOptions> = <%= classNames.entity %>Result<
   R extends { readonly with: infer W extends <%= classNames.entity %>Include } ? W : <%= classNames.entity %>NoInclude,
   R extends { readonly columns: infer C extends <%= classNames.entity %>Columns } ? C : undefined
->;
+><% if (customFieldStore) { %> &
+  RuntimeFieldsRead<R extends { readonly extras: infer X } ? X : undefined><% } %>;
 
 export type <%= classNames.entity %>Ref = <%= classNames.entity %>ResultOfRead<typeof <%= shapes.shapesConst %>.reference>;
 export type <%= classNames.entity %>Summary = <%= classNames.entity %>ResultOfRead<typeof <%= shapes.shapesConst %>.summary>;

@@ -2,6 +2,8 @@
 import { z } from 'zod';
 import { CustomerOutputSchema } from './dto/customer-output.dto';
 import { CustomerReference } from './customer.reference';
+import { CustomerFields } from './customer.field-values';
+import type { FieldsRead as RuntimeFieldsRead, ReadsCustomFields as RuntimeReadsCustomFields } from '@shared/base-classes/custom-fields';
 import type { CustomerColumns, CustomerInclude, CustomerNoInclude, CustomerResult } from './customer.repository';
 
 /**
@@ -17,11 +19,11 @@ import type { CustomerColumns, CustomerInclude, CustomerNoInclude, CustomerResul
  */
 export const CustomerShapes = {
   reference: CustomerReference,
-  summary: {},
-  detailed: {},
+  summary: { extras: CustomerFields },
+  detailed: { extras: CustomerFields },
   http: {
-    summary: {},
-    detailed: {},
+    summary: { extras: CustomerFields },
+    detailed: { extras: CustomerFields },
   },
 } as const;
 
@@ -29,13 +31,16 @@ export const CustomerShapes = {
 export type CustomerReadOptions = {
   readonly with?: CustomerInclude;
   readonly columns?: CustomerColumns;
+  /** `CustomerFields`: the custom fields, as `fields`. */
+  readonly extras?: RuntimeReadsCustomFields;
 };
 
 /** The row a read with options `R` resolves to. */
 export type CustomerResultOfRead<R extends CustomerReadOptions> = CustomerResult<
   R extends { readonly with: infer W extends CustomerInclude } ? W : CustomerNoInclude,
   R extends { readonly columns: infer C extends CustomerColumns } ? C : undefined
->;
+> &
+  RuntimeFieldsRead<R extends { readonly extras: infer X } ? X : undefined>;
 
 export type CustomerRef = CustomerResultOfRead<typeof CustomerShapes.reference>;
 export type CustomerSummary = CustomerResultOfRead<typeof CustomerShapes.summary>;

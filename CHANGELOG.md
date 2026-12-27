@@ -551,10 +551,33 @@ grant it, it is a 403 that names the permission. Roles and grants are the `acces
 
 **Breaking.** Opening a feed asks for what the entity's service asks for. Without it the answer is a 403 `not_granted` that names the permission. A part's feed opens on its owner's `read`, or, for a version or a log (`insert_only`) that names a `read` of its own, on that. A link's opens on either end's. A base's asks for its own `read` and that of each kind a grant on the base doesn't reach. `codegen project sync` prints it for each feed.
 
+### Custom field values: write them and read them (FIELDS-2)
+
+An entity with `custom_fields:` (below) had tables and nothing that used them. Now `fields` is in its create, its update and every answer, on REST, tRPC and
+MCP, on Nest and Hono:
+
+```
+POST /purchases   { "shop": "Corner Bakery", "fields": { "budget": "1200.50", "tags": ["food", "travel"], "paid": "2027-03-12" } }
+```
+
+- **A save** checks every value against the field's type before anything is written, and saves the record, its values and its events in one transaction. A wrong value is
+  a 400 that names the field and says what it takes. A key that isn't sent is left as it is; `null` clears it.
+- **Reading** `fields` is part of the page's own statement. A number is text and keeps every digit; a moment is in UTC.
+- **What fields there are:** `<entity> custom-fields`, `GET /<plural>/custom-fields`, `<plural>.customFields` in tRPC, and MCP's `describe_entities`. Whoever may read a
+  record sees its fields' names and options too. The two entities that define them stay the app's own.
+- **The generated browser client** takes `fields` in a create and an update, and has them in each answer's type.
+- **No new permission:** the record's own create, update and read. A field, an option or a row of another tenant is answered
+  as one that isn't there, and so is a deleted row or somebody's private one that a field would point at.
+- **Refused when it generates:** `soft_delete` on the entity that holds the options.
+- Not yet: filtering and sorting by them, syncing them, live feeds, and `fields` in the generated browser client. `upsertByNaturalKey` takes none.
+
+**Upgrading:** an entity without `custom_fields:` generates what it did. With them, generate again and run your migration: an option's `key` gets a limit
+of 255 characters. Spec: `docs/specs/FIELDS-2.md`; how to use them: the `entities` skill's `custom-fields.md`; to try them: `examples/custom-fields/`.
+
 ### Typed custom fields: the tables
 
 `custom_fields:` on an entity, and `defines_custom_fields:` on the one that defines them, generate two tables of values per
-entity, every id a key and Postgres refusing a value that doesn't fit its field. **Nothing reads or writes a value yet.**
+entity, every id a key and Postgres refusing a value that doesn't fit its field. Writing and reading them is above.
 An app that doesn't write the keys gets no new table or column, but some generated DTOs change: a field's `example:` now
 reaches its create, update and output DTO, so those files change for any entity with one, and every version's output DTO
 shows a `liveUntil` later than its `liveFrom`. Spec: `docs/specs/FIELDS-1.md`.

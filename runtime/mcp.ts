@@ -35,6 +35,7 @@ export type McpCommandKind = 'find_by_id' | 'find_by_id_with_fields' | 'list' | 
  */
 export const NOT_OFFERED = {
   list_with_fields: 'it takes no input and has no pages, so it would answer with the whole table',
+  custom_fields: 'describe_entities runs it, and says what it answers among the rest of the entity',
 } as const;
 
 /** A command with its types erased, and its schema's kept: what a tool needs of one. */
@@ -299,7 +300,7 @@ class Target {
   }
 
   /** Runs one of its commands, as every way in does. */
-  async run(kind: McpCommandKind, input: Json): Promise<Outcome<unknown>> {
+  async run(kind: McpCommandKind | keyof typeof NOT_OFFERED, input: Json): Promise<Outcome<unknown>> {
     return invokeCommand(this.entity.operations[kind]!, this.entity.apis(this.app), input, {});
   }
 
@@ -366,11 +367,11 @@ export const MCP_TOOLS: Readonly<Record<McpToolName, McpTool>> = {
   describe_entities: tool({
     title: 'Describe the data',
     description:
-      'What this app holds. With no entity: every entity you can use, and the tools that work on each. With one: its fields, its filters, what a read can include, and what values takes to create or update it. Call it before you write, and whenever you are not sure of a name.',
+      'What this app holds. With no entity: every entity you can use, and the tools that work on each. With one: its fields, its custom fields where people can add some, its filters, what a read can include, and what values takes to create or update it. Call it before you write, and whenever you are not sure of a name.',
     hints: READS,
     runs: [],
     input: (entity) => z.strictObject({ entity: entity.optional().describe('One entity, for its details. Leave it out to list them all.') }),
-    call: async ({ entity }, targets) => done(entity === undefined ? { entities: [...targets.values()].map(overview) } : details(targets.get(entity)!)),
+    call: async ({ entity }, targets) => done(entity === undefined ? { entities: [...targets.values()].map(overview) } : { ...details(targets.get(entity)!), ...(await customFields(targets.get(entity)!)) }),
   }),
   get_record: tool({
     title: 'Get a record',
@@ -515,6 +516,17 @@ const TAKES: { readonly [T in Exclude<McpToolName, 'describe_entities'>]: (at: T
 function details(at: Target): Json {
   const { tools, ...what } = overview(at) as Json & { tools: readonly (keyof typeof TAKES)[] };
   return { ...what, fields: at.entity.fields, tools: Object.fromEntries(tools.map((name) => [name, TAKES[name](at)])) };
+}
+
+/**
+ * The fields people have added to the entity, for whoever asks: they differ by workspace, so the app is asked each time. One
+ * who may not know them still gets the rest of the description, and is told why the list isn't there.
+ */
+async function customFields(at: Target): Promise<Json> {
+  if (at.entity.operations.custom_fields === undefined) return {};
+  const outcome = await at.run('custom_fields', {});
+  if (!outcome.ok) return { custom_fields: [], custom_fields_not_shown: outcome.refusal.detail };
+  return { custom_fields: outcome.result, custom_fields_note: 'A record has them inside fields, by key, and create_record and update_record take them there. A number is text, an option is its key, options is a list of keys. To add an option, create the record that holds one, with the id of its field from here.' };
 }
 
 // ── The server ───────────────────────────────────────────────────────────────

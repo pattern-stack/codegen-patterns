@@ -16,6 +16,7 @@ const _route = (kind) => {
 const _list = _route('list');
 const _findById = _route('find_by_id');
 const _listWithFields = _route('list_with_fields');
+const _customFields = _route('custom_fields');
 const _findByIdWithFields = _route('find_by_id_with_fields');
 const _create = _route('create');
 const _update = _route('update');
@@ -59,7 +60,7 @@ import { SignedInGuard } from '<%= signedInGuardImport %>';
 import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
 <%_ /* Aliased, as is the include's type: an entity named `page` declares a class `Page`, imported below */ _%>
 import type { Page as RuntimePage } from '<%= paginationImport %>';
-import { includeQuerySchema, <% if (_listWithFields) { %>noQuerySchema, <% } %>type IncludeQuery as RuntimeIncludeQuery } from '<%= requestImport %>';
+import { includeQuerySchema, <% if (_listWithFields || _customFields) { %>noQuerySchema, <% } %>type IncludeQuery as RuntimeIncludeQuery } from '<%= requestImport %>';
 <% if (answers.picks && _wholeRows) { -%>
 <%_ // The types are a write's and a row with its fields': a child's reads name `<Entity>ApiResult`. _%>
 <%_ const _typesRow = _body || _listWithFields; _%>
@@ -70,6 +71,10 @@ import { <%= classNames.listQuerySchema %> } from './dto/list-<%= entityPluralFi
 import type { <%= classNames.listQueryDto %> } from './dto/list-<%= entityPluralFileStem %>.query';
 import { <%= classNames.findByIdUseCase %> } from './use-cases/find-<%= entityFileStem %>-by-id.use-case';
 import { <%= classNames.listUseCase %> } from './use-cases/list-<%= entityPluralFileStem %>.use-case';
+<% if (_customFields) { -%>
+import type { CustomFieldDescription as RuntimeCustomFieldDescription } from '<%= customFieldsImport %>';
+import { <%= classNames.customFieldsUseCase %> } from './use-cases/list-<%= entityFileStem %>-custom-fields.use-case';
+<% } -%>
 <% if (_findByIdWithFields || _listWithFields) { -%>
 import { <%= classNames.findByIdWithFieldsUseCase %> } from './use-cases/find-<%= entityFileStem %>-by-id-with-fields.use-case';
 import { <%= classNames.listWithFieldsUseCase %> } from './use-cases/list-<%= entityPluralFileStem %>-with-fields.use-case';
@@ -92,7 +97,7 @@ import type { <%= classNames.updateDto %> } from './dto/update-<%= entityFileSte
 <% if (isInheritanceChild) { -%>
 import type { <%= classNames.entity %>Flat } from './<%= entityFileStem %>.repository';
 <% } else { -%>
-import type { <%= classNames.entity %> } from './<%= entityFileStem %>.entity';
+import type { <%= savedRow.type %> } from './<%= entityFileStem %>.<%= savedRow.file %>';
 <% } -%>
 // REL-2 (#587): the HTTP include allowlist (charter I6). A client sends dot
 // PATHS; this controller looks each one up in a compile-time literal map and
@@ -129,6 +134,9 @@ export class <%= _list.controller %> {
     // All routes go through use cases (ADR-003 — no controller → service shortcuts)
     private readonly findByIdUseCase: <%= classNames.findByIdUseCase %>,
     private readonly listUseCase: <%= classNames.listUseCase %>,
+<% if (_customFields) { -%>
+    private readonly customFieldsUseCase: <%= classNames.customFieldsUseCase %>,
+<% } -%>
 <% if (_findByIdWithFields || _listWithFields) { -%>
     private readonly findByIdWithFieldsUseCase: <%= classNames.findByIdWithFieldsUseCase %>,
     private readonly listWithFieldsUseCase: <%= classNames.listWithFieldsUseCase %>,
@@ -195,6 +203,16 @@ export class <%= _list.controller %> {
     return <%- answers.rows('this.listWithFieldsUseCase.execute()', '{ fields: true }') %>;
   }
 <% } %>
+<% if (_customFields) { -%>
+<%- _docs('custom_fields') %>
+  <%- _decorator(_customFields) %>
+  async <%= _customFields.handler %>(
+    @Query(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
+  ): Promise<RuntimeCustomFieldDescription[]> {
+    return this.customFieldsUseCase.execute();
+  }
+
+<% } -%>
 <%- _docs('find_by_id') %>
   <%- _decorator(_findById) %>
   async <%= _findById.handler %>(
@@ -230,7 +248,7 @@ export class <%= _list.controller %> {
     return <%- answers.row('this.findByIdWithFieldsUseCase.execute(id)', '{ fields: true }') %>;
   }
 <% } %>
-<%_ const _W = answers.type(isInheritanceChild ? `${classNames.entity}Flat` : classNames.entity); _%>
+<%_ const _W = answers.type(savedRow.type); _%>
 <% if (_body) { %>
 <%_ if (_create) { _%>
 <%- _docs('create') %>

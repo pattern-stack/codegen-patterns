@@ -156,6 +156,7 @@ export type FixedUseCaseKind =
 	| 'delete'
 	| 'find_by_id_with_fields'
 	| 'list_with_fields'
+	| 'custom_fields'
 	| 'search';
 
 /**
@@ -180,6 +181,8 @@ export function useCaseClassName(kind: FixedUseCaseKind, entityName: string, plu
 			return `Find${e}ByIdWithFieldsUseCase`;
 		case 'list_with_fields':
 			return `List${p}WithFieldsUseCase`;
+		case 'custom_fields':
+			return `List${e}CustomFieldsUseCase`;
 		case 'search':
 			return `Search${p}UseCase`;
 	}
@@ -199,6 +202,7 @@ const COMMAND_VERBS: Readonly<Record<FixedUseCaseKind, string>> = {
 	delete: 'delete',
 	find_by_id_with_fields: 'find-with-fields',
 	list_with_fields: 'list-with-fields',
+	custom_fields: 'custom-fields',
 	search: 'search',
 };
 
@@ -341,7 +345,7 @@ export function routePath(plural: string, subPath?: string): string {
 }
 
 /** The route kinds that carry an `operationId`. */
-export type OperationKind = 'list' | 'list_with_fields' | 'find_by_id' | 'find_by_id_with_fields' | 'search' | 'create' | 'update' | 'delete';
+export type OperationKind = 'list' | 'list_with_fields' | 'custom_fields' | 'find_by_id' | 'find_by_id_with_fields' | 'search' | 'create' | 'update' | 'delete';
 
 /** An operation's id in the API document. One over many rows is named by the YAML's `plural:`: `listCategories`. */
 export function operationId(kind: OperationKind, entityName: string, plural: string): string {
@@ -352,6 +356,8 @@ export function operationId(kind: OperationKind, entityName: string, plural: str
 			return `list${many}`;
 		case 'list_with_fields':
 			return `list${many}WithFields`;
+		case 'custom_fields':
+			return `list${e}CustomFields`;
 		case 'find_by_id':
 			return `find${e}ById`;
 		case 'find_by_id_with_fields':
@@ -366,6 +372,9 @@ export function operationId(kind: OperationKind, entityName: string, plural: str
 			return `delete${e}`;
 	}
 }
+
+/** The constant that reads an entity's custom fields (FIELDS-2): `PurchaseFields`, in its `<entity>.field-values.ts`. */
+export const customFieldsConstName = (entityName: string): string => `${pascalCase(entityName)}Fields`;
 
 /** The HTTP include allowlist constant, keyed off the table export: `deal_states` → `DEAL_STATES_API_INCLUDES`. */
 export function includesConstName(plural: string): string {

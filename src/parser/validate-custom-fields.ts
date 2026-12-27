@@ -33,6 +33,7 @@ import { pascalCase } from '../derived/api/names.js';
 import { customFieldColumnTwice, customFieldTableNames } from '../derived/tables/custom-fields.js';
 import { EAV_FIELD_VALUE_ENTITY } from '../derived/wiring/classes.js';
 import { hasUserAxis, scopeOfEntity, type ScopeConfigLiteral } from '../emitters/relations/scope.js';
+import { resolvedBehaviorNames } from '../patterns/implied-behaviors.js';
 import { deriveRoleRelationships } from '../roles/derive.js';
 import { customFieldSetOf, namedKeyColumns } from '../schema/custom-fields.js';
 import type { EntityDefinition } from '../schema/entity-definition.schema.js';
@@ -470,6 +471,12 @@ function customFieldSetIssues(sources: readonly CustomFieldsSource[], options: V
 			optionName,
 			`'${optionName}' holds the options of '${definitions}', so it needs under 'relationships:' ` +
 				`field: { type: part_of, target: ${definitions}, foreign_key: field_id, inverse: options, match: [type] }.`,
+		);
+	}
+	if (resolvedBehaviorNames(set.option.behaviors ?? [], set.option.entity).includes('soft_delete')) {
+		refuse(
+			optionName,
+			`'${optionName}' holds the options of custom fields, and an option in use can't be deleted: with 'soft_delete' it would look deleted while records still have it. Take 'soft_delete' out of 'behaviors:'.`,
 		);
 	}
 	// A column codegen added is marked; one without the mark is the author's.

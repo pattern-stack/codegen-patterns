@@ -76,6 +76,26 @@ export function diffSnapshots(
 	return changes;
 }
 
+/**
+ * The changes of a row with custom fields (FIELDS-2): its columns', then one for each field that changed, as
+ * `fields.<key>`, `null` where it had or has no value. The row before holds `fields` only when the update sent some;
+ * without them there is nothing to compare, and nothing changed.
+ */
+export function diffWithCustomFields(
+	{ fields: oldFields, ...before }: Record<string, unknown>,
+	{ fields: newFields, ...after }: Record<string, unknown>,
+	declared?: ReadonlySet<string>,
+): Array<{ field: string; oldValue: unknown; newValue: unknown }> {
+	const changes = diffSnapshots(before, after, declared);
+	if (oldFields === undefined || newFields === undefined) return changes;
+	const [old, now] = [oldFields, newFields] as [Record<string, unknown>, Record<string, unknown>];
+	for (const key of [...new Set([...Object.keys(old), ...Object.keys(now)])].sort()) {
+		const [oldValue, newValue] = [old[key] ?? null, now[key] ?? null];
+		if (JSON.stringify(oldValue) !== JSON.stringify(newValue)) changes.push({ field: `fields.${key}`, oldValue, newValue });
+	}
+	return changes;
+}
+
 // ============================================================================
 // Event builders
 // ============================================================================

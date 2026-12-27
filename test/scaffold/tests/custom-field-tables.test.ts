@@ -14,7 +14,7 @@ import { Global, Module } from '@nestjs/common';
 import { Pool, type PoolClient } from 'pg';
 import { scaffoldDatabaseUrl, scaffoldEnv } from '../harness-env';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
-import { as, signIn } from './sign-in';
+import { accessStep, as, signIn } from './sign-in';
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const B = 'bbbbbbbb-0000-4000-8000-000000000001';
@@ -279,6 +279,8 @@ const DEFINITIONS: Record<string, Awaited<ReturnType<typeof definitions>>> = {
 	customer_field_values: {
 		constraints: {
 			customer_field_values_boolean_value_check: "CHECK ( CASE WHEN (type = 'boolean'::text) THEN (boolean_value IS NOT NULL) ELSE (boolean_value IS NULL) END)",
+			customer_field_values_catalog_entry_value_check: "CHECK ( CASE WHEN (type = 'catalog_entry'::text) THEN (catalog_entry_value IS NOT NULL) ELSE (catalog_entry_value IS NULL) END)",
+			customer_field_values_catalog_entry_value_tenant_fk: 'FOREIGN KEY (catalog_entry_value, tenant_id) REFERENCES catalog_entries(id, tenant_id) ON DELETE CASCADE',
 			customer_field_values_customer_id_tenant_fk: 'FOREIGN KEY (customer_id, tenant_id) REFERENCES customers(id, tenant_id) ON DELETE CASCADE',
 			customer_field_values_date_value_check: "CHECK ( CASE WHEN (type = 'date'::text) THEN ((date_value IS NOT NULL) AND isfinite(date_value)) ELSE (date_value IS NULL) END)",
 			customer_field_values_entity_type_check: "CHECK ((entity_type = 'customer'::text))",
@@ -295,6 +297,7 @@ const DEFINITIONS: Record<string, Awaited<ReturnType<typeof definitions>>> = {
 		},
 		indexes: {
 			customer_field_values_boolean_value_idx: 'btree (field_id, boolean_value, customer_id) WHERE (boolean_value IS NOT NULL)',
+			customer_field_values_catalog_entry_value_idx: 'btree (catalog_entry_value, field_id, customer_id) WHERE (catalog_entry_value IS NOT NULL)',
 			customer_field_values_date_value_idx: 'btree (field_id, date_value, customer_id) WHERE (date_value IS NOT NULL)',
 			customer_field_values_moment_value_idx: 'btree (field_id, moment_value, customer_id) WHERE (moment_value IS NOT NULL)',
 			customer_field_values_number_value_idx: 'btree (field_id, number_value, customer_id) WHERE (number_value IS NOT NULL)',
@@ -339,7 +342,6 @@ d("an option under another tenant's definition", () => {
 		const { Test } = await import('@nestjs/testing');
 		const supertest = (await import('supertest')).default;
 		const { OPENAPI_REGISTRY, OpenApiRegistry } = await import('@shared/openapi');
-		const { KnownErrorsModule } = await import('@shared/nest-error-filter');
 		const { DatabaseModule } = await import('../shared/database/database.module');
 		const { FieldOptionsModule } = await import('@gen/modules/field-options/field-options.module');
 
@@ -350,9 +352,8 @@ d("an option under another tenant's definition", () => {
 		})
 		class OpenApiModule {}
 
-		const moduleRef = await Test.createTestingModule({ imports: [KnownErrorsModule, DatabaseModule, OpenApiModule, FieldOptionsModule] }).compile();
+		const moduleRef = await Test.createTestingModule({ imports: [...(await accessStep()), await signIn(), DatabaseModule, OpenApiModule, FieldOptionsModule] }).compile();
 		app = moduleRef.createNestApplication();
-		await signIn(app);
 		await app.init();
 		request = as(supertest, app, { userId: USER, tenantId: A });
 		await pool.query(SEED);
@@ -368,13 +369,12 @@ d("an option under another tenant's definition", () => {
 		['an option field', 'b2'],
 	])('%s: answers as an id that names nothing does', async (_what, id) => {
 		const post = async (fieldId: string) => {
-			const res = await request.post('/field-options').send({ fieldId, key: 'x', label: 'x', position: 9 });
+			const res = await request.post('/field_options').send({ fieldId, key: 'x', label: 'x', position: 9 });
 			return { status: res.status, body: JSON.stringify(res.body).replaceAll(fieldId, '<id>') };
 		};
 		const theirs = await post(field(id));
 		expect(theirs).toEqual(await post(NOBODY));
-		expect(theirs.status).toBeGreaterThanOrEqual(400);
-		expect(theirs.status).toBeLessThan(500);
+		expect(theirs.status).toBe(422);
 		expect((await rows(`select id from field_options where field_id = '${field(id)}' and key = 'x'`)).length).toBe(0);
 	});
 });

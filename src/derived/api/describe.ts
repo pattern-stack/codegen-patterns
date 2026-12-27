@@ -199,7 +199,8 @@ export function describeEntities(relations: RelationsEmitContext, exposed: (defi
 					kindOf: base === null ? null : named(base),
 					kinds: all.filter((d) => inheritsOf(d)?.base === name).flatMap((d) => named(d.entity.name) ?? []).sort(),
 					fields: [...worded, ...carried],
-					foundFields: shapes.summary.columns,
+					// A page's records have the custom fields too, where the summary reads them (FIELDS-2).
+					foundFields: shapes.summary.columns === null ? null : [...shapes.summary.columns, ...(shapes.customFields.summary ? ['fields'] : [])],
 					baseFields: carried.map((f) => f.name),
 					queryField: queryField(definition, own),
 					comesWith: { one: related(hops.one), page: related(hops.page) },

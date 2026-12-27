@@ -133,6 +133,8 @@ export const <%= apiSurface.commandsConst %> = [
 <%_ } _%>
 <%_ } else if (c.kind === 'list_with_fields') { _%>
     run: (useCases: UseCases) => attempt(<%- answers.thunk %> <%- answers.rows(`useCases.${c.useCaseKey}.execute()`, '{ fields: true }') %>),
+<%_ } else if (c.kind === 'custom_fields') { _%>
+    run: (useCases: UseCases) => attempt(() => useCases.<%= c.useCaseKey %>.execute()),
 <%_ } else if (c.kind === 'find_by_id_with_fields') { _%>
     // The service throws not-found itself (LAYER-2); `attempt` turns it into the refusal.
     run: (useCases: UseCases, { id }) => attempt(<%- answers.thunk %> <%- answers.row(`useCases.${c.useCaseKey}.execute(id)`, '{ fields: true }') %>),

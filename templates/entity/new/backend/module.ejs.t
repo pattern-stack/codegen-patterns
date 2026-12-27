@@ -46,6 +46,9 @@ import { <%= s.schemaName %> } from '<%= s.importFile %>';
 <% }) -%>
 import { <%= classNames.findByIdUseCase %> } from './use-cases/find-<%= entityFileStem %>-by-id.use-case';
 import { <%= classNames.listUseCase %> } from './use-cases/list-<%= entityPluralFileStem %>.use-case';
+<% if (customFieldStore) { -%>
+import { <%= classNames.customFieldsUseCase %> } from './use-cases/list-<%= entityFileStem %>-custom-fields.use-case';
+<% } -%>
 <% if (_eav) { -%>
 import { <%= classNames.findByIdWithFieldsUseCase %> } from './use-cases/find-<%= entityFileStem %>-by-id-with-fields.use-case';
 import { <%= classNames.listWithFieldsUseCase %> } from './use-cases/list-<%= entityPluralFileStem %>-with-fields.use-case';

@@ -74,6 +74,36 @@
 				}
 			},
 			{
+				"name": "update",
+				"kind": "definition_update",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "patch"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"readOptions": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "field_definition"
+						},
+						"path": [
+							"defines_custom_fields"
+						]
+					}
+				}
+			},
+			{
 				"name": "exists",
 				"kind": "inherited",
 				"emitted": false,
@@ -87,18 +117,6 @@
 			},
 			{
 				"name": "create",
-				"kind": "inherited",
-				"emitted": false,
-				"params": [],
-				"returns": "forwarded",
-				"readOptions": "none",
-				"origin": {
-					"from": "pattern",
-					"pattern": "Base"
-				}
-			},
-			{
-				"name": "update",
 				"kind": "inherited",
 				"emitted": false,
 				"params": [],

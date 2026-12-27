@@ -797,6 +797,12 @@
 					{
 						"entity": "customer",
 						"layer": "service",
+						"name": "customFields",
+						"kind": "custom_fields"
+					},
+					{
+						"entity": "customer",
+						"layer": "service",
 						"name": "count",
 						"kind": "inherited"
 					},
@@ -817,6 +823,12 @@
 						"layer": "use_case",
 						"name": "ListCustomersUseCase",
 						"kind": "list"
+					},
+					{
+						"entity": "customer",
+						"layer": "use_case",
+						"name": "ListCustomerCustomFieldsUseCase",
+						"kind": "custom_fields"
 					}
 				]
 			},
@@ -5133,6 +5145,17 @@
 			{
 				"entity": "customer",
 				"layer": "service",
+				"name": "customFields",
+				"kind": "custom_fields",
+				"requires": [
+					{
+						"permission": "customer.read"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "service",
 				"name": "count",
 				"kind": "inherited",
 				"requires": [
@@ -5168,6 +5191,17 @@
 				"layer": "use_case",
 				"name": "ListCustomersUseCase",
 				"kind": "list",
+				"requires": [
+					{
+						"permission": "customer.read"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "use_case",
+				"name": "ListCustomerCustomFieldsUseCase",
+				"kind": "custom_fields",
 				"requires": [
 					{
 						"permission": "customer.read"
@@ -14715,6 +14749,24 @@
 					"entity": "user",
 					"ways": [
 						"the user, as a reference"
+					]
+				}
+			],
+			"beyond": []
+		},
+		{
+			"permission": "customer.read",
+			"shows": [
+				{
+					"entity": "field_definition",
+					"ways": [
+						"the custom fields a customer may have, by key, type and label"
+					]
+				},
+				{
+					"entity": "field_option",
+					"ways": [
+						"their options"
 					]
 				}
 			],

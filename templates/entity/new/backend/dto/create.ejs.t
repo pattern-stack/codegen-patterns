@@ -12,6 +12,9 @@ import { <%= familyChild.baseCreateSchema %> } from '<%= familyChild.baseCreateI
 <% } else { -%>
 import { requestSchema } from '<%= requestImport %>';
 <% } -%>
+<% if (customFieldStore) { -%>
+import { customFieldsInputSchema } from '<%= customFieldsBodyImport %>';
+<% } -%>
 
 <%_ const _in = familyChild ? '    ' : '  '; _%>
 <% if (familyChild) { -%>
@@ -31,6 +34,10 @@ export const <%= classNames.createSchema %> = requestSchema({
 <%_ createDtoFields.forEach(field => { _%>
 <%= _in %><%= field.camelName %>: <%- field.zodChainCreate %>,
 <%_ }) _%>
+<%_ if (customFieldStore) { _%>
+  // The tenant's own fields, by key. Which there are, and what each takes, is asked of the database.
+  fields: customFieldsInputSchema.optional(),
+<%_ } _%>
 <% if (familyChild) { -%>
   })
 <% } else { -%>

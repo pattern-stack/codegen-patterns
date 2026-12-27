@@ -1,0 +1,14 @@
+# What somebody bought. Tags, a budget line, a due date: each workspace adds its own, while the app runs.
+entity:
+  name: purchase
+  plural: purchases
+  context: work
+  description: Something a household bought.
+tenant_scoped: true
+behaviors: [timestamps]
+custom_fields: true
+fields:
+  workspace_id: { type: uuid, required: true }
+  shop: { type: string, required: true, max_length: 200 }
+  bought_on: { type: date, required: true }
+  amount: { type: decimal, required: true }

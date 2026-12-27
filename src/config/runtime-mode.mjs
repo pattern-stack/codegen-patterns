@@ -123,6 +123,8 @@ export function runtimeImportLocals(mode) {
       mode === "vendored" ? "@shared/http/page" : runtimeImport(mode, "http/pagination"),
     // HTTP-1: what a request may hold (`requestSchema`): the controllers' and the commands' inputs.
     requestImport: runtimeImport(mode, "http/request"),
+    customFieldsImport: runtimeImport(mode, "base-classes/custom-fields"),
+    customFieldsBodyImport: runtimeImport(mode, "http/custom-fields"),
     outputImport: runtimeImport(mode, "http/output"),
     jsonBodyGuardImport: runtimeImport(mode, "http/json-body.guard"),
     // REL-2 (#587): the request-time include-allowlist resolver. Like pagination

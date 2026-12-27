@@ -1205,7 +1205,7 @@ declare `created_at` / `updated_at` yourself as fields (for example, when the ta
 
 The entity keeps its columns under `fields:`; a custom field is one added while the app runs. Each entity with
 `custom_fields:` gets two tables, one row per value in a column of the value's type and one per chosen option, every id a key.
-**Nothing reads or writes a value yet**: this is the tables only. An app on `eav:` stays on it.
+A record's values are under `fields`, in a create, an update and every answer: `custom-fields.md` has the whole of it. An app on `eav:` stays on it.
 
 ```yaml
 # customer.yaml
@@ -1224,6 +1224,7 @@ relationships:
   entity can't have a tenant's definitions or point at a tenant's entity.
 - The value tables are `<entity>_field_values` and `<entity>_field_choices` under `tables.prefix`, **whatever the entity's
   `table:` says**. They are in the schema barrel and nowhere else.
+- The entity that holds the options may not have `soft_delete`: an option in use can't be deleted.
 - Types: `text`, `number`, `boolean`, `date`, `moment`, `option`, `options`, and the name of each entity in `references:`.
 - Postgres only. Not with `eav: true`, `insert_only`, a family or a version.
 - A new entity with custom fields, or a new reference, changes a check on the definitions. `drizzle-kit generate` writes it;

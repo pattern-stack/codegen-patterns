@@ -30,6 +30,8 @@ export const catalog_entries = pgTable(
     index('catalog_entries_user_id_idx').on(tCols.userId),
     // tenant_scoped — unique per tenant; NULLS NOT DISTINCT, so the NULL tenant is one partition (ADR-042)
     unique('catalog_entries_tenant_id_sku_uniq').on(tCols.tenantId, tCols.sku).nullsNotDistinct(),
+    // the target of a key in another table: (id, tenant_id)
+    unique('catalog_entries_id_tenant_id_uniq').on(tCols.id, tCols.tenantId),
   ],
 );
 

@@ -29,7 +29,7 @@
 import { Access } from '../access/access';
 import { NotFoundError } from '../errors';
 import type { DomainEvent, DrizzleTransaction, IEventBus } from '../subsystems/events/event-bus.protocol';
-import { entitySnapshot, diffSnapshots, buildLifecycleEvent, buildChangeEvents } from './lifecycle-events';
+import { entitySnapshot, diffSnapshots, diffWithCustomFields, buildLifecycleEvent, buildChangeEvents } from './lifecycle-events';
 import { assertGeneratedReadsOwned, assertInheritedReadsAsk, declareLibraryReads, GENERATED_READS, overrideBetween, refuseOlderGeneratedCode } from './read-surface';
 import { aboutUntenantedRow, tryGetRequester, withTenantScope } from './tenant-context';
 
@@ -174,6 +174,12 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
    * An event holds them like any other field. Set by a generated service that has one.
    */
   protected readonly declaredTimes?: ReadonlySet<string>;
+
+  /**
+   * Whether the entity has custom fields (`custom_fields:`, FIELDS-2): `fields` is then no column. An empty one asks for
+   * nothing, and a change is recorded for each field in it. Set by generated services.
+   */
+  protected readonly hasCustomFields: boolean = false;
 
   /** The typed event each write publishes. Empty unless the entity's `emits:` names one. */
   protected readonly typedWriteEvents: TypedWriteEvents<TEntity> = {};
@@ -352,7 +358,7 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
       tx,
       async (handle): Promise<WrittenRow<TRepo>> => {
         const patch = input as Partial<TEntity>;
-        const asksNothing = !savedBeside && Object.values(patch).every((value) => value === undefined);
+        const asksNothing = !savedBeside && this.asksNothing(patch);
         const before = asksNothing || this.recordsLifecycle() ? await this.repository.findForWrite(id, patch, handle) : undefined;
         if (before === null) throw this.notFound(id);
         if (asksNothing) return before as WrittenRow<TRepo>;
@@ -380,6 +386,12 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
       },
       'deleted',
     );
+  }
+
+  /** Whether an update names nothing to change. */
+  private asksNothing(patch: Partial<TEntity>): boolean {
+    const empty = (value: unknown) => value !== null && typeof value === 'object' && Object.keys(value).length === 0;
+    return Object.entries(patch).every(([key, value]) => value === undefined || (this.hasCustomFields && key === 'fields' && empty(value)));
   }
 
   /** The error for an id that no live row in the caller's scope has. The one text: `Contact <id> not found`. */
@@ -485,7 +497,8 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
       events.push(buildLifecycleEvent(this.baseEntityName, baseWrite, id, after && this.baseSliceKeys ? this.baseSlice(after) : undefined));
     }
     if (before !== undefined && after !== undefined) {
-      const changes = diffSnapshots(snapshot(before), after, this.declaredTimes);
+      const old = snapshot(before);
+      const changes = this.hasCustomFields ? diffWithCustomFields(old, after, this.declaredTimes) : diffSnapshots(old, after, this.declaredTimes);
       events.push(...buildChangeEvents(this.entityName!, id, changes));
       if (this.baseEntityName) {
         const baseChanges = changes.filter((c) => this.baseSliceKeys?.has(c.field));

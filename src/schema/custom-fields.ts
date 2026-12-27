@@ -68,6 +68,9 @@ export const CUSTOM_FIELD_TYPES: Readonly<Record<CustomFieldType, CustomFieldTyp
 /** The columns codegen adds to the entity that defines custom fields. */
 export const DEFINITION_COLUMNS = ['entity_type', 'key', 'type'] as const;
 
+/** An option's key is no longer than this: an index refuses a text of thousands of characters, with no error a caller could read. */
+export const MAX_OPTION_KEY = 255;
+
 /** One place a definition names a column of its own table to hold a key. */
 export interface KeyColumn {
 	readonly column: string;
@@ -245,7 +248,7 @@ export function withCustomFieldColumns<T extends CustomFieldsMember>(def: T, def
 		};
 	} else if (set?.definitions.defines_custom_fields?.options === def.entity.name) {
 		added = {
-			key: { type: 'string', min_length: 1, example: 'won', ...ADDED },
+			key: { type: 'string', min_length: 1, max_length: MAX_OPTION_KEY, example: 'won', ...ADDED },
 			position: { type: 'integer', ...ADDED },
 		};
 	} else {

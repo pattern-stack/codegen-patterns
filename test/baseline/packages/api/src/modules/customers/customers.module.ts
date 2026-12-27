@@ -14,6 +14,7 @@ import { CustomerSummarySchema } from './customer.shapes';
 import { CustomerDetailedSchema } from './customer.shapes';
 import { FindCustomerByIdUseCase } from './use-cases/find-customer-by-id.use-case';
 import { ListCustomersUseCase } from './use-cases/list-customers.use-case';
+import { ListCustomerCustomFieldsUseCase } from './use-cases/list-customer-custom-fields.use-case';
 import { CreateCustomerUseCase } from './use-cases/create-customer.use-case';
 import { UpdateCustomerUseCase } from './use-cases/update-customer.use-case';
 import { DeleteCustomerUseCase } from './use-cases/delete-customer.use-case';
@@ -29,6 +30,7 @@ import { DeleteCustomerUseCase } from './use-cases/delete-customer.use-case';
     CustomerService,
     FindCustomerByIdUseCase,
     ListCustomersUseCase,
+    ListCustomerCustomFieldsUseCase,
     CreateCustomerUseCase,
     UpdateCustomerUseCase,
     DeleteCustomerUseCase,

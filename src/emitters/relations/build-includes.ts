@@ -24,6 +24,8 @@
 import { apiIncludes, INCLUDE_ROUTES } from '../../schema/entity-definition.schema';
 import { hasTypedInclude } from '../../derived/api/entity';
 import { closedBy, waysInOf } from '../../derived/api/exposure';
+import { customFieldsConstName } from '../../derived/api/names';
+import { entityModuleNaming } from '../../config/module-tree';
 import { requirementsFor } from '../../derived/access/requirements';
 import { answerColumns } from '../../derived/tables/columns';
 import { entityTableColumns } from '../../derived/tables/entity';
@@ -52,6 +54,8 @@ export interface CompiledIncludePath {
   path: string;
   /** Rendered include literal, from the key-form segments: `{ contacts: { with: { account: true } } }`, with `columns` at a hop to an entity that keeps some back. */
   fragment: string;
+  /** The entities whose custom fields the fragment reads, each by the constant that does (FIELDS-2). */
+  customFields: ReadonlyArray<{ constant: string; from: string }>;
   /** Hop count. Always `<= route.max_depth`. */
   depth: number;
 }
@@ -75,6 +79,8 @@ export interface CompiledEntityIncludes {
 interface IncludeHop {
   key: string;
   columns: readonly string[] | null;
+  /** What reads its custom fields, or `null` for an entity with none. */
+  customFields: { constant: string; from: string } | null;
 }
 
 /**
@@ -86,6 +92,7 @@ function renderFragment(hops: readonly IncludeHop[]): string {
   if (head === undefined) throw new IncludeAllowlistError('empty include path');
   const option = [
     ...(head.columns === null ? [] : [`columns: { ${head.columns.map((c) => `${c}: true`).join(', ')} }`]),
+    ...(head.customFields === null ? [] : [`extras: ${head.customFields.constant}`]),
     ...(rest.length === 0 ? [] : [`with: ${renderFragment(rest)}`]),
   ];
   return `{ ${head.key}: ${option.length === 0 ? 'true' : `{ ${option.join(', ')} }`} }`;
@@ -128,11 +135,17 @@ export function buildIncludeAllowlists(
     // Whether a time column has a zone names no column, so the project's setting is not asked for.
     return answerColumns(entityTableColumns({ definition, definitionOf, tenancyColumn: ctx.tenancyColumn, behaviorsTimezone: true }));
   };
+  const customFieldsOf = (table: string): IncludeHop['customFields'] => {
+    const definition = ctx.definitions.get(entityByTable.get(table) ?? '');
+    if (definition?.custom_fields === undefined) return null;
+    const { entity } = definition;
+    return { constant: customFieldsConstName(entity.name), from: entityModuleNaming(entity, ctx.modulesImport ?? '../modules').fieldValuesFile };
+  };
   const hopsOf = (table: string, keys: readonly string[]): IncludeHop[] => {
     let at = table;
     return keys.map((key) => {
       at = edgesByTable.get(at)!.get(key)!.targetTable;
-      return { key, columns: shownOf(at) };
+      return { key, columns: shownOf(at), customFields: customFieldsOf(at) };
     });
   };
 
@@ -283,7 +296,13 @@ export function buildIncludeAllowlists(
       // Every prefix of a walked path was walked, so no second lookup here.
       const paths: CompiledIncludePath[] = [...wanted].sort().map((path) => {
         const keys = path.split('.');
-        return { path, fragment: renderFragment(hopsOf(entity.plural, keys)), depth: keys.length };
+        const hops = hopsOf(entity.plural, keys);
+        return {
+          path,
+          fragment: renderFragment(hops),
+          customFields: hops.flatMap((h) => (h.customFields === null ? [] : [h.customFields])),
+          depth: keys.length,
+        };
       });
 
       routes.push({ route, maxDepth: decl.max_depth, paths });

@@ -29,15 +29,16 @@ describe("a baseline entity's HTTP shapes", () => {
 		const shapesFile = [...files.keys()].find((path) => path.endsWith(`/${entity.name.replaceAll('_', '-')}.shapes.ts`));
 		if (!shapesFile) continue;
 		it(`${entity.name}: each holds the keys its schema lists`, async () => {
-			const exported = await evaluate(files, shapesFile);
+			// Custom fields name the scope of the rows they refer to; the relations manifest is a whole-set file, not rendered here.
+			const exported = await evaluate(files, shapesFile, { '/generated/relations.ts': { SCOPES: {} } });
 			const table = (await evaluate(files, shapesFile.replace('.shapes.ts', '.entity.ts')))[entity.plural] as Parameters<typeof getColumns>[0];
 			const Pascal = Object.keys(exported).find((name) => name.endsWith('Shapes'))!.slice(0, -'Shapes'.length);
-			const { http } = exported[`${Pascal}Shapes`] as { http: Record<string, true | { columns?: object; with?: object }> };
+			const { http } = exported[`${Pascal}Shapes`] as { http: Record<string, true | { columns?: object; with?: object; extras?: object }> };
 			for (const [shape, schema] of [['summary', 'SummarySchema'], ['detailed', 'DetailedSchema'], ['asPart', 'AsPartSchema']] as const) {
 				const read = http[shape];
 				if (read === undefined) continue;
-				const { columns, with: hops } = read === true ? {} : read;
-				const holds = [...Object.keys(columns ?? getColumns(table)), ...Object.keys(hops ?? {})];
+				const { columns, with: hops, extras } = read === true ? {} : read;
+				const holds = [...Object.keys(columns ?? getColumns(table)), ...Object.keys(hops ?? {}), ...Object.keys(extras ?? {})];
 				expect([shape, holds.sort()]).toEqual([shape, Object.keys((exported[`${Pascal}${schema}`] as z.ZodObject).shape).sort()]);
 			}
 		});

@@ -16,6 +16,7 @@ import { sql, type InferSelectModel } from 'drizzle-orm';
 import { customers } from './customer.entity';
 import { field_definitions } from '../field-definitions/field-definition.entity';
 import { field_options } from '../field-options/field-option.entity';
+import { catalog_entries } from '../catalog-entries/catalog-entry.entity';
 import { warehouses } from '../warehouses/warehouse.entity';
 
 export const customer_field_values = pgTable(
@@ -25,13 +26,14 @@ export const customer_field_values = pgTable(
     fieldId: uuid('field_id').notNull(),
     tenantId: uuid('tenant_id').notNull(),
     entityType: text('entity_type', { enum: ['customer'] }).notNull().default('customer'),
-    type: text('type', { enum: ['text', 'number', 'boolean', 'date', 'moment', 'option', 'warehouse'] }).notNull(),
+    type: text('type', { enum: ['text', 'number', 'boolean', 'date', 'moment', 'option', 'catalog_entry', 'warehouse'] }).notNull(),
     textValue: text('text_value'),
     numberValue: numeric('number_value'),
     booleanValue: boolean('boolean_value'),
     dateValue: date('date_value', { mode: 'string' }),
     momentValue: timestamp('moment_value', { withTimezone: true, mode: 'date' }),
     optionValue: uuid('option_value'),
+    catalogEntryValue: uuid('catalog_entry_value'),
     warehouseValue: uuid('warehouse_value'),
   },
   (tCols) => [
@@ -52,6 +54,11 @@ export const customer_field_values = pgTable(
       foreignColumns: [field_options.id, field_options.fieldId, field_options.tenantId],
     }).onDelete('no action'),
     foreignKey({
+      name: 'customer_field_values_catalog_entry_value_tenant_fk',
+      columns: [tCols.catalogEntryValue, tCols.tenantId],
+      foreignColumns: [catalog_entries.id, catalog_entries.tenantId],
+    }).onDelete('cascade'),
+    foreignKey({
       name: 'customer_field_values_warehouse_value_tenant_fk',
       columns: [tCols.warehouseValue, tCols.tenantId],
       foreignColumns: [warehouses.id, warehouses.tenantId],
@@ -64,6 +71,7 @@ export const customer_field_values = pgTable(
     check('customer_field_values_date_value_check', sql`case when ${tCols.type} = 'date' then ${tCols.dateValue} is not null and isfinite(${tCols.dateValue}) else ${tCols.dateValue} is null end`),
     check('customer_field_values_moment_value_check', sql`case when ${tCols.type} = 'moment' then ${tCols.momentValue} is not null and isfinite(${tCols.momentValue}) else ${tCols.momentValue} is null end`),
     check('customer_field_values_option_value_check', sql`case when ${tCols.type} = 'option' then ${tCols.optionValue} is not null else ${tCols.optionValue} is null end`),
+    check('customer_field_values_catalog_entry_value_check', sql`case when ${tCols.type} = 'catalog_entry' then ${tCols.catalogEntryValue} is not null else ${tCols.catalogEntryValue} is null end`),
     check('customer_field_values_warehouse_value_check', sql`case when ${tCols.type} = 'warehouse' then ${tCols.warehouseValue} is not null else ${tCols.warehouseValue} is null end`),
     index('customer_field_values_text_value_idx').on(tCols.fieldId, sql`(left(${tCols.textValue}, 100))`, tCols.customerId).where(sql`${tCols.textValue} is not null`),
     index('customer_field_values_number_value_idx').on(tCols.fieldId, tCols.numberValue, tCols.customerId).where(sql`${tCols.numberValue} is not null`),
@@ -71,6 +79,7 @@ export const customer_field_values = pgTable(
     index('customer_field_values_date_value_idx').on(tCols.fieldId, tCols.dateValue, tCols.customerId).where(sql`${tCols.dateValue} is not null`),
     index('customer_field_values_moment_value_idx').on(tCols.fieldId, tCols.momentValue, tCols.customerId).where(sql`${tCols.momentValue} is not null`),
     index('customer_field_values_option_value_idx').on(tCols.optionValue, tCols.customerId).where(sql`${tCols.optionValue} is not null`),
+    index('customer_field_values_catalog_entry_value_idx').on(tCols.catalogEntryValue, tCols.fieldId, tCols.customerId).where(sql`${tCols.catalogEntryValue} is not null`),
     index('customer_field_values_warehouse_value_idx').on(tCols.warehouseValue, tCols.fieldId, tCols.customerId).where(sql`${tCols.warehouseValue} is not null`),
   ],
 );

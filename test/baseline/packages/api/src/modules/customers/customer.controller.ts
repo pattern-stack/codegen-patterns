@@ -5,11 +5,13 @@ import { JsonBodyGuard } from '@shared/http/json-body.guard';
 import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
-import { includeQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
+import { includeQuerySchema, noQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
 import { ListCustomersQuerySchema } from './dto/list-customers.query';
 import type { ListCustomersQueryDto } from './dto/list-customers.query';
 import { FindCustomerByIdUseCase } from './use-cases/find-customer-by-id.use-case';
 import { ListCustomersUseCase } from './use-cases/list-customers.use-case';
+import type { CustomFieldDescription as RuntimeCustomFieldDescription } from '@shared/base-classes/custom-fields';
+import { ListCustomerCustomFieldsUseCase } from './use-cases/list-customer-custom-fields.use-case';
 import { CreateCustomerUseCase } from './use-cases/create-customer.use-case';
 import { UpdateCustomerUseCase } from './use-cases/update-customer.use-case';
 import { DeleteCustomerUseCase } from './use-cases/delete-customer.use-case';
@@ -17,7 +19,7 @@ import { CreateCustomerSchema } from './dto/create-customer.dto';
 import type { CreateCustomerDto } from './dto/create-customer.dto';
 import { UpdateCustomerSchema } from './dto/update-customer.dto';
 import type { UpdateCustomerDto } from './dto/update-customer.dto';
-import type { Customer } from './customer.entity';
+import type { CustomerWithFields } from './customer.repository';
 // REL-2 (#587): the HTTP include allowlist (charter I6). A client sends dot
 // PATHS; this controller looks each one up in a compile-time literal map and
 // merges the fragments. It never builds an include tree from client input, and a
@@ -44,6 +46,7 @@ export class CustomerController {
     // All routes go through use cases (ADR-003 — no controller → service shortcuts)
     private readonly findByIdUseCase: FindCustomerByIdUseCase,
     private readonly listUseCase: ListCustomersUseCase,
+    private readonly customFieldsUseCase: ListCustomerCustomFieldsUseCase,
     private readonly createUseCase: CreateCustomerUseCase,
     private readonly updateUseCase: UpdateCustomerUseCase,
     private readonly deleteUseCase: DeleteCustomerUseCase,
@@ -114,6 +117,21 @@ export class CustomerController {
     });
   }
 
+  @ApiOperation({
+    summary: 'List the custom fields a customer may have here',
+    operationId: 'listCustomerCustomFields',
+  })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 400, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
+  @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
+  @ApiResponse({ status: 403, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
+  @Get('custom-fields')
+  async getCustomFields(
+    @Query(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
+  ): Promise<RuntimeCustomFieldDescription[]> {
+    return this.customFieldsUseCase.execute();
+  }
+
   @ApiOperation({ summary: 'Find customer by id', operationId: 'findCustomerById' })
   @ApiResponse({ status: 200, schema: { $ref: '#/components/schemas/CustomerDetailedDto' } })
   @ApiResponse({ status: 400, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
@@ -155,7 +173,7 @@ export class CustomerController {
   @UseGuards(JsonBodyGuard)
   async create(
     @Body(new ZodValidationPipe(CreateCustomerSchema)) dto: CreateCustomerDto,
-  ): Promise<Customer> {
+  ): Promise<CustomerWithFields> {
     return this.createUseCase.execute(dto);
   }
 
@@ -174,7 +192,7 @@ export class CustomerController {
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateCustomerSchema)) dto: UpdateCustomerDto,
-  ): Promise<Customer> {
+  ): Promise<CustomerWithFields> {
     // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
     return this.updateUseCase.execute(id, dto);
   }

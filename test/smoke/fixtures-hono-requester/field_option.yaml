@@ -1,0 +1,19 @@
+# Hono smoke (FIELDS-2): the options of a choice. Codegen adds `key` and `position`; `type` comes from `match:`.
+entity:
+  name: field_option
+  plural: field_options
+  context: work
+  description: One of the choices of an added field.
+
+tenant_scoped: true
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  label:
+    type: string
+    required: true
+
+relationships:
+  field: { type: part_of, target: field_definition, foreign_key: field_id, inverse: options, match: [type] }

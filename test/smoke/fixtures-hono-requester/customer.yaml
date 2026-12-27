@@ -1,0 +1,22 @@
+# Hono smoke (FIELDS-2): an entity with fields each workspace adds, one of which may point at a project.
+entity:
+  name: customer
+  plural: customers
+  context: work
+  description: Somebody the workspace sells to.
+
+tenant_scoped: true
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  name:
+    type: string
+    required: true
+
+behaviors:
+  - timestamps
+
+custom_fields:
+  references: [project]

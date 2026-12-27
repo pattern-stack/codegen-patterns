@@ -1,0 +1,12 @@
+# The fields people add. Codegen adds `entity_type`, `key` and `type`. Deleting one retires it: its values are kept.
+entity:
+  name: field_definition
+  plural: field_definitions
+  context: work
+  description: A field a workspace added to its records.
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+defines_custom_fields: { options: field_option }
+fields:
+  workspace_id: { type: uuid, required: true }
+  label: { type: string, required: true, max_length: 200 }

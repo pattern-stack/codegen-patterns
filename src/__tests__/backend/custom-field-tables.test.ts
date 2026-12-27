@@ -317,11 +317,11 @@ describe('the file of the value tables', () => {
 		expect([...oneByOne].sort()).toEqual([...whole].sort());
 	});
 
-	test('only an entity with custom fields has one, and nothing else mentions the tables', () => {
+	test('only an entity with custom fields has one, and only the file that hands them to the store mentions the tables beside it', () => {
 		const files = render(all);
 		expect([...files.keys()].filter((path) => path.endsWith('.custom-fields.ts'))).toEqual(['src/modules/customers/customer.custom-fields.ts']);
 		const mentions = [...files].filter(([path, text]) => !path.endsWith('.custom-fields.ts') && /customer_field_(values|choices)/.test(text));
-		expect(mentions.map(([path]) => path)).toEqual([]);
+		expect(mentions.map(([path]) => path)).toEqual(['src/modules/customers/customer.field-values.ts']);
 	});
 
 	test('is in the schema barrel', () => {

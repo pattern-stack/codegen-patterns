@@ -67,11 +67,7 @@ import { Injectable } from '@nestjs/common';
 <% } -%>
 import { <%= classNames.service %> } from '../<%= entityFileStem %>.service';
 import type { <%= classNames.createDto %> } from '../dto/create-<%= entityFileStem %>.dto';
-<% if (isInheritanceChild) { -%>
-import type { <%= classNames.entity %>Flat } from '../<%= entityFileStem %>.repository';
-<% } else { -%>
-import type { <%= classNames.entity %> } from '../<%= entityFileStem %>.entity';
-<% } -%>
+import type { <%= savedRow.type %> } from '../<%= entityFileStem %>.<%= savedRow.file %>';
 
 <% if (!patternStackWiring) { -%>
 @Injectable()
@@ -81,7 +77,7 @@ export class <%= classNames.createUseCase %> {
 
   async execute(
     dto: <%= classNames.createDto %>,
-  ): Promise<<%= classNames.entity %><%= isInheritanceChild ? 'Flat' : '' %>> {
+  ): Promise<<%= savedRow.type %>> {
     return this.service.create(dto);
   }
 }

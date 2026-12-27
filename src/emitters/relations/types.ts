@@ -107,6 +107,11 @@ export interface RelationsEmitContext {
 	 */
 	versionsImport?: string;
 	/**
+	 * The backend module tree (`paths.modules_dir`) as seen from the emitted files' own directory, for an include that reads
+	 * an entity's custom fields (FIELDS-2). Omitted ⇒ `../modules`, where the two are with the default paths.
+	 */
+	modulesImport?: string;
+	/**
 	 * The project's default tenant column, `tenancy.column` (#791). An entity's
 	 * own `tenant_scoped: { column }` overrides it. Required: the frontend graph
 	 * and the backend manifest must resolve the same scope, so no caller may

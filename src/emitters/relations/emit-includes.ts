@@ -70,8 +70,13 @@ export function buildApiIncludes(
 		return `${BANNER}\n// No entity declares \`api.includes\` — nothing is exposed over HTTP.\nexport {};\n`;
 	}
 
+	const read = new Map(
+		entities.flatMap((e) => e.routes.flatMap((r) => r.paths.flatMap((p) => p.customFields))).map((f) => [f.constant, f.from]),
+	);
+	const reads = [...read].sort(([a], [b]) => a.localeCompare(b)).map(([constant, from]) => `import { ${constant} } from '${from}';\n`).join('');
+
 	const head =
-		`${BANNER}import type { IncludeOf, Relations } from '${relationsImport}';\n\n` +
+		`${BANNER}${reads}import type { IncludeOf, Relations } from '${relationsImport}';\n\n` +
 		`/** One route's allowlist: dot path → the include fragment it compiles to. */\n` +
 		`type RouteIncludes<TTable extends keyof Relations> = Readonly<\n` +
 		`\tRecord<string, IncludeOf<TTable>>\n` +

@@ -106,6 +106,14 @@ export interface RepositoryMethod {
 		| 'pair_restore'
 		/** A child's `findForWrite` — the live flat row an update is about to change, its two rows locked, base first (LAYER-3). */
 		| 'find_for_write'
+		/** `create`, `update` and `findForWrite` of an entity with `custom_fields:`: the row and its values, one transaction (FIELDS-2). */
+		| 'fields_create'
+		| 'fields_update'
+		| 'fields_find_for_write'
+		/** Which custom fields the caller's tenant has, each with its type and options. */
+		| 'fields_describe'
+		/** `update` of the entity that defines custom fields: refusing a new type, it says what to do instead (FIELDS-2). */
+		| 'definition_update'
 		/** `upsertByNaturalKey` on `natural_key: true` of the entity's own index (§4.2). */
 		| 'upsert_own'
 		/** `upsertByNaturalKey` through the base's natural key, by way of `inherits:` (§4.2). */
@@ -145,6 +153,8 @@ export interface ServiceMethod {
 		| 'eav_write'
 		/** Asks what `eav_write` asks and writes nothing: a use case that saves custom fields after a row calls it first. */
 		| 'eav_ask'
+		/** Which custom fields the caller's tenant has (FIELDS-2). */
+		| 'custom_fields'
 		/** The repository's `with_base` reads, forwarded. */
 		| 'with_base'
 		/** The repository's `listFlat` / `countFlat`, forwarded. */
@@ -218,6 +228,8 @@ export interface UseCase {
 		| 'delete'
 		| 'find_by_id_with_fields'
 		| 'list_with_fields'
+		/** Which custom fields the caller's tenant has (`custom_fields:`, FIELDS-2). */
+		| 'custom_fields'
 		| 'query'
 		| 'search';
 	calls: MethodRef;

@@ -37,9 +37,10 @@ function columnsLiteral(columns) {
 }
 
 /** One read option: `{ columns: …, with: { … } }`, `{}` for none, or `true` (a whole related row) where allowed. */
-function readOptionLiteral(columns, entries, { emptyAs = '{}' } = {}) {
+function readOptionLiteral(columns, entries, { emptyAs = '{}', extras = null } = {}) {
   const parts = [];
   if (columns !== null) parts.push(`columns: ${columnsLiteral(columns)}`);
+  if (extras !== null) parts.push(`extras: ${extras}`);
   if (entries.length > 0) parts.push(`with: { ${entries.map((e) => `${e.key}: ${e.expr}`).join(', ')} }`);
   return parts.length === 0 ? emptyAs : `{ ${parts.join(', ')} }`;
 }
@@ -54,9 +55,10 @@ function readOptionLiteral(columns, entries, { emptyAs = '{}' } = {}) {
  * @param {string} args.modulesDir
  * @param {(name: string) => object | null} args.entityLookup the cross-entity `entity:` block lookup
  * @param {string} args.outputSchema this entity's output schema (the shapes' HTTP bodies extend it)
+ * @param {string | null} args.extrasConst the constant that reads this entity's custom fields (FIELDS-2), or null for none
  * @param {string} args.outputDto this entity's output DTO name (a family child's read routes document it)
  */
-export function shapesLocals({ facts, entityName, entityBlock, modulesDir, entityLookup, outputSchema, outputDto }) {
+export function shapesLocals({ facts, entityName, entityBlock, modulesDir, entityLookup, outputSchema, extrasConst, outputDto }) {
   const own = entityModuleNaming(entityBlock, modulesDir);
   const pascal = entityClassName(entityName);
   const imports = new Map(); // from → Set(names)
@@ -104,14 +106,17 @@ export function shapesLocals({ facts, entityName, entityBlock, modulesDir, entit
 
   const ownReference = fileOf(entityName, 'reference');
   addImport(ownReference, `${pascal}Reference`);
+  const wholeExtras = facts.customFields.whole ? extrasConst : null;
+  const summaryExtras = facts.customFields.summary ? extrasConst : null;
+  if (wholeExtras !== null) addImport(`./${ownReference.split('/').pop().replace(/\.reference$/, '.field-values')}`, extrasConst);
   const print = (http) => {
     // Every column, or over a way in the ones its schema has (HTTP-1): `null` for an entity that keeps none back.
     const every = http ? facts.answerColumns : null;
     return {
-      summary: readOptionLiteral(summaryColumns ?? every, entries(facts.summary.hops, http)),
-      detailed: readOptionLiteral(every, entries(facts.detailed.hops, http)),
+      summary: readOptionLiteral(summaryColumns ?? every, entries(facts.summary.hops, http), { extras: summaryExtras }),
+      detailed: readOptionLiteral(every, entries(facts.detailed.hops, http), { extras: wholeExtras }),
       // A part with nothing to nest is the whole row: `lineItems: true`.
-      asPart: facts.asPart === null ? null : readOptionLiteral(every, entries(facts.asPart.hops, http), { emptyAs: 'true' }),
+      asPart: facts.asPart === null ? null : readOptionLiteral(every, entries(facts.asPart.hops, http), { emptyAs: 'true', extras: wholeExtras }),
     };
   };
   const internal = print(false);
@@ -128,7 +133,7 @@ export function shapesLocals({ facts, entityName, entityBlock, modulesDir, entit
     return { expr: `${base}${ext}`, example };
   };
   const schemas = {
-    summary: schemaOf(summaryColumns, facts.summary.hops),
+    summary: schemaOf(summaryColumns === null ? null : [...summaryColumns, ...(summaryExtras === null ? [] : ['fields'])], facts.summary.hops),
     detailed: schemaOf(null, facts.detailed.hops),
     asPart: facts.asPart === null ? null : schemaOf(null, facts.asPart.hops),
   };
