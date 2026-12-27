@@ -66,12 +66,24 @@ import { isPatternStackWiring } from '../../../../src/targets/apps.js';
 import { patternStackHttpLayer } from '../../../../src/targets/http.js';
 import { arrayElementType, deriveFieldFacts, isArrayType } from '../../../../src/derived/columns/fields.js';
 import { columnRendererFor } from '../../../../src/targets/columns.js';
-import { constraintRendererFor } from '../../../../src/targets/constraints.js';
+import { constraintRendererFor, recordingConstraints } from '../../../../src/targets/constraints.js';
 import { targetPairRow } from '../../../../src/targets/pairs.js';
-import { tokenizePredicate } from '../../../../src/derived/constraints/predicate.js';
+import {
+  columnIndex,
+  declaresValueRules,
+  defaultIndexName,
+  deriveChecks,
+  deriveIndexes,
+  indexText,
+  servedByAnotherIndex,
+  tableSql,
+} from '../../../../src/derived/constraints/declared.js';
+import { deriveRanges } from '../../../../src/derived/constraints/range.js';
 import { onDeleteAction } from '../../../../src/derived/constraints/on-delete.js';
 import { identityNames, NO_TENANT_SUFFIX, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
 import { deriveTableColumns } from '../../../../src/derived/tables/columns.js';
+import { DECIMAL_TEXT, INTEGER_LIMITS } from '../../../../src/schema/field-range.js';
+import { MATCH_CHECK_SUFFIX } from '../../../../runtime/db-constraint-errors.js';
 import { renderSqliteTable } from '../../../../src/targets/drizzle/sqlite/table.js';
 import { renderSqliteDdl } from '../../../../src/targets/sqlite/ddl.js';
 import {
@@ -112,7 +124,7 @@ import { behaviorWithTimezone } from '../../../../src/schema/field-timestamp.js'
 import { resolveTenancy } from '../../../../src/schema/tenancy.js';
 import { fieldsWithUserColumn, userColumnOf } from '../../../../src/schema/user-column.js';
 import { parentKeyOf } from '../../../../src/derived/integration/parent-keys.js';
-import { holdsKey, onDeleteOf, ownsTarget, relationshipKind } from '../../../../src/schema/relationship-kinds.js';
+import { holdsKey, keyIsIndexed, onDeleteOf, ownsTarget } from '../../../../src/schema/relationship-kinds.js';
 import { keyPairsOf, partsOf } from '../../../../src/schema/parts.js';
 import { sqlTableName } from '../../../../src/config/table-naming.js';
 import { rewriteSharedImport, runtimeImport, subsystemsImport } from '../../../../src/config/runtime-mode.mjs';
@@ -395,6 +407,40 @@ export function zodLengthChecks({ minLength, maxLength }) {
   return (minLength != null ? `.min(${minLength})` : '') + (maxLength != null ? `.max(${maxLength})` : '');
 }
 
+/** A decimal's range in words, by which bounds it has. */
+function decimalRangeWords(min, max) {
+  if (min == null) return `number of at most ${max}`;
+  if (max == null) return `number of at least ${min}`;
+  return `number from ${min} to ${max}`;
+}
+
+/**
+ * The Zod checks a numeric field's range adds to its write-DTO value (DDL-1), by field type. What they pass, the
+ * database takes:
+ * - an integer with one bound gets the column's own limit as the other, so a value no Postgres `integer` holds is a 400;
+ * - a decimal is a string in the DTO, so it must read as a number (`DECIMAL_TEXT`), and only the comparison is a float.
+ *   Rounding never reorders two numbers, so a value inside the range is never refused; one past a bound by less than a
+ *   float can tell is refused by the CHECK, which is exact. The API docs drop a `.refine`, so the range is also the
+ *   field's description there.
+ */
+const ZOD_RANGE = {
+  integer: ({ min, max }) => `.min(${min ?? INTEGER_LIMITS.min}).max(${max ?? INTEGER_LIMITS.max})`,
+  decimal: ({ min, max }) => {
+    const tests = [
+      `${DECIMAL_TEXT}.test(v)`,
+      ...(min == null ? [] : [`globalThis.Number(v) >= ${min}`]),
+      ...(max == null ? [] : [`globalThis.Number(v) <= ${max}`]),
+    ];
+    const words = decimalRangeWords(min, max);
+    return `.refine((v) => ${tests.join(' && ')}, { error: 'must be a ${words}' }).meta({ description: 'A ${words}.' })`;
+  },
+};
+
+export function zodRangeChecks({ name, type, min, max }) {
+  if (min == null && max == null) return '';
+  return rowFor(`field '${name}' range on type`, ZOD_RANGE, type)({ min, max });
+}
+
 /**
  * Process entity fields into ProcessedField[]: each field's facts
  * (`deriveFieldFacts`, `src/derived/columns/`), its column as the project's
@@ -432,6 +478,8 @@ export function processFields(fields, { entityName, enumResolver, columns }) {
       enumImport: f.enumImport,
       minLength: f.minLength,
       maxLength: f.maxLength,
+      min: f.min,
+      max: f.max,
     };
   });
 }
@@ -498,16 +546,7 @@ function processBelongsTo(relationships, naming, fields = {}, tenantColumn = nul
     const nullable = foreignKeyColumnNullable(rel.nullable, fieldDef);
     // Carry the field's `index: true` so the table-constraints builder can emit
     // the same single-column index a non-FK field would get.
-    //
-    // CAP-2: a role-derived FK is indexed by DEFAULT — a role edge exists to be
-    // traversed. Declaring the FK column in `fields:` is still the way to say
-    // otherwise, so an explicit field declaration wins in both directions.
-    // PART-1: a type's row may index its key by default too (a part's key, which
-    // every include and cascade queries); a field's written `index:` still wins.
-    const { indexedByDefault } = relationshipKind(rel.type);
-    const hasIndex = fieldDef
-      ? (fieldDef.index ?? indexedByDefault) === true
-      : rel.index === true || indexedByDefault;
+    const hasIndex = keyIsIndexed(rel, fieldDef);
     const resolved = resolveTargetNaming(target, naming);
     const relatedPlural = resolved.plural;
     const isSelfFk = target === naming.entityName;
@@ -687,38 +726,22 @@ export function processFieldFeatures(renderedFields, fields, naming, ownedTables
 
     // --- index: true (#355) ---
     if (field.index === true && !(suppressedIndexNames && suppressedIndexNames.has(pf.name))) {
-      const name = `${entityTableName}_${pf.name}_idx`;
-      indexExpressions.push({
-        comment: null,
-        expr: constraints.index({ name, props: [pf.camelName] }, T),
-        name,
-        builder: 'index',
-        source: `field '${pf.name}' (index: true)`,
-      });
+      const fact = columnIndex(defaultIndexName(entityTableName, [pf.name]), { column: pf.name, prop: pf.camelName });
+      indexExpressions.push(indexRecord(constraints, fact, `field '${pf.name}' (index: true)`));
     }
   }
 
   return { fkImports, indexExpressions, hasFieldFk };
 }
 
-/**
- * A constraint renderer that also records each fact it renders, tagged by kind (TGT-2a): the table's constraint facts
- * are then by construction exactly the constraints it renders. `predicate` is a helper of `unique` / `check`, not a
- * constraint, so it is passed through unrecorded.
- */
-function recordingConstraints(renderer, recorded) {
-  const record = (kind, render) => (fact, ...rest) => {
-    recorded.push({ kind, fact });
-    return render(fact, ...rest);
-  };
-  return {
-    ...renderer,
-    columnReference: record('reference', renderer.columnReference),
-    index: record('index', renderer.index),
-    unique: record('unique', renderer.unique),
-    foreignKey: record('foreignKey', renderer.foreignKey),
-    check: record('check', renderer.check),
-  };
+/** An index fact as an extra-config entry. `fact` is kept: two entries that cover the same thing are refused by it. */
+function indexRecord(constraints, fact, source, comment = null) {
+  return { comment, expr: constraints.index(fact, T), name: fact.name, builder: 'index', source, fact };
+}
+
+/** A CHECK entry of the extra-config list, whatever fact it renders. */
+function checkRecord(expr, name, source, comment = null) {
+  return { comment, expr, name, builder: 'check', source };
 }
 
 /**
@@ -735,20 +758,19 @@ function recordingConstraints(renderer, recorded) {
  * - C2 the tenant column listed (a tenant_scoped entity adds it), or a field listed twice;
  * - C6 a `natural_key` whose upsert could never conflict for a row with no tenant (`nulls_not_distinct: false` over a
  *   tenant column that can be empty; the schema's R11 covers the listed columns);
- * - the `where:` scanner's errors (`tokenizePredicate`).
+ * - what any raw SQL over a table refuses (`tableSql`, DDL-1).
  *
  * `tenancy` is `resolveTenancy`'s result (#791) — `null` when the entity is not tenant_scoped. `tableColumns` is the
  * table's column facts (`deriveTableColumns`): a column's nullability is read there.
  */
 function processUniqueIndexes(
   entries,
-  { entityName, tableName, tenancy = null, tableColumns, constraints },
+  { entityName, tableName, tenancy = null, tableColumns, ruledTable, constraints },
 ) {
   if (!Array.isArray(entries)) return [];
   const columnByName = new Map(tableColumns.map((c) => [c.name, c]));
   const nameByProp = new Map(tableColumns.map((c) => [c.prop, c.name]));
   const columnList = tableColumns.map((c) => c.name).join(', ');
-  const lowerColumns = new Map(tableColumns.map((c) => [c.name.toLowerCase(), c.prop]));
   const tenant = tenancy === null ? null : columnByName.get(tenancy.column);
 
   return entries.flatMap((ui) => {
@@ -771,14 +793,7 @@ function processUniqueIndexes(
       );
     }
 
-    let where = null;
-    if (ui.where !== undefined) {
-      try {
-        where = tokenizePredicate(ui.where, lowerColumns);
-      } catch (err) {
-        throw new Error(`${label} where: ${err.message}`);
-      }
-    }
+    const where = ui.where === undefined ? null : tableSql(ui.where, ruledTable, `${label} where`);
     const facts = uniqueFactsOf({
       columns: ui.fields.map((f) => columnByName.get(f)),
       tenant,
@@ -823,19 +838,23 @@ function identityEntries({ hasExternalIdTracking, tableName, tenancy }) {
 /** Postgres keeps 63 bytes of an identifier and truncates the rest without a word. */
 export const PG_IDENTIFIER_MAX_BYTES = 63;
 
+/** An entry of a YAML list that has a `name:` key, so a message may tell its author to write one. */
+const TAKES_A_NAME = /^(unique_)?indexes\[/;
+
 /**
  * C3, C4 (#784) and C5: every name in the extra-config callback is distinct and at most
  * 63 bytes (C5; explicit FK names are #921's), and no
  * two non-partial uniques cover the same column set. Partial entries are exempt
  * from C4 — two partial entries over the same columns with different
- * predicates are the documented use.
+ * predicates are the documented use. Nor are two indexes the same but for their name (DDL-1).
  */
-export function assertDistinctConstraints(tableConstraints, entityName, { identifierMaxBytes, database }) {
-  if (identifierMaxBytes === undefined || !database) {
-    throw new Error(`assertDistinctConstraints(${entityName}): the pair's identifierMaxBytes and database are required (TGT-2b).`);
+export function assertDistinctConstraints(tableConstraints, entityName, { identifierMaxBytes, databaseName }) {
+  if (identifierMaxBytes === undefined || !databaseName) {
+    throw new Error(`assertDistinctConstraints(${entityName}): the pair's identifierMaxBytes and databaseName are required (TGT-2b).`);
   }
   const names = new Map();
   const colSets = new Map();
+  const indexes = new Map();
   for (const c of tableConstraints) {
     // Two names that differ only after byte 63 are one name to Postgres: a silent collision (or a
     // constraint the author cannot find by the name they read). Only the names the entity table's extra-config
@@ -849,16 +868,28 @@ export function assertDistinctConstraints(tableConstraints, entityName, { identi
           ? `It is that entry's own \`name:\` with '${NO_TENANT_SUFFIX}' added, for the rows with no tenant: shorten that ` +
             `\`name:\` to ${identifierMaxBytes - Buffer.byteLength(NO_TENANT_SUFFIX)} bytes or fewer.`
           : `A name starts with the SQL table name, so shorten that with \`entity.table:\` (TABLE-0), or rename the ` +
-            `entity or relationship.`;
+            `entity or relationship` +
+            `${TAKES_A_NAME.test(c.source) ? ', or give the entry a `name:`' : ''}.`;
       throw new Error(
         `[codegen] '${entityName}': the name '${c.name}' (${c.source}) is ${Buffer.byteLength(c.name)} bytes; ` +
-          `${database === 'postgres' ? 'Postgres' : database} keeps ${identifierMaxBytes} and would truncate it. ${fix}`,
+          `${databaseName} keeps ${identifierMaxBytes} and would truncate it. ${fix}`,
       );
+    }
+    if (c.builder === 'index') {
+      const text = indexText(c.fact);
+      if (indexes.has(text)) {
+        throw new Error(`[codegen] '${entityName}': ${indexes.get(text)} and ${c.source} are the same index: declare it once.`);
+      }
+      indexes.set(text, c.source);
     }
     // The second index of a rule has a name its author never wrote, so a clash says which index it is.
     const user = c.noTenant ? `${c.source} (its index for the rows with no tenant)` : c.source;
     if (names.has(c.name)) {
-      throw new Error(`[codegen] '${entityName}': constraint name '${c.name}' is used by both ${names.get(c.name)} and ${user}.`);
+      const both = [names.get(c.name), user];
+      throw new Error(
+        `[codegen] '${entityName}': constraint name '${c.name}' is used by both ${both.join(' and ')}.` +
+          `${both.some((source) => TAKES_A_NAME.test(source)) ? ' Give one of them another `name:`.' : ''}`,
+      );
     }
     names.set(c.name, user);
     if ((c.builder === 'unique' || c.builder === 'uniqueIndex') && !c.partial) {
@@ -948,10 +979,18 @@ function createChainAppliesDefault(field) {
 }
 
 /**
+ * A field's value as a write DTO takes it, before nullability and optionality: its type, its length bounds (#772) and its
+ * range (DDL-1). Create and update both start from it; reads are not re-checked.
+ */
+function zodWriteValue(field) {
+  return zodValueFor(field) + zodLengthChecks(field) + zodRangeChecks(field);
+}
+
+/**
  * Derive Zod chain for a field in create DTO context
  */
 function zodChainForCreate(field) {
-  const { type, nullable, required, hasDefault, hasChoices, choices } = field;
+  const { nullable, required } = field;
 
   // Apply nullability and optionality INDEPENDENTLY. A nullable column accepts
   // null (`.nullable()`); a field without `required: true` may be omitted from
@@ -960,11 +999,7 @@ function zodChainForCreate(field) {
   // so a nullable-and-optional field never got `.optional()` — forcing callers
   // to send an explicit `null` for every optional column (e.g. POST /accounts
   // rejecting a body that omits `domain`/`industry`).
-  let base = zodValueFor({ type, hasChoices, choices });
-  // #772: the write contract carries the field's length bounds (the update DTO
-  // is the create schema's `.partial()`, so it inherits them). Reads are not
-  // re-checked.
-  base += zodLengthChecks(field);
+  let base = zodWriteValue(field);
 
   if (createChainAppliesDefault(field)) {
     // `.default()` already makes the input optional in Zod.
@@ -982,8 +1017,7 @@ function zodChainForCreate(field) {
  * It accepts exactly what `Create.partial()` accepts for the field, and an omitted field is left as it is.
  */
 function zodChainForUpdate(field) {
-  let base = zodValueFor({ type: field.type, hasChoices: field.hasChoices, choices: field.choices });
-  base += zodLengthChecks(field);
+  let base = zodWriteValue(field);
   // The create chain does not add `.nullable()` when it applies a default; neither does its update.
   if (field.nullable && !createChainAppliesDefault(field)) base += '.nullable()';
   return base + '.optional()';
@@ -1957,22 +1991,7 @@ export function buildBackendLocals(definition, baseLocals) {
   // drizzleChain of the rendered (non-belongs_to) columns in place. Skip FK
   // imports for tables belongs_to already imports to avoid duplicate import
   // lines.
-  // #511: on a non-tenant entity a field with both `unique: true` and
-  // `index: true` gets only the unique index (it leads with the column). Under
-  // tenant_scoped the unique index is (<tenant column>, col) and cannot serve a
-  // lookup on col alone, so the author's `index: true` is kept.
-  const suppressedIndexNames = new Set();
-  if (!tenantScoped) {
-    for (const [name, def] of Object.entries(fields || {})) {
-      if (name !== 'id' && def && def.unique === true && def.index === true) {
-        suppressedIndexNames.add(name);
-      }
-    }
-  }
-  // `suppressedIndexNames` therefore also holds the adopted tenant column: its
-  // own `index: true` is the tenant index below, under the same
-  // `<table>_<column>_idx` name, and emitting both is a C3 duplicate.
-  if (tenantScoped && tenancy.adopted) suppressedIndexNames.add(tenancy.column);
+  const suppressedIndexNames = servedByAnotherIndex(Object.entries(fields || {}), tenancy?.column ?? null);
   const fieldFeatures = processFieldFeatures(
     nonFkFields,
     fields,
@@ -2183,13 +2202,22 @@ export function buildBackendLocals(definition, baseLocals) {
     softDelete: hasSoftDelete ? { withTimezone: softDeleteWithTimezone } : null,
   });
   const tableColumns = tableColumnFacts.map((c) => ({ column: c.name, prop: c.prop }));
+  // The table an author's raw SQL and `indexes:` are about (DDL-1): every column it has. A family child's own table holds a
+  // copy of its base's tenant column, so its indexes take that one in front.
+  const ruledTable = {
+    entityName,
+    tableName: entityTableName,
+    columns: tableColumnFacts,
+    tenantColumn: tenancy?.column ?? inheritedChild?.tenant?.column ?? null,
+    baseName: inheritedChild?.base ?? null,
+  };
   const uniqueIndexExpressions = processUniqueIndexes(
     [
       ...fieldUniqueEntries(fields, tenancy),
       ...(definition.unique_indexes ?? []).map((ui, i) => ({ ...ui, source: `unique_indexes[${i}]` })),
       ...identityEntries({ hasExternalIdTracking, tableName: entityTableName, tenancy }),
     ],
-    { entityName, tableName: entityTableName, tenancy, tableColumns: tableColumnFacts, constraints },
+    { entityName, tableName: entityTableName, tenancy, tableColumns: tableColumnFacts, ruledTable, constraints },
   );
 
   // RFC-0006 §2.4 (S4): the columns this table DERIVES from a parent row, and the parents each is read from — in
@@ -2229,33 +2257,40 @@ export function buildBackendLocals(definition, baseLocals) {
   // `<table>_<col>_idx` naming a non-FK indexed field gets.
   const belongsToIndexExpressions = belongsTo
     .filter((rel) => rel.hasIndex && !suppressedIndexNames.has(rel.field))
-    .map((rel) => ({
-      comment: null,
-      expr: constraints.index({ name: `${entityTableName}_${rel.field}_idx`, props: [rel.camelField] }, T),
-      name: `${entityTableName}_${rel.field}_idx`,
-      builder: 'index',
-      source: `belongs_to '${rel.field}' index`,
-    }));
+    .map((rel) =>
+      indexRecord(
+        constraints,
+        columnIndex(defaultIndexName(entityTableName, [rel.field]), { column: rel.field, prop: rel.camelField }),
+        `belongs_to '${rel.field}' index`,
+      ),
+    );
+
+  const targetRow = targetPairRow(baseLocals.target);
+  const declaredIndexes = deriveIndexes(definition.indexes ?? [], ruledTable, targetRow).map(({ fact, source }) =>
+    indexRecord(constraints, fact, source),
+  );
 
   // pgTable extra-config callback entries, in emission order: the tenant index
   // (tenant_scoped, unshifted below), belongs_to FK indexes, single-column field
-  // indexes, field `unique: true` uniques (in `fields:` order, #511), then
+  // indexes, `indexes:` entries, field `unique: true` uniques (in `fields:` order, #511), then
   // `unique_indexes:` entries (each one or two, `uniqueFactsOf`, IDENT-1), then the external_id_tracking identity
-  // (the ON CONFLICT target integrationUpsert relies on).
+  // (the ON CONFLICT target integrationUpsert relies on). Field ranges and `checks:` entries come last of all.
   const tableConstraints = [
     ...belongsToIndexExpressions,
     ...fieldFeatures.indexExpressions,
+    ...declaredIndexes,
     ...uniqueIndexExpressions,
   ];
   if (tenantScoped) {
     // Every scoped read filters on this column, so it is indexed unconditionally.
-    tableConstraints.unshift({
-      comment: `tenant_scoped behavior (ADR-042) — every scoped read filters on ${tenancy.column}`,
-      expr: constraints.index({ name: `${entityTableName}_${tenancy.column}_idx`, props: [tenancy.prop] }, T),
-      name: `${entityTableName}_${tenancy.column}_idx`,
-      builder: 'index',
-      source: 'tenant_scoped',
-    });
+    tableConstraints.unshift(
+      indexRecord(
+        constraints,
+        columnIndex(defaultIndexName(entityTableName, [tenancy.column]), tenancy),
+        'tenant_scoped',
+        `tenant_scoped behavior (ADR-042) — every scoped read filters on ${tenancy.column}`,
+      ),
+    );
   }
 
   // RFC-0006 constraints (§2.1, §2.2, §2.4), appended after every other entry. Facts here; text from the target's
@@ -2325,7 +2360,8 @@ export function buildBackendLocals(definition, baseLocals) {
     const rel = belongsTo.find((r) => r.relName === fk.relName);
     const locals = fk.pairs.map(([l]) => l).filter((l) => nullableDerived.has(l));
     if (locals.length === 0) continue;
-    const name = `${entityTableName}_${fk.relName}_match_check`;
+    // Named for the key column, so a write it refuses can name that field (`runtime/db-constraint-errors.ts`).
+    const name = `${entityTableName}_${rel.field}${MATCH_CHECK_SUFFIX}`;
     // `<fk> IS NULL OR <derived> IS NOT NULL`, per derived column, parenthesised and ANDed when there are several.
     const expression = locals.flatMap((l, i) => {
       const clause = [
@@ -2337,13 +2373,14 @@ export function buildBackendLocals(definition, baseLocals) {
       const one = locals.length > 1 ? [{ text: '(' }, ...clause, { text: ')' }] : clause;
       return i === 0 ? one : [{ text: ' AND ' }, ...one];
     });
-    tableConstraints.push({
-      comment: `match: a set ${rel.field} needs ${locals.join(', ')}, so it always reaches its composite FK (MATCH SIMPLE skips a NULL)`,
-      expr: constraints.check({ name, expression }, T),
-      name,
-      builder: 'check',
-      source: `match: on relationship '${fk.relName}' (nullable)`,
-    });
+    tableConstraints.push(
+      checkRecord(
+        constraints.check({ name, expression }, T),
+        name,
+        `match: on relationship '${fk.relName}' (nullable)`,
+        `match: a set ${rel.field} needs ${locals.join(', ')}, so it always reaches its composite FK (MATCH SIMPLE skips a NULL)`,
+      ),
+    );
   }
   // A child: tenant index, the two composite FKs to the base row, the kind CHECK.
   if (isChild) {
@@ -2351,13 +2388,14 @@ export function buildBackendLocals(definition, baseLocals) {
     const disc = inheritedChild.discriminator;
     if (inheritedChild.tenant) {
       const t = inheritedChild.tenant;
-      tableConstraints.unshift({
-        comment: `inherits: the tenant column comes from the base (${baseName}), indexed like any tenant-scoped table`,
-        expr: constraints.index({ name: `${entityTableName}_${t.column}_idx`, props: [t.prop] }, T),
-        name: `${entityTableName}_${t.column}_idx`,
-        builder: 'index',
-        source: 'inherits: tenant column',
-      });
+      tableConstraints.unshift(
+        indexRecord(
+          constraints,
+          columnIndex(defaultIndexName(entityTableName, [t.column]), t),
+          'inherits: tenant column',
+          `inherits: the tenant column comes from the base (${baseName}), indexed like any tenant-scoped table`,
+        ),
+      );
     }
     const kindFk = `${entityTableName}_${baseName}_${disc}_fk`;
     tableConstraints.push({
@@ -2379,20 +2417,32 @@ export function buildBackendLocals(definition, baseLocals) {
       });
     }
     const checkName = `${entityTableName}_${disc}_check`;
-    tableConstraints.push({
-      comment: `inherits ${baseName}: the kind is fixed (DEFAULT + CHECK, not a generated column)`,
-      expr: constraints.check(
-        {
-          name: checkName,
-          expression: [{ column: disc, prop: inheritedChild.kind.prop }, { text: ` = '${inheritedChild.as}'` }],
-        },
-        T,
+    tableConstraints.push(
+      checkRecord(
+        constraints.check(
+          {
+            name: checkName,
+            expression: [{ column: disc, prop: inheritedChild.kind.prop }, { text: ` = '${inheritedChild.as}'` }],
+          },
+          T,
+        ),
+        checkName,
+        'inherits: kind CHECK',
+        `inherits ${baseName}: the kind is fixed (DEFAULT + CHECK, not a generated column)`,
       ),
-      name: checkName,
-      builder: 'check',
-      source: 'inherits: kind CHECK',
-    });
+    );
   }
+
+  // The rules a caller's values can break (DDL-1): each numeric field's `min` / `max`, then the `checks:` entries.
+  const valueRules = [
+    ...deriveRanges(nonFkFields.map((f) => fieldFactsByName.get(f.name)), entityTableName).map((fact) =>
+      checkRecord(constraints.range(fact, T), fact.name, `field '${fact.column}' (min / max)`),
+    ),
+    ...deriveChecks(definition.checks ?? [], ruledTable).map(({ fact, source }) =>
+      checkRecord(constraints.check(fact, T), fact.name, source),
+    ),
+  ];
+  tableConstraints.push(...valueRules);
 
   for (const c of tableConstraints) {
     if (!c.name || !c.builder) {
@@ -2401,7 +2451,7 @@ export function buildBackendLocals(definition, baseLocals) {
       );
     }
   }
-  assertDistinctConstraints(tableConstraints, entityName, targetPairRow(baseLocals.target));
+  assertDistinctConstraints(tableConstraints, entityName, targetRow);
 
   // Enum field declarations — surface a separate collection so the entity
   // template can emit `export const xEnum = pgEnum('x', [...])` ahead of
@@ -2457,12 +2507,10 @@ export function buildBackendLocals(definition, baseLocals) {
     .map(([importPath, names]) => ({ importPath, names: [...names].sort() }));
 
   // Drizzle imports needed, derived by use (#784): the pg-core builders the
-  // extra-config callback actually calls, plus `sql` (drizzle-orm) when a
-  // partial entry renders a predicate.
+  // extra-config callback actually calls, plus `sql` (drizzle-orm) when an
+  // entry's text has one (a predicate, an expression, a CHECK).
   const extraDrizzleImports = [...new Set(tableConstraints.map((c) => c.builder))];
-  const drizzleOrmImports = [
-    ...(uniqueIndexExpressions.some((u) => u.partial) || tableConstraints.some((c) => c.builder === 'check') ? ['sql'] : []),
-  ];
+  const drizzleOrmImports = tableConstraints.some((c) => c.expr.includes('sql`')) ? ['sql'] : [];
   // The columns this file renders beyond `processedFields`: the child's kind and tenant, `match:` locals.
   const inheritanceColumnFields = [...inheritedKeyColumns, ...matchDerivedColumns].map((c) => ({
     drizzleType: c.drizzleType,
@@ -3270,6 +3318,8 @@ export function buildBackendLocals(definition, baseLocals) {
       // SHAPES-1: the read routes' bodies (`shapes.readBodies`).
       summaryDto: shapes.readBodies.summaryDto,
       detailedDto: shapes.readBodies.detailedDto,
+      // DDL-1: a write whose values break a rule of the table is a 422 too. A child's write is its base's as well.
+      hasValueRules: declaresValueRules(definition) || (isChild && declaresValueRules(entityLookup.definition(inheritedChild.base))),
     }),
     openApiDocs: { nestDecorators, openApiPathSpec, openApiPath },
     // ZOD-1a: the create fields whose chain applies a default; the update DTO restates them without it.

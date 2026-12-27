@@ -109,6 +109,34 @@ What changes for hand-written `db.query` reads that already run, with no compile
   `loadSettings({ database: { url: { env: 'DATABASE_URL', secret: true, format: 'string' } } }).database.url`, from
   `@pattern-stack/codegen/runtime/settings` or `../settings`. A pattern-stack app refuses once `entity new` has rewritten
   `<generated>/settings.ts`, a `composeApp({ databaseUrl })` in a test included: set the variable there too.
+### Indexes, checks and ranges in the entity YAML (DDL-1)
+
+Spec: `docs/specs/DDL-1.md`; the author's view is `indexes:`, `checks:` and "Raw SQL" in
+`consumer-skills/entities/yaml-reference.md`.
+
+#### Added
+
+- **`indexes:`** (#819): several columns, an order, `where:` for only the rows a query wants, `{ expression: "lower(email)" }`,
+  an operator class, and `using: gin`. On a tenant-scoped entity a btree index starts with the tenant column unless the entry
+  says `tenant: false`. Two entities that name an index alike are refused: a database has one list of index names.
+- **`checks:`** (#786): `{ name, sql }`, one CHECK constraint each.
+- **A refused CHECK is a 422** `check_violation` naming the rule, from Nest, Hono and commands alike. It was a 500.
+- **`match:` on an optional reference**: an id that names no row is now a 422 `foreign_key_violation` with its field. It was
+  a 500.
+
+#### Changed
+
+- **`min` / `max` on an integer or decimal are enforced** (#786). They were accepted and ignored. Each is now a CHECK
+  (`<table>_<column>_range_check`) and a bound on the create and update DTOs, where a decimal must also read as a number.
+- **A mistyped column in a `where:` is a generation error**: a word with an underscore that is no column of the table.
+
+#### Upgrading
+
+- **A field that already had `min` / `max` gets a constraint in your next migration.** It fails while a row is outside the
+  range, so fix those rows first. A synced row skips the DTO, so an out-of-range value from a provider now fails that record
+  (the run goes on).
+- The CHECK behind an optional `match:` reference is renamed for its key column (`<table>_<key column>_match_check`), so the
+  next migration drops and adds it.
 
 ### `@pattern-stack/jobs` 0.3.0: agents as steps of workflow jobs (J-3 Part 1)
 

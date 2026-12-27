@@ -71,8 +71,8 @@ describe('the keys', () => {
 		).not.toEqual([]);
 	});
 
-	it('there is no checks: key in this build (OQ-11)', () => {
-		expect(schemaIssues(rawFixture('meeting', (r) => (r.checks = [])))).not.toEqual([]);
+	it('a child writes checks: over its own table, as any entity does (DDL-1)', () => {
+		expect(schemaIssues(rawFixture('meeting', (r) => (r.checks = [{ name: 'meetings_ends_later', sql: 'ends_at >= starts_at' }])))).toEqual([]);
 	});
 });
 

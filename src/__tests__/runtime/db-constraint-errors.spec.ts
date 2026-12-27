@@ -4,11 +4,19 @@
  * (`DrizzleQueryError`, the driver error as `cause`).
  */
 import { describe, expect, it } from 'bun:test';
-import {
-	constraintViolationBody,
-	constraintViolationOf,
-	MissingReferenceError,
-} from '../../../runtime/db-constraint-errors';
+import * as jobsTables from '../../../packages/jobs/src/postgres/tables';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Glob } from 'bun';
+import { is } from 'drizzle-orm';
+import { getTableConfig, PgTable } from 'drizzle-orm/pg-core';
+import { constraintViolationBody, constraintViolationOf, MissingReferenceError, RUNTIME_TABLES } from '../../../runtime/db-constraint-errors';
+import * as authSchema from '../../../runtime/subsystems/auth/auth-oauth-state.schema';
+import * as bridgeSchema from '../../../runtime/subsystems/bridge/bridge-delivery.schema';
+import * as cacheSchema from '../../../runtime/subsystems/cache/cache.schema';
+import * as domainEventsSchema from '../../../runtime/subsystems/events/domain-events.schema';
+import * as integrationSchema from '../../../runtime/subsystems/integration/integration-audit.schema';
+import { refusalOf } from '../../../runtime/commands';
 
 class DatabaseError extends Error {
 	constructor(
@@ -78,6 +86,65 @@ describe('constraintViolationOf', () => {
 		const v = constraintViolationOf(err)!;
 		expect(v.fields).toEqual(['tenantId', 'code']);
 		expect(v.message).toContain('tenantId, code are already taken');
+	});
+
+	describe('a CHECK (23514, DDL-1)', () => {
+		/** Postgres names the constraint and the table, no column, and puts the whole row in the detail. */
+		const check = (constraint: string | undefined, table: string) =>
+			drizzle(
+				Object.assign(new Error(`new row for relation "${table}" violates check constraint "${constraint}"`), {
+					code: '23514',
+					detail: 'Failing row contains (5dfb6118-5c52-4532-8e66-622354517c98, secret@example.com, paid, null).',
+					constraint,
+					table,
+				}),
+			);
+
+		it('is a 422 naming the rule, and never repeats the row', () => {
+			const v = constraintViolationOf(check('invoices_paid_has_a_date', 'invoices'))!;
+			const body = constraintViolationBody(v);
+			expect(body).toEqual({
+				statusCode: 422,
+				error: 'Unprocessable Entity',
+				code: 'check_violation',
+				fields: '',
+				constraint: 'invoices_paid_has_a_date',
+				message: 'The change would leave a row that breaks the rule invoices_paid_has_a_date.',
+			});
+			expect(Object.keys(body)).toEqual(['statusCode', 'error', 'code', 'fields', 'constraint', 'message']);
+			expect(JSON.stringify(body)).not.toContain('secret@example.com');
+		});
+
+		it("a match: rule is an optional reference that names no row: the foreign key's own answer, naming its field", () => {
+			const v = constraintViolationOf(check('notes_communication_id_match_check', 'notes'))!;
+			expect(v).toMatchObject({ status: 422, code: 'foreign_key_violation', fields: ['communicationId'] });
+			expect(v.message).toBe('communicationId does not name an existing row (constraint notes_communication_id_match_check).');
+		});
+
+		it('is a crash when no constraint is named, or the table is one the runtime writes', () => {
+			expect(constraintViolationOf(check(undefined, 'invoices'))).toBeNull();
+			expect(constraintViolationOf(check('domain_events_tier_routing_check', 'domain_events'))).toBeNull();
+			expect(constraintViolationOf(check('job_runs_max_items_check', 'job_runs'))).toBeNull();
+		});
+
+		it('RUNTIME_TABLES is exactly the runtime tables that have a CHECK', () => {
+			const modules = [authSchema, bridgeSchema, cacheSchema, domainEventsSchema, integrationSchema, jobsTables];
+			const tables = modules.flatMap((m) => Object.values(m).filter((t) => is(t, PgTable)).map((t) => getTableConfig(t as PgTable)));
+			// Every runtime file that declares a table is in `modules` (the jobs tables are their package's): add a new one here.
+			const root = join(import.meta.dir, '../../..');
+			const declaring = [...new Glob('runtime/**/*.ts').scanSync(root)].filter((f) => /= pgTable\(/.test(readFileSync(join(root, f), 'utf8')));
+			expect(declaring).toHaveLength(modules.length - 1);
+			expect(new Set(tables.filter((t) => t.checks.length > 0).map((t) => t.name))).toEqual(new Set(RUNTIME_TABLES));
+		});
+
+		it('a command refuses it with what to do instead', () => {
+			expect(refusalOf(check('invoices_paid_has_a_date', 'invoices'))).toMatchObject({
+				reason: 'check-violation',
+				detail: 'The change would leave a row that breaks the rule invoices_paid_has_a_date.',
+				instead: 'change the request so that no row breaks the rule it names',
+				data: { statusCode: 422, code: 'check_violation' },
+			});
+		});
 	});
 
 	it('finds the driver error however deep Drizzle (or a transaction) wrapped it', () => {

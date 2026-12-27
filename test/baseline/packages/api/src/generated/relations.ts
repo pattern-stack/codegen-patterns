@@ -17,6 +17,7 @@ export const COMMUNICATIONS_SCOPE = tableScope(schema.communications, { tenantSc
 export const CONTACTS_SCOPE = tableScope(schema.contacts, { tenantScoped: false, softDelete: true, userTracking: false });
 export const DEALS_SCOPE = tableScope(schema.deals, { tenantScoped: false, softDelete: true, userTracking: false });
 export const EMAILS_SCOPE = tableScope(schema.emails, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
+export const INVOICES_SCOPE = tableScope(schema.invoices, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: false });
 export const MEETINGS_SCOPE = tableScope(schema.meetings, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
 
 /**
@@ -33,6 +34,7 @@ export const SCOPES = {
 	deals: DEALS_SCOPE,
 	email_threads: tableScope(schema.email_threads, UNSCOPED),
 	emails: EMAILS_SCOPE,
+	invoices: INVOICES_SCOPE,
 	meeting_transcripts: tableScope(schema.meeting_transcripts, UNSCOPED),
 	meetings: MEETINGS_SCOPE,
 	opportunities: tableScope(schema.opportunities, UNSCOPED),
@@ -57,6 +59,7 @@ export const inScope = {
 	deals: scopeSql(SCOPES.deals),
 	email_threads: scopeSql(SCOPES.email_threads),
 	emails: scopeSql(SCOPES.emails),
+	invoices: scopeSql(SCOPES.invoices),
 	meeting_transcripts: scopeSql(SCOPES.meeting_transcripts),
 	meetings: scopeSql(SCOPES.meetings),
 	opportunities: scopeSql(SCOPES.opportunities),
@@ -87,6 +90,9 @@ export const relations = defineRelations(schema, (r) => ({
 	emails: {
 		communication: r.one.communications({ from: r.emails.id, to: r.communications.id, optional: false, where: { RAW: (t) => hopScope(t, COMMUNICATIONS_SCOPE, 'emails.communication') } }),
 		thread: r.one.email_threads({ from: r.emails.threadId, to: r.email_threads.id, optional: true }),
+	},
+	invoices: {
+		customer: r.one.accounts({ from: r.invoices.customerId, to: r.accounts.id, optional: false }),
 	},
 	meeting_transcripts: {
 		meeting: r.one.meetings({ from: r.meeting_transcripts.meetingId, to: r.meetings.id, optional: true, where: { RAW: (t) => hopScope(t, MEETINGS_SCOPE, 'meeting_transcripts.meeting') } }),

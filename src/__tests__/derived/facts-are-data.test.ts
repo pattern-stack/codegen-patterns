@@ -12,6 +12,7 @@ import { describe, expect, it } from 'bun:test';
 import { baselineSet } from './_inputs';
 import { backendLocalsFor } from './_render';
 import type { ConstraintFact } from '../../derived/constraints/types';
+import { unknownConstraint } from '../../targets/constraints';
 import { drizzlePostgresConstraints as pg } from '../../targets/drizzle/postgres/constraints';
 import { renderSqliteTable } from '../../targets/drizzle/sqlite/table';
 import { renderSqliteDdl, type SqliteTableFacts } from '../../targets/sqlite/ddl';
@@ -33,6 +34,10 @@ function postgresText(t: SqliteTableFacts): string[] {
 				return pg.foreignKey(c.fact, 'tCols');
 			case 'check':
 				return pg.check(c.fact, 'tCols');
+			case 'range':
+				return pg.range(c.fact, 'tCols');
+			default:
+				return unknownConstraint(c, 'facts-are-data');
 		}
 	});
 }

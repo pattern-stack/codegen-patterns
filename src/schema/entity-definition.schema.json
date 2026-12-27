@@ -139,11 +139,11 @@
             "maximum": 9007199254740991
           },
           "min": {
-            "description": "Minimum numeric value",
+            "description": "Lowest value, inclusive (integer or decimal): a CHECK in the database and a bound on create/update",
             "type": "number"
           },
           "max": {
-            "description": "Maximum numeric value",
+            "description": "Highest value, inclusive (integer or decimal): a CHECK in the database and a bound on create/update",
             "type": "number"
           },
           "choices": {
@@ -1249,6 +1249,116 @@
           "additionalProperties": false
         }
       ]
+    },
+    "indexes": {
+      "description": "Indexes over 1+ columns or expressions, optionally partial (where), ordered or gin",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "description": "The column this key covers",
+                      "type": "string"
+                    },
+                    "expression": {
+                      "description": "One SQL expression over this table's columns, e.g. lower(email); the entry then needs `name`",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "order": {
+                      "description": "Default asc",
+                      "type": "string",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ]
+                    },
+                    "nulls": {
+                      "description": "Where NULLs go. Default: where the database puts them for this order, which is what a plain ORDER BY asks for",
+                      "type": "string",
+                      "enum": [
+                        "first",
+                        "last"
+                      ]
+                    },
+                    "opclass": {
+                      "description": "A Postgres operator class, e.g. text_pattern_ops",
+                      "type": "string",
+                      "pattern": "^[a-z_][a-z0-9_]*$"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "description": "The keys, in order: column names, or { field | expression, order, nulls, opclass }"
+          },
+          "using": {
+            "description": "Index method. Default btree; gin for an array or a jsonb column",
+            "type": "string",
+            "enum": [
+              "btree",
+              "gin"
+            ]
+          },
+          "where": {
+            "description": "Raw SQL predicate making this a partial index, e.g. deleted_at IS NULL; needs `name`",
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "description": "Index name, lowercase snake_case, max 63 (default <table>_<cols>_idx); required with `where` or an expression",
+            "type": "string",
+            "maxLength": 63,
+            "pattern": "^[a-z_][a-z0-9_]*$"
+          },
+          "tenant": {
+            "description": "false: do not put the tenant column in front (a tenant_scoped entity's btree index has it by default)",
+            "type": "boolean",
+            "const": false
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "checks": {
+      "description": "Rules every row must keep, one CHECK constraint each: { name, sql }",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 63,
+            "pattern": "^[a-z_][a-z0-9_]*$",
+            "description": "Constraint name, lowercase snake_case, max 63: what a refused write names, so say the rule (invoices_paid_has_a_date)"
+          },
+          "sql": {
+            "type": "string",
+            "minLength": 1,
+            "description": "One SQL condition over this table's columns that every row must keep; NULL passes"
+          }
+        },
+        "required": [
+          "name",
+          "sql"
+        ],
+        "additionalProperties": false
+      }
     },
     "unique_indexes": {
       "description": "Unique constraints: 1+ fields, optional where (partial) and nulls_not_distinct",

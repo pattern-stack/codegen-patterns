@@ -1,0 +1,73 @@
+# Invoice -- scaffold integration fixture (DDL-1): every form of `indexes:`, `checks:` and `min` / `max`, on Postgres.
+#
+# test/fixtures/entities/invoice.yaml has the forms every database has; this one adds Postgres's own (gin, an operator
+# class, where NULLs go). test/scaffold/tests/declared-ddl.test.ts reads the definitions back from the database, plans a
+# query on one, breaks each rule, and does the same over HTTP.
+entity:
+  name: invoice
+  plural: invoices
+  pattern: Base
+
+tenant_scoped: true
+
+behaviors:
+  - timestamps
+  - soft_delete
+
+fields:
+  number:
+    type: string
+    required: true
+    max_length: 32
+  contact_email:
+    type: string
+  labels:
+    type: string_array
+  status:
+    type: enum
+    choices: [open, paid]
+    required: true
+  line_count:
+    type: integer
+    required: true
+    min: 1
+  discount_percent:
+    type: decimal
+    min: 0
+    max: 100
+  issued_at:
+    type: datetime
+    required: true
+  due_at:
+    type: datetime
+  paid_at:
+    type: datetime
+
+# `customer_id` is not declared under `fields:`: an index names the key of a reference directly.
+relationships:
+  customer:
+    type: belongs_to
+    target: account
+    foreign_key: customer_id
+
+indexes:
+  - fields: [customer_id, { field: issued_at, order: desc }]
+  - fields: [customer_id, issued_at]
+    tenant: false
+  - fields: [due_at]
+    where: "paid_at IS NULL AND deleted_at IS NULL"
+    name: invoices_unpaid_due_idx
+  - fields: [{ expression: "lower(contact_email)" }]
+    name: invoices_contact_email_lower_idx
+  - fields: [labels]
+    using: gin
+  - fields: [{ field: number, opclass: text_pattern_ops }]
+    tenant: false
+    name: invoices_number_prefix_idx
+  - fields: [{ field: paid_at, order: desc, nulls: last }]
+
+checks:
+  - name: invoices_paid_has_a_date
+    sql: "status <> 'paid' OR paid_at IS NOT NULL"
+  - name: invoices_due_not_before_issued
+    sql: "due_at IS NULL OR due_at >= issued_at"

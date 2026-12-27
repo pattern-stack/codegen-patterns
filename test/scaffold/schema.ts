@@ -65,6 +65,8 @@ export * from '@gen/modules/asset-tags/asset-tag.entity';
 // #784: partial unique indexes (revision) and the tenant NULLS NOT DISTINCT default (category).
 export * from '@gen/modules/revisions/revision.entity';
 export * from '@gen/modules/categories/category.entity';
+// DDL-1: `indexes:`, `checks:` and `min` / `max`, read back from the database.
+export * from '@gen/modules/invoices/invoice.entity';
 // #791: `pattern: Integrated` + an adopted tenant column (organization_id) — the ON CONFLICT target.
 export * from '@gen/modules/org-leads/org-lead.entity';
 // An Integrated entity under a parent that is not integrated: the write carries the parent's local id.

@@ -47,8 +47,38 @@ describe('drizzle/sqlite constraints', () => {
 		});
 	});
 
-	it('index, foreign key and check share Drizzle’s spelling with Postgres', () => {
-		expect(sqlite.index({ name: 'i', props: ['a'] }, 'tCols')).toBe("index('i').on(tCols.a)");
+	it('an index key: a column, SQL text when it is descending (sqlite-core columns have no .desc()), an expression', () => {
+		const lower = [{ text: 'lower(' }, { column: 'email', prop: 'email' }, { text: ')' }];
+		const key = { order: 'asc', nulls: null, opclass: null } as const;
+		expect(sqlite.index({ name: 'i', method: 'btree', keys: [{ ...key, on: { column: 'a', prop: 'a' } }], where: null }, 'tCols')).toBe("index('i').on(tCols.a)");
+		expect(
+			sqlite.index(
+				{
+					name: 'i',
+					method: 'btree',
+					keys: [
+						{ ...key, on: { column: 'issued_at', prop: 'issuedAt' }, order: 'desc' },
+						{ ...key, on: { expression: lower } },
+						{ ...key, on: { expression: lower }, order: 'desc' },
+					],
+					where: [{ column: 'deleted_at', prop: 'deletedAt' }, { text: ' IS NULL' }],
+				},
+				'tCols',
+			),
+		).toBe(
+			"index('i').on(sql`${tCols.issuedAt} DESC`, sql`(lower(${tCols.email}))`, sql`(lower(${tCols.email})) DESC`).where(sql`${tCols.deletedAt} IS NULL`)",
+		);
+	});
+
+	it('a decimal range compares a number, not the TEXT it is stored as; an integer needs no cast', () => {
+		const range = { name: 'r', column: 'pct', prop: 'pct', min: 0, max: 100 };
+		expect(sqlite.range({ ...range, type: 'decimal' }, 'tCols')).toBe(
+			"check('r', sql`CAST(${tCols.pct} AS REAL) >= 0 AND CAST(${tCols.pct} AS REAL) <= 100`)",
+		);
+		expect(sqlite.range({ ...range, type: 'integer' }, 'tCols')).toBe("check('r', sql`${tCols.pct} >= 0 AND ${tCols.pct} <= 100`)");
+	});
+
+	it('foreign key and check share Drizzle’s spelling with Postgres', () => {
 		expect(
 			sqlite.foreignKey({ name: 'f', props: ['id', 'kind'], targetExport: 'bases', targetProps: ['id', 'kind'], onDelete: 'cascade' }, 'tCols'),
 		).toBe("foreignKey({\n      name: 'f',\n      columns: [tCols.id, tCols.kind],\n      foreignColumns: [bases.id, bases.kind],\n    }).onDelete('cascade')");

@@ -284,14 +284,14 @@ d('match: with nullable FKs sharing a derived column -- a SET FK always has its 
     await insertComm(ids.meetingComm, 'meeting');
     const err = await violation(() => insertNote(ids.meetingComm, null, null));
     expect(err?.code).toBe('23514');
-    expect(err?.constraint).toBe('communication_notes_communication_match_check');
+    expect(err?.constraint).toBe('communication_notes_communication_id_match_check');
   });
 
   test('a set role with a NULL derived column fails its own CHECK (23514)', async () => {
     await insertRole(ids.meetingRole, 'meeting');
     const err = await violation(() => insertNote(null, ids.meetingRole, null));
     expect(err?.code).toBe('23514');
-    expect(err?.constraint).toBe('communication_notes_role_match_check');
+    expect(err?.constraint).toBe('communication_notes_role_id_match_check');
   });
 
   test('a set FK with the wrong kind still fails the composite FK (23503)', async () => {

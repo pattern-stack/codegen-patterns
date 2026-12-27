@@ -13,8 +13,10 @@ import type { PredicateSegment } from '../derived/constraints/predicate.js';
 import type {
 	CheckFact,
 	ColumnReferenceFact,
+	ConstraintFact,
 	ForeignKeyFact,
 	IndexFact,
+	RangeFact,
 	UniqueFact,
 } from '../derived/constraints/types.js';
 import type { TargetConfig } from '../schema/codegen-config.schema.js';
@@ -42,6 +44,8 @@ export interface ConstraintRenderer<P extends string = TargetPair> {
 	foreignKey(foreignKey: ForeignKeyFact, tableParam: string): string;
 	/** A CHECK, as an entry of the extra-config callback. */
 	check(check: CheckFact, tableParam: string): string;
+	/** A numeric field's range, as a CHECK over the column as this database has to compare it. */
+	range(range: RangeFact, tableParam: string): string;
 }
 
 /** One extra-config entry as the pair writes it. */
@@ -50,6 +54,40 @@ export interface RenderedConstraint {
 	/** The builder the entry calls — also the key of its import. */
 	readonly builder: string;
 	readonly comment: string | null;
+}
+
+/** The renderer's methods that each write one constraint; the rest (`pair`, `predicate`) write no constraint of their own. */
+type ConstraintMethod = Exclude<keyof ConstraintRenderer, 'pair' | 'predicate'>;
+
+/** Which kind of fact each method writes. Typed over the methods, so a new one without a row doesn't compile. */
+const FACT_KIND_OF: Readonly<Record<ConstraintMethod, ConstraintFact['kind']>> = {
+	columnReference: 'reference',
+	index: 'index',
+	unique: 'unique',
+	foreignKey: 'foreignKey',
+	check: 'check',
+	range: 'range',
+};
+
+/**
+ * `renderer`, recording each fact it renders into `recorded` (TGT-2a): a table's constraint facts are then by
+ * construction exactly the constraints it renders, which is what the SQLite DDL reads.
+ */
+export function recordingConstraints(renderer: ConstraintRenderer, recorded: ConstraintFact[]): ConstraintRenderer {
+	const recording: Record<string, unknown> = { ...renderer };
+	for (const [method, kind] of Object.entries(FACT_KIND_OF) as [ConstraintMethod, ConstraintFact['kind']][]) {
+		const render = renderer[method] as (fact: unknown, ...rest: unknown[]) => unknown;
+		recording[method] = (fact: ConstraintFact['fact'], ...rest: unknown[]) => {
+			recorded.push({ kind, fact } as ConstraintFact);
+			return render(fact, ...rest);
+		};
+	}
+	return recording as unknown as ConstraintRenderer;
+}
+
+/** The end of a switch over a table's constraint facts: a kind with no case fails to compile here, and throws. */
+export function unknownConstraint(fact: never, reader: string): never {
+	throw new Error(`${reader}: no rendering for the constraint fact ${JSON.stringify(fact)}.`);
 }
 
 /** The constraint renderer for the project's resolved `target` (`renderersFor`: required; an unsupported pair refused). */

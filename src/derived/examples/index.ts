@@ -4,7 +4,7 @@
  *
  * A field's example, in order: its YAML `example:`; else its `default:` when that is a value the DTO accepts
  * (`default: now` is a database expression, not one); else its first choice; else a clean value made from its type
- * and name (`name` → `'Example name'`). The rule for "a value the DTO accepts" is `valueFitsField`
+ * and name (`name` → `'Example name'`; a number inside its `min` / `max`). The rule for "a value the DTO accepts" is `valueFitsField`
  * (`src/schema/field-example.ts`), the one the YAML's `example:` is validated with.
  *
  * - **Create**: every field the body must carry (required, or a NOT NULL foreign key), every field with a default
@@ -37,6 +37,8 @@ export interface ExampleField {
 	readonly choices?: readonly string[] | undefined;
 	readonly minLength?: number | null;
 	readonly maxLength?: number | null;
+	readonly min?: number | null;
+	readonly max?: number | null;
 }
 
 /** A `belongs_to`'s foreign key as the DTOs carry it. */
@@ -53,6 +55,13 @@ function stringFromName(field: ExampleField): string {
 	return value;
 }
 
+/** `value`, or the bound of the field's range it falls outside of. */
+function intoRange(field: ExampleField, value: number): number {
+	if (field.min != null && value < field.min) return field.min;
+	if (field.max != null && value > field.max) return field.max;
+	return value;
+}
+
 function valueByType(field: ExampleField): unknown {
 	const first = field.choices && field.choices.length > 0 ? field.choices[0] : undefined;
 	switch (field.type) {
@@ -61,9 +70,11 @@ function valueByType(field: ExampleField): unknown {
 		case 'enum':
 			return first;
 		case 'integer':
-			return 1;
-		case 'decimal':
-			return '10.00';
+			return intoRange(field, 1);
+		case 'decimal': {
+			const value = intoRange(field, 10);
+			return value === 10 ? '10.00' : String(value);
+		}
 		case 'boolean':
 			return true;
 		case 'uuid':

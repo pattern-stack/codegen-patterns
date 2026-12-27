@@ -12,6 +12,7 @@ import { DealsModule } from '../modules/deals/deals.module';
 import { DealStatesModule } from '../modules/deal-states/deal-states.module';
 import { EmailsModule } from '../modules/emails/emails.module';
 import { EmailThreadsModule } from '../modules/email-threads/email-threads.module';
+import { InvoicesModule } from '../modules/invoices/invoices.module';
 import { MeetingsModule } from '../modules/meetings/meetings.module';
 import { MeetingTranscriptsModule } from '../modules/meeting-transcripts/meeting-transcripts.module';
 import { OpportunitiesModule } from '../modules/opportunities/opportunities.module';
@@ -32,6 +33,7 @@ export const GENERATED_MODULES = [
 	DealStatesModule,
 	EmailsModule,
 	EmailThreadsModule,
+	InvoicesModule,
 	MeetingsModule,
 	MeetingTranscriptsModule,
 	OpportunitiesModule,

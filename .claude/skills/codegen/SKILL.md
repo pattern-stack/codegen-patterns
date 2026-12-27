@@ -276,6 +276,8 @@ queries:
     filters: [userId, accountId]  #   ListQuery + these filters, returning the list's Page<T>
     search: name
 
+indexes: [...]                  # indexes: 1+ columns or { expression }, order, where: (partial), using: gin, tenant: false
+checks: [{ name, sql }]         # CHECK constraints; one number's range is min: / max: on the field
 unique_indexes: [...]           # unique constraints: 1+ fields, where: (partial). Two empty values never collide, except that
                                 #   rows with no tenant are one tenant; nulls_not_distinct: true = all equal, false = none (IDENT-1)
 eav: true                       # paired *WithFields reads + transactional compound writes

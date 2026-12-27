@@ -3,10 +3,12 @@
  * parsed) and behind the generated OpenAPI examples (`src/derived/examples/`), which use a declared `default:`
  * only when it fits — `default: now` on a datetime is a database expression, not a value a client sends.
  *
- * It mirrors what the generated Create DTO accepts for the field (`zodValueFor` + `zodLengthChecks` in
- * `templates/entity/new/backend/entity-locals.js`); the OpenAPI smoke gate parses every emitted example through
+ * It mirrors what the generated Create DTO accepts for the field (`zodValueFor`, `zodLengthChecks` and `zodRangeChecks`
+ * in `templates/entity/new/backend/entity-locals.js`); the OpenAPI smoke gate parses every emitted example through
  * the real DTO, so a drift between the two fails there.
  */
+
+import { DECIMAL_TEXT, rangeProblem } from './field-range.js';
 
 /** Any 8-4-4-4-12 hex id — what the DTOs' `z.guid()` accepts. */
 export const GUID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -18,6 +20,8 @@ export interface ExampleFieldShape {
 	readonly choices?: readonly string[] | undefined;
 	readonly minLength?: number | null;
 	readonly maxLength?: number | null;
+	readonly min?: number | null;
+	readonly max?: number | null;
 }
 
 const ARRAY_ELEMENT: Record<string, string> = { string_array: 'string' };
@@ -33,9 +37,12 @@ function scalarFits(type: string, value: unknown, field: ExampleFieldShape): boo
 			return true;
 		}
 		case 'integer':
-			return typeof value === 'number' && Number.isInteger(value);
+			return typeof value === 'number' && Number.isInteger(value) && rangeProblem('value', field, value) === null;
 		case 'decimal':
-			return (typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value)) || (typeof value === 'number' && Number.isFinite(value));
+			return (
+				((typeof value === 'string' && DECIMAL_TEXT.test(value)) || (typeof value === 'number' && Number.isFinite(value))) &&
+				rangeProblem('value', field, value) === null
+			);
 		case 'boolean':
 			return typeof value === 'boolean';
 		case 'uuid':

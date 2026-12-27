@@ -1,6 +1,7 @@
 # Hono parity (H-1c): one YAML, generated as both the Nest target and pattern-stack + Hono, each request answered the
 # same way. A unique name (409 unique_violation), an enum, a search, and an include allowlist on both reads (a 200 with
-# `?include=contacts`, a 400 for anything else). `contacts` references it (409 still_referenced on delete).
+# `?include=contacts`, a 400 for anything else). `contacts` references it (409 still_referenced on delete). Two ranges (a
+# 400) and a rule across two columns (422 check_violation, DDL-1).
 entity:
   name: account
   plural: accounts
@@ -17,6 +18,18 @@ fields:
     choices: [active, inactive]
     required: true
     default: active
+  seats:
+    type: integer
+    min: 0
+    max: 500
+  discount_percent:
+    type: decimal
+    min: 0
+    max: 100
+
+checks:
+  - name: accounts_inactive_has_no_seats
+    sql: "status <> 'inactive' OR coalesce(seats, 0) = 0"
 
 api:
   includes:

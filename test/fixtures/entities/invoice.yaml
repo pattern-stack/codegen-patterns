@@ -1,0 +1,66 @@
+# Invoice: the rules an author can write about a table (DDL-1), in the forms every database has.
+# Tenant-scoped, so the tenant column goes in front of an index unless the entry says `tenant: false`.
+# `customer_id` is the key of a reference: an index names it directly, with nothing declared again under `fields:`.
+# The Postgres-only forms (gin, an operator class, NULLS order) are the scaffold's (test/scaffold/entities/invoice-scaffold.yaml):
+# this set also goes through the SQLite gates.
+
+entity:
+  name: invoice
+  plural: invoices
+  pattern: Base
+
+tenant_scoped: true
+
+behaviors:
+  - timestamps
+  - soft_delete
+
+fields:
+  number:
+    type: string
+    required: true
+    max_length: 32
+  contact_email:
+    type: string
+  status:
+    type: enum
+    choices: [open, paid]
+    required: true
+  # One bound: the DTO takes the column's own limit as the other.
+  line_count:
+    type: integer
+    required: true
+    min: 1
+  discount_percent:
+    type: decimal
+    min: 0
+    max: 100
+  issued_at:
+    type: datetime
+    required: true
+  due_at:
+    type: datetime
+  paid_at:
+    type: datetime
+
+relationships:
+  customer:
+    type: belongs_to
+    target: account
+    foreign_key: customer_id
+
+indexes:
+  - fields: [customer_id, { field: issued_at, order: desc }]
+  - fields: [customer_id, issued_at]
+    tenant: false
+  - fields: [due_at]
+    where: "paid_at IS NULL AND deleted_at IS NULL"
+    name: invoices_unpaid_due_idx
+  - fields: [{ expression: "lower(contact_email)" }]
+    name: invoices_contact_email_lower_idx
+
+checks:
+  - name: invoices_paid_has_a_date
+    sql: "status <> 'paid' OR paid_at IS NOT NULL"
+  - name: invoices_due_not_before_issued
+    sql: "due_at IS NULL OR due_at >= issued_at"

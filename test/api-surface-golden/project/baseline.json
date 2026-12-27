@@ -296,6 +296,35 @@
 			]
 		},
 		{
+			"id": "invoice.relationships.customer",
+			"from": "invoice",
+			"to": "account",
+			"kind": "belongs_to",
+			"declaredAt": {
+				"doc": {
+					"kind": "entity",
+					"name": "invoice"
+				},
+				"path": [
+					"relationships",
+					"customer"
+				]
+			},
+			"generates": [
+				{
+					"entity": "invoice",
+					"layer": "repository",
+					"method": "findByCustomerId"
+				}
+			],
+			"includeKeys": [
+				{
+					"table": "invoices",
+					"key": "customer"
+				}
+			]
+		},
+		{
 			"id": "meeting_transcript.relationships.meeting",
 			"from": "meeting_transcript",
 			"to": "meeting",

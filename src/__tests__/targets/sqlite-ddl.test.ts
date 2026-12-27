@@ -14,6 +14,7 @@ import { REPO_ROOT, baselineSet } from '../derived/_inputs';
 import { backendLocalsFor } from '../derived/_render';
 import { uniqueFactsOf, uniqueNames } from '../../derived/constraints/uniques';
 import type { ColumnFact } from '../../derived/tables/types';
+import { renderSqliteTable } from '../../targets/drizzle/sqlite/table';
 import { renderSqliteDdl, type SqliteTableFacts } from '../../targets/sqlite/ddl';
 
 const GOLDEN = join(REPO_ROOT, 'test/sqlite-ddl-golden/baseline.sql');
@@ -142,6 +143,53 @@ describe('SQLite-only rules, on rows', () => {
 		expect(db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").values().flat()).toEqual(['a', 'b']);
 	});
 
+	it('a decimal range compares numbers (a decimal is TEXT here), an index says its order, expression and rows (DDL-1)', () => {
+		const column = (name: string, kind: 'decimal' | 'integer' | 'string') => ({
+			...fact().columns[2]!,
+			name,
+			prop: name,
+			path: [name],
+			kind,
+			nullable: true,
+			maxLength: null,
+		});
+		const table = fact({
+			columns: [fact().columns[0]!, column('pct', 'decimal'), column('hour', 'integer'), column('email', 'string')],
+			constraints: [
+				{
+					kind: 'index',
+					fact: {
+						name: 'items_email_idx',
+						method: 'btree',
+						keys: [
+							{ on: { column: 'hour', prop: 'hour' }, order: 'desc', nulls: null, opclass: null },
+							{ on: { expression: [{ text: 'lower(' }, { column: 'email', prop: 'email' }, { text: ')' }] }, order: 'asc', nulls: null, opclass: null },
+						],
+						where: [{ column: 'pct', prop: 'pct' }, { text: ' IS NOT NULL' }],
+					},
+				},
+				{ kind: 'range', fact: { name: 'items_pct_range_check', column: 'pct', prop: 'pct', type: 'decimal', min: 0, max: 100 } },
+				{ kind: 'range', fact: { name: 'items_hour_range_check', column: 'hour', prop: 'hour', type: 'integer', min: null, max: 23 } },
+			],
+		});
+		const ddl = renderSqliteDdl([table]);
+		expect(ddl).toContain('CREATE INDEX IF NOT EXISTS "items_email_idx" ON "items" ("hour" DESC, (lower("email"))) WHERE "pct" IS NOT NULL;');
+		const db = new Database(':memory:');
+		db.exec(ddl);
+		const put = (id: string, pct: string | null, hour: number | null) => db.query('INSERT INTO items (id, pct, hour) VALUES (?, ?, ?)').run(id, pct, hour);
+		put('a', '50.00', 23);
+		put('b', '9', 0);
+		put('c', null, null);
+		expect(() => put('d', '100.5', 0)).toThrow(/items_pct_range_check|CHECK constraint failed/);
+		expect(() => put('e', '-1', 0)).toThrow(/CHECK constraint failed/);
+		expect(() => put('f', '1', 24)).toThrow(/CHECK constraint failed/);
+	});
+
+	it('a constraint fact no renderer knows throws, naming it, instead of leaving the constraint out', () => {
+		const unknown = { kind: 'exclusion', fact: { name: 'x' } } as unknown as SqliteTableFacts['constraints'][number];
+		expect(() => renderSqliteDdl([fact({ constraints: [unknown] })])).toThrow(/no rendering for the constraint fact .*exclusion/);
+		expect(() => renderSqliteTable(fact({ constraints: [unknown] }), 'tCols')).toThrow(/no rendering for the constraint fact .*exclusion/);
+	});
 });
 
 describe('a tenant-scoped unique over a column that can be empty (IDENT-1), on rows', () => {

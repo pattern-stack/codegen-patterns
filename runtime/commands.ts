@@ -52,6 +52,7 @@ export const REFUSALS = {
   'unique-violation': 'use a value no other row has, or update the row that has it',
   'foreign-key-violation': 'reference a row that exists',
   'still-referenced': 'delete or re-point the rows that reference it first',
+  'check-violation': 'change the request so that no row breaks the rule it names',
   // ID-1's application errors (401, 403, 409).
   unauthenticated: 'sign in, then try again',
   forbidden: 'ask a member who may do this, or use a workspace you can',
@@ -66,6 +67,7 @@ const REASONS: Readonly<Record<KnownErrorKey, RefusalReason>> = {
   unique_violation: 'unique-violation',
   foreign_key_violation: 'foreign-key-violation',
   still_referenced: 'still-referenced',
+  check_violation: 'check-violation',
   400: 'bad-request',
   401: 'unauthenticated',
   403: 'forbidden',

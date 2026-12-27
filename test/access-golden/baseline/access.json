@@ -1160,6 +1160,118 @@
 				]
 			},
 			{
+				"name": "invoice.read",
+				"entity": "invoice",
+				"action": "read",
+				"builtIn": true,
+				"about": "See it.",
+				"origin": {
+					"from": "action",
+					"action": "read"
+				},
+				"gates": [
+					{
+						"entity": "invoice",
+						"layer": "service",
+						"name": "findById",
+						"kind": "read"
+					},
+					{
+						"entity": "invoice",
+						"layer": "service",
+						"name": "findByIds",
+						"kind": "read"
+					},
+					{
+						"entity": "invoice",
+						"layer": "service",
+						"name": "list",
+						"kind": "read"
+					},
+					{
+						"entity": "invoice",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "invoice",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "invoice",
+						"layer": "use_case",
+						"name": "FindInvoiceByIdUseCase",
+						"kind": "find_by_id"
+					},
+					{
+						"entity": "invoice",
+						"layer": "use_case",
+						"name": "ListInvoicesUseCase",
+						"kind": "list"
+					}
+				]
+			},
+			{
+				"name": "invoice.create",
+				"entity": "invoice",
+				"action": "create",
+				"builtIn": true,
+				"about": "Add one.",
+				"origin": {
+					"from": "action",
+					"action": "create"
+				},
+				"gates": [
+					{
+						"entity": "invoice",
+						"layer": "use_case",
+						"name": "CreateInvoiceUseCase",
+						"kind": "create"
+					}
+				]
+			},
+			{
+				"name": "invoice.update",
+				"entity": "invoice",
+				"action": "update",
+				"builtIn": true,
+				"about": "Change one.",
+				"origin": {
+					"from": "action",
+					"action": "update"
+				},
+				"gates": [
+					{
+						"entity": "invoice",
+						"layer": "use_case",
+						"name": "UpdateInvoiceUseCase",
+						"kind": "update"
+					}
+				]
+			},
+			{
+				"name": "invoice.delete",
+				"entity": "invoice",
+				"action": "delete",
+				"builtIn": true,
+				"about": "Remove one.",
+				"origin": {
+					"from": "action",
+					"action": "delete"
+				},
+				"gates": [
+					{
+						"entity": "invoice",
+						"layer": "use_case",
+						"name": "DeleteInvoiceUseCase",
+						"kind": "delete"
+					}
+				]
+			},
+			{
 				"name": "meeting.read",
 				"entity": "meeting",
 				"action": "read",
@@ -3368,6 +3480,116 @@
 				]
 			},
 			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "findById",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "invoice.read"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "findByIds",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "invoice.read"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "list",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "invoice.read"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "invoice.read"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "invoice.read"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "use_case",
+				"name": "FindInvoiceByIdUseCase",
+				"kind": "find_by_id",
+				"requires": [
+					{
+						"permission": "invoice.read"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "use_case",
+				"name": "ListInvoicesUseCase",
+				"kind": "list",
+				"requires": [
+					{
+						"permission": "invoice.read"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "use_case",
+				"name": "CreateInvoiceUseCase",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "invoice.create"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "use_case",
+				"name": "UpdateInvoiceUseCase",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "invoice.update"
+					}
+				]
+			},
+			{
+				"entity": "invoice",
+				"layer": "use_case",
+				"name": "DeleteInvoiceUseCase",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "invoice.delete"
+					}
+				]
+			},
+			{
 				"entity": "meeting",
 				"layer": "service",
 				"name": "findById",
@@ -4718,6 +4940,41 @@
 				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
 			},
 			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "create",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "update",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
+				"entity": "invoice",
+				"layer": "service",
+				"name": "delete",
+				"kind": "inherited",
+				"reason": "a method the service inherits from its pattern's base class, not generated code: the base class checks it when the check lands (ACCESS-2)"
+			},
+			{
 				"entity": "meeting",
 				"layer": "service",
 				"name": "count",
@@ -5064,6 +5321,16 @@
 				]
 			},
 			{
+				"name": "invoice",
+				"children": [],
+				"actions": [
+					"read",
+					"create",
+					"update",
+					"delete"
+				]
+			},
+			{
 				"name": "meeting",
 				"base": "communication",
 				"children": [],
@@ -5160,6 +5427,7 @@
 					"deal_state.read",
 					"email.read",
 					"email_thread.read",
+					"invoice.read",
 					"meeting.read",
 					"meeting_transcript.read",
 					"opportunity.read",
@@ -5200,6 +5468,9 @@
 					"email_thread.create",
 					"email_thread.update",
 					"email_thread.delete",
+					"invoice.read",
+					"invoice.create",
+					"invoice.update",
 					"meeting.read",
 					"meeting.create",
 					"meeting.update",
@@ -5259,6 +5530,10 @@
 					"email_thread.create",
 					"email_thread.update",
 					"email_thread.delete",
+					"invoice.read",
+					"invoice.create",
+					"invoice.update",
+					"invoice.delete",
 					"meeting.read",
 					"meeting.create",
 					"meeting.update",
@@ -5466,6 +5741,28 @@
 			{
 				"role": "viewer",
 				"permission": "email_thread.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "viewer",
+				"permission": "invoice.read",
 				"levels": [
 					"tenant"
 				],
@@ -6178,6 +6475,76 @@
 			{
 				"role": "member",
 				"permission": "email_thread.delete",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "invoice.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "invoice.create",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "invoice.update",
 				"levels": [
 					"tenant"
 				],
@@ -7420,6 +7787,106 @@
 							}
 						],
 						"label": "admin ← member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "invoice.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "invoice.create",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "invoice.update",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "invoice.delete",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
 					}
 				]
 			},
@@ -8181,6 +8648,22 @@
 			},
 			{
 				"permission": "email_thread.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "invoice.read",
+				"state": "granted"
+			},
+			{
+				"permission": "invoice.create",
+				"state": "granted"
+			},
+			{
+				"permission": "invoice.update",
+				"state": "granted"
+			},
+			{
+				"permission": "invoice.delete",
 				"state": "granted"
 			},
 			{

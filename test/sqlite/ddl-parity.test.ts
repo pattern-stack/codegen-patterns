@@ -14,7 +14,7 @@
  * Normalised on purpose, and only this: a primary key's NOT NULL (drizzle-kit omits it; see `catalogue`), type and
  * default spelling (`text` / `TEXT`, `false` / `0`), SQLite's
  * auto-index names (a UNIQUE constraint's index is named by its position), and in SQL text: identifier quotes,
- * whitespace, case and `IF NOT EXISTS`.
+ * whitespace, case, `IF NOT EXISTS` and the index's own table in front of a column.
  */
 
 import { Database } from 'bun:sqlite';
@@ -116,7 +116,10 @@ function catalogue(db: Database, table: string): Catalogue {
 			return `${name} unique=${i.unique} partial=${i.partial} origin=${i.origin} [${keys.join(', ')}]`;
 		})
 		.sort();
-	const sqlText = (s: string) => s.replace(/["`]/g, '').replace(/if not exists/gi, '').replace(/\s+/g, '').toLowerCase();
+	// drizzle-kit writes a partial index's predicate with the table in front (`"invoices"."paid_at" IS NULL`), and only there.
+	const qualifier = new RegExp(`["\`]${table}["\`]\\.`, 'g');
+	const sqlText = (s: string) =>
+		s.replace(qualifier, '').replace(/["`]/g, '').replace(/if not exists/gi, '').replace(/\s+/g, '').toLowerCase();
 	const sql = String((db.query(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table) as any).sql);
 	const checks = checkBodies(sql).map(sqlText).sort();
 	const indexSql = db

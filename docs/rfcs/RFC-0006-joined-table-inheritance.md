@@ -371,7 +371,7 @@ What it emits:
 
 **When every relationship matching a column is nullable**, the derived column is nullable too, and a set FK with a
 NULL derived column would skip its composite check. So the entity carries an internal CHECK per such relationship,
-`<table>_<relationship>_match_check`: `<fk> IS NULL OR <derived> IS NOT NULL`, through the same internal check builder
+`<table>_<key column>_match_check`: `<fk> IS NULL OR <derived> IS NOT NULL`, through the same internal check builder
 as the child's kind CHECK. The requirement is only that a **set** FK is always checked, so a set FK always has its
 derived column. The reverse is allowed: a derived column with no FK is harmless, and for a column shared by two
 nullable relationships one FK may be set while the other is NULL (the column is then set, and the set FK is checked
@@ -1345,7 +1345,7 @@ Dependency order: S1 → S2 → S3 → S4 → S5 → S6. S6's Studio part needs 
 - **S1's generation refusal is gone** (`unemittedInheritanceKeys`, `notGeneratedYetMessage`). A cross-entity rule
   violation (R1-R10, M1-M5) stays a run-level rejection.
 - **Names.** Constraint names: `<table>_<base>_<discriminator column>_fk`, `<table>_<base>_tenant_fk`,
-  `<table>_<discriminator column>_check`, `<table>_<relationship>_match_fk`, `<table>_<relationship>_match_check` (an all-nullable `match:`), `<table>_id_<cols>_uniq`. All use the
+  `<table>_<discriminator column>_check`, `<table>_<relationship>_match_fk`, `<table>_<key column>_match_check` (an all-nullable `match:`), `<table>_id_<cols>_uniq`. All use the
   SQL table name. A name over Postgres's 63 bytes is a generation error (Postgres would truncate it silently and
   two long names could collide).
 - **A child's columns** come right after `id`: the kind (the base's `pgEnum`, imported, `.$type<'<as>'>()`), then

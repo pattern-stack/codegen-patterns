@@ -2,7 +2,7 @@
  * The Hono parity gate's request script (H-1c, `docs/specs/H-1.md`): run once against the Nest target and once
  * against the pattern-stack + Hono app, each on its own empty database, which the script seeds itself (the same rows,
  * in the same order, so the masked ids line up). Every route's success path and each refusal: 404, 400 invalid input,
- * 409 unique, 409 still referenced, 422 foreign key, an include not allowed, a malformed `:id`; then the answers Nest
+ * 409 unique, 409 still referenced, 422 foreign key, 422 a broken rule, an include not allowed, a malformed `:id`; then the answers Nest
  * gives outside any route (unknown route, too large, trailing slash). The steps whose bodies differ on purpose
  * (`known-differences.ts`) come last, so a differing body can't shift the id masks of a step after it.
  *
@@ -20,6 +20,11 @@ const idOf = (answer: Answer, what: string): string => {
 	return id;
 };
 
+/** Two apps that both answer 500 agree, so a refusal new to both is held to its status too. */
+const answers = (status: number, answer: Answer, step: string): void => {
+	if (answer.status !== status) throw new Error(`requests: '${step}' answered ${answer.status}: ${JSON.stringify(answer.body)}`);
+};
+
 export async function requests(send: Send): Promise<void> {
 	// Accounts: create, and each create refusal.
 	const initech = idOf(await send('create an account', 'POST', '/accounts', { json: { name: 'Initech', status: 'active' } }), 'create');
@@ -27,6 +32,10 @@ export async function requests(send: Send): Promise<void> {
 	await send('create: a taken name is 409 unique', 'POST', '/accounts', { json: { name: 'Initech', status: 'active' } });
 	await send('create: no name is 400', 'POST', '/accounts', { json: { status: 'active' } });
 	await send('create: an unknown enum value is 400', 'POST', '/accounts', { json: { name: 'Hooli', status: 'gone' } });
+	const broken = 'create: values that break a rule are 422';
+	answers(422, await send(broken, 'POST', '/accounts', { json: { name: 'Hooli', status: 'inactive', seats: 3 } }), broken);
+	await send('create: a number outside its range is 400', 'POST', '/accounts', { json: { name: 'Hooli', status: 'active', seats: 501 } });
+	await send('create: a decimal outside its range is 400', 'POST', '/accounts', { json: { name: 'Hooli', status: 'active', discountPercent: '100.5' } });
 	await send('create: an array body is 400', 'POST', '/accounts', { json: [] });
 	await send('create: malformed JSON is 400', 'POST', '/accounts', { raw: '{"name":' });
 	await send('create: not JSON is an empty body (400)', 'POST', '/accounts', { raw: 'name=Hooli', type: 'text/plain' });
@@ -51,6 +60,7 @@ export async function requests(send: Send): Promise<void> {
 	await send('update', 'PATCH', `/accounts/${initech}`, { json: { name: 'Initech 2' } });
 	await send('update: a taken name is 409 unique', 'PATCH', `/accounts/${initech}`, { json: { name: 'Initrode' } });
 	await send('update: an unknown enum value is 400', 'PATCH', `/accounts/${initech}`, { json: { status: 'gone' } });
+	await send('update: values that break a rule are 422', 'PATCH', `/accounts/${initech}`, { json: { status: 'inactive', seats: 3 } });
 	await send('update: a malformed id is 400', 'PATCH', '/accounts/not-a-uuid', { json: { name: 'x' } });
 	await send('update: a missing row is 404', 'PATCH', `/accounts/${MISSING}`, { json: { name: 'x' } });
 

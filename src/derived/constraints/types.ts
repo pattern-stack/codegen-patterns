@@ -12,6 +12,7 @@
  * constraint's text moves behind the target, never ahead of it.
  */
 
+import type { IndexMethod, IndexOrder, NullsOrder } from './index-methods.js';
 import type { ReferentialAction } from './on-delete.js';
 import type { PredicateSegment } from './predicate.js';
 
@@ -41,12 +42,30 @@ export interface ColumnReferenceFact {
 	readonly onDelete?: ReferentialAction;
 }
 
-/** A plain (non-unique) index over columns of this table. */
+/** What one key of an index covers: a column of this table, or an expression over its columns. */
+export type KeyTarget =
+	| { readonly column: string; readonly prop: string }
+	| { readonly expression: readonly PredicateSegment[] };
+
+/** One key of an index, in its canonical form: a default the author spelled out is the same key as one left out. */
+export interface IndexKey {
+	readonly on: KeyTarget;
+	readonly order: IndexOrder;
+	/** Where NULLs go; `null` is the database's own default for `order`, which is what a plain `ORDER BY` asks for. */
+	readonly nulls: NullsOrder | null;
+	/** The operator class; `null` is the column type's default. */
+	readonly opclass: string | null;
+}
+
+/** A plain (non-unique) index of this table: an `indexes:` entry, a field's `index: true`, a key's, the tenant column's. */
 export interface IndexFact {
-	/** The index name, a SQL identifier (`<table>_<column>_idx`). */
+	/** The index name, a SQL identifier (`<table>_<columns>_idx`). */
 	readonly name: string;
-	/** The TypeScript properties of the indexed columns, in order. */
-	readonly props: readonly string[];
+	readonly method: IndexMethod;
+	/** The keys, in order (the tenant column first when the entry is per tenant). */
+	readonly keys: readonly IndexKey[];
+	/** The `where:` predicate of a partial index, tokenized; `null` when it covers every row. */
+	readonly where: readonly PredicateSegment[] | null;
 }
 
 /**
@@ -97,13 +116,26 @@ export interface CheckFact {
 	readonly expression: readonly PredicateSegment[];
 }
 
+/** A numeric field's `min:` / `max:` (DDL-1). At least one bound is set; both are inclusive. */
+export interface RangeFact {
+	/** The constraint name (`<table>_<column>_range_check`). */
+	readonly name: string;
+	readonly column: string;
+	readonly prop: string;
+	readonly type: 'integer' | 'decimal';
+	readonly min: number | null;
+	readonly max: number | null;
+}
+
 /**
  * One constraint of a table, tagged by what it is: the facts a table's renderers each write (TGT-2a). The DDL renders
- * the whole list; the Drizzle templates render each where it sits.
+ * the whole list; the Drizzle templates render each where it sits. A reader's switch ends in `unknownConstraint`
+ * (`src/targets/constraints.ts`), so a kind it doesn't know fails to compile instead of vanishing from the table.
  */
 export type ConstraintFact =
 	| { readonly kind: 'reference'; readonly fact: ColumnReferenceFact }
 	| { readonly kind: 'index'; readonly fact: IndexFact }
 	| { readonly kind: 'unique'; readonly fact: UniqueFact }
 	| { readonly kind: 'foreignKey'; readonly fact: ForeignKeyFact }
-	| { readonly kind: 'check'; readonly fact: CheckFact };
+	| { readonly kind: 'check'; readonly fact: CheckFact }
+	| { readonly kind: 'range'; readonly fact: RangeFact };

@@ -78,7 +78,7 @@ fields:
     required: true         # NOT NULL + required in Create DTO
     max_length: 255        # varchar(255) column + z.string().max(255) on create/update
     example: ada@example.com  # optional: the API docs' "Try it out" prefill (must be a value the field accepts)
-    index: true            # single-column index
+    index: true            # single-column index (several columns, an order, live rows only: `indexes:` below)
     unique: true           # unique index; per tenant under tenant_scoped
   status:
     type: enum
@@ -88,6 +88,8 @@ fields:
   score:
     type: decimal
     nullable: true
+    min: 0                 # integer or decimal, inclusive: a CHECK in the database and a bound on create/update
+    max: 100
   pts:
     type: integer
     nullable: false        # NOT NULL, optional on create: the DB fills the default
@@ -96,8 +98,20 @@ fields:
 
 `example:` is what Swagger's "Try it out" prefills for the field. Without it the prefill is the field's `default:`
 (when that is a value, not `now`), else its first choice, else a value from its type and name (`name` →
-`'Example name'`, integer `1`, decimal `'10.00'`, a fixed date, `{}` for json). A value the field does not accept
-(an enum example outside its choices, a string over `max_length`) is a validation error on the field.
+`'Example name'`, integer `1`, decimal `'10.00'`, or the nearer of `min` / `max`, a fixed date, `{}` for json). A
+value the field does not accept (an enum example outside its choices, a string over `max_length`, a number outside
+`min` / `max`) is a validation error on the field.
+
+`min` / `max` — on `integer` and `decimal` only, both inclusive, either alone:
+- **In the database** they are one CHECK, `<table>_<column>_range_check`. Adding them to a table that has rows needs those
+  rows to fit first: the migration fails on one that doesn't. NULL always passes.
+- **On create and update** a value outside is a 400. A decimal is sent and kept as a string, and must then read as a number
+  (`12.50`, `5e-7`; not `0x10` or `Infinity`). An integer with only one bound also gets the column's own limit as the other.
+- **A synced row skips the DTO**, so an out-of-range value from a provider is refused by the database: that record fails,
+  and the run goes on.
+- "Greater than 0" on a decimal is a `checks:` entry: `sql: "rate > 0"`.
+- Generation errors: `min` above `max`; a fractional bound on an integer, or one no Postgres `integer` holds; a `default:`
+  or `example:` outside the range; either key on another type, on an enum or on the key of a reference.
 
 Nullability — `required` is the create contract, `nullable` the column:
 
@@ -466,6 +480,86 @@ api:
   keys at that hop and suggests the closest one); a route key that is not a generated read route; a path through an entity declaring `api: false`; `api.includes`
   together with `api: false`; an entity that declares no relationship of its own.
 
+## `indexes:` — indexes beyond `index: true`
+
+```yaml
+indexes:
+  - fields: [customer_id, { field: issued_at, order: desc }]   # newest first per customer
+  - fields: [customer_id, issued_at]
+    tenant: false                                              # no tenant column in front
+  - fields: [due_at]
+    where: "paid_at IS NULL AND deleted_at IS NULL"            # only the rows a query wants; needs name:
+    name: invoices_unpaid_due_idx
+  - fields: [{ expression: "lower(contact_email)" }]           # serves WHERE lower(contact_email) = …; needs name:
+    name: invoices_contact_email_lower_idx
+  - fields: [labels]
+    using: gin                                                 # an array (or jsonb) column: `labels @> …`
+```
+
+- **A key** is a column name, or `{ field | expression, order, nulls, opclass }`. `order` is `asc` (default) or `desc`;
+  `nulls` is `first` or `last`; `opclass` is a Postgres operator class, such as `text_pattern_ops` for `LIKE 'abc%'`.
+  Leave `nulls` out unless a query says it: the default matches a plain `ORDER BY`, which is what generated reads send.
+- **On a `tenant_scoped` entity a btree index starts with the tenant column**, because every scoped read filters on it. Don't
+  list it. `tenant: false` leaves it out, and then you may place it yourself. A gin index never has it.
+- **A reference's key is a column like any other.** Name it directly, with nothing declared again under `fields:`:
+
+  ```yaml
+  relationships:
+    customer: { type: belongs_to, target: customer, foreign_key: customer_id }
+  indexes:
+    - fields: [customer_id]
+  unique_indexes:
+    - fields: [customer_id]      # one-to-one: a customer has at most one row here
+  ```
+- `name:` defaults to `<table>_<columns>_idx`, and is required with `where:` or an expression. A database has one list of
+  index names for all its tables, so two entities can't use one name.
+- `where:` and `expression:` are raw SQL over this table's columns; the rules are under "Raw SQL" below.
+- `using:` is `btree` (default) or `gin`. A gin index keeps no order. SQLite has only btree, no `nulls` and no `opclass`.
+- Generation errors: an unknown column, a column listed twice, the tenant column listed under a prefixed entry, the same
+  index declared twice (including a field's `index: true`, and a part's key, which is indexed already).
+- **On a database kept by `drizzle-kit push`, a changed index or CHECK is not noticed** when its name, its method and its
+  number of keys stay the same: drop the old one by hand. `drizzle-kit generate` notices every change.
+- **On SQLite the `.sql` files say `CREATE … IF NOT EXISTS`**, so a changed or added index, range or check never reaches a
+  table that already exists, and nothing says so: write that change yourself.
+
+## `checks:` — rules every row must keep
+
+```yaml
+checks:
+  - name: invoices_paid_has_a_date
+    sql: "status <> 'paid' OR paid_at IS NOT NULL"             # paid implies a payment date
+  - name: invoices_due_not_before_issued
+    sql: "due_at IS NULL OR due_at >= issued_at"
+```
+
+- Each entry is one CHECK constraint, and both keys are required. The name is what a refused write names, so make it say
+  the rule.
+- **A write that breaks one is a 422** `check_violation` whose `constraint` is the name. `fields` is empty, because Postgres
+  names no column. A rule over one number is `min` / `max` on the field, which a request is told about as a 400.
+- A delete can break one too: `on_delete: set_null` clears a referring row's key, and that row's rule may need it. The delete
+  is then the 422, and nothing is deleted.
+- **A condition that comes out NULL passes:** `total > 0` lets a row with no total in. Say `total IS NOT NULL AND …` if not.
+- **A flag that may be NULL needs `IS TRUE`.** `is_archived OR is_active` is NULL when neither was ever set, so that row gets
+  in. `is_archived IS TRUE OR is_active IS TRUE` is false for it, and refuses it.
+- A soft-deleted row is checked like any other. To leave it out, start with `deleted_at IS NOT NULL OR …`.
+- A family child's rules are over its own table; a rule over the base's columns goes on the base.
+- On SQLite a decimal is stored as text, so compare it with `CAST(total AS REAL)`.
+
+## Raw SQL: `where:`, `expression:` and `sql:`
+
+- One SQL expression over this table's columns, by their snake_case names. Those names become Drizzle column references, so
+  drizzle-kit quotes them. `;`, `--`, `/*`, `$`, backtick, backslash, an unterminated quote and an unbalanced parenthesis
+  are errors outside quoted text, and so is a text that names no column of the table.
+- **A mistyped column is an error:** a word with an underscore must be a column, unless it is a function (`date_trunc(`), a
+  type (after `::` or `AS`, or before a quote), qualified (`a.b`), one of SQL's own (`current_date`) or in double quotes. So is
+  a column's TypeScript name (`paidAt`). A word without an underscore could be a keyword, so a typo in one fails at
+  `drizzle-kit push`.
+- A word spelled like a column but used as a keyword is rewritten. On a table with a `time` column, `AT TIME ZONE` renders as
+  `AT ${t.time} ZONE`; likewise `year` in `EXTRACT(YEAR FROM ...)`, and `precision` after `::double`.
+- Escape a quote inside a string as `''`, not `E'\''`. Words are ASCII-only (`[A-Za-z_][A-Za-z0-9_]*`); a non-ASCII letter
+  next to a column name splits the word.
+- An index takes only functions Postgres marks immutable: `lower(x)` is, `now()` and `starts_at::date` are not.
+
 ## `unique_indexes:` — unique constraints
 
 ```yaml
@@ -501,15 +595,7 @@ tenant column is prefixed onto the columns; the one `tenant_scoped` adds itself 
   identifier of at most 63 characters, and required with `where:`. Index names are schema-wide in Postgres, so prefix
   them with the table name. The second index (`n2`) is named as the rule would be on an entity with no tenant,
   `<table>_<cols>_uniq`, or `<name>_no_tenant` when you wrote `name:`, which then has at most 53 characters.
-- `where:` is raw SQL over snake_case column names of this table. Those names are rewritten to Drizzle column
-  references, so drizzle-kit quotes them. It is one expression: `;`, `--`, `/*`, `$`, backtick, backslash and
-  unterminated quotes are errors outside quoted text. Words after `.` or `::`, before `(`, `.` or `'`, and
-  anything in quotes are never rewritten. A word spelled like a column but used as a type or keyword is rewritten, so write
-  `x::date`, not `CAST(x AS date)`, on a table with a `date` column. On a table with a `time` column,
-  `AT TIME ZONE` renders as `AT ${t.time} ZONE`; likewise `year` in `EXTRACT(YEAR FROM ...)`, and `precision` after
-  `::double`. Escape a quote inside a string as `''`, not `E'\''`. Words are ASCII-only (`[A-Za-z_][A-Za-z0-9_]*`);
-  a non-ASCII letter next to a column name splits the word. Other words are not checked, so a stale column
-  name fails at `drizzle-kit push`, not at generation.
+- `where:` is raw SQL over this table's columns (see "Raw SQL" above).
 - `where` and `nulls_not_distinct: true` are mutually exclusive: drizzle-orm 1.0.0-rc.4 has no NULLS option on a
   partial index.
 - NULLS NOT DISTINCT needs PostgreSQL 15+.
@@ -657,7 +743,7 @@ above, and an unknown key is an error (it's `choices:`, not `values:`). `max_len
 `varchar(n)` column; a junction has no DTOs (`LinkInput` is a TypeScript type, not a Zod schema), so
 on a junction the limit is enforced by the database only. Keys that nothing on a junction reads are
 refused rather than ignored: `choices_from`, `type: entity_ref`, `unique` (a row is unique by its
-composite key), `min` / `max` / `min_length` (no DTO to check them, and no column form) and the
+composite key), `min` / `max` (a junction prints no CHECK and has no DTOs), `min_length` (no column form) and the
 analytics tags (`role` / `agg` / `aggs` / `additivity` / `time`). A field can't be named `id` or
 after an endpoint column (`opportunity_id`). A `role` **without** `choices:` is an ordinary
 column of its declared type. With `choices:` it's the identity enum and can't be `nullable: true`.

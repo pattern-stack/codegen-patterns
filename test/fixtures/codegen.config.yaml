@@ -32,6 +32,7 @@ access:
         - { entity: deal, actions: [read] }
         - { entity: deal_state, actions: [read] }
         - { entity: email_thread, actions: [read] }
+        - { entity: invoice, actions: [read] }
         - { entity: meeting_transcript, actions: [read] }
         - { entity: opportunity, actions: [read] }
         - { entity: organization, actions: [read] }
@@ -46,6 +47,7 @@ access:
         - { entity: person, actions: [create, update] }
         - { entity: deal, actions: [create, update] }
         - { entity: opportunity, actions: [create, update] }
+        - { entity: invoice, actions: [create, update] }
         - { entity: communication, actions: [create, update, delete] }
         - { entity: email_thread, actions: [create, update, delete] }
         - { entity: meeting_transcript, actions: [create, update, delete] }
@@ -65,6 +67,7 @@ access:
         - { entity: contact, actions: [delete] }
         - { entity: person, actions: [delete] }
         - { entity: deal, actions: [delete] }
+        - { entity: invoice, actions: [delete] }
         - { entity: opportunity, actions: [delete] }
         - { entity: catalog_entry, actions: [create, update, delete] }
         - { entity: deal_state, actions: [create, update, delete] }

@@ -14,6 +14,9 @@ import {
   notNullWithoutDefault,
 } from "./field-nullability.js";
 import { fieldLengthIssues } from "./field-length.js";
+import { fieldRangeIssues, rangeProblem } from "./field-range.js";
+import { MATCH_CHECK_SUFFIX } from "../../runtime/db-constraint-errors";
+import { DEFAULT_INDEX_METHOD, INDEX_METHOD_NAMES, INDEX_METHODS } from "../derived/constraints/index-methods.js";
 import { exampleMismatchMessage, valueFitsField } from "./field-example.js";
 import {
   TIMEZONE_ON_NON_DATETIME_MESSAGE,
@@ -227,8 +230,8 @@ const BaseFieldSchema = z.object({
   min_length: z.number().int().nonnegative().optional().describe("Min string length"),
 
   // Numeric constraints
-  min: z.number().optional().describe("Minimum numeric value"),
-  max: z.number().optional().describe("Maximum numeric value"),
+  min: z.number().optional().describe("Lowest value, inclusive (integer or decimal): a CHECK in the database and a bound on create/update"),
+  max: z.number().optional().describe("Highest value, inclusive (integer or decimal): a CHECK in the database and a bound on create/update"),
 
   // Enum/choices (inline definition)
   choices: z.array(z.string()).optional().describe("Enum values for this field"),
@@ -303,6 +306,12 @@ export const FieldDefinitionSchema = BaseFieldSchema.merge(UiMetadataSchema)
       ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [key] });
     }
   })
+  // `min` / `max`: integer or decimal only, never on an enum, `default:` inside them (`field-range.ts`, DDL-1).
+  .superRefine((data, ctx) => {
+    for (const { key, message } of fieldRangeIssues(data)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [key] });
+    }
+  })
   // `example:` must be a value the field's DTO accepts. A `choices_of:` field's choices are another entity's, so
   // its example is checked against them later (src/derived/examples/), where they are resolved.
   .superRefine((data, ctx) => {
@@ -313,41 +322,14 @@ export const FieldDefinitionSchema = BaseFieldSchema.merge(UiMetadataSchema)
       choices: data.choices,
       minLength: typeof data.min_length === "number" ? data.min_length : null,
       maxLength: typeof data.max_length === "number" ? data.max_length : null,
+      min: data.min ?? null,
+      max: data.max ?? null,
     };
     if (!valueFitsField(field, data.example)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: exampleMismatchMessage(field.type), path: ["example"] });
+      const message = rangeProblem("example", field, data.example) ?? exampleMismatchMessage(field.type);
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: ["example"] });
     }
   })
-  .refine(
-    (data) => {
-      if (
-        data.min !== undefined &&
-        !["integer", "decimal"].includes(data.type)
-      ) {
-        return false;
-      }
-      return true;
-    },
-    {
-      message: "'min' can only be used with numeric types",
-      path: ["min"],
-    },
-  )
-  .refine(
-    (data) => {
-      if (
-        data.max !== undefined &&
-        !["integer", "decimal"].includes(data.type)
-      ) {
-        return false;
-      }
-      return true;
-    },
-    {
-      message: "'max' can only be used with numeric types",
-      path: ["max"],
-    },
-  )
   .refine(
     (data) => {
       // entity_ref requires allowed_types
@@ -1274,6 +1256,86 @@ const ApiConfigSchema = z
 
 export type ApiConfig = z.infer<typeof ApiConfigSchema>;
 
+// ============================================================================
+// Indexes and checks (DDL-1)
+// ============================================================================
+
+const SQL_IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
+
+/** The name an author gives an index or a CHECK: a SQL identifier Postgres keeps whole. */
+const ruleName = (key: string) =>
+  z
+    .string()
+    .regex(SQL_IDENTIFIER, `${key} name must be a lowercase snake_case identifier`)
+    .max(63, `${key} name is at most 63 characters (Postgres truncates longer names)`);
+
+/** One key of an `indexes:` entry: a column name, or an object that also says how the key is kept. */
+const IndexKeySchema = z.union([
+  z.string(),
+  z
+    .object({
+      field: z.string().optional().describe("The column this key covers"),
+      expression: z.string().trim().min(1, "expression must not be blank").optional().describe("One SQL expression over this table's columns, e.g. lower(email); the entry then needs `name`"),
+      order: z.enum(["asc", "desc"]).optional().describe("Default asc"),
+      nulls: z.enum(["first", "last"]).optional().describe("Where NULLs go. Default: where the database puts them for this order, which is what a plain ORDER BY asks for"),
+      opclass: z.string().regex(SQL_IDENTIFIER, "opclass must be a lowercase snake_case identifier").optional().describe("A Postgres operator class, e.g. text_pattern_ops"),
+    })
+    .strict()
+    .superRefine((key, ctx) => {
+      if ((key.field === undefined) === (key.expression === undefined)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key.field === undefined ? "field" : "expression"],
+          message: "give 'field' (a column name) or 'expression' (SQL over this table's columns), exactly one of them",
+        });
+      }
+    }),
+]);
+
+const IndexEntrySchema = z
+  .object({
+    fields: z.array(IndexKeySchema).min(1, "indexes entries need at least one field").describe("The keys, in order: column names, or { field | expression, order, nulls, opclass }"),
+    using: z.enum(INDEX_METHOD_NAMES).optional().describe("Index method. Default btree; gin for an array or a jsonb column"),
+    where: z.string().trim().min(1, "indexes where must not be blank").optional().describe("Raw SQL predicate making this a partial index, e.g. deleted_at IS NULL; needs `name`"),
+    name: ruleName("indexes").optional().describe("Index name, lowercase snake_case, max 63 (default <table>_<cols>_idx); required with `where` or an expression"),
+    tenant: z.literal(false, { error: "indexes tenant takes only 'false' (no tenant column in front); leave it out otherwise" }).optional().describe("false: do not put the tenant column in front (a tenant_scoped entity's btree index has it by default)"),
+  })
+  .strict()
+  .superRefine((entry, ctx) => {
+    const expression = entry.fields.some((key) => typeof key !== "string" && key.expression !== undefined);
+    if (entry.name === undefined && (entry.where !== undefined || expression)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["name"],
+        message: `'name' is required with ${entry.where !== undefined ? "'where'" : "an expression"}: write one that says what the index is for`,
+      });
+    }
+    const method = entry.using ?? DEFAULT_INDEX_METHOD;
+    if (INDEX_METHODS[method].ordered) return;
+    entry.fields.forEach((key, i) => {
+      if (typeof key === "string") return;
+      for (const option of ["order", "nulls"] as const) {
+        if (key[option] === undefined) continue;
+        ctx.addIssue({
+          code: "custom",
+          path: ["fields", i, option],
+          message: `a ${method} index keeps no order: remove '${option}', or remove 'using: ${method}'`,
+        });
+      }
+    });
+  });
+
+const CheckEntrySchema = z
+  .object({
+    name: ruleName("checks")
+      .refine((name) => !name.endsWith(MATCH_CHECK_SUFFIX), {
+        message: `a checks name can't end in '${MATCH_CHECK_SUFFIX}': the generator names a reference's 'match:' rule that way. Choose another name`,
+      })
+      .describe("Constraint name, lowercase snake_case, max 63: what a refused write names, so say the rule (invoices_paid_has_a_date)"),
+    sql: z.string().trim().min(1, "checks sql must not be blank").describe("One SQL condition over this table's columns that every row must keep; NULL passes"),
+  })
+  .strict();
+
 export const EntityDefinitionSchema = z
   .object({
     entity: EntityConfigSchema.describe("Entity configuration"),
@@ -1507,6 +1569,14 @@ export const EntityDefinitionSchema = z
       .optional()
       .default(false),
 
+    // Plain indexes beyond a field's `index: true` (DDL-1, #819): several columns, an order, an expression, live rows only,
+    // gin. What an entry can't say on its own (does the column exist, does the database have the method) is checked where
+    // the facts are derived (`src/derived/constraints/declared.ts`).
+    indexes: z.array(IndexEntrySchema).optional().describe("Indexes over 1+ columns or expressions, optionally partial (where), ordered or gin"),
+
+    // Rules about a row (DDL-1, #786): each entry is one CHECK constraint.
+    checks: z.array(CheckEntrySchema).optional().describe("Rules every row must keep, one CHECK constraint each: { name, sql }"),
+
     // Unique constraints (#356, #784). Field-level `unique: true` (#511) goes through the same builder.
     // Two empty values never collide, except that rows with no tenant count as one tenant; `nulls_not_distinct: true`
     // makes every empty value equal, `false` none. What each entry becomes, one constraint or two, is `uniqueFactsOf`
@@ -1668,6 +1738,15 @@ export const EntityDefinitionSchema = z
           code: 'custom',
           path: ['fields', fk, 'required'],
           message: FK_REQUIRED_FALSE_MESSAGE,
+        });
+      }
+      // DDL-1: the column is a uuid whatever its field says, so a range on it would print nowhere.
+      for (const key of ['min', 'max'] as const) {
+        if (entity.fields?.[fk]?.[key] === undefined) continue;
+        ctx.addIssue({
+          code: 'custom',
+          path: ['fields', fk, key],
+          message: `'${key}' does not apply to '${fk}': it is the key of a reference and holds another row's id — remove '${key}'`,
         });
       }
     }

@@ -55,6 +55,10 @@ export interface FieldFacts {
 	readonly minLength: number | null;
 	/** `max_length` on a string field (#772); `null` otherwise. */
 	readonly maxLength: number | null;
+	/** `min` on an integer or decimal field (DDL-1, `src/schema/field-range.ts`), inclusive; `null` otherwise. */
+	readonly min: number | null;
+	/** `max` on an integer or decimal field (DDL-1), inclusive; `null` otherwise. */
+	readonly max: number | null;
 }
 
 /**
