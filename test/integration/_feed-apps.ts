@@ -108,7 +108,7 @@ function hono(): FeedProject {
 			},
 		};
 		const server = await new Promise<ReturnType<typeof serve>>((ready) => {
-			const s: ReturnType<typeof serve> = serve({ fetch: createApp(app, { requester }).fetch, port: 0, hostname: '127.0.0.1' }, () => ready(s));
+			const s: ReturnType<typeof serve> = serve({ fetch: createApp(app, { listenOn: '127.0.0.1', requester }).fetch, port: 0, hostname: '127.0.0.1' }, () => ready(s));
 		});
 		return {
 			url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,

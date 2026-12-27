@@ -65,9 +65,9 @@ in, and the OpenAPI document stays public.
 
 ### Where the port comes from
 
-- **Identity installed:** the composition's `requester` system. `createApp(app)` uses it, and has no `requester` option:
+- **Identity installed:** the composition's `requester` system. `createApp(app, { listenOn })` uses it, and has no `requester` option:
   passing one is a type error, so there is never a question of which wins.
-- **Not installed:** the app passes its own, `createApp(app, { requester })`. With neither, nobody can be signed in:
+- **Not installed:** the app passes its own, `createApp(app, { listenOn, requester })`. With neither, nobody can be signed in:
   every generated way in (REST, tRPC, MCP, the live feeds) answers 401 and runs nothing. The app still starts, and
   logs it once, except in the case below. No option opens it.
 - **A port that names nobody** (a requester with no user and no role, or blank ones: `namesNobody`) gets the same 401, in `resolveRequester`.

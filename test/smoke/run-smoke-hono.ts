@@ -24,6 +24,7 @@
  *    which on Postgres makes every call beside the same one over REST.
  * 9. And with `generate.mcp: true` (MCP-1): the same two things missing and brought, it compiles, and on Postgres MCP's own
  *    client reads and changes the data over HTTP (`fixtures-hono-usage/mcp-check.ts`).
+ * 10. On that project, with every way in: `main.ts` answers its own names and pages alone (HONO-2, `fixtures-hono-usage/addresses-check.ts`).
  */
 
 import { execSync, spawn, spawnSync } from 'node:child_process';
@@ -56,6 +57,7 @@ const TRPC_FIXTURES = ['draft.yaml', 'note.yaml', 'ledger.yaml'].map((f) => path
 const TRPC_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'trpc-check.ts');
 const MCP_FIXTURES = ['vault', 'receipt', 'widget', 'document', 'memo', 'letter'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', `${f}.yaml`));
 const MCP_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'mcp-check.ts');
+const ADDRESSES_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'addresses-check.ts');
 const PRINCIPAL_SOURCE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'principal-source.ts');
 const POSTGRES_URL = (() => {
 	const i = process.argv.indexOf('--postgres');
@@ -115,13 +117,16 @@ async function serveAndStop(tmpDir: string): Promise<void> {
 	const exited = new Promise<number | null>((resolve) => child.on('exit', (code) => resolve(code)));
 	try {
 		for (let i = 0; i < 100 && !out.includes('listening on'); i++) await new Promise((r) => setTimeout(r, 100));
-		if (!out.includes(`listening on http://localhost:${port}`)) fail(`main.ts should listen on PORT ${port}: ${out}`);
+		if (!out.includes(`listening on http://127.0.0.1:${port}`)) fail(`main.ts should listen on PORT ${port}: ${out}`);
 		// No database here, so an unknown route (Nest's 404 body) shows the server answers; the document is off by default.
 		const res = await fetch(`http://localhost:${port}/nope`);
 		if (res.status !== 404) fail(`GET /nope on the served app is ${res.status}`);
 		const body = (await res.json()) as { message?: string };
 		if (body.message !== 'Cannot GET /nope') fail(`the served 404 should be Nest's: ${JSON.stringify(body)}`);
-		// Nothing says who is asking, so nobody is signed in: refused before the database that isn't there is asked.
+		// HONO-2: another site's page is refused before anybody is asked who they are.
+		const foreign = await fetch(`http://localhost:${port}/accounts`, { method: 'POST', headers: { origin: 'https://some-site.example' } });
+		if (foreign.status !== 403 || !(await foreign.text()).includes('HTTP_ORIGINS')) fail(`another site's page should get a 403 that names HTTP_ORIGINS, not ${foreign.status}`);
+		// Sent as it should be: nothing says who is asking, so nobody is signed in. Refused before the database that isn't there is asked.
 		for (const method of ['GET', 'POST']) {
 			const refused = await fetch(`http://localhost:${port}/accounts`, { method });
 			const { code } = (await refused.json()) as { code?: string };
@@ -142,7 +147,7 @@ function refusesToStart(tmpDir: string): void {
 	const started = spawnSync('bun', ['src/main.ts'], { cwd: tmpDir, encoding: 'utf8', timeout: 30_000, env: { ...process.env, PORT: port } });
 	const out = `${started.stdout}${started.stderr}`;
 	if (started.status !== 1) fail(`main.ts should exit 1 over a tenant-scoped entity with no requester port (exit ${started.status}): ${out}`);
-	for (const says of ['project depends on who is asking', 'codegen subsystem install identity', 'createApp(app, { requester })']) {
+	for (const says of ['project depends on who is asking', 'codegen subsystem install identity', 'createApp(app, { listenOn, requester })']) {
 		if (!out.includes(says)) fail(`the refusal to start should say '${says}': ${out}`);
 	}
 	if (out.includes('listening on')) fail(`main.ts should not listen: ${out}`);
@@ -190,14 +195,16 @@ async function noRequester(tmpDir: string): Promise<void> {
 	const config = fs.readFileSync(path.join(tmpDir, 'codegen.config.yaml'), 'utf8');
 	if (!/^[ \t]+http: hono$/m.test(config)) fail(`init should write target.http: hono:\n${config}`);
 	const mainTs = fs.readFileSync(path.join(tmpDir, 'src/main.ts'), 'utf8');
-	if (!mainTs.includes('createApp(app)') || !mainTs.includes("from '@hono/node-server'")) fail(`main.ts should serve createApp:\n${mainTs}`);
+	if (!mainTs.includes('createApp(app, { listenOn })') || !mainTs.includes("from '@hono/node-server'")) fail(`main.ts should serve createApp:\n${mainTs}`);
 	for (const f of ['src/generated/http.ts', 'src/shared/http/hono.ts', 'src/shared/commands.ts']) {
 		if (!fs.existsSync(path.join(tmpDir, f))) fail(`init should write ${f}`);
 	}
 	const envExample = fs.readFileSync(path.join(tmpDir, '.env.example'), 'utf8');
-	if (!/# PORT=3000/.test(envExample)) fail(`.env.example should list the http.port setting:\n${envExample}`);
+	for (const setting of ['# PORT=3000', '# HTTP_LISTEN_ON=127.0.0.1', '# HTTP_HOSTS=', '# HTTP_ORIGINS=']) {
+		if (!envExample.includes(setting)) fail(`.env.example should list ${setting}:\n${envExample}`);
+	}
 	typecheck(tmpDir, 'the freshly initialized project');
-	log('init: target.http hono; main.ts serves createApp; http.ts over no entity; PORT in .env.example; compiles');
+	log('init: target.http hono; main.ts serves createApp; http.ts over no entity; the HTTP settings in .env.example; compiles');
 
 	// 3. Entities.
 	fs.copyFileSync(USAGE_FILE, path.join(tmpDir, 'src', 'http-check.ts'));
@@ -294,6 +301,7 @@ function withMcp(tmpDir: string): void {
 	fs.writeFileSync(configPath, fs.readFileSync(configPath, 'utf8').replace(/^generate:$/m, 'generate:\n  mcp: true'));
 	for (const f of MCP_FIXTURES) fs.copyFileSync(f, path.join(tmpDir, 'entities', path.basename(f)));
 	fs.copyFileSync(MCP_CHECK, path.join(tmpDir, 'src', 'mcp-check.ts'));
+	fs.copyFileSync(ADDRESSES_CHECK, path.join(tmpDir, 'src', 'addresses-check.ts'));
 	const generated = spawnSync('sh', ['-c', `${CLI} entity new --all 2>&1`], { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } });
 	const said = generated.stdout;
 	if (generated.status !== 0) fail(`entity new --all with MCP on failed:\n${said}`);
@@ -311,6 +319,8 @@ function withMcp(tmpDir: string): void {
 	if (POSTGRES_URL) {
 		onPostgres(tmpDir, 'hono_mcp', 'src/mcp-check.ts');
 		log("MCP on Postgres: its own client reads and changes the data, and two workspaces never see each other's");
+		onPostgres(tmpDir, 'hono_addresses', 'src/addresses-check.ts');
+		log("which addresses it answers at: its own names and pages alone, on every way in, as main.ts serves it and under Bun.serve");
 	}
 }
 

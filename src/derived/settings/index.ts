@@ -17,6 +17,7 @@ import { camelCase } from '../../config/file-naming.js';
 import type { LoadedProvider } from '../../parser/validate-providers.js';
 import { isActiveProvider } from '../../schema/provider-definition.schema.js';
 import { HTTP_LAYERS } from '../../targets/http.js';
+import { SYNC_LAYERS } from '../../targets/sync.js';
 import type { TargetHttp } from '../../targets/apps.js';
 import { TOKEN_ENCRYPTION_KEY_ENV } from '../../../runtime/subsystems/auth/backends/encryption-key/env.js';
 import type { SettingFormat } from '../../../runtime/settings.js';
@@ -112,7 +113,7 @@ export function jobsAgentSettings(providers: readonly string[]): Declared[] {
 	];
 }
 
-/** What the feeds need (SYNC-2), when an entity syncs and the target has routes to serve them: its address, its secret, and who may ask. */
+/** What the feeds need (SYNC-2), when an entity syncs and the target has routes to serve them: its address and its secret. */
 export const SYNC_SETTINGS: readonly Declared[] = [
 	{
 		group: 'sync',
@@ -142,15 +143,6 @@ export const SYNC_SETTINGS: readonly Declared[] = [
 		optional: true,
 		format: 'boolean',
 		description: 'true: Electric runs with no secret. Only on a machine nobody else reaches, with the same line for Electric, and never beside ELECTRIC_SECRET.',
-	},
-	{
-		group: 'sync',
-		key: 'origins',
-		env: 'HTTP_ORIGINS',
-		secret: false,
-		optional: true,
-		format: 'origins',
-		description: "The pages on other origins that may read this app's live feeds (https://app.example.com), separated by commas. Unset: only the app's own.",
 	},
 ];
 
@@ -302,7 +294,12 @@ export function deriveProjectSettings(input: DeriveProjectSettingsInput): Projec
 	for (const s of (input.http ? rowFor('target.http', HTTP_LAYERS, input.http)?.settings : undefined) ?? []) {
 		out.push({ ...s, secret: false, owner: { kind: 'project', name: 'project' }, source: `src/targets/http (codegen): ${input.http}` });
 	}
-	if (input.feeds) for (const s of SYNC_SETTINGS) out.push({ ...s, owner: { kind: 'project', name: 'project' }, source: `${TABLE}: sync` });
+	if (input.feeds) {
+		for (const s of SYNC_SETTINGS) out.push({ ...s, owner: { kind: 'project', name: 'project' }, source: `${TABLE}: sync` });
+		for (const s of (input.http ? rowFor('target.http', SYNC_LAYERS, input.http)?.settings : undefined) ?? []) {
+			out.push({ ...s, secret: false, owner: { kind: 'project', name: 'project' }, source: `src/targets/sync (codegen): ${input.http}` });
+		}
+	}
 	const byWiring = rowFor('target.wiring', SUBSYSTEM_SETTINGS_BY_WIRING, input.wiring ?? 'nest');
 	const names = [...Object.keys(SUBSYSTEM_SETTINGS), ...Object.keys(byWiring), ...Object.keys(SUBSYSTEM_SETTINGS_FROM_CONFIG)];
 	for (const name of [...new Set(names)].sort()) {

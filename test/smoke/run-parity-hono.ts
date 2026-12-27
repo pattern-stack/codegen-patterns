@@ -86,7 +86,7 @@ const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; com
 		init: '--runtime vendored --wiring pattern-stack --http hono',
 		composeSubsystems: () => {},
 		signIn: (dir) => {
-			edit(path.join(dir, 'src/main.ts'), 'createApp(app).fetch', `createApp(app, { requester: { resolve: async () => ({ requester: { userId: '${ANN}' } }) } }).fetch`);
+			edit(path.join(dir, 'src/main.ts'), 'createApp(app, { listenOn }).fetch', `createApp(app, { listenOn, requester: { resolve: async () => ({ requester: { userId: '${ANN}' } }) } }).fetch`);
 		},
 	},
 };
@@ -162,7 +162,8 @@ async function serve(side: Side, dir: string, dbUrl: string): Promise<{ base: st
 	child.stdout!.on('data', (d) => (out += String(d)));
 	child.stderr!.on('data', (d) => (out += String(d)));
 	const deadline = Date.now() + 60_000;
-	while (!out.includes(`listening on http://localhost:${port}`)) {
+	// Nest's says `localhost`, Hono's the address it listens on.
+	while (!['localhost', '127.0.0.1'].some((host) => out.includes(`listening on http://${host}:${port}`))) {
 		if (spawnError) fail(`the ${side} app could not start: ${(spawnError as Error).message}`);
 		if (child.exitCode !== null || child.signalCode !== null) {
 			fail(`the ${side} app exited (${child.exitCode ?? child.signalCode}) before serving:\n${out}`);

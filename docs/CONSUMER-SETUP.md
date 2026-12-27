@@ -144,11 +144,38 @@ bunx codegen project init --yes --with-tsconfig --wiring pattern-stack --http ho
 bun add hono@4 @hono/node-server@1      # beside the packages above
 ```
 
-- `src/generated/http.ts` has `createApp(app)`: every entity's REST routes, and once `openapi.enabled` is true the API document at
+- `src/generated/http.ts` has `createApp(app, { listenOn })`: every entity's REST routes, and once `openapi.enabled` is true the API document at
   `<openapi.path>-json`. `entity new` rewrites it.
-- `src/main.ts` then composes, starts and serves `createApp(app)` on the port in `PORT` (3000), and stops on SIGINT / SIGTERM.
-  It is yours after init. It listens on every address of the machine.
-- **Who is asking is yours to say, and until you do every generated route answers 401.** Pass `createApp(app, { requester })`, a
+- `src/main.ts` then composes, starts and serves it on the port in `PORT` (3000), and stops on SIGINT / SIGTERM.
+  It is yours after init.
+- **It listens for this machine alone** (`HTTP_LISTEN_ON`, `127.0.0.1`), and says so when it starts. **In a container, or for other
+  machines, set `HTTP_LISTEN_ON=0.0.0.0`** (every IPv4 address; `::` is every address where the system allows it, for a private network on IPv6).
+  `createApp` is told the same address `serve` is, because it decides which names the app answers. In a `main.ts` of your own, with `const { listenOn, port } = app.system('settings').http;`:
+  `serve({ fetch: createApp(app, { listenOn }).fetch, hostname: listenOn, port: Number(port) })`, with your `requester` beside `listenOn` if you pass one.
+- **`HTTP_HOSTS` holds the names requests arrive with:** what people type (`app.example.com`), or what a proxy in front puts in `Host` (`api`; nginx puts the
+  upstream's name there unless told not to), and what other services call the app by. A request sent to any other name is a 403 on `127.0.0.1`, and on any address once `HTTP_HOSTS` is set.
+  `localhost` and an address in digits always pass, as a health check asks. One that sends no `Host` at all is refused where names are checked.
+- **Behind a proxy on the same machine, set `HTTP_HOSTS` before anything else:** the app is on `127.0.0.1` there, and a proxy that keeps `Host` (Caddy does) sends it the name people type.
+- **Another site's page gets a 403** until `HTTP_ORIGINS` names it: `https://app.example.com`, a front end on another port of your machine too (`http://localhost:5173`), and the page in an app
+  shell, as its browser sends it (`capacitor://localhost`, `chrome-extension://<id>`). A server or a command line sends no page, and passes. A sign-in that answers with a form post from its own site (SAML, `form_post`) is such a page: name its origin.
+- **Name the app's own page in `HTTP_ORIGINS` too** when a proxy changes `Host` and the app is served over plain http, or to browsers that don't say whether a page is the app's own (Safari before 16.4).
+- Each 403 says which setting to change, and the server's log has the first of each kind.
+- **A page on another origin needs CORS as well.** `HTTP_ORIGINS` lets the page in, and CORS lets its browser ask and read. `createApp` answers no CORS itself, so put an app of yours in front, in `main.ts`:
+
+  ```ts
+  import { Hono } from 'hono';
+  import { cors } from 'hono/cors';
+
+  const api = createApp(app, { listenOn }); // and your `requester`, if you pass one
+  const outer = new Hono();
+  outer.use('*', cors({ origin: ['https://app.example.com'], credentials: true })); // the pages HTTP_ORIGINS names
+  outer.all('*', (c) => api.fetch(c.req.raw, c.env));
+  // and serve `outer.fetch` where `createApp(…).fetch` was
+  ```
+
+  `cors()` on what `createApp` returns comes too late: it has to be in front. **Routes you add to `outer` are not behind the address check;** those you add to `api` are.
+  Live feeds need some headers exposed too: [sync-gateway.md](consumer/sync-gateway.md#in-production).
+- **Who is asking is yours to say, and until you do every generated route answers 401.** Pass `createApp(app, { listenOn, requester })`, a
   `RequesterPort` that reads your sign-in, or run `codegen subsystem install identity`. [One for development](#who-may-call-a-generated-route)
   is a few lines. With neither, an app whose rows depend on who is asking doesn't start.
 - `createApp` mounts the other ways in too: tRPC and MCP with `generate: { trpc: true, mcp: true }` in `codegen.config.yaml`
@@ -920,7 +947,7 @@ export const requester: RequesterPort = {
 
 An entity with `tenant_scoped` also needs a `tenantId` here, beside `userId`: without one it answers 400, `workspace_required`.
 
-In `src/main.ts`, import it and pass it: `createApp(app, { requester })`. Then:
+In `src/main.ts`, import it and pass it: `createApp(app, { listenOn, requester })`. Then:
 
 ```bash
 DEV_KEY=something-long bun src/main.ts

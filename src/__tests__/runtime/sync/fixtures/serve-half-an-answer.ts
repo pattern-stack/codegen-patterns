@@ -32,9 +32,9 @@ const electric = createServer((socket) => {
 await new Promise<void>((ready) => electric.listen(0, '127.0.0.1', ready));
 
 const feeds: Feeds = { labels: { id: 'labels', scope: tableScope(pgTable('labels', { id: uuid('id').primaryKey() }), UNSCOPED), columns: ['id'], load: 'whole', permissions: [] } };
-const settings = { electricUrl: `http://127.0.0.1:${(electric.address() as AddressInfo).port}`, electricSecret: undefined, electricInsecure: 'true', origins: undefined };
+const settings = { electricUrl: `http://127.0.0.1:${(electric.address() as AddressInfo).port}`, electricSecret: undefined, electricInsecure: 'true' };
 class AppModule {}
-Module({ imports: [FeedsModule.forRoot({ feeds, settings: () => settings })] })(AppModule);
+Module({ imports: [FeedsModule.forRoot({ feeds, settings: () => ({ sync: settings, http: { origins: undefined } }) })] })(AppModule);
 const app = await NestFactory.create(AppModule, { logger: false });
 app.use((_req: unknown, _res: unknown, next: () => void) => void withRequester({ userId: 'ada' }, next));
 await app.listen(0, '127.0.0.1');

@@ -433,9 +433,9 @@ describe('the step before every route that runs a command (WAYS-1)', () => {
 	});
 
 	it('with no port, an app whose rows depend on who is asking refuses to start; any other answers 401, and no route runs', async () => {
-		expect(() => noRequesterStep(['task', 'note'])).toThrow(/task, note depends on who is asking[^]*subsystem install identity[^]*createApp\(app, \{ requester \}\)/);
+		expect(() => noRequesterStep(['task', 'note'])).toThrow(/task, note depends on who is asking[^]*subsystem install identity[^]*createApp\(app, \{ listenOn, requester \}\)/);
 		// SYNC-2: nor does one that serves live feeds, though none of its rows depends on it.
-		expect(() => noRequesterStep([], ['labels'])).toThrow(/only someone signed in may open a live feed, and it has labels[^]*createApp\(app, \{ requester \}\)/);
+		expect(() => noRequesterStep([], ['labels'])).toThrow(/only someone signed in may open a live feed, and it has labels[^]*createApp\(app, \{ listenOn, requester \}\)/);
 		const app = new Hono();
 		let ran = 0;
 		const warned: unknown[] = [];
@@ -446,7 +446,7 @@ describe('the step before every route that runs a command (WAYS-1)', () => {
 		} finally {
 			setLoggerFactory(bound);
 		}
-		expect(warned).toEqual([expect.stringMatching(/every generated route answers 401[^]*createApp\(app, \{ requester \}\)/)]);
+		expect(warned).toEqual([expect.stringMatching(/every generated route answers 401[^]*createApp\(app, \{ listenOn, requester \}\)/)]);
 		for (const method of ['GET', 'POST']) {
 			const refused = await app.request('/notes', { method, headers: { 'X-User': 'u' } });
 			expect([refused.status, await refused.json()]).toEqual([401, NOBODY_SIGNED_IN]);

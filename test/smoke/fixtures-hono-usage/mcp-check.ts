@@ -34,7 +34,7 @@ export async function mcpCheck(url: string): Promise<void> {
   const app = composeApp({ databaseUrl: url });
   await app.start();
   const server = await new Promise<ServerType>((resolve) => {
-    const s: ServerType = serve({ fetch: createApp(app, { openApi: { enabled: true } }).fetch, port: 0, hostname: '127.0.0.1' }, () => resolve(s));
+    const s: ServerType = serve({ fetch: createApp(app, { listenOn: '127.0.0.1', openApi: { enabled: true } }).fetch, hostname: '127.0.0.1', port: 0 }, () => resolve(s));
   });
   const clients: Client[] = [];
   try {

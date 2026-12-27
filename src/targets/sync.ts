@@ -9,19 +9,22 @@
  */
 import { rowFor } from '../utils/keyed-row.js';
 import { targetApp, type TargetHttp } from './apps.js';
+import { HTTP_ORIGINS_SETTING, type HttpSetting } from './http.js';
 
 export interface SyncLayer {
 	/** The runtime files only an app that serves feeds has (`runtime/…`). */
 	readonly runtimeFiles: readonly string[];
 	/** The runtime module its route comes from (`runtimeImport(mode, runtimeModule)`). */
 	readonly runtimeModule: string;
+	/** The settings it reads beside the feeds' own (`SYNC_SETTINGS`) and its HTTP layer's (`HTTP_LAYERS`). */
+	readonly settings: readonly HttpSetting[];
 }
 
 const RUNTIME_FILES = ['sync/open-feed.ts', 'sync/subset.ts', 'sync/gateway.ts', 'sync/feed-server.ts'] as const;
 
 export const SYNC_LAYERS = {
-	nest: { runtimeFiles: [...RUNTIME_FILES, 'sync/nest.ts'], runtimeModule: 'sync/nest' },
-	hono: { runtimeFiles: [...RUNTIME_FILES, 'sync/hono.ts'], runtimeModule: 'sync/hono' },
+	nest: { runtimeFiles: [...RUNTIME_FILES, 'sync/nest.ts'], runtimeModule: 'sync/nest', settings: [{ ...HTTP_ORIGINS_SETTING, description: "The pages on other origins that may read this app's live feeds (https://app.example.com, or an app shell's capacitor://localhost), separated by commas. Unset: only the app's own." }] },
+	hono: { runtimeFiles: [...RUNTIME_FILES, 'sync/hono.ts'], runtimeModule: 'sync/hono', settings: [] },
 	none: null,
 } as const satisfies { readonly [H in TargetHttp]: SyncLayer | null };
 

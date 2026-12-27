@@ -65,7 +65,7 @@ const SETTINGS = {
 ${settingsSpecText(settings)}
 } as const;
 
-export const SyncModule = FeedsModule.forRoot({ feeds: FEEDS, settings: () => loadSettings(SETTINGS).sync });
+export const SyncModule = FeedsModule.forRoot({ feeds: FEEDS, settings: () => loadSettings(SETTINGS) });
 `;
 }
 

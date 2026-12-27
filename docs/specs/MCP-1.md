@@ -82,7 +82,7 @@ export function mcpHandler(app: App, requester: RequesterPort | null): WayInHand
 - **tRPC's `refusal.body`** is REST's body by design, so it still names the other table and the constraint beside the `detail` that doesn't.
 - **`%` and `_` in a `query` match anything,** and a backslash is read as an escape: the generated search builds its pattern without escaping them, for REST too. The tool says what `%` and `_` do; that sentence goes when the search escapes them.
 - **An app's own hand-written commands.** The generator builds the list of hand-written commands from identity's alone, so an app has no way to add one, to tRPC or to MCP.
-- **`Origin` and `Host` are not checked.** MCP's own library says to check both in front of its handler. A signed-in app is no worse off than over REST; one with no sign-in on localhost is exposed. The consumer page says so.
+- **`Origin` and `Host`** are checked in front of the handler, as MCP's own library says to, with everything else `createApp` serves (HONO-2).
 - **Nest**, when commands exist there (LAYER-5).
 - **Only what this caller may do.** Once the requester carries grants (ACCESS-2), the tool list and `describe_entities` can leave out the rest. The service checks either way.
 - **OAuth discovery.** The 401 is REST's, with no `WWW-Authenticate` header; a client that needs one gets it from the app's sign-in.

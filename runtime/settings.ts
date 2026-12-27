@@ -16,11 +16,11 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { z } from 'zod';
 
-import { originsProblem } from './http/origin';
+import { hostsProblem, listenAddressProblem, originsProblem } from './http/origin';
 import { electricSecretProblem, serverAddressProblem } from './sync/setting-checks';
 
 /** How a setting's value is checked: the one list (codegen's derived settings read the type too). */
-export const SETTING_FORMATS = ['string', 'url', 'boolean', 'port', 'number', 'server-address', 'origins'] as const;
+export const SETTING_FORMATS = ['string', 'url', 'boolean', 'port', 'number', 'server-address', 'origins', 'hosts', 'listen-address'] as const;
 export type SettingFormat = (typeof SETTING_FORMATS)[number];
 
 /** A check by a rule of its own, which says what is wrong without the value. */
@@ -43,6 +43,9 @@ export const SETTING_FORMAT_SCHEMAS: Readonly<Record<SettingFormat, () => z.ZodT
   // SYNC-2: the address of a server this app asks; and the pages on other origins that may ask this one.
   'server-address': heldTo(serverAddressProblem),
   origins: heldTo(originsProblem),
+  // The names this app's requests arrive with, and the address it listens on.
+  hosts: heldTo(hostsProblem),
+  'listen-address': heldTo(listenAddressProblem),
 };
 
 /** One setting: the env var it is read from, whether it is a secret, its default, and what it is for. */

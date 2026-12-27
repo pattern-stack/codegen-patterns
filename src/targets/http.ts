@@ -10,6 +10,7 @@
  *
  * Hygen-safe: reached from `entity-locals.js`; it imports only `apps.ts` and `rowFor`.
  */
+import type { SettingFormat } from '../../runtime/settings.js';
 import { rowFor } from '../utils/keyed-row.js';
 import { targetApp, type TargetHttp } from './apps.js';
 
@@ -25,15 +26,30 @@ export interface PatternStackHttpLayer {
 	/** What `project init` says about who may call a generated route, before the first one answers. */
 	readonly signInStep: string;
 	/** The settings it reads at startup (SET-1): `src/derived/settings` lists them with the project's. */
-	readonly settings: readonly {
-		readonly group: string;
-		readonly key: string;
-		readonly env: string;
-		readonly default: string;
-		readonly format: 'port';
-		readonly description: string;
-	}[];
+	readonly settings: readonly HttpSetting[];
 }
+
+/** One setting a layer reads: none is a secret. */
+export interface HttpSetting {
+	readonly group: string;
+	readonly key: string;
+	readonly env: string;
+	readonly default?: string;
+	/** Without a `default`: the app runs without it. */
+	readonly optional?: true;
+	readonly format: SettingFormat;
+	readonly description: string;
+}
+
+/** The pages on other origins an app answers (HONO-2). Under Nest the feeds alone ask (`SYNC_LAYERS`). */
+export const HTTP_ORIGINS_SETTING = {
+	group: 'http',
+	key: 'origins',
+	env: 'HTTP_ORIGINS',
+	optional: true,
+	format: 'origins',
+	description: "The pages on other origins that may send this app requests (https://app.example.com, or an app shell's capacitor://localhost), separated by commas. Unset: only the app's own.",
+} as const satisfies HttpSetting;
 
 export const HTTP_LAYERS = {
 	nest: null,
@@ -43,8 +59,28 @@ export const HTTP_LAYERS = {
 		runtimeFiles: ['http/hono.ts'],
 		runtimeModule: 'http/hono',
 		packages: ['hono@4', '@hono/node-server@1'],
-		signInStep: 'every generated route answers 401 until createApp knows who is asking: pass it your sign-in, createApp(app, { requester }), or run `codegen subsystem install identity` (docs/CONSUMER-SETUP.md has one for development)',
-		settings: [{ group: 'http', key: 'port', env: 'PORT', default: '3000', format: 'port', description: 'The port the HTTP server listens on.' }],
+		signInStep: 'every generated route answers 401 until createApp knows who is asking: pass it your sign-in, createApp(app, { listenOn, requester }), or run `codegen subsystem install identity` (docs/CONSUMER-SETUP.md has one for development)',
+		settings: [
+			{ group: 'http', key: 'port', env: 'PORT', default: '3000', format: 'port', description: 'The port the HTTP server listens on.' },
+			{
+				group: 'http',
+				key: 'listenOn',
+				env: 'HTTP_LISTEN_ON',
+				default: '127.0.0.1',
+				format: 'listen-address',
+				description: 'The address the HTTP server listens on. 127.0.0.1: only this machine reaches it. 0.0.0.0: every IPv4 address, as an app in a container needs; :: every address, where the system allows it.',
+			},
+			{
+				group: 'http',
+				key: 'hosts',
+				env: 'HTTP_HOSTS',
+				optional: true,
+				format: 'hosts',
+				description:
+					'The names requests arrive with: what people type (app.example.com), or what a proxy in front puts in Host (api). Separated by commas; a request sent to any other name is refused, but for localhost and an address in digits. Unset: only those two pass on 127.0.0.1, so set it before you put a proxy on this machine in front; on another address any name passes.',
+			},
+			HTTP_ORIGINS_SETTING,
+		],
 	},
 } as const satisfies { readonly [H in TargetHttp]: PatternStackHttpLayer | null };
 
