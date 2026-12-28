@@ -67,7 +67,6 @@ import { HTTP_APP_FILE, HTTP_RENDERERS } from '../http/index.js';
 import { HTTP_LAYERS, type PatternStackHttp } from '../../targets/http.js';
 import { WAY_IN_RENDERERS, type WayInEntity, type WayInHandWritten, type WayInRenderer } from '../ways-in/index.js';
 import { wayInRow } from '../../targets/ways-in.js';
-import { deriveDays } from '../../derived/api/days.js';
 import { describeEntities } from '../../derived/api/describe.js';
 import { exposureIssues } from '../../derived/api/neighbours.js';
 import { deriveEntityApiSurface } from '../../derived/api/entity.js';
@@ -822,8 +821,6 @@ export function commandNamed(name: string): AppCommand | undefined {
 				banner: input.banner,
 				runtimeImport: input.runtimeImport(row.runtimeModule!),
 				commandRuntimeImport: input.runtimeImport('commands'),
-				daysImport: input.runtimeImport('days'),
-				days: deriveDays(relations),
 				commandsImport: `./${COMPOSITION_GENERATED_FILES.commands.replace(/\.ts$/, '')}`,
 				requesterImport: input.runtimeImport('requester'),
 				openApiImport: input.openApiImport,

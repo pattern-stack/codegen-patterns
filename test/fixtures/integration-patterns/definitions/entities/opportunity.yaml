@@ -11,3 +11,5 @@ fields:
     required: true
   amount:
     type: decimal
+  close_date:
+    type: date

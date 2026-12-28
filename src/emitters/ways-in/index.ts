@@ -7,7 +7,6 @@
  * (`runtime/requester.ts`), which answers a web `Request`. The HTTP layer mounts it under the workspace's prefix and at
  * the root, and hands it who is asking, looked up once for the request; the handler answers a refusal in its own words.
  */
-import type { DayMap } from '../../../runtime/days.js';
 import type { EntityDescription } from '../../derived/api/describe.js';
 import type { EntityCommand, CreatePart } from '../../derived/api/types.js';
 import type { RenderedWayIn } from '../../targets/ways-in.js';
@@ -45,9 +44,6 @@ export interface WayInInput {
 	/** The import specifier of its runtime module, of the commands' runtime (`runtime/commands.ts`), of `<generated>/commands` and of `WayInHandler`. */
 	readonly runtimeImport: string;
 	readonly commandRuntimeImport: string;
-	/** The import specifier of `runtime/days.ts`, and where results hold a day with no time (`deriveDays`). */
-	readonly daysImport: string;
-	readonly days: DayMap;
 	readonly commandsImport: string;
 	readonly requesterImport: string;
 	/** The import specifier of the OpenAPI registry, whose schema conversion every description shares. */

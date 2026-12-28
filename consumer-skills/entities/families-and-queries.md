@@ -22,6 +22,9 @@ an optional `tx?: DrizzleTx` for transactional composition. The service has the 
 | `Metadata` | key/value or definition/value rows describing other entities | `findByEntityIdAndType`, `listByEntityId`, `listHistoryByEntityId`, `upsertMany` (below) |
 | `Knowledge` | semantically-searchable knowledge rows | nothing yet — a stub, waiting for pgvector |
 
+`findByDateRange(start, end)` includes both ends. Over a `date` recency column they are days as text (`'2027-03-12'`);
+over a moment column they are `Date`s. Anything else throws.
+
 Choosing a family:
 - Mirrors an external system (CRM, etc.)? → `Integrated` (often paired with the
   `integration` skill).

@@ -12,6 +12,9 @@ fields:
   code:
     type: string
     max_length: 32
+  # DATE-1: a day in a part, which is refused inside a draft's create when it isn't written as one.
+  read_on:
+    type: date
 
 relationships:
   draft:

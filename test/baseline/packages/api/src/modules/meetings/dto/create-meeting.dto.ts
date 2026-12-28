@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { exampleOf } from '@shared/openapi';
 import { CreateCommunicationSchema } from '../../communications/dto/create-communication.dto';
+import { requestMoment } from '@shared/http/request';
 
 // RFC-0006 §5: the base's schema is the owner of every base field; this child extends it. The kind is fixed
 // ('meeting') and the tenant column is stamped, so neither is a key here; like any key the schema
@@ -10,8 +11,8 @@ export const CreateMeetingSchema = CreateCommunicationSchema
   .omit({ kind: true })
   .extend({
     title: z.string(),
-    startsAt: z.coerce.date<string | Date>(),
-    endsAt: z.coerce.date<string | Date>().nullable().optional(),
+    startsAt: requestMoment,
+    endsAt: requestMoment.nullable().optional(),
     link: z.string().nullable().optional(),
   })
   // What Swagger's "Try it out" prefills (src/derived/examples/).

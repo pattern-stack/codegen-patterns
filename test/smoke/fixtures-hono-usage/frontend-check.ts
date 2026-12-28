@@ -94,17 +94,17 @@ try {
   const asAda = () => Object.assign(session, { user: ada, workspaceId: north });
   const asBen = () => Object.assign(session, { user: ben, workspaceId: south });
 
-  // The api clients: create, one record with its relation, and dates as dates.
+  // The api clients: create, one record with its relation, a day as its text and a moment as a `Date`.
   asAda();
   const roof = await projectApi.create({ title: 'roof' });
-  const made = await taskApi.create({ title: 'tiles', dueOn: new Date('2027-01-31T00:00:00.000Z'), projectId: roof.id });
-  assert(made.dueOn instanceof Date && made.createdAt instanceof Date, `a create answers with dates: ${JSON.stringify(made)}`);
+  const made = await taskApi.create({ title: 'tiles', dueOn: '2027-01-31', projectId: roof.id });
+  assert(made.dueOn === '2027-01-31' && made.createdAt instanceof Date, `a create answers with the day's text and a moment: ${JSON.stringify(made)}`);
   const one = await taskApi.get(made.id);
   same(one.project?.id, roof.id, 'one record comes with its relation');
-  assert(one.dueOn instanceof Date && one.dueOn.toISOString() === '2027-01-31T00:00:00.000Z', `a day is its midnight in UTC: ${String(one.dueOn)}`);
+  assert(one.dueOn === '2027-01-31', `a day is its text: ${String(one.dueOn)}`);
   const listed = (await taskApi.list()).items;
   same(listed.map((t) => t.title), ['tiles'], 'the list');
-  assert(listed[0]!.dueOn instanceof Date, 'a list answers with dates');
+  assert(listed[0]!.dueOn === '2027-01-31', 'a list answers with the day as its text');
   // An entity whose row type is named like the client's envelope.
   await pageApi.create({ title: 'home' });
   same((await pageApi.list()).items.map((p) => p.title), ['home'], 'the pages');
@@ -160,7 +160,7 @@ try {
     assert(now() === titles, `the page shows '${now()}', not '${titles}'`);
   };
   await shows('tiles');
-  assert(shown[0]!.dueOn instanceof Date, 'the list hook hands out dates');
+  assert(shown[0]!.dueOn === '2027-01-31', 'the list hook hands out the day as its text');
   const slates = await hooks!.create.mutateAsync({ title: 'slates', projectId: roof.id });
   await shows('slates tiles');
   await hooks!.update.mutateAsync({ id: slates.id, data: { title: 'gutter' } });

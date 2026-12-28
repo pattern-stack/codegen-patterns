@@ -7,6 +7,7 @@
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { BadRequestError } from '../../errors';
+import { requestDay, requestMoment } from '../../http/request';
 import { rowFor } from '../../keyed-row';
 import type { LeafCondition } from './conditions';
 import type { ConditionKind, Problem, SubjectShape } from './condition-kinds';
@@ -17,8 +18,8 @@ interface StoredValue {
   readonly textValue: string | null;
   readonly numberValue: string | null;
   readonly booleanValue: boolean | null;
-  /** The day's midnight in UTC, as a generated date column has it. */
-  readonly dateValue: Date | null;
+  /** The day as text, as a generated date column has it. */
+  readonly dateValue: string | null;
   readonly timeValue: Date | null;
 }
 export interface FieldCondition extends LeafCondition, StoredValue {
@@ -76,29 +77,23 @@ const boolean: ValueColumn<boolean> = {
   parse: (value) => (typeof value === 'boolean' ? value : null),
   compare: (a, b) => order(Number(a), Number(b)),
 };
-const dayOf = (at: Date): string => at.toISOString().slice(0, 10);
-const date: ValueColumn<Date> = {
+/** A value a request's own schema reads (`runtime/http/request.ts`), or `null`. */
+const readBy =
+  <T>(schema: z.ZodType<T>) =>
+  (value: unknown): T | null => {
+    const read = schema.safeParse(value);
+    return read.success ? read.data : null;
+  };
+const date: ValueColumn<string> = {
   column: 'dateValue',
   means: 'a date, as 2026-01-31',
-  parse: (value) => {
-    const written = value instanceof Date ? dayOf(value) : value;
-    if (typeof written !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(written)) return null;
-    const day = new Date(written);
-    // 2026-02-31 would be the 3rd of March.
-    return !Number.isNaN(day.getTime()) && dayOf(day) === written ? day : null;
-  },
-  compare: (a, b) => order(a.getTime(), b.getTime()),
+  parse: readBy(requestDay),
+  compare: order, // days sort as text
 };
 const time: ValueColumn<Date> = {
   column: 'timeValue',
   means: 'a time with its zone, as 2026-01-31T09:00:00Z',
-  parse: (value) => {
-    if (value instanceof Date) return value;
-    // Without a zone it would be read in the server's own.
-    const [, day] = (typeof value === 'string' && /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/.exec(value)) || [];
-    const at = new Date(value as string);
-    return day && date.parse(day) && !Number.isNaN(at.getTime()) ? at : null;
-  },
+  parse: readBy(requestMoment),
   compare: (a, b) => order(a.getTime(), b.getTime()),
 };
 
@@ -187,7 +182,7 @@ export const fieldKind = (table: PgTable): ConditionKind<FieldCondition, FieldIn
     return { field, operator, ...none, [column.column]: stored };
   },
   toInput: ({ field, operator, textValue, numberValue, booleanValue, dateValue, timeValue }) => {
-    const value = textValue ?? asWritten(numberValue) ?? booleanValue ?? (dateValue && dayOf(dateValue)) ?? timeValue?.toISOString();
+    const value = textValue ?? asWritten(numberValue) ?? booleanValue ?? dateValue ?? timeValue?.toISOString();
     return { field, operator, ...(value === undefined || value === null ? {} : { value }) };
   },
   read: async (rows, subjectIds, { subjectType, fieldTypes, fields }) => {

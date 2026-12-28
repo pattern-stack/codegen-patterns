@@ -162,6 +162,9 @@ export {
 // Errors + shared guards
 export { MissingTenantIdError, SubscriptionNotSavedError, assertTenantId } from './integration-errors';
 
+// What a generated sink asks of a day before it writes it (DATE-1)
+export { assertDays } from './assert-days';
+
 // Audit schemas (SYNC-1) — Drizzle pgTable declarations + row types + enums
 export {
   integrationSubscriptions,

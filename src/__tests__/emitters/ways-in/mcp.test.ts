@@ -157,8 +157,6 @@ describe('a hand-written command as a tool', () => {
 			banner: '',
 			runtimeImport: '@shared/mcp',
 			commandRuntimeImport: '@shared/commands',
-			daysImport: '@shared/days',
-			days: {},
 			commandsImport: './commands',
 			requesterImport: '@shared/requester',
 			openApiImport: '@shared/openapi',
@@ -188,6 +186,16 @@ describe('what an entity is described as', () => {
 		expect(field('kind', 'memo')).toEqual({ name: 'kind', type: 'choice', one_of: ['memo'] });
 		expect(described.get('memo')!.kindOf).toBe('document');
 		expect(described.get('document')!.kinds).toEqual(['letter', 'memo']);
+	});
+
+	it('a time on a wall is called one, a moment a datetime and a day a date', () => {
+		const fields = '  rings_at:\n    type: datetime\n    timezone: false\n  opens_at:\n    type: datetime\n  due_on:\n    type: date\n';
+		const all = describeEntities(relationsOf([entity('alarm', 'alarms', { fields })]), () => true);
+		expect(Object.fromEntries(all.get('alarm')!.fields.map((f) => [f.name, f.type]))).toMatchObject({
+			ringsAt: 'datetime_without_zone',
+			opensAt: 'datetime',
+			dueOn: 'date',
+		});
 	});
 
 	it('a synced entity has the fields its answers hold, and so has a kind of one: nothing to ask for or sort by that no answer holds (HTTP-1)', () => {

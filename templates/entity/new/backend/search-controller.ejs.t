@@ -22,6 +22,9 @@ _%>
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
+<% if (searchQuery.requestImports.length > 0) { -%>
+import { <%= searchQuery.requestImports.join(', ') %> } from '<%= requestImport %>';
+<% } -%>
 import { SignedInGuard } from '<%= signedInGuardImport %>';
 import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
 import { listQuerySchema, type Page } from '<%= paginationImport %>';

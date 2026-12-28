@@ -2,12 +2,14 @@
  * The derived column facts — what a declared field IS, before any target renders it (TGT-0, ADR-046's `columns/`
  * slot, ADR-047).
  *
- * Types only: zero runtime imports.
+ * Types only: zero runtime imports (type imports only).
  *
  * Deliberately NOT here: source text of any kind — no column builder (`varchar('x', …)`), no Zod chain, no TypeScript
  * type string, no SQL. A fact is a value a renderer reads; `deriveFieldFacts`' test asserts none is builder text.
  * The renderer that turns facts into a target's text is `src/targets/<target>/columns.ts`.
  */
+
+import type { TimeValue } from '../../schema/field-time.js';
 
 /** One declared field of an entity (or a junction's payload), as facts. The field `id` is never one. */
 export interface FieldFacts {
@@ -33,8 +35,10 @@ export interface FieldFacts {
 	readonly example: unknown;
 	/** The declared `description:`, on one line; `null` when there is none (`src/schema/description.ts`). */
 	readonly description: string | null;
-	/** A `datetime` keeps its time zone (#796, `src/schema/field-timestamp.ts`); `null` for any other type. */
+	/** A `datetime` keeps its time zone (#796, `src/schema/field-timestamp.ts`); `null` for any other type. The column's SQL alone: what the value is, is `time`. */
 	readonly withTimezone: boolean | null;
+	/** Which time value it is (`src/schema/field-time.ts`); `null` for any other type. */
+	readonly time: TimeValue | null;
 	/** The enum's values — the field's own `choices:`, or its `choices_of:` owner's. */
 	readonly choices: readonly string[] | undefined;
 	/** The field is an enum (non-empty `choices`). */

@@ -34,9 +34,7 @@ export type AppRouter = typeof appRouter;
 - **What a caller may send is spelled out.** A coerced field's input type is `unknown` in Zod, so a date would accept anything: generated DTOs print the coercion's input type (`z.coerce.date<string | Date>()`), on
   both targets. The list's and the search's open index is dropped from the procedure's input type, so a misspelt filter does not compile.
 - **A required field with a `default:` is still one a caller must send,** over REST and here: the create schema says so. One that is only `nullable: false` with a default may be left out.
-- **A day with no time** (`type: date`) is sent as `2027-03-12`. The command's result still holds a JavaScript `Date` there, because the column is read that way (`mode: 'date'`), so the router writes the day itself
-  (`runtime/days.ts`). Which fields those are, on the row and through every relation it can carry, is derived from the table's own columns (`src/derived/api/days.ts`) and printed into `trpc.ts`. A value that is already a string passes as it is, so
-  when the column gives the day as a string, this can go. A custom field's value is not covered.
+- **A day with no time** (`type: date`) is sent as `2027-03-12`: since DATE-1 the row holds that text, and the router rewrites nothing.
 - **Hand-written commands** join under the name their `expose.trpc` gives (`workspaces.create`). `<generated>/commands.ts` exports identity's as `workspaceOperations`, each with its own types.
 - **Refusals:** `TRPCError`, its code from `refusal.data.statusCode` by one table (400, 401, 403, 404, 409, 422), typed over the statuses an error body can carry. `error.data.refusal` is `{ reason, detail, instead,
   body }`, `body` being the one REST sends for the same refusal. One differs: a malformed `id`, which a REST route answers itself (`Validation failed (uuid is expected)`) and which is here the command's own refusal, with its issues.

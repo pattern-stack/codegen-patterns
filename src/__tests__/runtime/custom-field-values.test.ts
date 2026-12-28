@@ -38,6 +38,8 @@ describe('what each type keeps', () => {
 		['date', '0001-01-01', '0001-01-01'],
 		['moment', '2027-03-12T09:30:00+02:00', new Date('2027-03-12T07:30:00Z')],
 		['moment', new Date(0), new Date(0)],
+		// A moment may leave out its seconds, as in every other request (DATE-1).
+		['moment', '2027-03-12T09:30Z', new Date('2027-03-12T09:30:00Z')],
 		['option', 'won', 'won'],
 		['options', ['travel', 'food'], ['travel', 'food']],
 	];
@@ -70,6 +72,8 @@ describe('what each type refuses', () => {
 		['date', new Date(0)],
 		['moment', '2027-03-12T09:30:00'],
 		['moment', '2027-03-12'],
+		['moment', '0001-01-01T00:00:00Z'],
+		['moment', '0099-12-31T00:00:00Z'],
 		['moment', '0001-01-01T00:00:00+14:00'],
 		['moment', '9999-12-31T23:59:59-14:00'],
 		['moment', new Date('no')],

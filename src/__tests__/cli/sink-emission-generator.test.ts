@@ -67,7 +67,7 @@ function contactInput(overrides: Partial<SinkEmitInput> = {}): SinkEmitInput {
     surface: "crm",
     pattern: "Integrated",
     provider: "hubspot",
-    copyThroughFields: [{ camelName: "email", tsType: "string" }],
+    copyThroughFields: [{ camelName: "email", tsType: "string", time: null }],
     fkExternalKeys: [],
     localFkWrites: [],
     repoImportSpecifier: "../../../crm/contacts/contact.repository",
@@ -212,8 +212,8 @@ describe("generateSinkBase — userId is a declared copy-through field", () => {
       surface: "transcript",
       provider: "google",
       copyThroughFields: [
-        { camelName: "userId", tsType: "string" },
-        { camelName: "title", tsType: "string" },
+        { camelName: "userId", tsType: "string", time: null },
+        { camelName: "title", tsType: "string", time: null },
       ],
     }),
   );
@@ -337,8 +337,8 @@ describe("generateSinkBase — json copy-through field", () => {
       entityClass: "Message",
       surface: "messaging",
       copyThroughFields: [
-        { camelName: "reactions", tsType: "unknown" },
-        { camelName: "body", tsType: "string" },
+        { camelName: "reactions", tsType: "unknown", time: null },
+        { camelName: "body", tsType: "string", time: null },
       ],
       fkExternalKeys: [],
       localFkWrites: [],
@@ -391,6 +391,12 @@ describe("generateSinkBase — a user-tracked entity's record names its owner (U
     expect(out).not.toContain(filled);
   });
 
+  it("checks the record's days before it fills in the owner (DATE-1)", () => {
+    const out = sinkOf({ behaviors: ["user_tracking"], fields: { name: { type: "string" }, due_on: { type: "date" } } });
+    expect(out).toContain("assertDays(write, ['dueOn']);");
+    expect(out.indexOf("assertDays(write")).toBeLessThan(out.indexOf(filled));
+  });
+
   it("an entity that is not user-tracked writes what its record says, user_id or not", () => {
     expect(sinkOf({})).toContain("this.repo.integrationUpsertOne(this.buildWrite(record), this.provider, tx)");
     expect(sinkOf({ fields: { user_id: { type: "uuid" } } })).not.toContain(filled);
@@ -405,9 +411,9 @@ describe("generateSinkBase — FK + json + userId together", () => {
       surface: "messaging",
       provider: "slack",
       copyThroughFields: [
-        { camelName: "userId", tsType: "string" },
-        { camelName: "reactions", tsType: "unknown" },
-        { camelName: "body", tsType: "string" },
+        { camelName: "userId", tsType: "string", time: null },
+        { camelName: "reactions", tsType: "unknown", time: null },
+        { camelName: "body", tsType: "string", time: null },
       ],
       fkExternalKeys: [{ writeKey: "channelExternalId" }],
       localFkWrites: [],
@@ -540,7 +546,7 @@ describe("generateSinkSubclass — FK-bearing input: subclass STILL compiles une
       entityClass: "Lead",
       fkExternalKeys: [{ writeKey: "accountExternalId" }],
       localFkWrites: [],
-      copyThroughFields: [{ camelName: "name", tsType: "string" }],
+      copyThroughFields: [{ camelName: "name", tsType: "string", time: null }],
       hasTimestamps: true,
     }),
   );
@@ -655,9 +661,9 @@ describe("generateSinkBase — #488 Test 2 (blocker guard): nullable scalars BAR
       entityName: "message",
       entityClass: "Message",
       copyThroughFields: [
-        { camelName: "text", tsType: "string | null" },
-        { camelName: "count", tsType: "number | null" },
-        { camelName: "flag", tsType: "boolean | null" },
+        { camelName: "text", tsType: "string | null", time: null },
+        { camelName: "count", tsType: "number | null", time: null },
+        { camelName: "flag", tsType: "boolean | null", time: null },
       ],
     }),
   );
@@ -684,9 +690,9 @@ describe("generateSinkBase — #488 Test 3: non-null scalars BARE — no `??`", 
   const out = generateSinkBase(
     contactInput({
       copyThroughFields: [
-        { camelName: "name", tsType: "string" },
-        { camelName: "count", tsType: "number" },
-        { camelName: "active", tsType: "boolean" },
+        { camelName: "name", tsType: "string", time: null },
+        { camelName: "count", tsType: "number", time: null },
+        { camelName: "active", tsType: "boolean", time: null },
       ],
     }),
   );
@@ -710,14 +716,14 @@ describe("generateSinkBase — #488 Test 4: json at `unknown` — no cast, no de
     contactInput({
       entityName: "message",
       entityClass: "Message",
-      copyThroughFields: [{ camelName: "reactions", tsType: "unknown" }],
+      copyThroughFields: [{ camelName: "reactions", tsType: "unknown", time: null }],
     }),
   );
   const outNullable = generateSinkBase(
     contactInput({
       entityName: "message",
       entityClass: "Message",
-      copyThroughFields: [{ camelName: "reactions", tsType: "unknown | null" }],
+      copyThroughFields: [{ camelName: "reactions", tsType: "unknown | null", time: null }],
     }),
   );
 
@@ -785,7 +791,7 @@ describe("generateSinkBase — #488 Test 6: no ` as ` cast in any find-side case
       label: "nullable scalars",
       out: generateSinkBase(
         contactInput({
-          copyThroughFields: [{ camelName: "text", tsType: "string | null" }],
+          copyThroughFields: [{ camelName: "text", tsType: "string | null", time: null }],
         }),
       ),
     },
@@ -793,7 +799,7 @@ describe("generateSinkBase — #488 Test 6: no ` as ` cast in any find-side case
       label: "json field",
       out: generateSinkBase(
         contactInput({
-          copyThroughFields: [{ camelName: "reactions", tsType: "unknown" }],
+          copyThroughFields: [{ camelName: "reactions", tsType: "unknown", time: null }],
         }),
       ),
     },
@@ -805,7 +811,7 @@ describe("generateSinkBase — #488 Test 6: no ` as ` cast in any find-side case
       label: "localFkColumns",
       out: generateSinkBase(
         contactInput({
-          localFkColumns: [{ camelName: "accountId", tsType: "string | null" }],
+          localFkColumns: [{ camelName: "accountId", tsType: "string | null", time: null }],
         }),
       ),
     },
@@ -840,7 +846,7 @@ describe("generateSinkBase — #488 Test 7: findByExternalIdProjected delegation
 describe("generateSinkBase — #488 Test 8: localFkColumns enumerated in view", () => {
   const out = generateSinkBase(
     contactInput({
-      localFkColumns: [{ camelName: "accountId", tsType: "string | null" }],
+      localFkColumns: [{ camelName: "accountId", tsType: "string | null", time: null }],
     }),
   );
   const body = viewFnBody(out, "Contact");
@@ -948,12 +954,12 @@ describe("generateSinkBase — #490 excluded field absent from write object, pre
       entityName: "message",
       entityClass: "Message",
       copyThroughFields: [
-        { camelName: "body", tsType: "string" },
+        { camelName: "body", tsType: "string", time: null },
         // conversationExternalId intentionally absent — excluded from write surface.
       ],
       viewCopyThroughFields: [
-        { camelName: "body", tsType: "string" },
-        { camelName: "conversationExternalId", tsType: "string | null" },
+        { camelName: "body", tsType: "string", time: null },
+        { camelName: "conversationExternalId", tsType: "string | null", time: null },
       ],
       fkExternalKeys: [],
       localFkWrites: [],
@@ -992,8 +998,8 @@ describe("generateSinkBase — #490 exclusion does not affect localFkColumns or 
     contactInput({
       entityName: "message",
       entityClass: "Message",
-      copyThroughFields: [{ camelName: "body", tsType: "string" }],
-      localFkColumns: [{ camelName: "channelId", tsType: "string | null" }],
+      copyThroughFields: [{ camelName: "body", tsType: "string", time: null }],
+      localFkColumns: [{ camelName: "channelId", tsType: "string | null", time: null }],
       hasTimestamps: true,
     }),
   );

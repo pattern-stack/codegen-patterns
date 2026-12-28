@@ -9,6 +9,7 @@ import {
 	EXAMPLE_DATE,
 	EXAMPLE_DATETIME,
 	EXAMPLE_GUID,
+	EXAMPLE_WALL_CLOCK,
 	exampleLiteral,
 	fieldExample,
 	isGuid,
@@ -17,6 +18,7 @@ import {
 	type ExampleField,
 } from '../../derived/examples/index';
 import { valueFitsField } from '../../schema/field-example';
+import { timeValueOf } from '../../schema/field-time';
 import { EntityDefinitionSchema } from '../../schema/entity-definition.schema';
 
 const field = (over: Partial<ExampleField> & { name: string }): ExampleField => ({
@@ -30,6 +32,7 @@ const field = (over: Partial<ExampleField> & { name: string }): ExampleField => 
 	choices: undefined,
 	minLength: null,
 	maxLength: null,
+	time: timeValueOf({ type: over.type ?? 'string' }),
 	...over,
 });
 
@@ -57,6 +60,11 @@ describe('fieldExample — the order', () => {
 		expect(fieldExample(field({ name: 'ref', type: 'uuid' }))).toBe(EXAMPLE_GUID);
 		expect(fieldExample(field({ name: 'settings', type: 'json' }))).toEqual({});
 		expect(fieldExample(field({ name: 'labels', type: 'string_array' }))).toEqual(['example']);
+	});
+	it('a time on a wall is shown with no zone', () => {
+		const starts = field({ name: 'starts_at', type: 'datetime', time: 'wallClock' });
+		expect(fieldExample(starts)).toBe(EXAMPLE_WALL_CLOCK);
+		expect(EXAMPLE_WALL_CLOCK).toBe('2026-01-15T09:30:00');
 	});
 	it('fits a string to its length bounds', () => {
 		expect(fieldExample(field({ name: 'code', maxLength: 4 }))).toBe('Exam');

@@ -74,9 +74,9 @@ describe('a row’s fields', () => {
 		]);
 	});
 
-	it('say which of three dates each date is, and that nothing else is one', () => {
+	it('say which kind of moment each moment is, and that nothing else is one, a day included', () => {
+		expect(field(table, 'dueOn')).toMatchObject({ kind: 'date', date: null });
 		expect(Object.fromEntries(table.flatMap((f) => (f.date ? [[f.prop, f.date]] : [])))).toEqual({
-			dueOn: 'day',
 			seenAt: 'timestamptz',
 			localAt: 'timestamp',
 			createdAt: 'timestamptz',
@@ -126,7 +126,7 @@ describe('a link’s fields', () => {
 			['sourcedFrom', 'string', true, null],
 			['confidence', 'decimal', true, null],
 			['matchedAt', 'instant', true, 'timestamp'],
-			['joinedOn', 'date', false, 'day'],
+			['joinedOn', 'date', false, null],
 			['createdAt', 'instant', false, 'timestamp'],
 			['updatedAt', 'instant', false, 'timestamp'],
 		]);
@@ -248,7 +248,7 @@ const readDir = (dir: string): Doc[] => {
 
 /** What the fixture sets lack: dates under a reference, a part and a part of a part, and a family with dates in both tables. */
 const NESTED: Doc[] = [
-	entity('account', { name: { type: 'string' }, founded_on: { type: 'date' } }, { shapes: { reference: ['founded_on'] } }),
+	entity('account', { name: { type: 'string' }, founded_at: { type: 'datetime' } }, { shapes: { reference: ['founded_at'] } }),
 	entity(
 		'order',
 		{ account_id: { type: 'uuid' } },
@@ -261,7 +261,7 @@ const NESTED: Doc[] = [
 	),
 	entity(
 		'mark',
-		{ made_on: { type: 'date' } },
+		{ made_at: { type: 'datetime' }, due_on: { type: 'date' } },
 		{ behaviors: ['timestamps'], relationships: { line: { type: 'part_of', target: 'line', foreign_key: 'line_id', inverse: 'marks' } } },
 	),
 	entity(
@@ -358,13 +358,15 @@ describe('what is derived is what the HTTP schemas say', () => {
 		const set = parsedSet({ entities: NESTED, junctions: [] } as unknown as DefinitionSet);
 		const seen = await holdToSchemas(set, rowsOf(NESTED));
 		for (const path of [
-			'order.detailed account.foundedOn',
+			'order.detailed account.foundedAt',
 			'order.detailed lines.*.sentAt',
-			'order.detailed lines.*.marks.*.madeOn',
+			'order.detailed lines.*.marks.*.madeAt',
 			'call.detailed happenedAt',
 			'call.detailed endedAt',
 		]) {
 			expect(seen).toContain(path);
 		}
+		// A day, under a part of a part and in a family child, is in no path.
+		expect(seen.filter((path) => /(dueOn|postedOn)$/.test(path))).toEqual([]);
 	});
 });

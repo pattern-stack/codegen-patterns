@@ -80,7 +80,7 @@ GET   /purchases/<id>  → { "shop": …, "fields": { "tags": ["food"] } }
 | `number` | `"1200.50"`, or a JSON number of 15 digits at most | text, `"1200.50"`: don't do sums on it as a float |
 | `boolean` | `true` or `false` | the same |
 | `date` | `"2027-03-12"` | the same |
-| `moment` | `"2027-03-12T09:30:00+02:00"`, always with its offset | in UTC, to the millisecond, `"2027-03-12T07:30:00.000Z"` |
+| `moment` | `"2027-03-12T09:30:00+02:00"`, always with its zone; the seconds may be left out | in UTC, to the millisecond, `"2027-03-12T07:30:00.000Z"` |
 | `option` | the option's `key` | the same |
 | `options` | a list of keys, each once, 100 at most | the list, by `position` |
 | an entity in `references:` | the id of one the caller can read, not deleted | the same |

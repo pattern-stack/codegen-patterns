@@ -15,6 +15,7 @@
  *   C-7  a kind with parts is saved with them, and its base's parts are not in its body
  *   C-8  a base with parts takes them for a row of its own, and its kind doesn't
  *   C-9  a line in the receipt's answer has the keys the line's own `POST` answers
+ *   C-10 a day in the second line that isn't written as one: 400 at `lines.1.boughtOn`, and nothing is stored (DATE-1)
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
  */
@@ -121,14 +122,14 @@ d('a receipt saved with its lines', () => {
 		expect(receipt.lines.map((l: any) => l.label)).toEqual(['third', 'first', 'second']);
 		expect(receipt.lines.map((l: any) => [l.receiptId, l.userId])).toEqual(Array.from({ length: 3 }, () => [receipt.id, ANN]));
 		expect(receipt.lines[1]).toMatchObject({ categoryId: category, fields: { shop: 'corner' } });
-		// The line in the receipt's answer is the line read alone, in every column both show: a day is written however a read writes it.
+		// The line in the receipt's answer is the line read alone, in every column both show.
 		const inAnswer = receipt.lines[1];
 		const alone = (await ann().get(`/receipt_lines/${inAnswer.id}`).expect(200)).body;
 		const both = Object.keys(inAnswer).filter((key) => key in alone);
 		expect(both).toEqual(expect.arrayContaining(['label', 'categoryId', 'boughtOn', 'userId']));
 		const of = (row: any) => Object.fromEntries(both.map((key) => [key, row[key]]));
 		expect(of(inAnswer)).toEqual(of(alone));
-		expect(String(inAnswer.boughtOn)).toStartWith('2027-01-02');
+		expect(inAnswer.boughtOn).toBe('2027-01-02');
 		for (const saved of receipt.lines) {
 			for (const column of ['tenantId', 'provider', 'providerMetadata']) expect(Object.keys(saved)).not.toContain(column);
 		}
@@ -180,6 +181,14 @@ d('a receipt saved with its lines', () => {
 		for (const key of ['tenantId', 'userId', 'receiptId', 'provider']) {
 			const res = await ann().post('/receipts').send({ title: 't', lines: [line('a'), line('b', { [key]: UNKNOWN })] });
 			expect([key, res.status, res.body.issues.map((i: any) => [i.path, i.message.split('.')[0]])]).toEqual([key, 400, [['lines.1', `Unknown '${key}'`]]]);
+		}
+		expect(await stored()).toEqual(NOTHING);
+	});
+
+	test('C-10 — a day in the second line that is not written as one: its place, and nothing at all is stored', async () => {
+		for (const boughtOn of ['03/04/2027', '2027-02-30', '2027-03-04T00:00:00.000Z']) {
+			const res = await ann().post('/receipts').send({ title: 't', lines: [line('a', { boughtOn: '2027-03-04' }), line('b', { boughtOn })] });
+			expect([boughtOn, res.status, res.body.issues.map((i: any) => [i.path, i.message])]).toEqual([boughtOn, 400, [['lines.1.boughtOn', 'expected a day, as 2027-03-12']]]);
 		}
 		expect(await stored()).toEqual(NOTHING);
 	});

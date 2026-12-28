@@ -17,18 +17,24 @@
  * (`foreignKeyDescription`), and the value stays a valid guid so the request parses.
  */
 import { GUID_PATTERN, valueFitsField } from '../../schema/field-example.js';
+import type { TimeValue } from '../../schema/field-time.js';
 
 /** A valid, recognisably placeholder id. */
 export const EXAMPLE_GUID = '00000000-0000-4000-8000-000000000001';
 /** A fixed date and instant, so examples (and the goldens that print them) never change from run to run. */
 export const EXAMPLE_DATE = '2026-01-15';
 export const EXAMPLE_DATETIME = '2026-01-15T09:30:00.000Z';
+/** No zone, so that nobody who copies it converts the time first. */
+export const EXAMPLE_WALL_CLOCK = '2026-01-15T09:30:00';
+
+const TIME_EXAMPLES: Readonly<Record<TimeValue, string>> = { day: EXAMPLE_DATE, moment: EXAMPLE_DATETIME, wallClock: EXAMPLE_WALL_CLOCK };
 
 /** The facts of a field this derivation reads (a subset of `FieldFacts`, `src/derived/columns/types.ts`). */
 export interface ExampleField {
 	readonly name: string;
 	readonly camelName: string;
 	readonly type: string;
+	readonly time: TimeValue | null;
 	readonly nullable: boolean;
 	readonly required: boolean;
 	readonly hasDefault: boolean;
@@ -80,9 +86,8 @@ function valueByType(field: ExampleField): unknown {
 		case 'uuid':
 			return EXAMPLE_GUID;
 		case 'date':
-			return EXAMPLE_DATE;
 		case 'datetime':
-			return EXAMPLE_DATETIME;
+			return field.time ? TIME_EXAMPLES[field.time] : undefined;
 		case 'json':
 			return {};
 		case 'string_array':

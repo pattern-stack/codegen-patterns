@@ -21,6 +21,9 @@ fields:
     type: datetime
   made_on:
     type: date
+  rings_at:
+    type: datetime
+    timezone: false
   price:
     type: decimal
 

@@ -13,6 +13,7 @@
 import { deriveFieldFacts } from '../columns/fields.js';
 import type { FieldFacts } from '../columns/types.js';
 import type { ColumnDefault, ColumnFact, ColumnKind, ColumnOrigin } from './types.js';
+import { NOW } from '../../schema/field-time.js';
 import { VERSION_COLUMNS } from '../../schema/versions.js';
 
 /** A `match:`-derived column, as `matchedColumns` (`./entity.ts`) resolves it. */
@@ -52,8 +53,6 @@ export interface TableColumnsInput {
 	readonly softDelete: { readonly withTimezone: boolean } | null;
 }
 
-const NOW = /^(now|now\(\)|current_timestamp)$/i;
-
 const FIELD_KINDS: Readonly<Record<string, ColumnKind>> = {
 	string: 'string',
 	integer: 'integer',
@@ -72,6 +71,7 @@ const plain = {
 	choices: null,
 	maxLength: null,
 	withTimezone: null,
+	time: null,
 	generatedId: false,
 } as const;
 
@@ -101,6 +101,7 @@ export function fieldColumn(f: FieldFacts, origin: ColumnFact['origin'] = 'field
 		choices: f.hasChoices ? (f.choices ?? null) : null,
 		maxLength: kind === 'string' ? f.maxLength : null,
 		withTimezone: kind === 'instant' ? f.withTimezone : null,
+		time: f.time,
 		generatedId: false,
 	};
 }
@@ -157,6 +158,7 @@ export function deriveTableColumns(input: TableColumnsInput): ColumnFact[] {
 				kind: c.kind,
 				nullable: true,
 				withTimezone: c.kind === 'instant' ? withTimezone : null,
+				time: c.kind === 'instant' ? 'moment' : null,
 			});
 		}
 	}
@@ -183,6 +185,7 @@ export function deriveTableColumns(input: TableColumnsInput): ColumnFact[] {
 			nullable: false,
 			default: { now: true },
 			withTimezone: input.timestamps!.withTimezone,
+			time: 'moment',
 		});
 		cols.push(at('created_at', 'createdAt'), at('updated_at', 'updatedAt'));
 	}
@@ -196,6 +199,7 @@ export function deriveTableColumns(input: TableColumnsInput): ColumnFact[] {
 			kind: 'instant',
 			nullable: true,
 			withTimezone: input.softDelete.withTimezone,
+			time: 'moment',
 		});
 	}
 	return cols;

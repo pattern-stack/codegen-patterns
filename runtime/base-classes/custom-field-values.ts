@@ -6,6 +6,7 @@
  * lists to each other. A type that isn't in the table is an entity the field points at.
  */
 import { z } from 'zod';
+import { requestDay, requestMoment } from '../http/request';
 
 /** A value read: as its column keeps it, or what it should have been. */
 export type ReadValue<T = unknown> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly takes: string };
@@ -71,19 +72,14 @@ function readText(sent: unknown): ReadValue {
   return sent.length <= MAX_TEXT ? is(sent) : takes(`text of at most ${MAX_TEXT} characters`);
 }
 
-const DAY = z.iso.date();
-const MOMENT = z.iso.datetime({ offset: true });
-/** Postgres has no year 0, and a year of five digits is no `date` of ours. */
-const yearFits = (year: number) => year >= 1 && year <= 9999;
-
+/** A day and a moment are what every other request takes for them (DATE-1, `http/request.ts`). */
 function readDate(sent: unknown): ReadValue {
-  return typeof sent === 'string' && DAY.safeParse(sent).success && yearFits(Number(sent.slice(0, 4))) ? is(sent) : takes('a day, as 2027-03-12');
+  return requestDay.safeParse(sent).success ? is(sent) : takes('a day, as 2027-03-12');
 }
 
 function readMoment(sent: unknown): ReadValue {
-  const at = sent instanceof Date ? sent : typeof sent === 'string' && MOMENT.safeParse(sent).success ? new Date(sent) : null;
-  // An invalid `Date` has the year NaN, which fits nothing.
-  return at !== null && yearFits(at.getUTCFullYear()) ? is(at) : takes('a moment with its offset, as 2027-03-12T09:30:00Z');
+  const read = requestMoment.safeParse(sent);
+  return read.success ? is(read.data) : takes('a moment with its offset, as 2027-03-12T09:30:00Z, in a year from 100 to 9999');
 }
 
 const isKey = (sent: unknown): sent is string => typeof sent === 'string' && sent !== '';

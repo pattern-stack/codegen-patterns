@@ -159,6 +159,7 @@ const column = (name: string, kind: ColumnKind, more: Partial<ColumnFact> = {}):
 	choices: null,
 	maxLength: null,
 	withTimezone: kind === 'instant' ? true : null,
+	time: kind === 'date' ? 'day' : kind === 'instant' ? 'moment' : null,
 	generatedId: false,
 	...more,
 });

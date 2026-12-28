@@ -19,7 +19,6 @@ import type { CustomFieldDescription } from './base-classes/custom-fields';
 import { enterRequest } from './base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand } from './commands';
 import { logCrash } from './database-steps';
-import { pageWithDays, withDays, type DayMap } from './days';
 import { customFieldIn } from './http/query-fields';
 import { createLogger } from './logger';
 import { WORKSPACE_REQUIRED, type WayInHandler } from './requester';
@@ -44,7 +43,7 @@ export const NOT_OFFERED = {
 type AnyCommand = Command<unknown, unknown, unknown> & { readonly input: z.ZodType };
 
 /** What a field holds, in the words `describe_entities` uses. */
-export type McpFieldType = 'id' | 'text' | 'integer' | 'decimal' | 'boolean' | 'date' | 'datetime' | 'json' | 'choice';
+export type McpFieldType = 'id' | 'text' | 'integer' | 'decimal' | 'boolean' | 'date' | 'datetime' | 'datetime_without_zone' | 'json' | 'choice';
 
 export interface McpField {
   readonly name: string;
@@ -107,8 +106,6 @@ export interface McpEntity<App> {
   readonly takes_parts?: readonly McpParts[];
   /** What each read may include, from the compiled allowlist. */
   readonly includes: Readonly<Partial<Record<McpCommandKind, readonly string[]>>>;
-  /** Its table, as the days map names it. */
-  readonly table: string;
   readonly operations: Readonly<Partial<Record<McpCommandKind | keyof typeof NOT_OFFERED, AnyCommand>>>;
   /** What its commands run on, in the composed app. */
   readonly apis: (app: App) => unknown;
@@ -124,8 +121,6 @@ export interface McpHandWritten<App> {
 export interface McpApp<App> {
   readonly entities: Readonly<Record<string, McpEntity<App>>>;
   readonly handWritten: readonly McpHandWritten<App>[];
-  /** Where a result holds a day with no time (`runtime/days.ts`). */
-  readonly days: DayMap;
   /** How many records a page holds when a client does not say, and at most: the app's own (`runtime/http/pagination.ts`). */
   readonly pageSize: { readonly default: number; readonly max: number };
   /** What the server calls itself: the project's `openapi.title` and `openapi.version`. */
@@ -176,9 +171,6 @@ function told(property: Json, field: McpField): Json {
   return field.points_at === undefined ? written : { description: `The id of one ${field.points_at}. find_records lists them.`, ...written };
 }
 
-/** A day with no time is written as a day: a body's schema reads one into a moment, and is converted to say so. */
-const asDay = (property: Json): Json => eachString(property, (string) => ({ ...string, format: 'date' }));
-
 /** The choices a property takes, one or a list of them, and whether it may be empty; null for one that is no choice. */
 function choicesOf(property: Json): { readonly values: readonly string[]; readonly orNull: boolean } | null {
   const shapes = (property['anyOf'] as readonly Json[] | undefined) ?? [property];
@@ -187,13 +179,13 @@ function choicesOf(property: Json): { readonly values: readonly string[]; readon
 }
 
 /** Properties as a client is told them, each by the field of its name; one that is no field is left as the command has it. */
-function toldAll(props: Properties, entity: McpEntity<unknown>, kind: McpCommandKind): Properties {
+function toldAll(props: Properties, entity: McpEntity<unknown>): Properties {
   const fieldNamed = new Map(entity.fields.map((field) => [field.name, field]));
   return Object.fromEntries(
     Object.entries(props).map(([key, property]) => {
       const field = fieldNamed.get(key);
       if (field === undefined) return [key, property];
-      return [key, told(WRITES.includes(kind) && field.type === 'date' ? asDay(property) : property, field)];
+      return [key, told(property, field)];
     }),
   );
 }
@@ -202,12 +194,12 @@ function toldAll(props: Properties, entity: McpEntity<unknown>, kind: McpCommand
  * A list of parts as a client is told it: each row with the part's fields, told as the part's own are. The part's words and example
  * go: `describe_entities` says them of the part, and the owner's example has the list.
  */
-function toldList(list: Json, { entity, at_most }: McpParts, part: McpEntity<unknown>, kind: McpCommandKind): Json {
+function toldList(list: Json, { entity, at_most }: McpParts, part: McpEntity<unknown>): Json {
   const { description: _about, example: _example, ...row } = list['items'] as Json;
   return {
     ...list,
     description: `Its ${entity} records, saved with it: all or nothing, at most ${at_most}. describe_entities says what each field means.`,
-    items: { ...row, properties: toldAll(properties(row), part, kind) },
+    items: { ...row, properties: toldAll(properties(row), part) },
   };
 }
 
@@ -216,18 +208,6 @@ function withoutIds(example: Json, entity: McpEntity<unknown>): Json {
   const keys = entity.fields.filter((field) => field.type === 'id').map((field) => field.name);
   return Object.fromEntries(Object.entries(example).filter(([name]) => !keys.includes(name)));
 }
-
-/** The commands whose input is a body: its fields are the record's own. */
-const WRITES: readonly McpCommandKind[] = ['create', 'update'];
-
-/**
- * How a date is written in a create or an update. A body's schema guesses at any other text (`03/04/2027` by the server's
- * clock, `1` as a day in 2001) and reads `null` as 1970. This table goes when the body's schema refuses those itself.
- */
-const WRITTEN: Readonly<Partial<Record<McpFieldType, { readonly as: string; readonly accepts: (value: unknown) => boolean }>>> = {
-  date: { as: 'a day, as 2027-03-12', accepts: (value) => z.iso.date().safeParse(value).success },
-  datetime: { as: 'a moment with its offset, as 2027-03-12T09:30:00Z', accepts: (value) => z.iso.datetime({ offset: true }).safeParse(value).success },
-};
 
 /**
  * An outcome as somebody behind a connection can use it. A request that names no workspace is told to name one, and no tool
@@ -287,10 +267,10 @@ class Target {
         const command = entity.operations[kind];
         if (command === undefined) return [];
         const schema = mcp.jsonSchema(command.input);
-        const fields: Record<string, Json> = { ...toldAll(properties(schema), entity, kind) };
+        const fields: Record<string, Json> = { ...toldAll(properties(schema), entity) };
         // A part is open to every way in its owner is, so it is an entity here.
         for (const parts of entity.takes_parts ?? []) {
-          if (Object.hasOwn(fields, parts.name)) fields[parts.name] = toldList(fields[parts.name]!, parts, mcp.entities[parts.entity]!, kind);
+          if (Object.hasOwn(fields, parts.name)) fields[parts.name] = toldList(fields[parts.name]!, parts, mcp.entities[parts.entity]!);
         }
         return [[kind, { ...schema, properties: fields }] as const];
       }),
@@ -346,18 +326,6 @@ class Target {
     return null;
   }
 
-  /** The refusal for a date in `values` that is not written as one, or null. `null` is one only where the field may be empty. */
-  misreadDate(values: Json): Refusal | null {
-    for (const { name, type, may_be_empty } of this.entity.fields) {
-      const written = WRITTEN[type];
-      if (written === undefined || !Object.hasOwn(values, name)) continue;
-      const value = values[name];
-      if ((value === null && may_be_empty) || written.accepts(value)) continue;
-      return refuse('wrong-date', `'${name}' of ${this.name} can't be ${JSON.stringify(value).slice(0, 80)}`, `write ${written.as}${may_be_empty ? ', or null to leave it empty' : ''}`).refusal;
-    }
-    return null;
-  }
-
   /** What `values` takes: the command's own input, without what the tool passes itself. */
   values(kind: 'create' | 'update'): Json {
     // The schema's own description is the entity's, which `about` has already said.
@@ -393,13 +361,12 @@ class Target {
     return forConnection(this.mcp, await invokeCommand(this.entity.operations[kind]!, this.entity.apis(this.app), input, {}));
   }
 
-  /** A record as it is sent: a day with no time as `2027-03-12`. */
   record(row: unknown): Json {
-    return { record: withDays(this.mcp.days, this.entity.table, row) };
+    return { record: row };
   }
 
   records(page: unknown): Json {
-    const { items, total, page: at, pageCount } = pageWithDays(this.mcp.days, this.entity.table, page) as FoundPage;
+    const { items, total, page: at, pageCount } = page as FoundPage;
     return { records: items, total, page: at, pages: pageCount, next_page: at < pageCount ? at + 1 : null };
   }
 }
@@ -542,7 +509,7 @@ export const MCP_TOOLS: Readonly<Record<McpToolName, McpTool>> = {
     input: (entity) => z.strictObject({ entity, values: VALUES.describe('Its fields, as describe_entities lists them for create_record.') }),
     call: async ({ entity, values }, targets) => {
       const at = targets.get(entity)!;
-      const strange = at.unknown('value', Object.keys(values), Object.keys(properties(at.values('create')))) ?? at.noSuchChoice('create', values) ?? at.wrongPart(values) ?? at.misreadDate(values);
+      const strange = at.unknown('value', Object.keys(values), Object.keys(properties(at.values('create')))) ?? at.noSuchChoice('create', values) ?? at.wrongPart(values);
       if (strange) return refused(strange);
       return answered(await at.run('create', values), (row) => at.record(row));
     },
@@ -557,7 +524,7 @@ export const MCP_TOOLS: Readonly<Record<McpToolName, McpTool>> = {
     call: async ({ entity, id, values }, targets) => {
       const at = targets.get(entity)!;
       if (Object.keys(values).length === 0) return refused(refuse('nothing-to-change', 'values is empty', 'give the fields to change').refusal);
-      const strange = at.unknown('value', Object.keys(values), Object.keys(properties(at.values('update')))) ?? at.noSuchChoice('update', values) ?? at.misreadDate(values);
+      const strange = at.unknown('value', Object.keys(values), Object.keys(properties(at.values('update')))) ?? at.noSuchChoice('update', values);
       if (strange) return refused(strange);
       return answered(await at.run('update', { ...values, id }), (row) => at.record(row));
     },

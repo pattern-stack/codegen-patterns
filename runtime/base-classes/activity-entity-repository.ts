@@ -17,6 +17,7 @@ import { camelCase } from '../camel-case';
 import { eq, between, desc } from 'drizzle-orm';
 import type { AnyRelations } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
+import { requestDay } from '../http/request';
 import { BaseRepository } from './base-repository';
 
 /**
@@ -32,6 +33,15 @@ export interface ActivityPatternConfig {
   /** snake_case recency-ordering column; defaults to `occurred_at`. */
   occurredAt?: string;
 }
+
+/**
+ * What the two ends of a date range are, by the recency column's Drizzle class (DATE-1). A day given for a moment would
+ * leave out most of its last day, and begin in the zone of the database session.
+ */
+const RANGE_ENDS: Readonly<Record<string, { takes: string; is: (end: unknown) => boolean }>> = {
+  PgDateString: { takes: "days, as '2027-03-12'", is: (end) => requestDay.safeParse(end).success },
+  PgTimestamp: { takes: 'moments, as `Date`s', is: (end) => end instanceof Date && !Number.isNaN(end.getTime()) },
+};
 
 export abstract class ActivityEntityRepository<
   TEntity,
@@ -73,12 +83,19 @@ export abstract class ActivityEntityRepository<
   }
 
   /**
-   * Find activities within a date range (inclusive), by the recency column.
+   * Find activities within a date range, by the recency column, both ends inclusive. Over a `date` column the ends are
+   * days as text; over a moment column they are `Date`s. Anything else throws.
    */
-  async findByDateRange(start: Date, end: Date): Promise<TEntity[]> {
-    const rows = await this.baseQuery(
-      between(this.col(this.occurredAtColumn), start, end),
-    );
+  async findByDateRange(start: Date | string, end: Date | string): Promise<TEntity[]> {
+    const column = this.col(this.occurredAtColumn);
+    const ends = RANGE_ENDS[column.columnType];
+    if (ends === undefined) {
+      throw new Error(`findByDateRange: '${column.name}' is a ${column.columnType} column, and a range is over days or moments.`);
+    }
+    if (!ends.is(start) || !ends.is(end)) {
+      throw new Error(`findByDateRange: '${column.name}' takes ${ends.takes}.`);
+    }
+    const rows = await this.baseQuery(between(column, start, end));
     return rows as TEntity[];
   }
 

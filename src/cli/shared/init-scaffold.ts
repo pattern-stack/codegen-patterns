@@ -308,7 +308,6 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'http/connect.ts', target: 'http/connect.ts', wirings: ['pattern-stack'] },
 	// TRPC-1: the tRPC view of the commands; vendored only with `generate.trpc` (its WAYS_IN row).
 	{ runtime: 'trpc.ts', target: 'trpc.ts', wirings: ['pattern-stack'] },
-	{ runtime: 'days.ts', target: 'days.ts', wirings: ['pattern-stack'] },
 	// MCP-1: and the MCP view, only with `generate.mcp`.
 	{ runtime: 'mcp.ts', target: 'mcp.ts', wirings: ['pattern-stack'] },
 	{ runtime: 'base-classes/base-read-use-cases.ts', target: 'base-classes/base-read-use-cases.ts' },

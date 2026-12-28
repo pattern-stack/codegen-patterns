@@ -1,7 +1,7 @@
 # PART-4: an owner and its parts, saved in one request
 
 **Status:** built for REST and commands, on both targets, and in the generated browser client. tRPC and MCP run the same
-command, so they take the lists too, and MCP says what a row takes (see "What MCP says"; its date check is in "Not built").
+command, so they take the lists too, and MCP says what a row takes (see "What MCP says").
 
 A receipt has lines, and each line points at a category. In separate requests, a failure half way leaves half a
 receipt. Here the receipt and its lines are saved together or not at all. The YAML says nothing new: a `part_of` with
@@ -55,7 +55,8 @@ the part's create is: whose id a key is, no kind this client doesn't have, and n
 
 A name a row doesn't have, and a wrong or missing choice in a row, are refused before the command runs, one at a time,
 with the place as REST writes it: `lines.1: line has no value 'colour'`, `lines.2.kind: 'kind' of line can't be "lost"`.
-A list that isn't an array, or a row that isn't an object, is the command's own refusal.
+A list that isn't an array, a row that isn't an object, or a day not written as one (`lines.1.boughtOn`, DATE-1) is the
+command's own refusal.
 
 ## Which class does it
 
@@ -173,7 +174,6 @@ built.
 
 | What | Where it stands |
 |---|---|
-| How MCP checks a date in a part | It looks at top-level fields only, so a date inside a line is guessed at, until the body's schema refuses a loosely written date itself. |
 | An update with parts | Sending the whole list loses a line somebody else added since the read, and deletes every line a client left out. It needs a "this is what I read" check first. |
 | More than one level | One method can't ask for both "a new receipt's" right and "a new line's". |
 | A kind's create taking its base's parts | Needs the right chosen by the owner's kind. |

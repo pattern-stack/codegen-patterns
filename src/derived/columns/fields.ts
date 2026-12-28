@@ -11,6 +11,7 @@ import { camelCase } from '../../config/file-naming.js';
 import { stringLengthBounds } from '../../schema/field-length.js';
 import { fieldColumnNullable, hasColumnDefault } from '../../schema/field-nullability.js';
 import { numericRange } from '../../schema/field-range.js';
+import { timeValueOf } from '../../schema/field-time.js';
 import { fieldWithTimezone } from '../../schema/field-timestamp.js';
 import type { EnumResolver, FieldFacts } from './types.js';
 
@@ -85,6 +86,7 @@ export function deriveFieldFacts(
 			example: field.example,
 			description: descriptionOf(field),
 			withTimezone: field.type === 'datetime' ? fieldWithTimezone(field) : null,
+			time: timeValueOf(field),
 			choices,
 			hasChoices,
 			minLength,

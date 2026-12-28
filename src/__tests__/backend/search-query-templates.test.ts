@@ -19,6 +19,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ejs from 'ejs';
 import { z } from 'zod';
+import { requestDay, requestMoment, requestWallClock } from '../../../runtime/http/request';
+import { nestDecorators, openApiPathSpec } from '../../../templates/_shared/openapi-operations.mjs';
+import { inputJsonSchema } from '../../../runtime/shared/openapi/registry';
 import { buildBackendLocals } from '../../../templates/entity/new/backend/entity-locals.js';
 import { withEntities } from './_entity-lookup';
 import { EntityDefinitionSchema } from '../../schema/entity-definition.schema';
@@ -120,13 +123,22 @@ describe('backend search templates — prompt-extension wiring', () => {
     );
     expect(searchQuery.filters.map((f: any) => [f.camelName, f.kind, f.tsType])).toEqual([
       ['id', 'uuid', 'string'],
-      ['createdAt', 'instant', 'Date'],
-      ['updatedAt', 'instant', 'Date'],
-      ['deletedAt', 'instant', 'Date'],
+      ['createdAt', 'moment', 'Date'],
+      ['updatedAt', 'moment', 'Date'],
+      ['deletedAt', 'moment', 'Date'],
       ['externalId', 'string', 'string'],
     ]);
     expect(searchQuery.filtersSchemaFields[0]).toBe('  id: z.guid().optional(),');
-    expect(searchQuery.filtersSchemaFields[1]).toContain("'expected a date'");
+    expect(searchQuery.filtersSchemaFields[1]).toBe('  createdAt: requestMoment.optional(),');
+    expect(searchQuery.requestImports).toEqual(['requestMoment']);
+  });
+
+  it('a column codegen adds is a moment also where it is stored with no zone, so its filter takes an offset', () => {
+    const { searchQuery } = buildBackendLocals(
+      { ...baseEntity, behaviors: ['timestamps'], queries: [{ name: 'search', filters: ['created_at'] }] },
+      withEntities({ behaviorsTimezone: false }),
+    );
+    expect(searchQuery.filtersSchemaFields).toEqual(['  createdAt: requestMoment.optional(),', ...(searchQuery.searchField ? ['  search: z.string().optional(),'] : [])]);
   });
 
   it.each([
@@ -273,13 +285,14 @@ describe('backend search templates — controller rendering', () => {
           price: { type: 'decimal' },
           due_on: { type: 'date' },
           opens_at: { type: 'datetime' },
+          rings_at: { type: 'datetime', timezone: false },
         },
-        queries: [{ name: 'search', filters: ['is_closed', 'size', 'channel', 'price', 'due_on', 'opens_at'] }],
+        queries: [{ name: 'search', filters: ['is_closed', 'size', 'channel', 'price', 'due_on', 'opens_at', 'rings_at'] }],
       },
       withEntities(),
     ).searchQuery;
     const emitted = new Bun.Transpiler({ loader: 'ts' }).transformSync(`export default z.object({\n${filtersSchemaFields.join('\n')}\n});`);
-    const schema = new Function('z', emitted.replace('export default', 'return'))(z) as z.ZodType;
+    const schema = new Function('z', 'requestDay', 'requestMoment', 'requestWallClock', emitted.replace('export default', 'return'))(z, requestDay, requestMoment, requestWallClock) as z.ZodType;
 
     it.each([
       ['isClosed', 'false', false],
@@ -294,8 +307,9 @@ describe('backend search templates — controller rendering', () => {
       ['price', '12.50', '12.50'],
       ['price', '-3', '-3'],
       ['price', 0, '0'],
-      ['dueOn', '2027-03-12', new Date('2027-03-12T00:00:00.000Z')],
+      ['dueOn', '2027-03-12', '2027-03-12'],
       ['opensAt', '2027-03-12T09:30:00+01:00', new Date('2027-03-12T08:30:00.000Z')],
+      ['ringsAt', '2027-03-12T09:30:00', new Date('2027-03-12T09:30:00.000Z')],
     ])('%s: %p is read as %p', (name, sent, read) => {
       expect(schema.parse({ [name]: sent })).toEqual({ [name]: read });
     });
@@ -315,19 +329,84 @@ describe('backend search templates — controller rendering', () => {
       ['price', '', 'expected a number'],
       ['price', 'abc', 'expected a number'],
       ['price', null, 'expected a number'],
-      ['dueOn', '', 'expected a date'],
-      ['dueOn', 'friday', 'expected a date'],
-      ['dueOn', '1', 'expected a date'],
-      ['dueOn', '2027-02-30', 'expected a date'],
-      ['opensAt', '', 'expected a date'],
-      ['opensAt', null, 'expected a date'],
+      ['dueOn', '', 'expected a day, as 2027-03-12'],
+      ['dueOn', 'friday', 'expected a day, as 2027-03-12'],
+      ['dueOn', '1', 'expected a day, as 2027-03-12'],
+      ['dueOn', '2027-02-30', 'expected a day, as 2027-03-12'],
+      ['opensAt', '', 'expected a moment with its zone, as 2027-03-12T09:30:00Z'],
+      ['opensAt', null, 'expected a moment with its zone, as 2027-03-12T09:30:00Z'],
+      // A moment is no day: it picked the UTC day.
+      ['dueOn', '2027-03-12T23:00:00-05:00', 'expected a day, as 2027-03-12'],
+      // A day is no moment: it only ever matched midnight.
+      ['opensAt', '2027-03-12', 'expected a moment with its zone, as 2027-03-12T09:30:00Z'],
+      ['ringsAt', '2027-03-12T09:30:00+01:00', 'expected a time with no zone, as 2027-03-12T09:30:00'],
     ])('%s: %p is refused, never read as something else', (name, sent, message) => {
       expect(schema.safeParse({ [name]: sent }).error?.issues.map((i) => i.message)).toEqual([message]);
     });
 
-    it('says what it takes in a JSON Schema', () => {
-      expect(z.toJSONSchema(schema, { io: 'input' }).properties).toMatchObject({ isClosed: { type: ['boolean', 'string'] }, channel: { type: 'string' } });
+    it('documents a moment and a time on a wall by the one form each takes', () => {
+      const { filterParams } = buildBackendLocals(
+        {
+          ...baseEntity,
+          fields: { ...baseEntity.fields, opens_at: { type: 'datetime' }, rings_at: { type: 'datetime', timezone: false } },
+          queries: [{ name: 'search', filters: ['opens_at', 'rings_at'] }],
+        },
+        withEntities(),
+      ).searchQuery;
+      expect(filterParams.slice(0, 2)).toEqual([
+        { name: 'opensAt', type: 'string', format: 'date-time', description: 'Only rows whose opensAt is this.' },
+        { name: 'ringsAt', type: 'string', pattern: expect.stringContaining('T\\d{2}'), description: 'Only rows whose ringsAt is this.' },
+      ]);
     });
+
+    it('says what it takes in a JSON Schema', () => {
+      expect(inputJsonSchema(schema, 'draft-2020-12').properties).toMatchObject({
+        isClosed: { type: ['boolean', 'string'] },
+        channel: { type: 'string' },
+        opensAt: { type: 'string', format: 'date-time' },
+      });
+    });
+  });
+});
+
+describe('backend search templates — a filter on a time', () => {
+  const locals = buildBackendLocals(
+    {
+      ...baseEntity,
+      fields: { ...baseEntity.fields, opens_at: { type: 'datetime' }, rings_at: { type: 'datetime', timezone: false } },
+      queries: [{ name: 'search', filters: ['rings_at', 'opens_at'] }],
+    },
+    withEntities(),
+  );
+  const output = render('search-controller.ejs.t', locals);
+
+  it('puts a format or a pattern in the schema of a Nest query parameter: `@nestjs/swagger` 7 types neither beside `type`', () => {
+    const printed = nestDecorators(locals.searchQuery.filterParams.map((f) => ({ kind: 'query', ...f, descriptionLiteral: "'x'" })));
+    expect(printed).toContain("@ApiQuery({ name: 'opensAt', required: false, schema: { type: 'string', format: 'date-time' }, description: 'x' })");
+    expect(printed).toContain("@ApiQuery({ name: 'ringsAt', required: false, schema: { type: 'string', pattern: ");
+    expect(nestDecorators([{ kind: 'query', name: 'title', type: 'string', descriptionLiteral: "'x'" }])).toBe(
+      "  @ApiQuery({ name: 'title', required: false, type: 'string', description: 'x' })",
+    );
+  });
+
+  it('imports the request schemas its filters name, sorted', () => {
+    expect(output).toContain("import { requestMoment, requestWallClock } from '@shared/http/request';");
+    expect(output).toContain('ringsAt: requestWallClock.optional(),');
+  });
+
+  it('writes a wall clock’s pattern into the API document: a decorator and a registered path', () => {
+    expect(output).toContain(String.raw`pattern: '^\\d{4}-`);
+    const path = openApiPathSpec(locals.openApiOperations.find((o: any) => o.command.kind === 'search')) as any;
+    expect(path.parameters.find((p: any) => p.name === 'ringsAt').schema).toEqual(requestWallClock.meta()!.sentAs);
+  });
+
+  it('the commands file imports them too, beside `requestSchema`', () => {
+    const commands = render('commands.ejs.t', { ...locals, outputPaths: { ...locals.outputPaths, commands: 'opportunity.commands.ts' }, generatedBanner: '' });
+    expect(commands).toMatch(/^import \{ [^}]*requestMoment[^}]*requestWallClock[^}]*\} from '@shared\/http\/request';$/m);
+  });
+
+  it('a search that filters by no time imports none', () => {
+    expect(render('search-controller.ejs.t', buildBackendLocals(baseEntity, withEntities()))).not.toContain('@shared/http/request');
   });
 });
 

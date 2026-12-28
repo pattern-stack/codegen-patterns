@@ -9,11 +9,15 @@
  */
 import { describe, expect, it, mock } from 'bun:test';
 import {
-	boolean, date, integer, jsonb, line, numeric, PgDialect, pgTable, text, timestamp, uuid, varchar,
+	line, PgDialect, pgTable, text, uuid, type PgColumn,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
-import { DRIZZLE_IMPORT_MAP } from '../../../targets/drizzle/postgres/columns';
+import * as pgCore from 'drizzle-orm/pg-core';
+
+import { deriveFieldFacts } from '../../../derived/columns/fields';
+import { FieldTypeSchema } from '../../../schema/entity-definition.schema';
+import { DRIZZLE_IMPORT_MAP, drizzlePostgresColumns } from '../../../targets/drizzle/postgres/columns';
 import { BaseService, type IBaseRepository } from '../../../../runtime/base-classes/base-service';
 import {
 	anyValueOf,
@@ -238,15 +242,22 @@ describe('fillDerivedColumns — the match: subquery', () => {
 		);
 	});
 
-	it('anyValueOf has a value for every column type the generator emits, and says so for one it does not know', () => {
-		const columns: Record<string, ReturnType<typeof uuid>> = {
-			uuid: uuid('a'), text: text('a'), varchar: varchar('a', { length: 3 }), integer: integer('a'), numeric: numeric('a'),
-			boolean: boolean('a'), timestamp: timestamp('a', { withTimezone: true }), date: date('a', { mode: 'date' }), jsonb: jsonb('a'),
-		} as never;
-		const table = pgTable('every_type', columns);
-		// The builders `src/targets/drizzle/postgres/columns.ts` prints; an enum is the case above.
-		expect(Object.keys(columns).sort()).toEqual([...new Set(Object.values(DRIZZLE_IMPORT_MAP))].sort());
-		for (const name of Object.keys(columns)) expect(render(anyValueOf(table[name]!)).sql).not.toBe('');
+	it('anyValueOf has a value for every column the generator can print, and says so for one it does not know', () => {
+		// Each column is built from the text the generator's renderer prints, for every field type the YAML takes.
+		const variants: Record<string, object> = Object.fromEntries(FieldTypeSchema.options.map((type) => [type, { type }]));
+		variants.choices = { type: 'enum', choices: ['open', 'won'] };
+		variants.varchar = { type: 'string', max_length: 3 };
+		variants.wall_clock = { type: 'datetime', timezone: false };
+		const chains = deriveFieldFacts(variants as never, null).map((facts) => [facts.name, drizzlePostgresColumns.render(facts)] as const);
+		const builders = Object.keys(pgCore);
+		const columns = Object.fromEntries(
+			chains.map(([name, { drizzleChain }]) => [name, new Function(...builders, `return ${drizzleChain}`)(...Object.values(pgCore))]),
+		);
+		const table = pgTable('every_type', columns as never) as unknown as Record<string, PgColumn>;
+		// Every builder the renderer knows is among them.
+		expect([...new Set(chains.map(([, column]) => column.drizzleType))].sort()).toEqual([...new Set(Object.values(DRIZZLE_IMPORT_MAP))].sort());
+		for (const [name] of chains) expect(render(anyValueOf(table[name]!)).sql).not.toBe('');
+		expect(render(anyValueOf(table.string_array!)).sql).toBe(`'{}'`);
 		const point = pgTable('t', { at: line('at') });
 		expect(() => anyValueOf(point.at as never)).toThrow('no value is known for a column of type PgLine');
 	});

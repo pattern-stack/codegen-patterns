@@ -47,6 +47,17 @@ describe('DeepEqualDiffer', () => {
     });
   });
 
+  // DATE-1: a day column is the text the vendor sends, so there is nothing to normalise.
+  describe('a day', () => {
+    it('repeated by the vendor is not a change; another day is', () => {
+      const d = new DeepEqualDiffer<Rec>();
+      expect(d.diff({ closeDate: '2027-03-12' }, { closeDate: '2027-03-12' })).toBe('noop');
+      expect(d.diff({ closeDate: '2027-03-12' }, { closeDate: '2027-03-13' })).toEqual({
+        closeDate: { from: '2027-03-12', to: '2027-03-13' },
+      });
+    });
+  });
+
   describe('ignore list', () => {
     it('ignores default row-metadata fields', () => {
       const d = new DeepEqualDiffer<Rec>();

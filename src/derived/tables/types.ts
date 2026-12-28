@@ -16,6 +16,8 @@
  *   ids) are ordinary integer facts.
  */
 
+import type { TimeValue } from '../../schema/field-time.js';
+
 /** What made a column. */
 export type ColumnOrigin =
 	| 'id'
@@ -57,8 +59,10 @@ export interface ColumnFact {
 	readonly choices: readonly string[] | null;
 	/** `max_length` of a `string` column; `null` otherwise. */
 	readonly maxLength: number | null;
-	/** An `instant` keeps its time zone (#796); `null` for any other kind. */
+	/** An `instant` keeps its time zone (#796); `null` for any other kind. The column's SQL alone: what the value is, is `time`. */
 	readonly withTimezone: boolean | null;
+	/** Which time value it holds (`src/schema/field-time.ts`); `null` for any other. A column codegen adds is a `moment`, stored with a zone or not: it holds UTC. */
+	readonly time: TimeValue | null;
 	/** The id comes from the application when the row is created (a uuid the database does not make). */
 	readonly generatedId: boolean;
 }

@@ -38,7 +38,7 @@ export class DealSearchController {
   @ApiQuery({ name: 'sort_by', required: false, type: 'string', description: "A column of the answer to sort by (default 'created_at')." })
   @ApiQuery({ name: 'sort_order', required: false, enum: ['asc', 'desc'], description: "Sort direction (default 'desc')." })
   @ApiQuery({ name: 'stage', required: false, enum: ['prospecting', 'qualification', 'proposal', 'negotiation', 'closed_won', 'closed_lost'], description: 'Only rows whose stage is this.' })
-  @ApiQuery({ name: 'ownerId', required: false, type: 'string', format: 'uuid', description: 'Only rows whose ownerId is this.' })
+  @ApiQuery({ name: 'ownerId', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Only rows whose ownerId is this.' })
   @ApiQuery({ name: 'search', required: false, type: 'string', description: 'Only rows whose name contains this, in any case.' })
   @ApiResponse({
     status: 200,

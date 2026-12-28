@@ -210,7 +210,7 @@ describe('EventDefinitionSchema — refinement failures', () => {
 		}
 	});
 
-	it.each([['integer'], ['datetime']])(
+	it.each([['integer'], ['timestamp']])(
 		'rejects unknown payload field type %s',
 		(badType) => {
 			const result = EventDefinitionSchema.safeParse({

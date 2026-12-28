@@ -4,11 +4,29 @@
  */
 import { describe, expect, it } from 'bun:test';
 
-import { deriveWriteEventPayloads, deriveWritePayload, entityEventPayloads } from '../../../derived/events/write-payload';
+import { deriveWriteEventPayloads, deriveWritePayload, entityEventPayloads, type RowColumns } from '../../../derived/events/write-payload';
 
-const columns = new Set(['id', 'account_id', 'email', 'created_at']);
-const derive = (payload: Record<string, { nullable?: boolean }>, more: string[] = [], write: 'created' | 'updated' | 'deleted' = 'created') =>
-	deriveWritePayload({ entity: 'contact', write, event: `contact_${write}`, payload, columns: new Set([...columns, ...more]) });
+const columns: RowColumns = new Map([
+	['id', null],
+	['account_id', null],
+	['email', null],
+	['created_at', 'moment'],
+]);
+/** A field that names no type here is a `string`, or a `datetime` for `created_at`. */
+const derive = (
+	payload: Record<string, { type?: string; nullable?: boolean }>,
+	more: string[] = [],
+	write: 'created' | 'updated' | 'deleted' = 'created',
+) =>
+	deriveWritePayload({
+		entity: 'contact',
+		write,
+		event: `contact_${write}`,
+		payload: Object.fromEntries(
+			Object.entries(payload).map(([field, declared]) => [field, { type: field === 'created_at' ? 'datetime' : 'string', ...declared }]),
+		),
+		columns: new Map([...columns, ...more.map((column) => [column, null] as const)]),
+	});
 
 describe('what supplies a payload field', () => {
 	it("the row: its own id, and any column; in name order, the event's names as properties", () => {
@@ -49,6 +67,33 @@ describe('what supplies a payload field', () => {
 				"column. Add the column, declare the field `nullable: true` in the event, or take 'contact_created' out of " +
 				"contact's `emits:` and publish it yourself.",
 		);
+	});
+});
+
+describe('a time column (DATE-1)', () => {
+	const times: RowColumns = new Map([
+		['due_on', 'day'],
+		['seen_at', 'moment'],
+		['opens_at', 'wallClock'],
+	]);
+	const over = (field: string, type: string) =>
+		deriveWritePayload({ entity: 'contact', write: 'created', event: 'contact_created', payload: { [field]: { type } }, columns: times });
+
+	it('a day is a `date` or a `string`; a moment and a time on a wall are a `datetime`', () => {
+		for (const [field, type] of [['due_on', 'date'], ['due_on', 'string'], ['seen_at', 'datetime'], ['opens_at', 'datetime']] as const) {
+			expect(over(field, type)).toHaveLength(1);
+		}
+	});
+
+	it("an event's date over a datetime column is refused, by name", () => {
+		expect(() => over('seen_at', 'date')).toThrow(
+			"[codegen] 'contact' emits 'contact_created', whose field 'seen_at' is `type: date` over contact's 'seen_at' column, " +
+				"which holds a moment. Write `type: datetime` for 'seen_at' in the event.",
+		);
+		for (const type of ['string', 'date']) {
+			expect(() => over('opens_at', type)).toThrow('which holds a time on a wall. Write `type: datetime`');
+		}
+		expect(() => over('due_on', 'datetime')).toThrow("which holds a day. Write `type: date` (or `string`) for 'due_on'");
 	});
 });
 

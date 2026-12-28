@@ -86,7 +86,7 @@ describe('string_array (#281)', () => {
 			'provider',
 			'../players/player.repository',
 		);
-		expect(sink.copyThroughFields).toContainEqual({ camelName: 'nicknames', tsType: 'string[] | null' });
+		expect(sink.copyThroughFields).toContainEqual({ camelName: 'nicknames', tsType: 'string[] | null', time: null });
 	});
 });
 

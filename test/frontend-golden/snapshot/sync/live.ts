@@ -451,8 +451,8 @@ async function ask(opening: Opening, ...[input, init]: globalThis.Parameters<typ
 	return new globalThis.Response(body, { status, statusText: answer.statusText, headers });
 }
 
-// How a feed's dates are read: each as the REST client reads the same value, wherever the browser is. A feed writes
-// `2026-01-31 10:00:00.5+00`, `2026-01-31 10:00:00.5` and `2026-01-31`.
+// How a feed's moments are read: each as the REST client reads the same value, wherever the browser is. A feed writes
+// `2026-01-31 10:00:00.5+00` and `2026-01-31 10:00:00.5`.
 
 /** A moment with its time zone. */
 export function zonedDate(value: string): Date {
@@ -462,11 +462,6 @@ export function zonedDate(value: string): Date {
 /** A moment with none is in UTC, as the server writes and reads it. `new Date` alone would take it as local time. */
 export function zonelessDate(value: string): Date {
 	return new Date(`${value.replace(' ', 'T')}Z`);
-}
-
-/** A day is its midnight in UTC. */
-export function dayDate(value: string): Date {
-	return new Date(value);
 }
 
 /** What of a feed is its own: how its dates and its columns' names are read, its key, and the collection's indexes. */

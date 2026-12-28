@@ -32,7 +32,7 @@ payload:
   customer_id:  { type: string }
   amount_cents: { type: number }
   currency:     { type: string }
-  received_at:  { type: date }
+  received_at:  { type: datetime }
 retry:
   attempts: 5
   backoff: exponential
@@ -47,7 +47,7 @@ aggregate: contact
 payload:
   contact_id:  { type: uuid }
   operation:   { type: string }   # "create" | "update" | "delete"
-  occurred_at: { type: date }
+  occurred_at: { type: datetime }
 ```
 
 After editing any `events/*.yaml`, re-run codegen (e.g. `codegen entity new --all`) to regenerate the typed artifacts.
@@ -70,10 +70,11 @@ After editing any `events/*.yaml`, re-run codegen (e.g. `codegen entity new --al
 
 ### Payload field types
 
-`uuid | string | number | boolean | date | json | array`.
+`uuid | string | number | boolean | date | datetime | json | array`.
 
 - `nullable: true` makes the TS prop `T | null`.
-- `array` requires an `items:` scalar type (`items: uuid | string | number | boolean | date`) and emits `T[]` + `z.array(T)`.
+- `date` is a day, the text `2027-03-12` (`string`); `datetime` is a moment (`Date`). A subscriber on the Drizzle or Redis bus gets a `datetime` as text, whatever its type says.
+- `array` requires an `items:` scalar type (`items: uuid | string | number | boolean | date | datetime`) and emits `T[]` + `z.array(T)`.
 - `json` means an arbitrary JSON object (`Record<string, unknown>`). **Do not use `json` for array-shaped data** — Zod will reject it at the publish boundary.
 
 ### Default pool from direction (domain tier)

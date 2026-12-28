@@ -26,7 +26,7 @@ export const opportunities = pgTable(
     name: varchar('name', { length: 255 }).notNull(),
     amount: numeric('amount'),
     currency: varchar('currency', { length: 3 }).default('USD'),
-    expectedCloseDate: date('expected_close_date', { mode: 'date' }),
+    expectedCloseDate: date('expected_close_date', { mode: 'string' }),
     closedAt: timestamp('closed_at', { withTimezone: true, mode: 'date' }),
   },
   (tCols) => [

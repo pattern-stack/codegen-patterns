@@ -10,7 +10,6 @@ import { z } from 'zod';
 import { createGrantResolver } from '../../../runtime/access/grant-resolver';
 import { isTheAppItself, requireRequester, tryGetRequester, withRequester } from '../../../runtime/base-classes/tenant-context';
 import { attempt } from '../../../runtime/commands';
-import { pageWithDays, withDays, type DayMap } from '../../../runtime/days';
 import {
 	BadRequestError,
 	ConflictError,
@@ -223,26 +222,5 @@ describe('who is asking', () => {
 		const { status, answer, ran: runs } = await ask(apis(() => 1), 'things.open', { sent: { name: 'a' }, port });
 		expect([status, answer.error!.message, runs]).toEqual([500, 'Internal server error', 0]);
 		expect(JSON.stringify(answer)).not.toContain('hunter2');
-	});
-});
-
-describe('a day with no time', () => {
-	const DAYS: DayMap = { projects: { days: ['dueOn', 'offDays'], relations: {} }, tasks: { days: [], relations: { project: 'projects' } } };
-	const dueOn = new Date('2027-03-12');
-
-	it('is written as the day, on the row, in a page and through a relation; a moment is left alone', () => {
-		const project = { id: '1', dueOn, offDays: [dueOn], createdAt: dueOn };
-		const written = { id: '1', dueOn: '2027-03-12', offDays: ['2027-03-12'], createdAt: dueOn };
-		expect(withDays(DAYS, 'projects', project)).toEqual(written);
-		expect(withDays(DAYS, 'tasks', { id: '2', project })).toEqual({ id: '2', project: written });
-		expect(withDays(DAYS, 'tasks', { id: '2', project: null })).toEqual({ id: '2', project: null });
-		expect(pageWithDays(DAYS, 'projects', { items: [project], total: 1 })).toEqual({ items: [written], total: 1 });
-	});
-
-	it('already written, or not there, is left as it is', () => {
-		expect(withDays(DAYS, 'projects', { dueOn: '2027-03-12' })).toEqual({ dueOn: '2027-03-12' });
-		expect(withDays(DAYS, 'projects', { dueOn: null, id: '1' })).toEqual({ dueOn: null, id: '1' });
-		expect(withDays(DAYS, 'projects', undefined)).toBeUndefined();
-		expect(withDays(DAYS, 'others', { dueOn })).toEqual({ dueOn });
 	});
 });

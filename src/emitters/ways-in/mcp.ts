@@ -79,7 +79,6 @@ ${[
 	...(unasked.length === 0 ? [] : [`comes_with: {\n${unasked.join('\n')}\n    },`]),
 	...(parts.length === 0 ? [] : [`takes_parts: [${parts.join(', ')}],`]),
 	`includes: {${included.length > 0 ? ` ${included.join(', ')} ` : ''}},`,
-	`table: ${quoted(e.plural)},`,
 	`operations: {\n${e.commands.map((c, index) => `      ${c.kind}: expectCommand('${c.name}', ${e.commandsConst}[${index}]),`).join('\n')}\n    },`,
 	`apis: (app) => app.module('${e.module}').${e.key}.useCases,`,
 ]
@@ -107,15 +106,13 @@ function handWritten(input: WayInInput): string[] {
 export const mcpRenderer: WayInRenderer = {
 	file(input) {
 		const lists = input.handWritten.map((h) => h.listConst);
-		const days = Object.entries(input.days);
 		return `${input.banner}
 /**
  * The MCP server (MCP-1): the entities exposed to MCP, what each holds and its commands, and the hand-written commands that
  * are tools of their own. The tools themselves are \`${input.runtimeImport}\`'s.
  */
 import { mcpWayIn, type McpEntity, type McpHandWritten } from '${input.runtimeImport}';
-${input.entities.length > 0 || lists.length > 0 ? `import { expectCommand } from '${input.commandRuntimeImport}';\n` : ''}import type { DayMap } from '${input.daysImport}';
-import { inputJsonSchema } from '${input.openApiImport}';
+${input.entities.length > 0 || lists.length > 0 ? `import { expectCommand } from '${input.commandRuntimeImport}';\n` : ''}import { inputJsonSchema } from '${input.openApiImport}';
 import { MAX_PAGE_SIZE, MCP_DEFAULT_PAGE_SIZE } from '${input.paginationImport}';
 import type { WayInHandler } from '${input.requesterImport}';
 import { openapiConfig } from './app-config';
@@ -128,17 +125,12 @@ ${input.entities.map(entity).join('')}};
 export const MCP_COMMANDS: readonly McpHandWritten<App>[] = [
 ${handWritten(input).join('')}];
 
-/** Where a result holds a day with no time, per table: it is sent as \`2027-03-12\`, not as a moment. */
-const DAYS: DayMap = {
-${days.map(([table, { days: names, relations }]) => `  ${table}: { days: ${strings(names)}, relations: {${Object.entries(relations).map(([key, to]) => ` ${key}: '${to}'`).join(',')}${Object.keys(relations).length > 0 ? ' ' : ''}} },\n`).join('')}};
-
 /** The server as \`createApp\` mounts it, which says who each request is from. */
 export function mcpHandler(app: App): WayInHandler {
   return mcpWayIn(
     {
       entities: MCP_ENTITIES,
       handWritten: MCP_COMMANDS,
-      days: DAYS,
       pageSize: { default: MCP_DEFAULT_PAGE_SIZE, max: MAX_PAGE_SIZE },
       server: { name: openapiConfig.title, version: openapiConfig.version },
 ${input.workspaceImport === null ? '' : '      workspace: workspaceSource.instead,\n'}      jsonSchema: (schema) => inputJsonSchema(schema, 'draft-2020-12'),

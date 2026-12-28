@@ -36,8 +36,8 @@ fields:
     index: true
     foreign_key: accounts.id
 
-  # A day and a moment with no time zone, beside `created_at`, which has one: the three kinds of date, read over REST and
-  # from the feed (`run/dates.ts`).
+  # A day and a moment with no time zone, beside `created_at`, which has one: read over REST and from the feed
+  # (`run/dates.ts`), the day as its text and each moment as a `Date`.
   renews_on:
     type: date
     nullable: true
@@ -54,7 +54,7 @@ fields:
     nullable: true
 
 shapes:
-  reference: [name, renews_on]
+  reference: [name, renews_on, checked_at]
 
 behaviors:
   - timestamps

@@ -6,8 +6,8 @@
 import type { JunctionColumn } from '../tables/junction.js';
 import type { ColumnKind, ColumnOrigin } from '../tables/types.js';
 
-/** Which of the three dates a column is: a moment with a time zone, one without, or a day. */
-export type DateKind = 'timestamptz' | 'timestamp' | 'day';
+/** How a column that holds a moment is written: with a time zone or without. A day is text and is no date here. */
+export type DateKind = 'timestamptz' | 'timestamp';
 
 /** One property of a row. `Origin`: what made its column, an entity's or a link's. */
 export interface RowField<Origin extends string = ColumnOrigin> {
@@ -23,7 +23,7 @@ export interface RowField<Origin extends string = ColumnOrigin> {
 	readonly choices: readonly string[] | null;
 	/** The `<entity>.<field>` whose enum this is (`choices_of:`), or `null`. */
 	readonly choicesOf: string | null;
-	/** `null`: not a date. */
+	/** `null`: not a moment. */
 	readonly date: DateKind | null;
 	readonly origin: Origin;
 	/** The YAML that causes the property. */

@@ -14,7 +14,7 @@ payload:
   currency:
     type: string
   received_at:
-    type: date
+    type: datetime
 retry:
   attempts: 5
   backoff: exponential

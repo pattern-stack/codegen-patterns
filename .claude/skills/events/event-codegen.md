@@ -35,7 +35,7 @@ payload:
   customer_id:   { type: string }
   amount_cents:  { type: number }
   currency:      { type: string }
-  received_at:   { type: date }
+  received_at:   { type: datetime }
 retry:
   attempts: 5
   backoff: exponential
@@ -62,7 +62,7 @@ aggregate: contact
 payload:
   contact_id:  { type: uuid }
   operation:   { type: string }   # "create" | "update" | "delete"
-  occurred_at: { type: date }
+  occurred_at: { type: datetime }
 ```
 
 **Fields:**
@@ -72,7 +72,7 @@ payload:
 - `aggregate` — entity name (required for `direction: change`; optional elsewhere)
 - `source` — inbound only; logical origin ("stripe", "email")
 - `destination` — outbound only; logical target ("crm", "slack")
-- `payload` — snake_case keys → camelCase TS props; types `uuid | string | number | boolean | date | json | array`. For `array`, an `items:` scalar type is required (`items: uuid | string | number | boolean | date`) and emits `T[]` + `z.array(T)`. `json` means "arbitrary JSON object" (`Record<string, unknown>` / `z.record(z.unknown())`) — do NOT use `json` for array-shaped payloads, Zod will reject them at validation time. A field whose name ends in `_encrypted` is refused, unless it is a boolean, a number or a date (USER-1, `src/schema/encrypted-payload.ts`).
+- `payload` — snake_case keys → camelCase TS props; types `uuid | string | number | boolean | date | datetime | json | array`. For `array`, an `items:` scalar type is required (`items: uuid | string | number | boolean | date | datetime`) and emits `T[]` + `z.array(T)`. `date` is a day, the text `2027-03-12` (`string`); `datetime` is a moment (`Date`). A subscriber on the Drizzle or Redis bus gets a `datetime` as text, whatever its type says. `json` means "arbitrary JSON object" (`Record<string, unknown>` / `z.record(z.unknown())`) — do NOT use `json` for array-shaped payloads, Zod will reject them at validation time. A field whose name ends in `_encrypted` is refused, unless it is a boolean, a number or a date (USER-1, `src/schema/encrypted-payload.ts`).
 - `pool` — optional override; constrained to the reserved pools of the *same category* (a `change` event cannot opt into `events_inbound`). User pools (`batch`, `interactive`) are NEVER valid targets for events. **MUST be omitted when `tier: audit`.**
 - `retry` — `{ attempts, backoff }`, hints surfaced to the bus
 - `schedule` — optional (ADR-039); `{ every, align?, catchUp?, maxCatchUpSlots? }`. Declares the platform emits this event on a cadence — the `EventScheduler` materialises one `domain_events` row per slot; existing tiers react. `every` is a duration string (`'1h'`/`'30m'`/`'15s'`/`'500ms'`/`'1d'`) or raw ms. **Domain-tier only** (audit rejected). Carried into the generated `eventRegistry`. See the events SKILL §"Time is an event source" + ADR-039.

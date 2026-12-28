@@ -5,7 +5,7 @@
  *   - Pure content builders (types, schemas, registry, bus, index) for empty
  *     and non-empty event sets.
  *   - Per-direction event shapes (inbound/change/outbound).
- *   - camelCase conversion, nullability, field-type mapping for all 6 types.
+ *   - camelCase conversion, nullability, field-type mapping for every type.
  *   - Alphabetical ordering of interfaces, union members, registry entries.
  *   - Merge policy: top-level events override entity-sugar on `type` collision.
  *   - generateEventCodegen: dry-run (written:false), real writes, empty stub.
@@ -88,7 +88,7 @@ const stripePaymentReceived: EventDefinition = {
 		customer_id: { type: 'string', nullable: false },
 		amount_cents: { type: 'number', nullable: false },
 		currency: { type: 'string', nullable: false },
-		received_at: { type: 'date', nullable: false },
+		received_at: { type: 'datetime', nullable: false },
 	},
 	retry: { attempts: 5, backoff: 'exponential' },
 	pool: 'events_inbound',
@@ -301,7 +301,7 @@ describe('buildTypesContent — empty payload', () => {
 	});
 });
 
-describe('buildTypesContent — all six field types', () => {
+describe('buildTypesContent — every field type', () => {
 	test('maps each EventFieldType to the correct TS type', () => {
 		const ev: EventDefinition = {
 			type: 'all_types',
@@ -314,6 +314,7 @@ describe('buildTypesContent — all six field types', () => {
 				a_number: { type: 'number', nullable: false },
 				a_boolean: { type: 'boolean', nullable: false },
 				a_date: { type: 'date', nullable: false },
+				a_datetime: { type: 'datetime', nullable: false },
 				a_json: { type: 'json', nullable: false },
 				nullable_uuid: { type: 'uuid', nullable: true },
 			},
@@ -326,7 +327,12 @@ describe('buildTypesContent — all six field types', () => {
 		expect(content).toContain('aString: string;');
 		expect(content).toContain('aNumber: number;');
 		expect(content).toContain('aBoolean: boolean;');
-		expect(content).toContain('aDate: Date;');
+		// DATE-1: a day is its text, a moment a `Date`.
+		expect(content).toContain('aDate: string;');
+		expect(content).toContain('aDatetime: Date;');
+		const schemas = buildSchemasContent([ev]);
+		expect(schemas).toContain('aDate: z.iso.date(),');
+		expect(schemas).toContain('aDatetime: z.coerce.date(),');
 		expect(content).toContain('aJson: Record<string, unknown>;');
 		expect(content).toContain('nullableUuid: string | null;');
 	});
@@ -719,7 +725,8 @@ describe('buildIndexContent', () => {
 // ---------------------------------------------------------------------------
 
 describe('emitted generated/* typechecks under strict + noUncheckedIndexedAccess', () => {
-	function runTscOnEmit(events: EventDefinition[]): {
+	/** `usage`: a consumer's file beside the generated ones, compiled with them. */
+	function runTscOnEmit(events: EventDefinition[], usage?: string): {
 		exitCode: number;
 		output: string;
 	} {
@@ -734,6 +741,7 @@ describe('emitted generated/* typechecks under strict + noUncheckedIndexedAccess
 		tempDirs.push(dir);
 		const generated = path.join(dir, 'generated');
 		fs.mkdirSync(generated, { recursive: true });
+		if (usage !== undefined) fs.writeFileSync(path.join(generated, 'usage.ts'), usage);
 
 		// Emit the four content builders into ./generated, matching the
 		// layout `generateEventCodegen` produces on disk.
@@ -833,6 +841,33 @@ describe('emitted generated/* typechecks under strict + noUncheckedIndexedAccess
 		}
 		expect(exitCode).toBe(0);
 	});
+
+	// DATE-1: compiled, a day is a `string` and a moment a `Date`, as a field and as an array's items.
+	test('date and datetime in an event, compiled', () => {
+		const times: EventDefinition = {
+			...contactCreated,
+			type: 'contact_seen',
+			payload: {
+				on: { type: 'date', nullable: false },
+				at: { type: 'datetime', nullable: false },
+				days: { type: 'array', items: 'date', nullable: false },
+				moments: { type: 'array', items: 'datetime', nullable: false },
+			},
+		};
+		const usage = [
+			"import type { ContactSeenEvent } from './types';",
+			"type P = ContactSeenEvent['payload'];",
+			"export const ok: P = { on: '2027-03-12', at: new Date(), days: ['2027-03-12'], moments: [new Date()] };",
+			'// @ts-expect-error a day is no `Date`',
+			"export const day: P['on'] = new Date();",
+			'// @ts-expect-error a moment is no text',
+			"export const moment: P['at'] = '2027-03-12T09:30:00Z';",
+		].join('\n');
+		const { exitCode, output } = runTscOnEmit([times], usage);
+		if (exitCode !== 0) {
+			throw new Error(`tsc exited ${exitCode}:\n${output}`);
+		}
+	}, 60_000);
 
 	test('non-empty-registry emit typechecks', () => {
 		const { exitCode, output } = runTscOnEmit([contactCreated]);

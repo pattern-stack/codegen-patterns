@@ -30,7 +30,7 @@ const READS: [SubjectFieldType, operator: string, value: unknown, actual: unknow
   ['decimal', 'gt', '0.1', '0.1000000000000000001', 'met'], // closer than a float can tell
   ['decimal', 'lt', -1.5, '-2', 'met'],
   ['boolean', 'eq', true, false, 'refuted'],
-  ['date', 'gte', '2026-01-31', new Date('2026-02-01T00:00:00Z'), 'met'],
+  ['date', 'gte', '2026-01-31', '2026-02-01', 'met'],
   ['date', 'eq', '2026-01-31', '2026-01-31', 'met'],
   ['datetime', 'lt', '2026-01-31T09:00:00Z', new Date('2026-01-31T10:00:00+02:00'), 'met'],
   ['string_array', 'contains', 'vip', ['new', 'vip'], 'met'],
@@ -72,6 +72,12 @@ it('a field that has gone, or changed type, under a version in force is an error
 it('a value that is none of its type stops the page, and says whose it is', async () => {
   const context = { ...subject, at: new Date(0), tx: undefined as never, ladders: undefined as never, fields: async () => new Map([['ada', { decimal: 'NaN' }]]) };
   await expect(kind.read([written('decimal', 'gt', 1)], ['ada'], context)).rejects.toThrow("application ada: 'decimal' holds NaN, which is not a number: correct it");
+});
+
+// DATE-1: a day is its text, in a condition and in the row it asks about.
+it('a day given as a `Date` is refused where the field holds it', () => {
+  const at = new Date('2026-01-31T00:00:00Z');
+  expect(() => readField('date', written('date', 'eq', '2026-01-31'), at)).toThrow('which is not a date, as 2026-01-31: correct it');
 });
 
 describe('what an author writes', () => {

@@ -17,6 +17,7 @@ import { runtimeImportLocals } from '../../config/runtime-mode.mjs';
 import { DEFAULT_CODEGEN_CONFIG } from '../../config/project-config';
 import type { EntityApiSurface } from '../../derived/api/types';
 import { deriveWriteEventPayloads, entityEventPayloads } from '../../derived/events/write-payload';
+import type { TimeValue } from '../../schema/field-time';
 import { deriveRoleRelationships } from '../../roles/derive';
 import { PROJECT_CONFIG_LOCALS } from '../backend/_entity-lookup';
 import type { DefinitionSet } from './_inputs';
@@ -83,7 +84,7 @@ function writeEventPayloads(definition: DefinitionSet['entities'][number], local
 		entity: definition.entity.name,
 		publishes: (locals.apiSurface as EntityApiSurface).service.publishes,
 		declared: entityEventPayloads((definition as { events?: Parameters<typeof entityEventPayloads>[0] }).events),
-		columns: new Set(locals.rowColumns as string[]),
+		columns: new Map(locals.rowColumns as [string, TimeValue | null][]),
 	});
 }
 

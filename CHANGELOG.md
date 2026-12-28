@@ -54,6 +54,42 @@ or two tabs of one person. The page was empty until Electric gave up on it, and 
 `useCreate…` and `useUpdate…` of an entity read over REST ended in `SyncNotInitializedError` when nothing on the page had
 opened its list, though the server had saved. They resolve with the saved row now. Generate again.
 
+### A calendar date is a day, everywhere (DATE-1)
+
+Spec: `docs/specs/DATE-1.md`. A `type: date` field was a `Date` at midnight UTC, so it was another day west or east of Greenwich. It is now the text `2027-03-12`. A request says which moment a `datetime`
+is, and `null` is no longer stored as 1970.
+
+**First:** with `runtime: vendored` run `codegen project update`, then `codegen entity new --all`. With the package runtime, only regenerate.
+
+What an app must change:
+
+1. **A `date` in your code is a `string`.** `tsc` names each use. `row.dueOn.toISOString().slice(0, 10)` becomes `row.dueOn`.
+2. **What you send:** a day as `2027-03-12`, and a moment with its zone (`2027-03-12T09:30:00Z`; the seconds may be left out). A request takes a moment or a `timezone: false` time in the years 100 to 9999; a day keeps
+   its years. Some languages send `0001-01-01` for "not set": leave the field out, or send `null`. `Date.now()` is refused.
+   For an `<input type="datetime-local">`, in your own client send `new Date(input.value).toISOString()`, which uses the visitor's own zone, and for a `timezone: false` field send `input.value` as it is. In generated page code
+   both fields are a `Date`: write `new Date(input.value)`, and for a `timezone: false` field ``input.value ? new Date(`${input.value}Z`) : null``, which stores the time as typed (without the `Z`, 09:00 in New York is
+   stored as 14:00).
+   **A `Date` for a day:** a request, a command and `tsc` refuse it (a request and a command for a `timezone: false` field too). A service does not check at run time: called with `any`, or from a script that runs unchecked,
+   it stores it, and east of Greenwich as the day before. `tsc` takes any text for a day, so `'03/04/2027'` and `someDate.toISOString()` compile.
+3. **In the browser a day is a `string` too,** from a feed, over REST and in a write's answer, and it is sent as that text. `tsc` names each use of one as a `Date`. It does not name these, so look for them in your pages:
+   `new Date(row.dueOn)` and date libraries that take text still compile, and show the day before west of Greenwich; a date picker's `Date` is midnight where the visitor is, and its `toISOString().slice(0, 10)` is the day
+   before east of Greenwich, so build the text from `getFullYear()`, `getMonth()` and `getDate()` (an `<input type="date">` value is the text already); `toString()`, `toLocaleString()`, a template and JSX show `2027-03-12`;
+   `+row.dueOn` is `NaN`; a value you compare a day with in a live query's `where` must be the text too, and so must one typed `any`. Days sort and compare as text in the order of the days.
+4. **An event field that holds a moment (`received_at`) must say `datetime`.** Over an entity's own column the generator says so; in your publisher `tsc` does. Code it can't see (the plain bus, a payload typed `any`)
+   still publishes, with a warning: look for `[TypedEventBus] payload validation failed for`. Drain the outbox first.
+5. **A synced record wants the day.** Cut the vendor's timestamp yourself, in the zone that vendor means; the sink refuses anything else, and names the field.
+6. **YAML that no longer validates:** an `example:` with a time on a `date`; an example with no zone on a `datetime` (a `timezone: false` one has none); a `default:` on a `date` that is neither `now` nor a day, and one on a
+   `datetime` that isn't `now`.
+7. **Rows already wrong stay wrong.** Look for 1970-01-01 in required columns. Nothing can find a day stored early by code east of UTC, or 30 February stored as 2 March.
+8. **Showing it:** `new Date('2027-03-12')` is still midnight UTC, so a formatter shows the 11th in New York. Format with `timeZone: 'UTC'`. The default date cell of `@pattern-stack/frontend-patterns` 0.2.0 has this
+   bug and needs its own fix.
+9. **A search by `createdAt` needs a moment,** and a day alone is a 400. An MCP client that read `wrong-date` reads `invalid-input`.
+10. **A new SQLite table has a check that a day is a real one.** A table that exists doesn't gain it.
+11. **Answers and events change their form for a client that isn't generated here.** A day was `2027-03-12T00:00:00.000Z` and is `2027-03-12`, in every REST answer and in the recorded `created`, `updated` and
+    `field_changed` events. Events already in the table keep the old form: nothing rewrites them, and they are not checked when they are delivered or read back. Drain the outbox first; code that reads older events takes
+    both forms (`value.slice(0, 10)` reads either).
+12. **`findByDateRange` of an `Activity` takes what its recency column holds:** days as text over a `date`, `Date`s over a moment. Anything else throws. Both ends are inclusive.
+
 ### A soft-deleted row's unique value is free again (UNIQUE-1)
 
 Spec: `docs/specs/UNIQUE-1.md`, step B; the author's view is "Uniqueness" in `consumer-skills/entities/yaml-reference.md`.
@@ -98,11 +134,10 @@ Spec: `docs/specs/PART-4.md`. Nothing in the YAML changes: a `part_of` is enough
   nothing. What is wrong in a row is answered with its place (`lines.1.categoryId`). An update takes no parts.
 - **A create's answer has those lists,** `[]` when none were sent. A body without them does what it did.
 - **Who may:** creating the owner is enough. A part that declares its own `create` permission asks for that as well.
-- **MCP says what a row of a list takes** (`describe_entities`, `takes_parts`) and refuses a wrong name or choice in one
-  by its place.
+- **MCP says what a row of a list takes** (`describe_entities`, `takes_parts`) and refuses a wrong name, choice or date in
+  one by its place.
 - **The generated browser client sends them too.** An owner's create type has the lists, its hooks put the rows of a part
   read over REST into its collection and ask every part's lists again.
-- Not yet: MCP doesn't check how a date inside a part is written.
 - Run `codegen entity new --all`; with a vendored runtime, `codegen project update` first.
 
 ### Two writes in each other's way (RETRY-1)

@@ -175,8 +175,11 @@ Reference the registered name from a controller decorator:
   - `.refine(...)` predicates are erased, and a `.transform(...)` shows its
     input side (what a client sends). Express constraints with
     `z.email()`, `z.number().int().min(...)`, etc. instead.
-  - A date has no JSON form; the registry writes it as `type: string,
-    format: date-time`, the string a client sends.
+  - A `Date` has no JSON form, so each time value is written as the one text
+    a client sends: a `date` as `format: date`, a `datetime` as `format:
+    date-time`, a `timezone: false` one as a `pattern`. In a URL, encode the
+    `+` of an offset (`%2B02:00`): unencoded it arrives as a space and is
+    refused.
   - `z.brand(...)` flattens to its base type. Brand identity is a
     compile-time concern; OpenAPI consumers see the underlying shape.
 

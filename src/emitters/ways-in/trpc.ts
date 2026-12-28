@@ -3,7 +3,6 @@
  * imports. Names, effects and order are the derivation's; the only code that knows tRPC is `runtime/trpc.ts`.
  */
 import { trpcRouterKey } from '../../derived/api/names.js';
-import type { DayMap } from '../../../runtime/days.js';
 import type { EntityCommand } from '../../derived/api/types.js';
 import { rowFor } from '../../utils/keyed-row.js';
 import type { WayInInput, WayInRenderer } from './index.js';
@@ -24,25 +23,6 @@ interface Procedure {
 	readonly owner: string;
 	readonly call: string;
 	readonly kind: 'query' | 'mutation';
-}
-
-/** What writes the days of each command's result: a page of the entity's rows, a row of it (or a list), or nothing at all. */
-const DAY_WRITERS: Readonly<Record<EntityCommand['kind'], 'pageWithDays' | 'withDays' | null>> = {
-	find_by_id: 'withDays',
-	list: 'pageWithDays',
-	search: 'pageWithDays',
-	create: 'withDays',
-	update: 'withDays',
-	delete: null,
-	find_by_id_with_fields: 'withDays',
-	list_with_fields: 'withDays',
-	custom_fields: null,
-};
-
-/** The argument that writes a result's days, when the entity's rows can hold one. */
-function written(days: DayMap, plural: string, command: EntityCommand): string {
-	const writer = rowFor('command', DAY_WRITERS, command.kind);
-	return writer === null || !Object.hasOwn(days, plural) ? '' : `, (result) => ${writer}(DAYS, '${plural}', result)`;
 }
 
 /** Every router key with its procedures: the entities' by name, then the hand-written ones, joining a key both have. */
@@ -67,7 +47,7 @@ function routers(input: WayInInput): Map<string, Procedure[]> {
 				name: command.procedure,
 				owner: `entity '${e.entity}'`,
 				kind,
-				call: `${kind}('${command.name}', ${e.commandsConst}[${index}], (app: App) => app.module('${e.module}').${e.key}.useCases${written(input.days, e.plural, command)})`,
+				call: `${kind}('${command.name}', ${e.commandsConst}[${index}], (app: App) => app.module('${e.module}').${e.key}.useCases)`,
 			});
 		});
 	}
@@ -88,8 +68,6 @@ export const trpcRenderer: WayInRenderer = {
 	file(input) {
 		const byKey = routers(input);
 		const kinds = [...new Set([...byKey.values()].flat().map((p) => p.kind))].sort();
-		const calls = [...byKey.values()].flat().map((p) => p.call).join('\n');
-		const dayWriters = ['pageWithDays', 'withDays'].filter((name) => calls.includes(` ${name}(DAYS`));
 		const lists = input.handWritten.map((h) => h.listConst);
 		return `${input.banner}
 /**
@@ -99,11 +77,7 @@ export const trpcRenderer: WayInRenderer = {
 import { ${[...kinds, 'router', 'trpcWayIn'].sort().join(', ')} } from '${input.runtimeImport}';
 import type { WayInHandler } from '${input.requesterImport}';
 import ${lists.length > 0 ? `{ ${[...lists, 'type App'].join(', ')} }` : 'type { App }'} from '${input.commandsImport}';
-${dayWriters.length > 0 ? `import { ${dayWriters.join(', ')}, type DayMap } from '${input.daysImport}';\n` : ''}${input.entities.map((e) => `import { ${e.commandsConst} } from '${e.commandsImport}';\n`).join('')}${dayWriters.length > 0 ? `
-/** Where a result holds a day with no time, per table: it is sent as \`2027-03-12\`, not as a moment. */
-const DAYS: DayMap = {
-${Object.entries(input.days).map(([table, { days, relations }]) => `  ${table}: { days: [${days.map((d) => `'${d}'`).join(', ')}], relations: {${Object.entries(relations).map(([key, to]) => ` ${key}: '${to}'`).join(',')}${Object.keys(relations).length > 0 ? ' ' : ''}} },\n`).join('')}};
-` : ''}
+${input.entities.map((e) => `import { ${e.commandsConst} } from '${e.commandsImport}';\n`).join('')}
 export const appRouter = router({
 ${[...byKey].map(([key, procedures]) => `  ${key}: router({\n${procedures.map((p) => `    ${p.name}: ${p.call},\n`).join('')}  }),\n`).join('')}});
 

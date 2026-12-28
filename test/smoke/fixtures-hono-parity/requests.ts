@@ -188,6 +188,73 @@ async function onePerPerson(send: Send, { recorded }: AppDatabase): Promise<void
 }
 
 /**
+ * DATE-1: a moment names its zone and a time on a wall has none, whatever zone the app runs in (`serve` starts the two in
+ * two). The transcript masks a timestamp, so what each must be is stated here.
+ */
+async function times(send: Send, stated: (status: number, ...request: Parameters<Send>) => Promise<Answer>): Promise<void> {
+	const holds = (step: string, answer: Answer, expected: Record<string, unknown>): void => {
+		const row = answer.body as Record<string, unknown>;
+		for (const [key, value] of Object.entries(expected)) {
+			if (row[key] !== value) throw new Error(`requests: '${step}' answered ${key} ${JSON.stringify(row[key])}, not ${JSON.stringify(value)}`);
+		}
+	};
+	const found = async (step: string, query: string, names: string): Promise<void> => {
+		const { items } = (await stated(200, step, 'GET', `/accounts/search?${query}&sort_by=name&sort_order=asc`)).body as { items: { name: string }[] };
+		if (items.map((row) => row.name).join() !== names) throw new Error(`requests: '${step}' found ${JSON.stringify(items.map((row) => row.name))}, not '${names}'`);
+	};
+	const WALL_CLOCK = 'expected a time with no zone, as 2027-03-12T09:30:00';
+	const MOMENT = 'expected a moment with its zone, as 2027-03-12T09:30:00Z';
+	const create = (name: string, more: object) => ({ json: { name, status: 'active', ...more } });
+	// The gate's self-test makes the Hono app answer a create of an account with 200, which the comparison names. So the 201
+	// isn't stated here, only that the account was made.
+	const make = async (step: string, name: string, more: object): Promise<Answer> => {
+		const answer = await send(step, 'POST', '/accounts', create(name, more));
+		if (answer.status !== 200) answers(201, answer, step);
+		return answer;
+	};
+
+	const written = 'create: a time on a wall and a moment with an offset';
+	const timed = await make(written, 'Timed', { opensAt: '2027-03-12T09:30', signedAt: '2027-03-12T23:00:00-05:00' });
+	const read = { opensAt: '2027-03-12T09:30:00.000Z', signedAt: '2027-03-13T04:00:00.000Z' };
+	holds(written, timed, read);
+	const again = 'create: a moment and a time on a wall read and sent back are the same';
+	holds(again, await make(again, 'Sent back', read), read);
+	for (const [step, more, said] of [
+		['create: a null where a moment is required is 400', { signedAt: null }, MOMENT],
+		['create: a moment with no zone is 400', { signedAt: '2027-03-12T09:30:00' }, MOMENT],
+		['create: a day for a moment is 400', { signedAt: '2027-03-12' }, MOMENT],
+		['create: an offset for a time on a wall is 400', { opensAt: '2027-03-12T09:30:00+01:00' }, WALL_CLOCK],
+	] as const) {
+		says(said, await stated(400, step, 'POST', '/accounts', create('Refused', more)), step);
+	}
+
+	await found('search: the time on a wall', 'opensAt=2027-03-12T09:30:00', 'Sent back,Timed');
+	await found('search: the moment a row was made', `createdAt=${encodeURIComponent((timed.body as { createdAt: string }).createdAt)}`, 'Timed');
+	says(MOMENT, await stated(400, 'search: a day is no moment', 'GET', '/accounts/search?createdAt=2027-03-12'), 'search: a day is no moment');
+
+	// A day goes out as it came in: created, found, listed, filtered and updated, in both zones.
+	const DAY = 'expected a day, as 2027-03-12';
+	const made = 'create: a day';
+	const day = await make(made, 'Dated', { openedOn: '2027-03-12' });
+	holds(made, day, { openedOn: '2027-03-12' });
+	const id = (day.body as { id: string }).id;
+	holds('find: a day', await stated(200, 'find: a day', 'GET', `/accounts/${id}`), { openedOn: '2027-03-12' });
+	const listed = (await stated(200, 'list: a day', 'GET', '/accounts?pageSize=100')).body as { items: { id: string; openedOn: string }[] };
+	holds('list: a day', { ...day, body: listed.items.find((row) => row.id === id) }, { openedOn: '2027-03-12' });
+	await found('search: the day', 'openedOn=2027-03-12', 'Dated');
+	says(DAY, await stated(400, 'search: a moment is no day', 'GET', '/accounts/search?openedOn=2027-03-12T23:00:00-05:00'), 'search: a moment is no day');
+	holds('update: a day', await stated(200, 'update: a day', 'PATCH', `/accounts/${id}`, { json: { openedOn: '2027-03-28' } }), { openedOn: '2027-03-28' });
+	for (const [step, openedOn] of [
+		['create: a null where a day is required is 400', null],
+		['create: a day in another order is 400', '03/04/2027'],
+		['create: a moment for a day is 400', '2027-03-12T00:00:00Z'],
+		['create: the 30th of February is 400', '2027-02-30'],
+	] as const) {
+		says(DAY, await stated(400, step, 'POST', '/accounts', create('Refused', { openedOn })), step);
+	}
+}
+
+/**
  * A write names only a row its writer can read (REF-2). Cy, in Ann's workspace, and Bob, in another, each point a row of
  * their own at one they can't see: Ann's, another workspace's, a deleted one. Each is answered as an id that names nothing
  * is, nothing is written, and Ann can still delete hers. Bob does it from a row that is in no workspace.
@@ -443,9 +510,9 @@ export async function requests(send: Send, database: AppDatabase): Promise<void>
 	// HTTP-1: a read takes the keys its route declares, and says so.
 	const LIST = 'page, cursor, pageSize, sort_by, sort_order';
 	const filtered = 'list: a key it does not take is 400, and named';
-	says(`Unknown 'status'. This request takes ${LIST}, include. Its filters are on its search: status, search.`, await stated(400, filtered, 'GET', '/accounts?status=active'), filtered);
+	says(`Unknown 'status'. This request takes ${LIST}, include. Its filters are on its search: status, createdAt, opensAt, openedOn, search.`, await stated(400, filtered, 'GET', '/accounts?status=active'), filtered);
 	const misspelt = 'search: a key it does not take is 400, and named';
-	says(`Unknown 'stauts'. This request takes ${LIST}, status, search.`, await stated(400, misspelt, 'GET', '/accounts/search?stauts=inactive'), misspelt);
+	says(`Unknown 'stauts'. This request takes ${LIST}, status, createdAt, opensAt, openedOn, search.`, await stated(400, misspelt, 'GET', '/accounts/search?stauts=inactive'), misspelt);
 	const stray = 'find: a key it does not take is 400, and named';
 	says(`Unknown 'status', 'id'. This request takes include.`, await stated(400, stray, 'GET', `/accounts/${initech}?status=active&id=${initrode}`), stray);
 	const unsearched = 'list contacts: a key it does not take, with no search to name';
@@ -487,7 +554,7 @@ export async function requests(send: Send, database: AppDatabase): Promise<void>
 	await saysJson('update: not JSON, under a malformed id', 'PATCH', '/accounts/not-a-uuid', { raw: 'x', type: 'text/plain' });
 	await asIs('a refused body', unknown);
 	// HTTP-1: a body holds the keys its route takes, and says so: a misspelt one, and those the server owns.
-	const ACCOUNT_KEYS = 'name, status, seats, discountPercent';
+	const ACCOUNT_KEYS = 'name, status, seats, discountPercent, opensAt, signedAt, openedOn';
 	const refusesKeys = async (step: string, method: string, path: string, json: object, unknownKeys: string, takes: string): Promise<void> => {
 		says(`Unknown ${unknownKeys}. This request takes ${takes}.`, await stated(400, step, method, path, { json }), step);
 	};
@@ -664,6 +731,15 @@ export async function requests(send: Send, database: AppDatabase): Promise<void>
 	]);
 	await send('find a price list: its versions are not in it', 'GET', `/price_lists/${list}`);
 	await send('find a price list with its live version', 'GET', `/price_lists/${list}?include=liveVersion.lines`);
+
+	await times(send, stated);
+	await recorded('events: three accounts with times and one update of a day, and none for a refused one', [
+		'account.created',
+		'account.created',
+		'account.created',
+		'account.updated',
+		'account.field_changed',
+	]);
 
 	await customFields(send, database);
 

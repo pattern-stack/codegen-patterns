@@ -12,6 +12,9 @@ import { <%= familyChild.baseUpdateSchema %> } from '<%= familyChild.baseUpdateI
 <% } else { -%>
 import { <%= classNames.createSchema %> } from './create-<%= entityFileStem %>.dto';
 <% } -%>
+<% if (dtoRequestImports.update.length > 0) { -%>
+import { <%= dtoRequestImports.update.join(', ') %> } from '<%= requestImport %>';
+<% } -%>
 
 <% if (familyChild) { -%>
 // RFC-0006 §5: the base's update is the owner of every base field; this child extends it with its own fields, each

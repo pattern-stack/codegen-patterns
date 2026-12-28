@@ -9,9 +9,9 @@ export const PriceListVersionOutputSchema = z.object({
   currency: z.string(),
   number: z.number().int().nullable(),
   label: z.string().nullable(),
-  frozenAt: z.coerce.date<string | Date>().nullable(),
-  liveFrom: z.coerce.date<string | Date>().nullable(),
-  liveUntil: z.coerce.date<string | Date>().nullable(),
+  frozenAt: z.coerce.date().nullable(),
+  liveFrom: z.coerce.date().nullable(),
+  liveUntil: z.coerce.date().nullable(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 })

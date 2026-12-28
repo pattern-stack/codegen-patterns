@@ -7,6 +7,7 @@
  *
  * CLI-only, like `project.ts`: not in `package.json` `files`.
  */
+import type { TimeValue } from '../../schema/field-time.js';
 import type { McpField, McpFieldType, McpRelated } from '../../../runtime/mcp.js';
 import { camelCase } from '../../config/file-naming.js';
 import { buildRelationGraph } from '../../emitters/relations/build-graph.js';
@@ -47,15 +48,19 @@ export interface EntityDescription {
 	readonly includes: Readonly<Record<string, readonly string[]>>;
 }
 
-/** Each column kind in the words a caller reads. */
-const FIELD_TYPES: Readonly<Record<ColumnKind, McpFieldType>> = {
+/** A column's time value, or else its kind: a time column is told by which time it holds, not by how it stores it. */
+type ToldAs = TimeValue | Exclude<ColumnKind, 'date' | 'instant'>;
+
+/** Each one in the words a caller reads. */
+const FIELD_TYPES: Readonly<Record<ToldAs, McpFieldType>> = {
 	uuid: 'id',
 	string: 'text',
 	integer: 'integer',
 	decimal: 'decimal',
 	boolean: 'boolean',
-	date: 'date',
-	instant: 'datetime',
+	day: 'date',
+	moment: 'datetime',
+	wallClock: 'datetime_without_zone',
 	json: 'json',
 	enum: 'choice',
 };
@@ -151,7 +156,7 @@ export function describeEntities(relations: RelationsEmitContext, exposed: (defi
 			const hidden = hiddenKinds(definition, column.name);
 			return {
 				name: column.prop,
-				type: FIELD_TYPES[column.kind],
+				type: FIELD_TYPES[column.time ?? (column.kind as ToldAs)],
 				...(about === null ? {} : { about }),
 				...(column.choices ? { one_of: column.choices.filter((choice) => !hidden.includes(choice)) } : {}),
 				...(range.min === null ? {} : { min: range.min }),

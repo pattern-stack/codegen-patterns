@@ -158,7 +158,7 @@ describe('links.md, generated as written', () => {
 
 	it('taken in: `valid_from` and `is_active` are in the create body, and the tenant and the user are not', () => {
 		const dto = read('modules/person-organizations/dto/create-person-organization.dto.ts');
-		expect(dto).toMatch(/validFrom: z\.coerce\.date[^\n]*\(\),/);
+		expect(dto).toContain("validFrom: requestDay,");
 		expect(dto).toContain('isActive: z.boolean().default(true),');
 		expect(dto).not.toMatch(/tenantId|userId/);
 	});

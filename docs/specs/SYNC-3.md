@@ -67,7 +67,7 @@ The library's own `onError` is not enough: it hears nothing of a 5xx or of a fet
 `<frontend>/rows/<entity>.ts`, types only. No Zod in the browser, and no `schema:` on a collection: the server validates what is written.
 
 ```ts
-export type Task = { id: string; title: string; dueOn: Date | null; … };        // what a feed carries: `outputColumns`
+export type Task = { id: string; title: string; dueOn: string | null; … };      // what a feed carries: `outputColumns`
 export type TaskReference = …; export type TaskSummary = …; export type TaskDetailed = …;   // what a REST read answers
 ```
 
@@ -87,9 +87,9 @@ export type TaskReference = …; export type TaskSummary = …; export type Task
 - **One collection, one type.** `createEntityHooks` has one type for a list and the rows it keeps, and `list`, `get` and a write all put rows into it, so a REST entity's hooks say `TaskCached`. A live entity's rows are the feed's, so
   its hooks say `Task`; where its list answers with fewer columns, the api client is handed over `as unknown as EntityApi<Task, …>`, since the list is only asked which ids are on the page. The lookups of a live entity
   that are also filled over REST say `TaskCached`. Where `get` answers with a related row or a column the hooks' row lacks, the hooks' comment says so and names `taskApi.get`.
-- **Dates.** REST's JSON has text where the types say `Date`. Beside each route the generator prints which paths of its answer are dates, nested ones too, and `request` in `api/client.ts` turns those into `Date`s; a path
+- **Dates.** A day (`date`) is the text `2027-03-12` in the types and on the wire, so nothing reads it (DATE-1). A moment is a `Date`, and REST's JSON has text there. Beside each route the generator prints which paths of its answer are moments, nested ones too, and `request` in `api/client.ts` turns those into `Date`s; a path
   the answer lacks, or one that ends in null, is left alone, and no text is judged by its look. A feed's parser is printed from the table's column kinds, only for the kinds it has: a timestamp with a zone, one without
-  (**read as UTC, as REST's is;** `new Date` would read it as local time, five hours off in New York), a day (midnight UTC, as REST's). Decimals stay text both ways. From a feed, `infinity`, years over 9999 and BC are an invalid
+  (**read as UTC, as REST's is;** `new Date` would read it as local time, five hours off in New York), while a `date` column has no parser and stays its text. Decimals stay text both ways. From a feed, `infinity`, years over 9999 and BC are an invalid
   `Date`; REST gives null for `infinity`.
 - **`include`:** what a caller adds to a read is in no type, and its dates stay the text the server sent.
 - **A link** has its whole table: `junctionTable` gives each column its kind, nullability and choices, from the same facts the table is printed from.
@@ -252,7 +252,7 @@ The run-time checks of steps 1, 2 and 4, and those of 5 to come, stand beside th
 ## What an app has to change
 
 1. Delete the hand-written `@repo/db/entities` modules, and import rows from `<frontend>/rows` (step 2). A REST list is typed as the summary it always was.
-2. Dates from REST are `Date`s. Code that compared them as text changes.
+2. Moments from REST are `Date`s. Code that compared them as text changes. A day is its text (DATE-1).
 3. Upgrade the four packages together, and keep the `overrides` entry (step 3).
 4. Say who is signed in, with `<Session of={…}>` around the page or `setSession`, live entities or not; change the sign-in first, then say it. Supply `getWorkspaceId` if the app has workspaces (step 4).
 5. A live entity's list takes `where` and `orderBy`, and has no page number (step 5).

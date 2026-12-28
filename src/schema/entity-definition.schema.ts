@@ -28,6 +28,7 @@ import { fieldRangeIssues, rangeProblem } from "./field-range.js";
 import { MATCH_CHECK_SUFFIX } from "../../runtime/db-constraint-errors";
 import { DEFAULT_INDEX_METHOD, INDEX_METHOD_NAMES, INDEX_METHODS } from "../derived/constraints/index-methods.js";
 import { exampleMismatchMessage, valueFitsField } from "./field-example.js";
+import { timeDefaultIssue, timeValueOf } from "./field-time.js";
 import {
   TIMEZONE_ON_NON_DATETIME_MESSAGE,
   behaviorTimezoneOptionError,
@@ -334,12 +335,18 @@ export const FieldDefinitionSchema = BaseFieldSchema.merge(UiMetadataSchema)
       ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [key] });
     }
   })
+  // A literal `default:` of a date is a day; a datetime's can only be `now` (`field-time.ts`).
+  .superRefine((data, ctx) => {
+    const message = timeDefaultIssue(data);
+    if (message !== null) ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: ["default"] });
+  })
   // `example:` must be a value the field's DTO accepts. A `choices_of:` field's choices are another entity's, so
   // its example is checked against them later (src/derived/examples/), where they are resolved.
   .superRefine((data, ctx) => {
     if (data.example === undefined || data.choices_of !== undefined) return;
     const field = {
       type: data.type ?? "string",
+      time: timeValueOf(data),
       nullable: fieldColumnNullable(data),
       choices: data.choices,
       minLength: typeof data.min_length === "number" ? data.min_length : null,
@@ -348,7 +355,7 @@ export const FieldDefinitionSchema = BaseFieldSchema.merge(UiMetadataSchema)
       max: data.max ?? null,
     };
     if (!valueFitsField(field, data.example)) {
-      const message = rangeProblem("example", field, data.example) ?? exampleMismatchMessage(field.type);
+      const message = rangeProblem("example", field, data.example) ?? exampleMismatchMessage(field.type, field.time, data.example);
       ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: ["example"] });
     }
   })
@@ -2118,53 +2125,6 @@ export function safeValidateEntityDefinition(data: unknown): {
   }
   return { success: false, error: result.error };
 }
-
-// ============================================================================
-// Type Mapping Utilities (for code generation)
-// ============================================================================
-
-/**
- * Maps YAML field types to TypeScript types
- *
- * Note: 'entity_ref' is handled specially in templates as it generates
- * two fields: {field}EntityType (EntityType enum) and {field}EntityId (string)
- */
-export const fieldTypeToTypeScript: Record<FieldType, string> = {
-  string: "string",
-  integer: "number",
-  decimal: "number",
-  boolean: "boolean",
-  uuid: "string",
-  date: "Date",
-  datetime: "Date",
-  json: "unknown",
-  entity_ref: "EntityRef", // Placeholder - templates handle specially
-  string_array: "string[]",
-  enum: "string", // Actual enum type generated from choices
-};
-
-/**
- * Maps YAML field types to Zod schema methods
- *
- * Note: 'entity_ref' generates two fields in Zod schema
- * Note: 'enum' uses z.enum() with choices
- */
-export const fieldTypeToZod: Record<FieldType, string> = {
-  string: "z.string()",
-  integer: "z.number().int()",
-  // Drizzle maps PG `numeric` to a JS string to preserve precision.
-  // Using z.coerce.string() — not z.coerce.number() — prevents silent
-  // precision loss on large decimal values. Matches backend (PR #42).
-  decimal: "z.coerce.string()",
-  boolean: "z.boolean()",
-  uuid: "z.string().uuid()",
-  date: "z.date()",
-  datetime: "z.date()",
-  json: "z.unknown()",
-  entity_ref: "entity_ref", // Placeholder - templates handle specially
-  string_array: "z.array(z.string())",
-  enum: "z.enum()", // Placeholder - templates add choices
-};
 
 // ============================================================================
 // `api:` accessors (REL-2 §5)

@@ -59,7 +59,7 @@ Controllers reference registered schemas by **string name** via
 ## Four locked decisions (epic-level)
 
 1. **Converter: Zod 4's own `z.toJSONSchema`** (`target: 'openapi-3.0'`, the
-   schema's input side; a date is written as `string`/`date-time`). No peer
+   schema's input side; a `z.date()` is written as `string`/`date-time`). No peer
    dependency. Revised 2026-11-26 (ZOD-1): it was `@anatine/zod-openapi`, a
    lazy-imported optional peer that reads only Zod 3.
 2. **Swagger UI default path: `/docs`** (configurable via `openapi.path`).
