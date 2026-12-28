@@ -263,11 +263,13 @@ export function buildResolversFile(ctx: FrontendEmitContext): string {
 	// pointing at a row on ANOTHER page would resolve to undefined without the
 	// cache (LANDMINE 1). Call `hydrateResolverCache()` once on mount to populate it.
 	// A live entity's feed has every row once it is loaded: one the cache still has is one its reader may no longer see.
+	// It is asked for by when REST answered, so the cache's maps are wrapped as they are filled.
+	const cacheOf = (e: (typeof entities)[number], map: string): string => (isLive(e, ctx) ? `feedRows(${e.camelName}Collection, ${map})` : map);
 	const resolverImpls = entities
 		.map(
 			(e) => `\t\t${e.camelName}: (id) => {
 \t\t\tif (!id) return undefined;
-\t\t\treturn ${isLive(e, ctx) ? `feedRows(${e.camelName}Collection, hydrationCache.${e.camelName}).get(id)` : `${e.camelName}Collection.get(id) ?? hydrationCache.${e.camelName}.get(id)`};
+\t\t\treturn ${isLive(e, ctx) ? '' : `${e.camelName}Collection.get(id) ?? `}hydrationCache.${e.camelName}.get(id);
 \t\t},`,
 		)
 		.join('\n');
@@ -277,7 +279,7 @@ export function buildResolversFile(ctx: FrontendEmitContext): string {
 	// `api.listAll()`. Resolvers read it on a collection-state miss so off-page
 	// FK resolution returns the right entity.
 	const hydrationCacheFields = entities
-		.map((e) => `\t${e.camelName}: new globalThis.Map<string, ${out.get(e.name)}>(),`)
+		.map((e) => `\t${e.camelName}: ${cacheOf(e, `new globalThis.Map<string, ${out.get(e.name)}>()`)},`)
 		.join('\n');
 	// Full-fetch only lookup-target / light entities. Heavy non-targets (e.g. a
 	// 21k-row emails table with bodyHtml) keep their empty cache map and resolve
@@ -286,7 +288,7 @@ export function buildResolversFile(ctx: FrontendEmitContext): string {
 	const hydrationCalls = fetched
 		.map(
 			(e) => `\t\t${e.camelName}Api.listAll().then((rows) => {
-\t\t\tif (sessionNumber() === asked) hydrationCache.${e.camelName} = new globalThis.Map(rows.map((r) => [r.id, r]));
+\t\t\tif (sessionNumber() === asked) hydrationCache.${e.camelName} = ${cacheOf(e, `new globalThis.Map<string, ${out.get(e.name)}>(rows.map((r) => [r.id, r]))`)};
 \t\t}),`,
 		)
 		.join('\n');

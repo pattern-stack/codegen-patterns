@@ -38,7 +38,7 @@ import { electricCollectionOptions } from '@tanstack/electric-db-collection';
 import type { CollectionConfig } from '@tanstack/react-db';
 import { useSyncExternalStore } from 'react';
 import { toServer } from '../${SERVER_MODULE}';
-import { currentSession, onSession } from '../${SESSION_MODULE}';
+import { currentSession, onSession, sessionNumber } from '../${SESSION_MODULE}';
 import { eachSession } from '../${SESSION_HOLDERS_MODULE}';
 
 // "The library" below is @electric-sql/client, which asks for a feed and goes on asking. It tells a page nothing while a feed
@@ -81,6 +81,12 @@ const unasked = new globalThis.Map<FeedId, FeedProblem>();
 /** The feeds that have given their rows in the session of now, or were refused. */
 const loaded = new globalThis.Set<FeedId>();
 const listeners = new globalThis.Set<() => void>();
+/** The rows a feed had when it was closed, by \`closings\`, for the names a page still looks up. They are the session's of now. */
+const closed = new globalThis.Map<string, { rows: globalThis.ReadonlyMap<string | number, unknown>; closing: number }>();
+let closings = 0;
+/** The feeds whose rows a page has over REST too, to look names up: what they had is kept for no others. */
+const lookedUp = new globalThis.Set<string>();
+onSession(() => closed.clear());
 
 /** What is wrong with a feed right now, or null. */
 export function feedProblem(feed: FeedId): FeedProblem | null {
@@ -310,6 +316,7 @@ export function liveCollection<TRow extends Row<unknown>>(feed: FeedId, { parser
 				};
 				const open = (): (() => void) => {
 					if (currentSession() === null) return () => {};
+					const session = sessionNumber();
 					const opening = openingOf(empty);
 					library = optionsOf(opening);
 					/** What the library writes reaches the page while the feed is this page's and hasn't stopped. */
@@ -332,6 +339,8 @@ export function liveCollection<TRow extends Row<unknown>>(feed: FeedId, { parser
 						},
 					});
 					return () => {
+						closings += 1;
+						if (lookedUp.has(feed) && session === sessionNumber() && page.collection.status === 'ready') closed.set(feed, { rows: page.collection.state, closing: closings });
 						opening.over = true;
 						if (typeof left === 'function') left();
 						else left?.cleanup?.();
@@ -362,17 +371,22 @@ export function withFeedProblem<TEntity extends object & { id?: string | null },
 
 /**
  * A live entity's rows by id. Once its feed is loaded they are the feed's, so a row that has left it is found no more,
- * whatever was fetched before. Until then, and where nothing on the page reads the feed, they are what REST answered.
+ * whatever was fetched before. Until then they are what REST answered. The library closes a feed five minutes after the last of
+ * the page has stopped reading it: from then on they are the ones it had, unless REST has answered since.
  */
 export function feedRows<TRow extends object>(
-	feed: { readonly status: string; readonly state: globalThis.ReadonlyMap<string | number, TRow>; get(id: string): TRow | undefined },
+	feed: { readonly id: string; readonly status: string; readonly state: globalThis.ReadonlyMap<string | number, TRow>; get(id: string): TRow | undefined },
 	fetched: globalThis.Map<string, TRow>,
 ): globalThis.Map<string, TRow> {
+	const fetchedAt = closings;
+	if (fetched.size > 0) lookedUp.add(feed.id);
 	return new globalThis.Proxy(fetched, {
 		get: (_, name) => {
+			if (name === 'clear') return () => fetched.clear();
 			// One row is looked up as it is: \`state\` copies them all.
 			if (name === 'get' && feed.status === 'ready') return (id: string) => feed.get(id);
-			const rows = feed.status === 'ready' ? feed.state : fetched;
+			const had = closed.get(feed.id);
+			const rows = feed.status === 'ready' ? feed.state : had && had.closing > fetchedAt ? had.rows : fetched;
 			const own: unknown = globalThis.Reflect.get(rows, name, rows);
 			return typeof own === 'function' ? own.bind(rows) : own;
 		},
