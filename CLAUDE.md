@@ -388,6 +388,16 @@ The `frontend:` Zod block lives in
 (`src/emitters/frontend/index.ts`), wired via `loadFrontendEmitContext`. See
 docs/specs/2026-06-04-frontend-pipeline-rebuild.md.
 
+**Whose rows the page holds (SYNC-3 § 4).** Every generated frontend, live or not, has `session.ts` (`<Session of>`,
+`setSession`) and `session-holders.ts`. Whatever holds rows lets go when the session changes, through one of them: a
+collection (`eachSession` / `ofEachSession`), a query client (`emptyWithSession`), an entity's hooks, made anew for each
+session (`ofSession`), the lookups and the resolver cache (`onSession`), every REST request (`inThisSession`). A page
+the browser freezes lets go too, and asks for nothing until it is back. A live entity's rows are found by id through
+`feedRows` (`sync/live.ts`): the feed's while it is read, those it had once it is closed. A REST collection holds its
+list's first page and the rows that other lists and records on the page were answered with. `emit-session.test.ts` and
+`test/smoke/fixtures-frontend/run/` hold it; `just test-electric` runs the generated page on both targets against a real
+Electric.
+
 An app with REST routes gets it (`TARGET_APPS`' `frontend`): Nest, or pattern-stack with `http: hono`, the same files; with
 `http: none` there is none. With `identity:` every request names its workspace through `inWorkspace`
 (`<frontend>/workspace.ts`, `emit-workspace.ts`), and the app's auth module supplies `getWorkspaceId`.

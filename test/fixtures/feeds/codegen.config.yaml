@@ -12,3 +12,17 @@ generate:
 frontend:
   sync:
     mode: electric
+access:
+  default_role: member
+  roles:
+    member:
+      about: Does the work.
+      grants:
+        - { entity: audit_line, actions: [read, create, update, delete] }
+        - { entity: memo, actions: [read, create, update, delete] }
+        - { entity: note, actions: [read, create, update, delete] }
+        - { entity: topic, actions: [read, create, update, delete] }
+    topics_only:
+      about: Reads the topics alone. `live-page` takes the member's role from somebody and leaves them this one.
+      grants:
+        - { entity: topic, actions: [read] }
