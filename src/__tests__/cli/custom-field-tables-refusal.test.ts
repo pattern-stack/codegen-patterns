@@ -59,6 +59,15 @@ async function run(argv: string[]): Promise<{ code: number; out: string }> {
 	}
 }
 
+/** Definitions and options that are no tenant's, each with `over`. */
+const sharedDefinitions = (d: Record<string, any>, over: object = {}) => {
+	for (const doc of [d.field_definition, d.field_option]) {
+		delete doc.tenant_scoped;
+		delete doc.fields.tenant_id;
+		Object.assign(doc, over);
+	}
+};
+
 const REFUSED: Record<string, { edit: (d: Record<string, any>) => void; message: string }> = {
 	'a shared entity with a tenant\'s definitions': {
 		edit: (d) => {
@@ -67,6 +76,10 @@ const REFUSED: Record<string, { edit: (d: Record<string, any>) => void; message:
 			delete d.customer.custom_fields.references;
 		},
 		message: "'customer' is shared by every tenant, and 'field_definition' is a tenant's",
+	},
+	"a tenant's entity with shared definitions that a way in writes": {
+		edit: (d) => sharedDefinitions(d),
+		message: "'customer' belongs to a tenant, and 'field_definition', which defines its custom fields, doesn't: every tenant reads and changes everybody's definitions.",
 	},
 	'a reference that is not there': {
 		edit: (d) => delete d.warehouse,
@@ -95,6 +108,19 @@ describe('custom fields through the CLI (FIELDS-1)', () => {
 				expect(generated.out).toContain(message);
 				expect(generated.out).not.toContain('[codegen] custom fields:');
 				expect(filesIn(root)).toEqual(before);
+			}, 60_000);
+		}
+
+		// The two ways out, each as the refusal says to write it.
+		for (const [way, over] of Object.entries({ 'tenant_scoped: true': { tenant_scoped: true }, 'generate: { writes: false }': { generate: { writes: false } } })) {
+			it(`${target}, shared definitions with '${way}': validates and generates`, async () => {
+				const root = project(target, (d) => sharedDefinitions(d, over));
+				grantEverything(root);
+				const validated = await run(['entity', 'validate', '--json', '--cwd', root]);
+				expect([validated.code, JSON.parse(validated.out).errors]).toEqual([0, []]);
+				const generated = await run(['entity', 'new', '--all', '--force', '--cwd', root]);
+				expect([generated.code, generated.code === 0 ? '' : generated.out]).toEqual([0, '']);
+				expect(filesIn(root).filter((f) => f.endsWith('.custom-fields.ts'))).toHaveLength(1);
 			}, 60_000);
 		}
 

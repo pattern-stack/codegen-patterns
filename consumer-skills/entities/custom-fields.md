@@ -51,6 +51,10 @@ fields:
 Codegen adds `entity_type`, `key` and `type` to the first, `key` and `position` to the second. Don't declare them. Then
 `codegen entity new --all`, and a migration.
 
+**The definitions are each tenant's own,** as above. If what has custom fields belongs to a tenant and the definitions or their options
+don't, generating stops while a way in writes or deletes them: any tenant could change everybody's fields. To share one set among all
+tenants on purpose, write `generate: { writes: false }` on both: then only the app's own code changes it, and every tenant reads all of it.
+
 An entity with custom fields that is a live feed needs `behaviors: [timestamps]`, or `sync: api`: without the timestamps a save of a field changes nothing in its row, so generating refuses it.
 Its live rows have the same `fields` as a REST answer: the server puts them in, and there is nothing to set up.
 

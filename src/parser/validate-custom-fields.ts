@@ -13,7 +13,8 @@
  * alone leaves its feed (`GATES.sync`, `src/derived/api/exposure.ts`).
  *
  *   The entity that defines a tenant's custom fields is a tenant's too, or no way in writes it. The same for a person's
- *   custom fields, in an app where anything belongs to a tenant.
+ *   custom fields, in an app where anything belongs to a tenant. One rule for both kinds: `eav_definition_table:` and
+ *   `defines_custom_fields:` (`definitionProblem`).
  *
  * Reading the definitions every tenant shares may be meant; changing them through a way in never is.
  *
@@ -144,27 +145,43 @@ export function validateCustomFields(sources: readonly CustomFieldsSource[], opt
 			}),
 		].filter((message) => message !== null);
 	};
-	/** One entity whose rows belong to a tenant, if the app has any. Its own YAML says so: a kind's tenant is its base's. */
-	const ofATenant = [...byName.values()].filter((d) => isTenantScoped(d.tenant_scoped)).map((d) => d.entity.name).sort()[0] ?? null;
-	/** What is wrong with the definitions of a tenant's custom fields (EAV-2): the owners' of its value tables, or those tables' own. */
+	/** What shows that the app has tenants, if it has: an entity whose YAML says its rows belong to one (a kind's tenant is its base's), or the tenant's own. */
+	const scoped = [...byName.values()].filter((d) => isTenantScoped(d.tenant_scoped)).map((d) => d.entity.name).sort()[0];
+	const hasTenants = scoped !== undefined ? `'${scoped}' belongs to one` : tenant !== null ? `'${tenant}' is one` : null;
+	const customFields = customFieldSetOf(byName.values());
+	/** The entities with `custom_fields:` that these define (FIELDS-1). None where two entities say they define them: that is refused by itself. */
+	const typedOwners = (d: EntityDefinition): readonly EntityDefinition[] =>
+		customFields?.definitions === d && [...byName.values()].filter((other) => other.defines_custom_fields !== undefined).length === 1
+			? customFields.owners.map((owner) => owner.definition)
+			: [];
+	/** What is wrong with the definitions of a tenant's custom fields: the owners' of its value tables or those tables' own (EAV-2), and the entities' with `custom_fields:`. */
 	const definitionProblem = (definition: EntityDefinition): string | null => {
 		const { name } = definition.entity;
 		const tables = valueTables.filter((value) => value.eav_definition_table === name);
-		if (tables.length === 0) return null;
+		const having = typedOwners(definition);
+		if (tables.length + having.length === 0) return null;
+		const own = whose(name);
+		// Its YAML gives it a tenant: what keeps its scope from being worked out is another rule's to say.
+		if ('unknown' in own && tenantColumnOf(definition, byName, options.tenancyColumn) !== null) return null;
 		const { written, removed, dragged } = waysTo(name, byName);
 		const openOf = (set: readonly EntityDefinition[], open: (d: EntityDefinition) => boolean) => set.filter((d) => open(d) && !aPersonsOwn(d));
 		const [writing, removing] = [openOf(written, aWayInWrites), openOf(removed, aWayInRemoves)];
 		if (writing.length + removing.length === 0) return null;
-		// A value is in its definition's tenant, so a table of theirs with no tenant needs one with them.
-		const needing = [name, ...tables.filter((value) => tenantColumnOf(value, byName, options.tenancyColumn) === null).map((value) => value.entity.name)];
+		// A value is in its definition's tenant, so whatever holds one and has no tenant needs one with them.
+		const needing = [name, ...[...tables, ...having].filter((d) => tenantColumnOf(d, byName, options.tenancyColumn) === null).map((d) => d.entity.name)];
+		const tenantOn = [...new Set(needing.flatMap((n) => lackingTheTenantOf(n, byName, tenant)))].sort();
 		return openDefinitions({
-			own: whose(name),
-			serves: [...new Set(tables.flatMap((value) => [...ownersIn(value), value.entity.name]))].map(whose),
-			ofATenant,
+			own,
+			serves: [...new Set([...tables.flatMap((value) => [...ownersIn(value), value.entity.name]), ...having.map((d) => d.entity.name)])].map(whose),
+			hasTenants,
 			writing,
 			removing,
 			dragging: dragged.filter(aWayInRemoves).map((d) => d.entity.name),
-			tenantOn: [...new Set(needing.flatMap((n) => lackingTheTenantOf(n, byName, tenant)))].sort(),
+			tenantOn,
+			noTenantFor: tenantOn.flatMap((n) => {
+				if (isSeenThrough(byName.get(n)!, (other) => byName.get(other))) return [{ name: n, why: 'its rows are people, who can be in several tenants' }];
+				return placeInTenant(n, tenant, (other) => byName.get(other)) === null ? [] : [{ name: n, why: 'it is a part of the tenant itself' }];
+			}),
 		});
 	};
 
@@ -320,17 +337,19 @@ function openDefinitions(input: {
 	readonly own: Whose;
 	/** The entities whose custom fields they define, and the tables those are in. */
 	readonly serves: readonly Whose[];
-	/** One entity of the app that belongs to a tenant, or null: the app has no tenants, and its people share one set. */
-	readonly ofATenant: string | null;
+	/** What shows that the app has tenants, or null: it has none, and its people share one set. */
+	readonly hasTenants: string | null;
 	/** The entities whose YAML leaves a way in that writes them, and those where one deletes them. Never both empty. */
 	readonly writing: readonly EntityDefinition[];
 	readonly removing: readonly EntityDefinition[];
 	/** The open entities whose delete reaches them by an `on_delete:` on a reference. */
 	readonly dragging: readonly string[];
-	/** Who has to say `tenant_scoped` for the definitions to have a tenant: they, and each table of their values that has none. */
+	/** Who has to say `tenant_scoped` for the definitions to have a tenant: they, and whatever holds a value of theirs and has none. */
 	readonly tenantOn: readonly string[];
+	/** Those of them that can't, and why: then sharing one set is the only way out. */
+	readonly noTenantFor: ReadonlyArray<{ readonly name: string; readonly why: string }>;
 }): string | null {
-	const { own, serves, ofATenant, writing, removing, dragging } = input;
+	const { own, serves, hasTenants, writing, removing, dragging } = input;
 	const { name } = own;
 	const deletes = `Open, and deleting a row there deletes its definitions: ${removing.map(writeWays).join(', ')}.`;
 	// A person's are written by nobody else, and still go with a row that isn't that person's: a colleague's delete too, so no tenant and no owner of theirs settles it.
@@ -344,12 +363,13 @@ function openDefinitions(input: {
 	if (!('unknown' in own) && own.tenant) return null;
 	const known = serves.flatMap((w) => ('unknown' in w ? [] : [w]));
 	const ofTenants = known.filter((w) => w.tenant).map((w) => w.name);
-	const ofPeople = ofATenant === null || ofTenants.length > 0 ? [] : known.filter((w) => w.user || w.people).map((w) => w.name);
+	const ofPeople = hasTenants === null || ofTenants.length > 0 ? [] : known.filter((w) => w.user || w.people).map((w) => w.name);
 	const unknown = [own, ...serves].flatMap((w) => ('unknown' in w ? [w] : []));
 	const somebodys = ofTenants.length + ofPeople.length > 0;
 	if (!somebodys && unknown.length === 0) return null;
 
 	const lacksTenant = somebodys && !('unknown' in own);
+	const canHaveTenant = lacksTenant && input.noTenantFor.length === 0;
 	const its = ofTenants.length + ofPeople.length === 1 ? 'its' : 'their';
 	const except = dragging.length === 0 ? '' : `, except that deleting a row of ${quoted(dragging)} still deletes or changes the definitions that point at it ('on_delete')`;
 	const share =
@@ -361,20 +381,23 @@ function openDefinitions(input: {
 			: []),
 		...(lacksTenant && ofPeople.length > 0
 			? [
-					`${belong(ofPeople, 'a person')}, and '${name}', which defines ${its} custom fields, to nobody. This app has tenants ('${ofATenant}' belongs to one): ` +
+					`${belong(ofPeople, 'a person')}, and '${name}', which defines ${its} custom fields, to nobody. This app has tenants (${hasTenants}): ` +
 						"the people of each read and change everybody's definitions.",
 				]
 			: []),
 		...unknown.map((w) => `Whose the rows of '${w.name}' are can't be worked out, so neither can whose custom fields '${name}' defines (${w.unknown}).`),
 		...(writing.length > 0 ? [`Open for writing: ${writing.map(writeWays).join(', ')}.`] : []),
 		...(removing.length > 0 ? [deletes] : []),
-		...(lacksTenant
+		...(lacksTenant && !canHaveTenant
+			? [`They can't be each tenant's own: ${input.noTenantFor.map((e) => `'${e.name}' can't be 'tenant_scoped' (${e.why})`).join(', ')}.`]
+			: []),
+		...(canHaveTenant
 			? [
 					`A${giveTenant(input.tenantOn)}. Give every row there its tenant before the new code runs: ` +
 						'a definition that several tenants use becomes a copy for each, with their values pointed at it.',
 				]
 			: []),
-		lacksTenant ? `Or, if every tenant is meant to share one set, a${share}` : `A${share}`,
+		canHaveTenant ? `Or, if every tenant is meant to share one set, a${share}` : `A${share}`,
 	].join(' ');
 }
 
