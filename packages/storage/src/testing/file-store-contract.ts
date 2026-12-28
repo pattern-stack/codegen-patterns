@@ -7,6 +7,7 @@ import {
   FileNotFoundError,
   type FileStoreError,
   RangeNotSatisfiableError,
+  StoreUnavailableError,
 } from '../errors.ts';
 import type { FileBody, FilePage, FileStore, ListOptions } from '../file-store.ts';
 import { MAX_KEY_LENGTH, MAX_SEGMENT_LENGTH } from '../keys.ts';
@@ -245,6 +246,29 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
         assert.equal(looks, 2);
         assertSame(await contentOf(store, key), next);
         assertSame(await contentOf(store, fresh), next);
+      }
+    },
+  },
+  {
+    name: 'a file written over or deleted while it is read: the old one or an error, never a mix',
+    async check({ store, at }) {
+      const old = pattern(IN_PARTS, 1);
+      const changes: Record<string, (key: string) => Promise<unknown>> = {
+        'written-over': (key) => store.put(key, pattern(IN_PARTS, 2)),
+        deleted: (key) => store.delete(key),
+      };
+      for (const [name, change] of Object.entries(changes)) {
+        await store.put(at(name), old);
+        const reader = (await store.get(at(name))).body.getReader();
+        const pieces = [(await reader.read()).value ?? bytesOf('')];
+        await change(at(name));
+        try {
+          for (let step = await reader.read(); !step.done; step = await reader.read()) pieces.push(step.value);
+        } catch (error) {
+          assert.ok(error instanceof StoreUnavailableError, `${name}: ${String(error)}`);
+          continue;
+        }
+        assertSame(new Uint8Array(Buffer.concat(pieces)), old);
       }
     },
   },

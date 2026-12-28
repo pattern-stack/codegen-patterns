@@ -30,7 +30,9 @@ It runs on Bun and on Node 20 or later, and depends on nothing but, for `s3`, Am
 | `delete(key)` | Silent when it isn't there. |
 | `list({ prefix, after, limit })` | One page: `files` (without their types) and `next`, to hand on as `after`. |
 
-- **Whole or not at all.** Until a new file is complete, the old one is there; if the source breaks, it stays.
+- **Whole or not at all.** Until a new file is complete, whoever opens the key gets the old one; if the source breaks, it stays.
+- **In the middle of a file** that is written over or deleted, a reader gets the rest of the old one, or a
+  `StoreUnavailableError` because the rest is gone (S3). Never a mix of the two.
 - **`onlyIfNew`** never writes over a file. Of many writers at once, one wins and the others get `FileExistsError`.
 - **Read `body` to its end or `cancel()` it.** Until then the store holds a file or a connection open.
 - **`put` uses its stream up**, also when it fails.
