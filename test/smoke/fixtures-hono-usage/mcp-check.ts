@@ -168,16 +168,24 @@ export async function mcpCheck(url: string): Promise<void> {
     const tools = await newcomer.tools();
     same(
       tools.map((t) => t.name),
-      ['describe_entities', 'get_record', 'find_records', 'create_record', 'update_record', 'delete_record', 'create_workspace', 'list_my_workspaces'],
+      ['describe_entities', 'get_record', 'find_records', 'create_record', 'update_record', 'delete_record', 'create_workspace', 'list_my_workspaces', 'list_members', 'get_me'],
       'the tools',
     );
     same(tools.filter((t) => t.annotations?.destructiveHint).map((t) => t.name), ['update_record', 'delete_record'], 'the tools that destroy');
-    same(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name), ['describe_entities', 'get_record', 'find_records', 'list_my_workspaces'], 'the tools that only read');
+    same(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name), ['describe_entities', 'get_record', 'find_records', 'list_my_workspaces', 'list_members', 'get_me'], 'the tools that only read');
     const workspace = async (who: string, slug: string) =>
       ((await (await as(who)).call('create_workspace', { name: slug, slug })).result as { workspace: { id: string } }).workspace.id;
     const north = await workspace(ada, 'mcp-north');
     const south = await workspace(ben, 'mcp-south');
     same(((await newcomer.call('list_my_workspaces')).result as { workspace: { id: string } }[]).map((m) => m.workspace.id), [north], "Ada's workspaces");
+
+    // Who is in a workspace, and who you are (ID-1): the two tools take nothing, and hold no email but your own.
+    const members = (await (await as(ada, north)).call('list_members')).result;
+    same(members, [{ user: { id: ada, displayName: 'ada' }, role: 'owner' }], "north's members");
+    same((await newcomer.call('get_me')).result, { id: ada, displayName: 'ada', email: 'ada@mcp.test' }, 'who you are');
+    await newcomer.refused('unknown-parameter', 'get_me', { id: ben });
+    await (await as(ada, north)).refused('unknown-parameter', 'list_members', { workspaceId: south });
+    await newcomer.refused('bad-request', 'list_members', {});
 
     // What there is: an entity with REST alone, and identity's own (no way in), are nowhere, in the enum or the words.
     const asAda = await as(ada, north);
@@ -329,6 +337,11 @@ export async function mcpCheck(url: string): Promise<void> {
     }
     same((await raw('tools/list', {}, {})).status, 401, 'the tools, with nobody signed in');
     same((await raw('tools/call', { name: 'find_records', arguments: { entity: 'project' } }, headersOf(ben, north))).status, 403, "another's workspace");
+    // Neither identity tool answers either: a client that is nobody, or not a member, can't connect, so these are raw.
+    const othersList = await raw('tools/call', { name: 'list_members', arguments: {} }, headersOf(ben, north));
+    assert(othersList.status === 403 && !othersList.body.includes(ada), `another's members: ${othersList.status} ${othersList.body}`);
+    const nobodyMe = await raw('tools/call', { name: 'get_me', arguments: {} }, {});
+    assert(nobodyMe.status === 401 && !nobodyMe.body.includes('@'), `who you are, with nobody signed in: ${nobodyMe.status} ${nobodyMe.body}`);
     await as().then(
       () => assert(false, 'a client that is nobody should not connect'),
       () => undefined,

@@ -41,6 +41,10 @@ queries:
   - by: [user_id]
   - by: [workspace_id]
 
+# `list_members` is who may see who is in a workspace (`membership list`). The install grants it to owner, admin and
+# member. It is not `membership.read`, which also opens the generated service's reads over every workspace's rows.
+permissions: [list_members]
+
 api: false
 
 generate:

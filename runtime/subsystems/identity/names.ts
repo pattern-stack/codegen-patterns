@@ -36,7 +36,7 @@ export type Role = (typeof ROLES)[number];
 /**
  * Where each workspace command is routed (ID-1b): its verb, where its path sits (the app's root, or under the workspace
  * source's `routePrefix`), its path there, and what the path and the body carry. Each path starts with a plural of
- * identity's own entities (`workspaces`, `memberships`; both `api: false`). A generated route starts with its entity's
+ * identity's own entities (`workspaces`, `memberships`, `users`; all `api: false`). A generated route starts with its entity's
  * plural, and no second entity can take one of those (the class graph refuses it, naming both), so no generated route
  * can sit on these.
  */
@@ -46,6 +46,8 @@ export const WORKSPACE_ROUTES = {
   'membership add': { tag: 'memberships', verb: 'POST', under: 'workspace', path: '/memberships', pathFields: [], body: true },
   'membership change-role': { tag: 'memberships', verb: 'PATCH', under: 'workspace', path: '/memberships/:userId', pathFields: ['userId'], body: true },
   'membership remove': { tag: 'memberships', verb: 'DELETE', under: 'workspace', path: '/memberships/:userId', pathFields: ['userId'], body: false },
+  'membership list': { tag: 'memberships', verb: 'GET', under: 'workspace', path: '/memberships', pathFields: [], body: false },
+  'user me': { tag: 'users', verb: 'GET', under: 'root', path: '/users/me', pathFields: [], body: false },
 } as const;
 export type WorkspaceCommandName = keyof typeof WORKSPACE_ROUTES;
 
@@ -56,12 +58,14 @@ export const WORKSPACE_COMMAND_EFFECTS = {
   'membership add': 'side-effect',
   'membership change-role': 'idempotent',
   'membership remove': 'side-effect',
+  'membership list': 'read',
+  'user me': 'read',
 } as const satisfies Record<WorkspaceCommandName, 'read' | 'idempotent' | 'side-effect'>;
 
 /**
  * Where each workspace command is offered besides its route, in the commands' order (ADR-051 §2): its tRPC procedure and
- * its MCP tool. Making a workspace and listing your own are offered to both. Changing who is a member is not offered to
- * an agent.
+ * its MCP tool. Making a workspace, listing your own, listing who is in one and reading who you are are offered to both.
+ * Changing who is a member is not offered to an agent.
  */
 export const WORKSPACE_EXPOSE = {
   'workspace create': { trpc: 'workspaces.create', mcp: 'create_workspace' },
@@ -69,7 +73,19 @@ export const WORKSPACE_EXPOSE = {
   'membership add': { trpc: 'memberships.add' },
   'membership change-role': { trpc: 'memberships.changeRole' },
   'membership remove': { trpc: 'memberships.remove' },
+  'membership list': { trpc: 'memberships.list', mcp: 'list_members' },
+  'user me': { trpc: 'users.me', mcp: 'get_me' },
 } as const satisfies Record<WorkspaceCommandName, { trpc?: string; mcp?: string }>;
+
+/**
+ * The workspace commands that ask for a permission, and which. Every other one is decided by the service itself: the
+ * caller's role in the workspace (`ROLE_RIGHTS`), or that the row is the caller's own (`user me`). `list_members` is
+ * `membership.yaml`'s own `permissions:`, not the built-in `membership.read`, which also opens the generated service's
+ * reads over every workspace's memberships.
+ */
+export const WORKSPACE_COMMAND_PERMISSIONS = {
+  'membership list': 'membership.list_members',
+} as const satisfies Partial<Record<WorkspaceCommandName, string>>;
 
 /** The workspace's field limits the `workspace create` input checks: the project's `workspace.yaml` `max_length`s. */
 export interface WorkspaceFieldLimits {

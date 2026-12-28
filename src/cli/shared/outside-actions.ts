@@ -7,7 +7,7 @@
  * doesn't say. The live feeds are not here: a feed has its entity's permission (`ProjectAccess.feeds`).
  */
 
-import { WORKSPACE_ROUTES } from '../../../runtime/subsystems/identity/names.js';
+import { WORKSPACE_COMMAND_PERMISSIONS, WORKSPACE_ROUTES } from '../../../runtime/subsystems/identity/names.js';
 import type { OutsideActions } from '../../derived/access/types.js';
 import type { WayIn } from '../../schema/expose.js';
 import { configOrDefaults } from '../../config/project-config.js';
@@ -28,7 +28,11 @@ export const OUTSIDE_ACTIONS: Readonly<Record<SubsystemName | WayIn, OutsideActi
 	auth: { operations: ['connect an account', 'its callback'], decides: 'whoever is signed in connects their own' },
 	// The app reads and disconnects through its own routes, over the starter's facade.
 	'auth-integrations': null,
-	identity: { operations: Object.keys(WORKSPACE_ROUTES), decides: "the caller's role in that workspace (ROLE_RIGHTS)" },
+	// The ones that ask for a permission are in the table already.
+	identity: {
+		operations: Object.keys(WORKSPACE_ROUTES).filter((name) => !(name in WORKSPACE_COMMAND_PERMISSIONS)),
+		decides: "the caller's role in that workspace (ROLE_RIGHTS); `user me` answers whoever is signed in, with their own row",
+	},
 	// The entities' own operations: each asks its service, which has the entity's permission.
 	rest: null,
 	trpc: null,

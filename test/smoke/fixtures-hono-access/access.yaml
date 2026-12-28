@@ -24,4 +24,4 @@ access:
         - { entity: user, actions: [read, create] }
         - { entity: asset, actions: [read, create, update, delete] }
   # No role may remove an image, and neither may the app's own jobs. The same for all of a memo and an album.
-  nobody: [memo.read, memo.create, memo.update, memo.delete, album.read, album.create, album.update, album.delete, album_edition.read, album_change.read, album_view.read, memo_change.read, caption.read, caption.create, caption.update, caption.delete, image.delete, user.update, user.delete, workspace.read, membership.read]
+  nobody: [memo.read, memo.create, memo.update, memo.delete, album.read, album.create, album.update, album.delete, album_edition.read, album_change.read, album_view.read, memo_change.read, caption.read, caption.create, caption.update, caption.delete, image.delete, user.update, user.delete, workspace.read, membership.read, membership.list_members]

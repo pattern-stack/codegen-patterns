@@ -1,7 +1,7 @@
 /**
- * The workspace operations as commands (ID-1b): the same five things `WorkspaceService` does, as every way in calls them
+ * The workspace operations as commands (ID-1b): the same things `WorkspaceService` does, as every way in calls them
  * (HTTP, MCP tools, a CLI). Hand-written, because `workspace` and `membership` have no generated commands
- * (`generate.commands: false`): a generic `workspace list` would read every tenant's workspaces.
+ * (`generate.commands: false`): a generic `workspace list` would read every tenant's workspaces. Likewise `user`.
  *
  * Each runs on the `workspaces` module (`{ service }`) and reads the requester from the request state, as the service
  * does: a request's way in has set it, and other work runs `invokeCommand` inside the `requester` system's `runAs`. What the service throws for a caller's mistake is a
@@ -18,9 +18,12 @@ import { ROLES, WORKSPACE_COMMAND_EFFECTS, WORKSPACE_EXPOSE, WORKSPACE_ROUTES, t
 import type { WorkspaceService } from './workspace-service';
 import type { WorkspaceSource } from './workspace-sources';
 
-/** What the workspace commands run on: the `workspaces` module. */
-export interface WorkspaceCommandApis {
-  readonly service: WorkspaceService;
+/**
+ * What the workspace commands run on: the `workspaces` module. `S` is its service, whose `user` shapes are the
+ * project's, so what `membership list` and `user me` answer is typed by the generated shapes.
+ */
+export interface WorkspaceCommandApis<S extends WorkspaceService = WorkspaceService> {
+  readonly service: S;
 }
 
 /** What the project decides about them: its workspace source, and its `workspace.yaml`'s field limits. */
@@ -37,12 +40,17 @@ const role = z.enum(ROLES);
  * from `WORKSPACE_ROUTES`, under the source's `routePrefix` when it acts in a workspace (where the requester port reads
  * the workspace from), and its status from `SUCCESS_STATUS`.
  */
-export function workspaceCommandsFor({ source, limits }: WorkspaceCommandsOptions) {
+export function workspaceCommandsFor<Service extends WorkspaceService = WorkspaceService>({ source, limits }: WorkspaceCommandsOptions) {
+  type Apis = WorkspaceCommandApis<Service>;
+  // Said as types of `Service`, so each command's result is the project's own shapes: left to `tsc` to infer here, where
+  // `Service` is still generic, they come out as `unknown`.
+  type Members = Awaited<ReturnType<Service['listMembers']>>;
+  type Own = Awaited<ReturnType<Service['me']>>;
   const prefixes = { root: '', workspace: source.routePrefix } as const;
   /** A command, named by its `WORKSPACE_ROUTES` row (so one without a route fails `tsc`), with its HTTP binding. */
   const route = <S extends z.ZodType, T>(
     name: WorkspaceCommandName,
-    spec: Omit<Command<WorkspaceCommandApis, z.output<S>, T>, 'name' | 'effect' | 'input'> & { readonly input: S },
+    spec: Omit<Command<Apis, z.output<S>, T>, 'name' | 'effect' | 'input'> & { readonly input: S },
   ) => {
     const at = WORKSPACE_ROUTES[name];
     const http: CommandHttp = {
@@ -53,7 +61,7 @@ export function workspaceCommandsFor({ source, limits }: WorkspaceCommandsOption
       success: SUCCESS_STATUS[at.verb],
     };
     const expose: CommandExpose = WORKSPACE_EXPOSE[name];
-    return { ...defineCommand<WorkspaceCommandApis, S, T>({ name, effect: WORKSPACE_COMMAND_EFFECTS[name], ...spec } as never), http, expose };
+    return { ...defineCommand<Apis, S, T>({ name, effect: WORKSPACE_COMMAND_EFFECTS[name], ...spec } as never), http, expose };
   };
   return [
     route('workspace create', {
@@ -61,30 +69,40 @@ export function workspaceCommandsFor({ source, limits }: WorkspaceCommandsOption
       destructive: false,
       args: ['name', 'slug'],
       input: requestSchema({ name: z.string().min(1).max(limits.name), slug: z.string().min(1).max(limits.slug) }),
-      run: (apis: WorkspaceCommandApis, input) => attempt(() => apis.service.createWorkspace(input)),
+      run: (apis: Apis, input) => attempt(() => apis.service.createWorkspace(input)),
     }),
     route('workspace list-mine', {
       summary: 'List the workspaces you belong to, with your role in each',
       input: requestSchema({}),
-      run: (apis: WorkspaceCommandApis) => attempt(() => apis.service.listMine()),
+      run: (apis: Apis) => attempt(() => apis.service.listMine()),
     }),
     route('membership add', {
       summary: 'Add an existing user to this workspace, with a role',
       args: ['userId', 'role'],
       input: requestSchema({ userId: z.guid(), role }),
-      run: (apis: WorkspaceCommandApis, input) => attempt(() => apis.service.addMember(input)),
+      run: (apis: Apis, input) => attempt(() => apis.service.addMember(input)),
     }),
     route('membership change-role', {
       summary: "Change a member's role in this workspace",
       args: ['userId', 'role'],
       input: requestSchema({ userId: z.guid(), role }),
-      run: (apis: WorkspaceCommandApis, input) => attempt(() => apis.service.changeRole(input)),
+      run: (apis: Apis, input) => attempt(() => apis.service.changeRole(input)),
     }),
     route('membership remove', {
       summary: 'Remove a member from this workspace (yourself, to leave)',
       args: ['userId'],
       input: requestSchema({ userId: z.guid() }),
-      run: (apis: WorkspaceCommandApis, input) => attempt(() => apis.service.removeMember(input)),
+      run: (apis: Apis, input) => attempt(() => apis.service.removeMember(input)),
+    }),
+    route('membership list', {
+      summary: "List who is in this workspace, with each one's role",
+      input: requestSchema({}),
+      run: (apis: Apis) => attempt((): Promise<Members> => apis.service.listMembers() as Promise<Members>),
+    }),
+    route('user me', {
+      summary: 'Who you are: your own id, email and name',
+      input: requestSchema({}),
+      run: (apis: Apis) => attempt((): Promise<Own> => apis.service.me() as Promise<Own>),
     }),
   ] as const;
 }

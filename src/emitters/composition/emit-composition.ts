@@ -1043,7 +1043,8 @@ function identityCommands(plan: IdentityPlan, identity: CompositionIdentityInput
 		],
 		about: "ID-1b: the workspace operations, hand-written (identity's entities have no generated commands). Each keeps its own types.",
 		listConst: 'workspaceOperations',
-		list: `workspaceCommandsFor({ source: workspaceSource, limits: { name: ${plan.limits.name}, slug: ${plan.limits.slug} } })`,
+		// The service's type says what `membership list` and `user me` answer, from the generated shapes.
+		list: `workspaceCommandsFor<ModuleApis['${WORKSPACES_MODULE}']['service']>({ source: workspaceSource, limits: { name: ${plan.limits.name}, slug: ${plan.limits.slug} } })`,
 		apis: `app.module('${WORKSPACES_MODULE}')`,
 		offeredTo: (way) =>
 			Object.entries(WORKSPACE_EXPOSE).flatMap(([command, expose], index) => {
@@ -1061,6 +1062,8 @@ interface IdentityPlan {
 	membershipWiringFile: string;
 	/** Absolute, without its extension: `membership.entity` (the `memberships` table the locked reads select from). */
 	membershipEntityFile: string;
+	/** Absolute, without its extension: `user.reference` (the shape `user.yaml`'s `shapes.reference` declares). */
+	userReferenceFile: string;
 	/** `workspace.yaml`'s `max_length`s, which `workspace create` checks. */
 	limits: WorkspaceFieldLimits;
 }
@@ -1130,6 +1133,7 @@ function planIdentity(
 		moduleFile: plans.get(module)!.file,
 		membershipWiringFile: membershipFiles.wiringFile,
 		membershipEntityFile: membershipFiles.entityFile,
+		userReferenceFile: naming('user').referenceFile,
 		limits,
 	};
 }
@@ -1212,13 +1216,14 @@ function workspacesModuleContent(
 	return `${banner}
 /**
  * The \`workspaces\` module (ID-1): \`app.module('workspaces').service\` creates a workspace (its creator the owner), adds
- * an existing user, changes a role, removes a member and lists mine. It is the only writer of workspaces and
- * memberships, and each write invalidates the requester cache in its own transaction.
+ * an existing user, changes a role, removes a member, lists mine, lists who is in one and answers who the caller is. It
+ * is the only writer of workspaces and memberships, and each write invalidates the requester cache in its own transaction.
  */
 import { and, eq } from 'drizzle-orm';
 import { WorkspaceService } from '${identity.coreImport}';
 import type { DrizzleClient } from '${drizzleTypeImport}';
 import { memberships } from '${relativeImport(file, plan.membershipEntityFile)}';
+import { UserReference } from '${relativeImport(file, plan.userReferenceFile)}';
 import type { ${moduleType} } from '${relativeImport(file, plan.moduleFile)}';
 import type { RequesterApi } from './${REQUESTER_SYSTEM_FILE.replace(/\.ts$/, '')}';
 import { defineModule } from './wiring';
@@ -1230,6 +1235,18 @@ export function composeWorkspaces(deps: { database: { db: DrizzleClient }; reque
       workspaces: deps.${plan.module}.repositories.workspace,
       memberships: deps.${plan.module}.repositories.membership,
       users: deps.${plan.module}.repositories.user,
+      // One statement, the users read through the reference shape \`user.yaml\` declares: oldest member first, then by id.
+      memberRows: (workspaceId) =>
+        deps.${plan.module}.repositories.membership.list({
+          where: (table) => eq(table.workspaceId, workspaceId),
+          columns: { role: true },
+          with: { user: UserReference },
+          sort: [
+            { column: 'createdAt', direction: 'asc' },
+            { column: 'id', direction: 'asc' },
+          ],
+        }),
+      ownRow: (userId) => deps.${plan.module}.repositories.user.findById(userId, { columns: { ...UserReference.columns, email: true } }),
       cache: deps.requester.cache,
       workspaceSource: deps.requester.workspaces,
       // The target's membership and the owners, each locked for the write's transaction, so the rights are judged on

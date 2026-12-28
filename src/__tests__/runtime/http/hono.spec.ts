@@ -786,8 +786,10 @@ describe('the routes of the commands that carry their own (WAYS-1)', () => {
 			'post /workspaces workspaceCreate',
 			'get /workspaces/mine workspaceListMine',
 			'post /w/{workspaceId}/memberships membershipAdd',
+			'get /w/{workspaceId}/memberships membershipList',
 			'patch /w/{workspaceId}/memberships/{userId} membershipChangeRole',
 			'delete /w/{workspaceId}/memberships/{userId} membershipRemove',
+			'get /users/me userMe',
 		]);
 		const change = document.paths['/w/{workspaceId}/memberships/{userId}']!['patch']!;
 		expect((change.parameters as { name: string }[]).map((p) => p.name)).toEqual(['workspaceId', 'userId']);

@@ -38,6 +38,11 @@ module — plus an entry in the `GENERATED_MODULES` and schema barrels.
   validation rejects them. Other names do not shadow a TS global (#813); `page`, `post`, `patch`, `query`, `body`
   and `param` still collide with a template import (#833).
 
+## People who share rows
+
+A household, team, company or club whose people share rows is identity's workspace. Don't write an entity for it, nor for its
+members. Install identity first (`codegen subsystem install identity`), then write `tenant_scoped: true`.
+
 ## Routing
 
 | For | Read |

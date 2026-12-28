@@ -9,6 +9,8 @@ import { ACTION_NAMES } from '../../access/actions.js';
 import {
 	EVENTS_TENANT_AT,
 	INSTALLED_ENTITIES,
+	grantedByInstall,
+	type InstalledEntities,
 	REWRITE_EVENTS_TABLE,
 	ROLES_AT,
 	SCAFFOLD_CONTEXT,
@@ -116,9 +118,23 @@ function waysToFix(input: AccessFixInput, both: AccessAddition[], then: string[]
 
 	const broughtBy = (name: string) => input.installs.find((i) => (INSTALLED_ENTITIES[i].entities as readonly string[]).includes(name));
 	const own = missing.filter((m) => broughtBy(m.entity.name) === undefined);
+	// What an install's own operation asks for is there to be granted, like the app's own: only the rest it brought is nobody's.
+	const askedFor = new Set(input.installs.flatMap((i) => grantedByInstall((INSTALLED_ENTITIES[i] as InstalledEntities).grant)));
+	const asked = missing
+		.filter((m) => broughtBy(m.entity.name) !== undefined)
+		.map(({ entity, actions }) => ({ entity, actions: actions.filter((a) => askedFor.has(permissionName(entity.name, a))) }))
+		.filter((m) => m.actions.length > 0);
 	const permissionsOf = (all: readonly Missing[]) => all.flatMap((m) => m.actions.map((a) => permissionName(m.entity.name, a)));
+	// What an install's own operation asks for has a note of its own: the install's says its operations don't need the rest.
 	const brought = input.installs
-		.map((install) => ({ install, note: INSTALLED_ENTITIES[install].note, items: permissionsOf(missing.filter((m) => broughtBy(m.entity.name) === install)) }))
+		.flatMap((install) => {
+			const { note, grant } = INSTALLED_ENTITIES[install] as InstalledEntities;
+			const all = permissionsOf(missing.filter((m) => broughtBy(m.entity.name) === install));
+			return [
+				{ install, note, items: all.filter((p) => !askedFor.has(p)) },
+				{ install, note: grant?.note ?? [], items: all.filter((p) => askedFor.has(p)) },
+			];
+		})
 		.filter((g) => g.items.length > 0);
 
 	if (config === undefined) return { file, ungranted, grant: [wholeBlock(input, own, brought), ...both], nobody: [], then };
@@ -126,7 +142,7 @@ function waysToFix(input: AccessFixInput, both: AccessAddition[], then: string[]
 		groups.length === 0
 			? []
 			: [{ under: 'access.nobody', items: groups.flatMap((g) => g.items), roles: [], edit: addToAccessList(source, ['access', 'nobody'], groups) }];
-	const lines = withoutCoveredKinds(own);
+	const lines = withoutCoveredKinds([...own, ...asked]);
 	// A name that resolves to nothing changes who has what: who is least known, and what is missing, isn't known until it is right.
 	const wrong = input.access.issues.filter((i) => i.rule === 'reference' && i.at.startsWith('access.')).map((i) => i.at);
 	const first = lines.length > 0 ? [...new Set(wrong)] : [];
@@ -135,7 +151,7 @@ function waysToFix(input: AccessFixInput, both: AccessAddition[], then: string[]
 		file,
 		...(first.length > 0 ? { first } : {}),
 		ungranted,
-		grant: [...granted, ...nobody(brought), ...both],
+		grant: [...granted, ...nobody(brought.filter((g) => !g.items.some((p) => askedFor.has(p)))), ...both],
 		nobody: [...nobody([...(own.length > 0 ? [{ items: permissionsOf(own) }] : []), ...brought]), ...both],
 		then,
 	};
@@ -285,16 +301,24 @@ type Brought = ItemGroup & { readonly install: EntityInstall };
 /** `access:` for an app that has none. What it grants is what a signed-in person could do before, but for what an install brought. */
 function wholeBlock({ source, contexts }: AccessFixInput, own: readonly Missing[], brought: readonly Brought[]): AccessAddition {
 	const items = own.map((m) => grantLine({ entity: m.entity.name }, m.actions));
+	// What an install's own operation asks for is granted here as the install would have; the rest it brought is nobody's.
+	const installs = [...new Set(brought.map((g) => g.install))];
+	const installGrants = installs.flatMap((install) => {
+		const grant = (INSTALLED_ENTITIES[install] as InstalledEntities).grant;
+		return grant ? [grant] : [];
+	});
+	const toRoles = installGrants.flatMap((grant) => grantedByInstall(grant));
+	const ofInstalls = installGrants.map((grant) => grantLine({ entity: grant.entity }, grant.actions));
 	// An app with nothing but what an install brought has no entity to name yet: the scaffold's context, as `project init`
 	// has it. One that says `contexts:` itself keeps its own, and grants nothing until it has an entity.
 	const scaffold = items.length === 0 && contexts === undefined;
 	const block = accessBlockYaml({
 		about: 'Read and change everything.',
-		grants: scaffold ? [grantLine({ context: SCAFFOLD_CONTEXT }, ACTION_NAMES)] : items,
-		nobody: brought.map((g) => ({ note: g.note ?? [], permissions: g.items })),
+		grants: [...(scaffold ? [grantLine({ context: SCAFFOLD_CONTEXT }, ACTION_NAMES)] : items), ...ofInstalls],
+		nobody: brought.map((g) => ({ note: g.note ?? [], permissions: g.items.filter((p) => !toRoles.includes(p)) })),
 	});
 	const context = scaffold ? `\n\ncontexts:\n  ${SCAFFOLD_CONTEXT}:\n    grant_children_automatically: true` : '';
-	return { under: 'access', items, roles: ['member', 'admin', 'owner', SYSTEM_ROLE], but: brought.map((g) => g.install), edit: appendToConfig(source, block + context) };
+	return { under: 'access', items: [...items, ...ofInstalls], roles: ['member', 'admin', 'owner', SYSTEM_ROLE], but: installs, edit: appendToConfig(source, block + context) };
 }
 
 /** What the message reads of the table as it is. */

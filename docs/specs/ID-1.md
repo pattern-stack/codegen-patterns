@@ -75,9 +75,9 @@ the `identity` module):
 
 | Entity | Fields | Notes |
 |---|---|---|
-| `user` | `email` (unique), `display_name` | `api: false`, `generate: { commands: false }`. Created by the app (and by sign-in, next release) |
+| `user` | `email` (unique), `display_name` | `api: false`, `generate: { commands: false }`; `shapes: { reference: [display_name] }`, what a workspace's people see of each other. Created by the app (and by sign-in, next release) |
 | `workspace` | `name`, `slug` (unique) | `api: false`, `generate: { writes: false, commands: false }`: written only by the workspace operations |
-| `membership` | `workspace` and `user` (`belongs_to`, `on_delete: restrict`), `role` (enum), `invited_by` | `api: false`, `writes: false`, `commands: false`; unique `(workspace_id, user_id)`; queries by the pair, by user, by workspace |
+| `membership` | `workspace` and `user` (`belongs_to`, `on_delete: restrict`), `role` (enum), `invited_by` | `api: false`, `writes: false`, `commands: false`; unique `(workspace_id, user_id)`; queries by the pair, by user, by workspace; `permissions: [list_members]` |
 
 None of the three gets generated commands (`generate.commands: false`, the derivation's one switch,
 `commandsDisabledBy`): a generic `membership list` would read every workspace's memberships. Their only commands are
@@ -100,6 +100,23 @@ transaction with the cache invalidation, and reads the requester from the reques
   demoted or removed (`ConflictError`). A user who doesn't exist is `NotFoundError`, and one already a member is
   `ConflictError`.
 - `listMine()`: the principal's workspaces, each with its role.
+- `listMembers()`: who is in the requester's workspace, each `{ user, role }`, where `user` is the reference shape
+  `user.yaml` declares (the id alone when it declares none): never the email, `invited_by` or the membership's columns.
+  It takes nothing, so no other workspace can be asked for. Oldest membership first, then by id; no paging. The
+  workspace is checked first (400 `workspace_required`), then the permission. One statement, through the membership
+  repository's typed `with`.
+- `me()`: the principal's own id, email and reference shape. It takes nothing and needs no workspace and no permission;
+  a person whose row is gone is 401, and a key with a role and no person is `person_required`.
+
+**Why `membership.list_members` and not `membership.read`.** `membership` isn't tenant scoped, so `read` on it means
+every workspace's rows: an app's own route could read them all through the generated `MembershipService`. The list has
+a permission of its own, declared in `membership.yaml`, and `WorkspaceService` asks for it with `requireAnyOf` at the
+tenant level. The install grants it to `owner`, `admin` and `member` in the grant set `see_members`; with a role of
+those names missing, it stays under `access.nobody` and the message says so. The six built-in permissions of
+identity's entities stay under `nobody`.
+
+**An older `membership.yaml`** (no `permissions:` line) generates without a word and nobody can hold
+`membership.list_members`, so the list is 403 for everybody. `docs/consumer/identity.md` gives the line to add.
 
 What each role may do is one table (`ROLE_RIGHTS`: `manage`, `manageOwners`), not branches. They are commands too:
 hand-written ones in identity's own list (`workspaceCommandsFor`), next to the generated ones in `<generated>/commands.ts`
@@ -146,6 +163,11 @@ hand-written ones in identity's own list (`workspaceCommandsFor`), next to the g
   the resolver's four outcomes, the memory cache, the Postgres cache's epoch and listener states (a fake listener),
   `WorkspaceService`'s rights table and last-owner rules, the new errors' bodies, the install (refusal under Nest,
   files, config), and the composition's two files and refusals.
+- The member list and `user me`: unit tests of the service and both commands (who is refused, that nothing is read
+  then, that nothing sent changes the answer), and the install's grant (`install-access.test.ts`, with the older
+  `membership.yaml`). The Hono smoke asks over HTTP, tRPC and MCP: a workspace's people see one list; no raw answer
+  holds an email or an id of somebody else; a member who has left is refused with a warm cache; a member holding
+  `list_members` is refused each read of the generated `MembershipService`; with the grant taken from `member`, 403.
 - Nest: the baseline, the goldens and every Nest smoke unchanged.
 
 ## As built

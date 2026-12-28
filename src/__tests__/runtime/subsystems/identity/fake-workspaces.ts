@@ -20,6 +20,13 @@ export function fakeWorkspaces() {
   const evicted: string[] = [];
   const lockedIn: unknown[] = [];
   let failCreate: unknown = null;
+  /** The users as their reference shape, plus the email `ownRow` alone reads. */
+  const profiles = new Map([
+    [A, { id: A, displayName: 'Ann', email: 'ann@example.test' }],
+    [B, { id: B, displayName: null, email: 'bob@example.test' }],
+  ]);
+  /** The workspaces `memberRows` was read for, one entry a statement. */
+  const listedFor: string[] = [];
   const rows: MembershipRows = {
     create: async (input) => {
       if (failCreate) throw failCreate;
@@ -45,6 +52,13 @@ export function fakeWorkspaces() {
     },
     memberships: rows,
     users: { findById: async (id) => (users.has(id) ? { id } : null) },
+    memberRows: async (w) => {
+      listedFor.push(w);
+      return memberships
+        .filter((m) => m.workspaceId === w)
+        .map((m) => ({ user: { id: m.userId, displayName: profiles.get(m.userId)!.displayName }, role: m.role }));
+    },
+    ownRow: async (u) => profiles.get(u) ?? null,
     cache: {
       invalidate: async (k) => void invalidated.push(`${k.principalId}:${k.workspaceId}`),
       evict: (k) => void evicted.push(`${k.principalId}:${k.workspaceId}`),
@@ -61,5 +75,5 @@ export function fakeWorkspaces() {
   });
   /** Run as this user of W, with these roles there. */
   const as = (userId: string, ...roles: string[]) => <T>(fn: () => Promise<T>) => withRequester({ userId, tenantId: W, roles }, fn);
-  return { service, memberships, invalidated, evicted, lockedIn, as, failWith: (err: unknown) => (failCreate = err) };
+  return { service, memberships, profiles, listedFor, invalidated, evicted, lockedIn, as, failWith: (err: unknown) => (failCreate = err) };
 }

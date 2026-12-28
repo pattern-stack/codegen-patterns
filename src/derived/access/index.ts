@@ -32,7 +32,7 @@ export { resolveAccessTable, formatChain, roleSourceOf } from './table.js';
 export { ISSUE_RULES, accessIssue } from './issues.js';
 export { SCAFFOLD_CONTEXT, accessBlockYaml, grantLine } from './block.js';
 export { grantPlaceFor, type Gains, type GrantPlace } from './grant-place.js';
-export { ENTITY_INSTALLS, INSTALLED_ENTITIES, type EntityInstall, type InstalledEntities } from './installed-entities.js';
+export { ENTITY_INSTALLS, INSTALLED_ENTITIES, grantedByInstall, type EntityInstall, type InstallGrant, type InstalledEntities } from './installed-entities.js';
 export {
 	EVENTS_TENANT_AT,
 	OWN_WORK_SUBSYSTEMS,

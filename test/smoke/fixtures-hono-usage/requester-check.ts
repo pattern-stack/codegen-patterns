@@ -70,7 +70,9 @@ export async function requesterCheck(url: string): Promise<void> {
 
     const users = app.module('identity').user.useCases;
     const asTheApp = <T>(fn: () => Promise<T>) => app.system('access').runAs(systemActor(null), fn);
-    const person = async (name: string) => (await asTheApp(() => users.create.execute({ email: `${name}@requester.test`, displayName: name }))).id;
+    /** `null`: a user with no name. */
+    const person = async (name: string | null) =>
+      (await asTheApp(() => users.create.execute({ email: `${name ?? 'nameless'}@requester.test`, displayName: name }))).id;
     const [ada, ben, cleo] = [await person('ada'), await person('ben'), await person('cleo')];
 
     // A workspace, over HTTP: created, listed, and a member added.
@@ -87,6 +89,33 @@ export async function requesterCheck(url: string): Promise<void> {
     assert(added.status === 201, `POST /memberships adds a member: ${JSON.stringify(added)}`);
     const notAllowed = await call('POST', '/memberships', { who: cleo, workspace: north, body: { userId: ben, role: 'member' } });
     assert(notAllowed.status === 403 && String(notAllowed.body!.message).includes("can't add members"), `a member adding a member is 403: ${JSON.stringify(notAllowed)}`);
+
+    await whoIsInTheWorkspace(http, base, call, { ada, ben, cleo, north, south, person });
+
+    // The grant to list the members is no grant on `membership`: that entity isn't tenant scoped, so reading it would be
+    // reading every workspace's rows. The generated service refuses a member each of its reads, and the app's own
+    // superuser with no workspace gets no list.
+    const memberships = app.module('identity').membership.service;
+    const asCleo = <T>(fn: () => Promise<T>) => app.system('requester').runAs({ principalId: cleo, workspaceId: north }, fn);
+    assert((await asCleo(() => app.module('workspaces').service.listMembers())).length === 2, 'Cleo holds the grant to list the members');
+    const anyId = '00000000-0000-4000-8000-000000000000';
+    for (const [name, read] of [
+      ['get', () => memberships.get(anyId)],
+      ['page', () => memberships.page()],
+      ['list', () => memberships.list()],
+      ['findById', () => memberships.findById(anyId)],
+    ] as const) {
+      const said = await asCleo<unknown>(read).then(
+        (answer) => `answered ${JSON.stringify(answer)}`,
+        (err: Error) => `${err.name}: ${err.message}`,
+      );
+      assert(said.startsWith('ForbiddenError') && said.includes('membership.read'), `MembershipService.${name} for a member: ${said}`);
+    }
+    const everywhere = await asTheApp(() => app.module('workspaces').service.listMembers()).then(
+      (rows) => `listed ${JSON.stringify(rows)}`,
+      (err: { code?: string; message: string }) => err.code ?? err.message,
+    );
+    same(everywhere, 'workspace_required', 'the list for a superuser with no workspace');
 
     // Who is asking, refused: on every route that runs a command, before it runs.
     for (const [method, path, body] of [
@@ -172,9 +201,15 @@ export async function requesterCheck(url: string): Promise<void> {
     );
     interleaved.forEach((got, i) => same(got, i % 2 === 0 ? ['floor', 'roof'] : ['garden'], `request ${i} of 60 at once`));
 
-    // A removed member is refused on the next request.
+    // A removed member is refused on the next request, the member list too, though their membership is still cached.
+    assert((await call('GET', '/memberships', { who: cleo, workspace: north })).status === 200, 'Cleo lists the members while she is one');
     assert((await call('DELETE', `/memberships/${cleo}`, { who: ada, workspace: north })).status === 204, 'DELETE /memberships/:userId removes Cleo');
     refused(await call('GET', '/projects', { who: cleo, workspace: north }), 403, 'not-a-member', 'a removed member');
+    refused(await call('GET', '/memberships', { who: cleo, workspace: north }), 403, 'not-a-member', "a removed member's list");
+    refused(await call('GET', '/users/me', { who: cleo, workspace: north }), 403, 'not-a-member', 'a removed member naming the workspace they left');
+    const after = await call('GET', '/memberships', { who: ada, workspace: north });
+    assert(!JSON.stringify(after.body).includes(cleo), `a removed member is in no list: ${JSON.stringify(after.body)}`);
+    assert((await call('GET', '/users/me', { who: cleo })).status === 200, 'who has left still reads who they are, in no workspace');
 
     // Nobody signed in: an unknown route is still a 404, and the document is public.
     for (const [method, path] of [['GET', '/nope'], ['GET', '/contacts/a/b'], ['PUT', '/contacts']] as const) {
@@ -185,9 +220,125 @@ export async function requesterCheck(url: string): Promise<void> {
     assert(docs.status === 200, `GET /docs-json with nobody signed in: ${docs.status}`);
     const paths = docs.body!.paths as Record<string, Record<string, { operationId?: string }>>;
     assert(paths['/workspaces']?.post?.operationId === 'workspaceCreate', `the document has the workspace commands: ${Object.keys(paths).join(', ')}`);
+    assert(paths['/memberships']?.get !== undefined && paths['/users/me']?.get !== undefined, `the document has the member list and /users/me: ${Object.keys(paths).join(', ')}`);
     assert(paths['/projects']?.get?.operationId === 'listProjects', "the document has the entities' operations");
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    await app.stop();
+  }
+}
+
+type Call = (method: string, path: string, asking?: Asking) => Promise<Answer>;
+
+/**
+ * A GET with a body, which `Request` won't make: the answer's status and its raw text. Handed to the app itself, not sent
+ * over a socket: under Bun 1.3.13 a server that answers one asynchronously never finishes `close()` (Node's does).
+ */
+const getWithBody = async (http: ReturnType<typeof createApp>, url: string, headers: Record<string, string>, body: unknown) => {
+  const sent = new Request(url, { method: 'POST', headers: { ...headers, host: new URL(url).host, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const res = await http.fetch(Object.defineProperty(sent, 'method', { value: 'GET' }));
+  return { status: res.status, text: await res.text() };
+};
+
+/**
+ * `GET /memberships` and `GET /users/me` (ID-1), and who tries to get something else out of them: what they answer is
+ * compared whole, and no raw answer holds an email or the id of somebody it shouldn't.
+ */
+async function whoIsInTheWorkspace(
+  http: ReturnType<typeof createApp>,
+  base: string,
+  call: Call,
+  { ada, ben, cleo, north, south, person }: Record<'ada' | 'ben' | 'cleo' | 'north' | 'south', string> & { person: (name: string | null) => Promise<string> },
+): Promise<void> {
+  const read = async (path: string, who: string, workspace?: string) => {
+    const res = await fetch(`${base}${path}`, { headers: { 'X-Smoke-Principal': who, ...(workspace ? { 'X-Workspace': workspace } : {}) } });
+    const text = await res.text();
+    assert(res.status === 200, `GET ${path}: ${res.status} ${text}`);
+    return { text, body: JSON.parse(text) as unknown };
+  };
+  const northList = [
+    { user: { id: ada, displayName: 'ada' }, role: 'owner' },
+    { user: { id: cleo, displayName: 'cleo' }, role: 'member' },
+  ];
+  // Every member sees the same list, oldest first: names and roles, no email and nobody outside.
+  for (const who of [ada, cleo]) {
+    const list = await read('/memberships', who, north);
+    same(list.body, northList, "north's members");
+    assert(!list.text.includes('@') && !list.text.includes(ben), `the list holds no email and nobody outside: ${list.text}`);
+  }
+  // Somebody in no shared workspace gets their own, whatever they ask for.
+  for (const path of ['/memberships', `/memberships?workspaceId=${north}&userId=${ada}&id=${ada}`]) {
+    const list = await read(path, ben, south);
+    same(list.body, [{ user: { id: ben, displayName: 'ben' }, role: 'owner' }], `Ben's GET ${path}`);
+  }
+  const sneaked = await getWithBody(http, `${base}/memberships`, { 'X-Smoke-Principal': ben, 'X-Workspace': south }, { workspaceId: north, userId: ada });
+  assert(sneaked.status === 200 && !sneaked.text.includes(ada) && !sneaked.text.includes('@'), `a body changes nothing: ${sneaked.status} ${sneaked.text}`);
+  const refusedList = async (asking: Asking, status: number, code: string, what: string) => {
+    const answer = await call('GET', '/memberships', asking);
+    assert(answer.status === status && answer.body!.code === code, `${what}: ${JSON.stringify(answer)}`);
+    assert(![ada, cleo].some((id) => id !== asking.who && JSON.stringify(answer.body).includes(id)) && !JSON.stringify(answer.body).includes('@'), `${what} names nobody: ${JSON.stringify(answer.body)}`);
+  };
+  await refusedList({ workspace: north }, 401, 'unauthenticated', 'the list with nobody signed in');
+  await refusedList({ who: ada }, 400, 'workspace_required', 'the list in no workspace');
+  await refusedList({ who: ben, workspace: north }, 403, 'not-a-member', "the list of another's workspace");
+
+  // Who you are: your own row and nobody else's, with or without a workspace, whatever is sent beside it.
+  const adaRow = { id: ada, displayName: 'ada', email: 'ada@requester.test' };
+  for (const [path, workspace] of [['/users/me', undefined], ['/users/me', north], [`/users/me?id=${ben}&userId=${ben}&email=ben@requester.test`, undefined]] as const) {
+    const me = await read(path, ada, workspace);
+    same(me.body, adaRow, `GET ${path}`);
+  }
+  const other = await getWithBody(http, `${base}/users/me`, { 'X-Smoke-Principal': ada }, { id: ben, userId: ben });
+  assert(other.status === 200, `GET /users/me with a body: ${other.status} ${other.text}`);
+  same(JSON.parse(other.text), adaRow, 'a body changes nothing');
+  assert((await call('GET', `/users/${ben}`, { who: ada })).status === 404, 'no route reads a user by id');
+  for (const [asking, what] of [
+    [{}, 'nobody signed in'],
+    [{ who: '00000000-0000-4000-8000-00000000dead' }, 'signed in as a person whose row is gone'],
+  ] as const) {
+    const answer = await call('GET', '/users/me', asking);
+    assert(answer.status === 401 && answer.body!.code === 'unauthenticated', `GET /users/me, ${what}: ${JSON.stringify(answer)}`);
+  }
+
+  // A name nobody filled in stays null: never the email.
+  const nameless = await person(null);
+  assert((await call('POST', '/memberships', { who: ada, workspace: north, body: { userId: nameless, role: 'member' } })).status === 201, 'a nameless member is added');
+  const list = await read('/memberships', ada, north);
+  same(list.body, [...northList, { user: { id: nameless, displayName: null }, role: 'member' }], 'a member with no name');
+  assert(!list.text.includes('@'), `no email stands in for a name: ${list.text}`);
+  same((await read('/users/me', nameless)).body, { id: nameless, displayName: null, email: 'nameless@requester.test' }, 'their own row');
+  assert((await call('DELETE', `/memberships/${nameless}`, { who: ada, workspace: north })).status === 204, 'the nameless member leaves');
+}
+
+/**
+ * The member list with its grant taken from `member` (the smoke edits the config and regenerates first): a member is
+ * refused with a 403 that lists nobody, and an owner still reads it.
+ */
+export async function memberListRevokedCheck(url: string): Promise<void> {
+  const app = composeApp({ databaseUrl: url });
+  await app.start();
+  try {
+    const http = createApp(app, { listenOn: '127.0.0.1' });
+    const users = app.module('identity').user.useCases;
+    const person = async (name: string) =>
+      (await app.system('access').runAs(systemActor(null), () => users.create.execute({ email: `${name}@revoked.test`, displayName: name }))).id;
+    const [owner, member] = [await person('olive'), await person('max')];
+    const as = async (who: string, path: string, init: { method?: string; workspace?: string; body?: unknown } = {}) => {
+      const res = await http.request(`http://127.0.0.1${path}`, {
+        method: init.method ?? 'GET',
+        headers: { host: '127.0.0.1', 'X-Smoke-Principal': who, ...(init.workspace ? { 'X-Workspace': init.workspace } : {}), ...(init.body ? { 'content-type': 'application/json' } : {}) },
+        ...(init.body ? { body: JSON.stringify(init.body) } : {}),
+      });
+      return { status: res.status, text: await res.text() };
+    };
+    const workspace = (JSON.parse((await as(owner, '/workspaces', { method: 'POST', body: { name: 'revoked', slug: 'revoked' } })).text) as { workspace: { id: string } }).workspace.id;
+    assert((await as(owner, '/memberships', { method: 'POST', workspace, body: { userId: member, role: 'member' } })).status === 201, 'the member is added');
+    const taken = await as(member, '/memberships', { workspace });
+    assert(taken.status === 403 && taken.text.includes('membership.list_members'), `a member without the grant is 403: ${taken.status} ${taken.text}`);
+    assert(!taken.text.includes(owner) && !taken.text.includes('@'), `the refusal names nobody: ${taken.text}`);
+    assert((await as(owner, '/memberships', { workspace })).status === 200, 'an owner still has the grant');
+    assert((await as(member, '/users/me')).status === 200, 'who you are needs no grant');
+  } finally {
     await app.stop();
   }
 }

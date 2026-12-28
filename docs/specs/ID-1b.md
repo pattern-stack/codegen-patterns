@@ -12,7 +12,7 @@ reached by any way in.
 
 ## Decision
 
-Five hand-written commands in the identity runtime (`runtime/subsystems/identity/workspace-commands.ts`, exported from
+Seven hand-written commands in the identity runtime (`runtime/subsystems/identity/workspace-commands.ts`, exported from
 `identity/core.ts`), each a `defineCommand` over the `workspaces` module (`{ service }`), built for the project by
 `workspaceCommandsFor({ source, limits })`:
 
@@ -23,6 +23,8 @@ Five hand-written commands in the identity runtime (`runtime/subsystems/identity
 | `membership add` | `{ userId, role }` | side-effect | `addMember` | `POST <prefix>/memberships` (body), 201 |
 | `membership change-role` | `{ userId, role }` | idempotent | `changeRole` | `PATCH <prefix>/memberships/:userId` (role in the body), 200 |
 | `membership remove` | `{ userId }` | side-effect | `removeMember` | `DELETE <prefix>/memberships/:userId`, 200 (204 since HTTP-1) |
+| `membership list` | `{}` | read | `listMembers` | `GET <prefix>/memberships`, 200 |
+| `user me` | `{}` | read | `me` | `GET /users/me`, 200 |
 
 - **Inputs are Zod schemas**, checked by `invokeCommand` before the service runs: `userId` is a `z.guid()`, `role` one
   of `ROLES`, and a workspace's `name` and `slug` are at most the project's own `workspace.yaml` `max_length`s. The
@@ -44,7 +46,7 @@ Five hand-written commands in the identity runtime (`runtime/subsystems/identity
   requester port reads the workspace from (it is not an input field). The workspace itself is created and listed at the
   root.
 - **The routes can't collide with an entity's.** Each starts with a plural of identity's own entities (`workspaces`,
-  `memberships`; both `api: false`). A generated route starts with its entity's plural, and a second entity with one of
+  `memberships`, `users`; all `api: false`). A generated route starts with its entity's plural, and a second entity with one of
   those plurals is already refused by the class graph, naming both. A project's own `member` entity (`/members`)
   composes beside them.
 - **The table lists them** when identity is composed. Identity's share of `<generated>/commands.ts` is one record
@@ -56,13 +58,13 @@ Five hand-written commands in the identity runtime (`runtime/subsystems/identity
 
 ## Not in this step
 
-- Commands for users: today the app creates users through the generated `user` use cases.
+- Commands that write users: today the app creates them through the generated `user` use cases. (`user me` reads the caller.)
 - Mounting the routes: WAYS-1 (`docs/specs/WAYS-1.md`, `commandRoutes`), which this spec calls H-2.
 - Idempotency keys: no command reads `ctx.idempotencyKey` yet (H-1d).
 
 ## The gate
 
-- `src/__tests__/runtime/subsystems/identity/workspace-commands.test.ts`: the five names and effects; create, list,
+- `src/__tests__/runtime/subsystems/identity/workspace-commands.test.ts`: the names and effects; create, list,
   add, change and remove through `invokeCommand`; every schema refusal names its field and never reaches the service;
   the limits passed are the ones checked (one over refused, at the limit accepted); each service refusal's reason,
   `instead` and body; a crash throws. The fake service is shared with the ID-1 tests (`fake-workspaces.ts`).

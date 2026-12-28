@@ -18,6 +18,8 @@ import { projectAccess, regenerateAccess } from '../../cli/shared/project-access
 const REPO = path.resolve(import.meta.dir, '../../..');
 const TARGET = 'runtime: vendored\npaths:\n  entities: entities\ntarget:\n  database: postgres\n  orm: drizzle\n  wiring: pattern-stack\n  http: none\n';
 const OF_IDENTITY = ['membership.read', 'user.read', 'user.create', 'user.update', 'user.delete', 'workspace.read'];
+/** What the identity install grants: what its member list asks for. */
+const GRANTED = 'membership.list_members';
 const OF_CONNECTION = ['connection.read', 'connection.disconnect'];
 
 const dirs: string[] = [];
@@ -61,13 +63,15 @@ describe('an install brings its entities’ lines', () => {
 		expect(await refusal(ctx)).toBeNull();
 		const { table } = await projectAccess(ctx);
 		expect(table.nobody).toEqual(expected);
-		expect(table.ticks).toEqual([]);
+		const identity = installs.includes('identity');
+		expect(table.ticks.map((t) => `${t.role} ${t.permission}`).sort()).toEqual(identity ? [`admin ${GRANTED}`, `member ${GRANTED}`, `owner ${GRANTED}`] : []);
+		if (identity) expect(configOf(cwd)).toContain('    see_members:\n');
 	});
 
 	it('says what to move, and to whom', async () => {
 		const cwd = project(TARGET + DEFAULT_ACCESS_YAML);
 		const { message } = await INSTALLS.identity(cwd);
-		expect(message).toStartWith(`access: no role has these yet (access.nobody in codegen.config.yaml): ${OF_IDENTITY.join(', ')}. Identity's own`);
+		expect(message).toStartWith(`access: owner, admin and member have ${GRANTED} (the grant set see_members in codegen.config.yaml).\naccess: no role has these yet (access.nobody in codegen.config.yaml): ${OF_IDENTITY.join(', ')}. Identity's own`);
 		expect(message).toContain('take those two out of this list, and grant them to the role system.');
 		expect(configOf(cwd)).toContain('    # looks them up first) and user.create: take those two out of this list, and grant them to the role system.\n    - membership.read\n');
 	});
@@ -77,7 +81,7 @@ describe('an install brings its entities’ lines', () => {
 		const before = configOf(cwd);
 		expect(await keepFromEveryone(await contextOf(cwd), 'identity', { dryRun: true })).toEqual({
 			nobody: [],
-			message: 'access: would list the permissions of user, workspace, membership under access.nobody in codegen.config.yaml',
+			message: `access: would list the permissions of user, workspace, membership under access.nobody in codegen.config.yaml, and would grant ${GRANTED} to owner, admin and member`,
 		});
 		expect(configOf(cwd)).toBe(before);
 	});
@@ -105,6 +109,56 @@ describe('an install brings its entities’ lines', () => {
 		expect(configOf(cwd)).toBe(once);
 	});
 
+	it('an app with no role of one of those names grants nothing, keeps the list from everyone and says so', async () => {
+		const cwd = project(TARGET + DEFAULT_ACCESS_YAML.replace('    owner:\n', '    keeper:\n'));
+		const { nobody, message } = await INSTALLS.identity(cwd);
+		expect(nobody).toContain(GRANTED);
+		expect(message).toContain('Nobody can list who is in a workspace until some role is granted this.');
+		expect(configOf(cwd)).not.toContain('see_members');
+		expect((await projectAccess(await contextOf(cwd))).table.ticks).toEqual([]);
+	});
+
+	it('writes the set into a config with no `grant_sets:`, and one an app took away is not given back', async () => {
+		const bare = `access:\n  default_role: member\n  roles:\n    member:\n      about: m\n    admin:\n      about: a\n    owner: { about: o, grants: [] }\n`;
+		const cwd = project(TARGET + bare);
+		await INSTALLS.identity(cwd);
+		const { table } = await projectAccess(await contextOf(cwd));
+		expect(table.ticks.map((t) => t.role).sort()).toEqual(['admin', 'member', 'owner']);
+		// Taken away: moved under `nobody` by the app. A second install leaves that decision alone.
+		const without = configOf(cwd).replace(/^ +grants:\n +- see_members\n/gm, '').replaceAll('[see_members]', '[]');
+		expect(without).not.toMatch(/(\[|- )see_members/);
+		const decided = without.replace('    - membership.read\n', `    - membership.read\n    - ${GRANTED}\n`);
+		fs.writeFileSync(path.join(cwd, 'codegen.config.yaml'), decided);
+		expect(await INSTALLS.identity(cwd)).toEqual({ nobody: [], message: null });
+		expect(configOf(cwd)).toBe(decided);
+	});
+
+	it('an older `membership.yaml`, with no `list_members`: `entity new` says nothing and no role can have the list', async () => {
+		const cwd = project(TARGET + DEFAULT_ACCESS_YAML);
+		await installIdentity(await contextOf(cwd), { force: false, dryRun: false, configPath: path.join(cwd, 'codegen.config.yaml') });
+		const file = path.join(cwd, 'entities/identity/membership.yaml');
+		const vendored = fs.readFileSync(file, 'utf8');
+		const older = vendored.replace(/^permissions: \[list_members\]\n/m, '');
+		expect(older).not.toBe(vendored);
+		fs.writeFileSync(file, older);
+		// An app from before has the built-in permissions decided, as its install left them.
+		const config = configOf(cwd);
+		const decided = addToAccessList(config, ['access', 'nobody'], [{ items: OF_IDENTITY }])!;
+		fs.writeFileSync(path.join(cwd, 'codegen.config.yaml'), applyAccessEdits(config, [decided]));
+		expect(await refusal(await contextOf(cwd))).toBeNull();
+		const { table } = await projectAccess(await contextOf(cwd));
+		expect(JSON.stringify(table)).not.toContain('list_members');
+
+		// With the line added back, `entity new` stops until somebody is granted it, or nobody is, and prints the line for each.
+		fs.writeFileSync(file, vendored);
+		const refused = (await refusal(await contextOf(cwd)))!;
+		const [grant, nobody] = refused.split('\nOr say that no role has them.\n') as [string, string];
+		expect(grant).toContain(`  ${GRANTED}\n\nGrant them.\n`);
+		expect(grant).toContain('- { entity: membership, actions: [list_members] }');
+		expect(nobody).toContain(`- ${GRANTED}`);
+		expect(nobody).not.toContain('{ entity: membership');
+	});
+
 	it('with no `access:` block it writes none: the next `entity new` prints a whole one, with these under `nobody`', async () => {
 		const cwd = project(TARGET);
 		expect(await INSTALLS.identity(cwd)).toEqual({ nobody: [], message: null });
@@ -112,6 +166,8 @@ describe('an install brings its entities’ lines', () => {
 		const refused = await refusal(await contextOf(cwd));
 		expect(refused).toContain('Paste this at the end of codegen.config.yaml.');
 		expect(refused).toContain('  nobody:\n    # Identity');
+		// The block it prints grants what the install would have.
+		expect(refused).toContain('- { entity: membership, actions: [list_members] }');
 	});
 
 	it('the starter’s connection has no route: its output would carry every account’s token ciphertexts', async () => {
