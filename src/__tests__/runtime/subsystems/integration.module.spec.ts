@@ -312,29 +312,22 @@ describe('IntegrationModule.forRoot({ multiTenant: true }) — enforcement', () 
     await moduleRef.close();
   });
 
-  it('orchestrator rejects execute() with explicit null tenantId', async () => {
+  it('execute() takes an explicit null tenantId: the rows that belong to none', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [
-        APP_ACCESS,
-        IntegrationModule.forRoot({ backend: 'memory', multiTenant: true }),
-        TestFeatureModule,
-      ],
+      imports: [APP_ACCESS, IntegrationModule.forRoot({ backend: 'memory', multiTenant: true }), TestFeatureModule],
     }).compile();
 
-    const orch = moduleRef.get(ExecuteIntegrationUseCase);
-    const recorder = moduleRef.get(MemoryRunRecorder);
-
-    await expect(
-      orch.execute({
-        subscription: { id: 'sub-1', domain: 'opportunity' },
-        userId: 'user-1',
-        provider: 'salesforce-crm',
-        direction: 'inbound',
-        action: 'poll',
-        tenantId: null,
-      }),
-    ).rejects.toBeInstanceOf(MissingTenantIdError);
-    expect(recorder.runs.size).toBe(0);
+    const result = await moduleRef.get(ExecuteIntegrationUseCase).execute({
+      subscription: { id: 'sub-1', domain: 'opportunity' },
+      userId: 'user-1',
+      provider: 'salesforce-crm',
+      direction: 'inbound',
+      action: 'poll',
+      tenantId: null,
+    });
+    expect(result.status).toBe('success');
+    // The backends have the option too.
+    await expect(moduleRef.get(MemoryRunRecorder).listRecent(10)).rejects.toBeInstanceOf(MissingTenantIdError);
 
     await moduleRef.close();
   });

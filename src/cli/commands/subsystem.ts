@@ -73,7 +73,7 @@ import {
 	patternStackSubsystem,
 	patternStackSubsystemRefusal,
 } from '../shared/pattern-stack-subsystems.js';
-import { hasTenants, turnEventsTenantOn } from '../shared/event-tenants.js';
+import { hasTenants, turnTenantsOn } from '../shared/tenant-options.js';
 import { principalSourceFile, installIdentity } from '../shared/identity-install.js';
 import { keepFromEveryone, type InstallAccessResult } from '../shared/install-access.js';
 import { rowFor } from '../../utils/keyed-row.js';
@@ -1051,11 +1051,11 @@ export class SubsystemInstallCommand extends Command {
 		}
 		const configPath = this.configPath ? path.resolve(ctx.cwd, this.configPath) : path.join(ctx.cwd, 'codegen.config.yaml');
 		const result = await installIdentity(ctx, { force: this.force, dryRun: this.dryRun, configPath });
-		// A workspace is a tenant, so the events of an app that has them have to say whose they are.
-		const events = turnEventsTenantOn(await this.loadInstallContext(), { dryRun: this.dryRun });
+		// A workspace is a tenant, so the events and sync runs of an app that has them have to say whose they are.
+		const tenants = turnTenantsOn(await this.loadInstallContext(), { dryRun: this.dryRun });
 		if (!this.dryRun) {
 			const refreshed = await this.loadInstallContext();
-			if (events.rewriteTable) {
+			if (tenants.some((t) => t.rewriteTable)) {
 				const table = runEventsScaffold(ctx.cwd, refreshed.config, { dryRun: false, json: true, forceConfig: false, backend: 'drizzle' });
 				if (!table.ok) return reportFailure('subsystem install', scaffoldFailure('events', table));
 			}
@@ -1064,7 +1064,7 @@ export class SubsystemInstallCommand extends Command {
 		const access: InstallAccessResult = await keepFromEveryone(await this.loadInstallContext(), 'identity', { dryRun: this.dryRun });
 		if (isJsonMode()) {
 			const ignored = this.forceConfig ? { forceConfig: 'ignored: the identity: block is not replaced' } : {};
-			printJson({ command: 'subsystem install', subsystem: 'identity', dryRun: this.dryRun, ...result, access, events: events.message, ...ignored });
+			printJson({ command: 'subsystem install', subsystem: 'identity', dryRun: this.dryRun, ...result, access, tenants: tenants.flatMap((t) => (t.message ? [t.message] : [])), ...ignored });
 			return 0;
 		}
 		for (const f of result.written) printInfo(`${this.dryRun ? 'would write' : 'wrote'} ${path.relative(ctx.cwd, f)}`);
@@ -1075,7 +1075,7 @@ export class SubsystemInstallCommand extends Command {
 		}
 		for (const n of result.notes) printWarning(n);
 		printSuccess('identity installed: workspaces, membership and the requester.');
-		if (events.message) printWarning(events.message);
+		for (const t of tenants) if (t.message) printWarning(t.message);
 		if (access.message) printInfo(access.message);
 		const next = patternStackSubsystem('identity')?.nextStep;
 		if (next) printInfo(next);
@@ -1262,7 +1262,7 @@ interface ConfigBlockActionInput {
 	 * Nest module both read `backend:` from the block, so a memory install must not write `drizzle`.
 	 */
 	backend?: SubsystemBackend;
-	/** The events block's `multi_tenant:`: `true` in a project that has tenants (`hasTenants`). */
+	/** The events or integration block's `multi_tenant:`: `true` in a project that has tenants (`hasTenants`). */
 	multiTenant?: boolean;
 }
 
@@ -1743,6 +1743,7 @@ function runIntegrationScaffold(
 		outcome: configBlockOutcome,
 		json: opts.json,
 		backend: opts.backend,
+		multiTenant: hasTenants({ cwd, config }),
 	});
 
 	if (!configResult.ok) {

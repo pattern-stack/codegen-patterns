@@ -244,16 +244,9 @@ describe('DrizzleIntegrationRunRecorder — multi-tenant', () => {
       expect(captures).toHaveLength(0);
     });
 
-    it('throws MissingTenantIdError when tenantId is explicit null', async () => {
-      await expect(
-        recorder.startRun({
-          subscriptionId: 'sub-1',
-          direction: 'inbound',
-          action: 'poll',
-          cursorBefore: null,
-          tenantId: null,
-        }),
-      ).rejects.toBeInstanceOf(MissingTenantIdError);
+    it('takes null: a run for the rows that belong to none', async () => {
+      await recorder.startRun({ subscriptionId: 'sub-1', direction: 'inbound', action: 'poll', cursorBefore: null, tenantId: null });
+      expect(captures).toHaveLength(1);
     });
 
     it('accepts a valid tenantId and binds it as a param', async () => {
@@ -374,14 +367,16 @@ describe('DrizzleIntegrationRunRecorder.listRecent (OBS-4) — single-tenant', (
     expect(sql).toContain('"subscription_id"');
   });
 
-  it('ignores tenantId when multi-tenant mode is off', async () => {
+  it('null lists only the runs with no tenant, though multi-tenant mode is off', async () => {
+    await recorder.listRecent(5, undefined, null);
+    expect(captures[0]!.sql.toLowerCase().split(' where ')[1]).toContain('"tenant_id" is null');
+  });
+
+  it('lists only the tenant it is given, though multi-tenant mode is off', async () => {
     await recorder.listRecent(5, undefined, 'tenant-a');
     const [{ sql, params }] = captures;
-    // `tenant_id` appears in the SELECT projection (column on integration_runs),
-    // but must NOT appear in a WHERE/filter. Single-tenant has no WHERE
-    // when subscriptionId is also omitted.
-    expect(sql.toLowerCase()).not.toContain('where');
-    expect(params).not.toContain('tenant-a');
+    expect(sql.toLowerCase().split('where')[1]).toContain('tenant_id');
+    expect(params).toContain('tenant-a');
   });
 });
 
@@ -402,10 +397,9 @@ describe('DrizzleIntegrationRunRecorder.listRecent (OBS-4) — multi-tenant', ()
     expect(captures).toHaveLength(0);
   });
 
-  it('throws MissingTenantIdError when tenantId is explicit null', async () => {
-    await expect(recorder.listRecent(5, undefined, null)).rejects.toBeInstanceOf(
-      MissingTenantIdError,
-    );
+  it('null lists the runs with no tenant', async () => {
+    await recorder.listRecent(5, undefined, null);
+    expect(captures[0]!.sql.toLowerCase().split(' where ')[1]).toContain('"tenant_id" is null');
   });
 
   it('binds tenantId into the WHERE clause', async () => {

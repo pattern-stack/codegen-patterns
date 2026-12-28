@@ -25,8 +25,8 @@ export const OWN_WORK_SUBSYSTEMS = Object.keys(RUNS_AS_SYSTEM) as OwnWorkSubsyst
 export interface OwnWorkInput {
 	/** Which of them the project has installed. */
 	installed: ReadonlySet<OwnWorkSubsystem>;
-	/** `events.multi_tenant`: whether an event says whose it is. */
-	eventsNameTheirTenant: boolean;
+	/** Each `<subsystem>.multi_tenant`: whether what it writes says whose it is. */
+	namesItsTenant: Readonly<Record<TenantNaming, boolean>>;
 	/** The project has its own copy of the events' table (`runtime: vendored`), which an install writes. */
 	ownEventsTable: boolean;
 }
@@ -45,9 +45,6 @@ export function systemRole(grantSet: string | null): { about: string; grants: st
 /** Where the problem of an undeclared `system` role is, and so where the role goes. */
 export const ROLES_AT = 'access.roles';
 
-/** Where the problem of events that don't say whose they are is. */
-export const EVENTS_TENANT_AT = 'events.multi_tenant';
-
 /** What writes the project's own `domain_events` again, by the option as it is then. It keeps the `events:` block. */
 export const REWRITE_EVENTS_TABLE = 'codegen subsystem install events --force';
 
@@ -56,7 +53,39 @@ const FROM_THEN_ON =
 	'From then on, an event published with nobody asking and no tenant named (a webhook, a script) is refused: ' +
 	`"To the release where every permission is somebody's" in ${CONSUMER_SETUP_URL}`;
 
-/** Both problems. A project that declares no roles (`null`) is told so once, by the table, and not of this one. */
+/** A subsystem whose messages or rows say whose they are only with its `multi_tenant` option on. */
+export interface TenantNamer {
+	/** What is wrong with it off, after "<entities> belong to a tenant, and ". */
+	problem: string;
+	/** The commands to run once it is on. */
+	then(input: { ownEventsTable: boolean }): string[];
+	/** What the option's line says after "Turn it on". */
+	afterwards(input: { ownEventsTable: boolean }): string;
+}
+
+export const TENANT_NAMERS = {
+	events: {
+		problem: "this app's events don't say whose they are, so a handler or a triggered job that reads one fails, and its event is not handled again",
+		then: ({ ownEventsTable }) => (ownEventsTable ? [REWRITE_EVENTS_TABLE] : []),
+		afterwards: ({ ownEventsTable }) =>
+			(ownEventsTable ? `, then run \`${REWRITE_EVENTS_TABLE}\`; on the Drizzle backend, migrate too: domain_events gains tenant_id.` : '.') +
+			` ${FROM_THEN_ON}`,
+	},
+	integration: {
+		problem: "this app's sync runs don't say whose they are, so nothing makes a run keep its log and its cursor to one tenant",
+		then: () => [],
+		afterwards: () => '. A run then reads only its own tenant\'s cursor, so set tenant_id on the integration_subscriptions rows you have.',
+	},
+} as const satisfies Record<string, TenantNamer>;
+
+export type TenantNaming = keyof typeof TENANT_NAMERS;
+
+export const TENANT_NAMING = Object.keys(TENANT_NAMERS) as TenantNaming[];
+
+/** Where the problem of one that doesn't say whose is. */
+export const tenantOptionAt = (name: TenantNaming): string => `${name}.multi_tenant`;
+
+/** Every problem. A project that declares no roles (`null`) is told so once, by the table, and not of this one. */
 export function ownWorkIssues(
 	input: OwnWorkInput & {
 		roles: readonly string[] | null;
@@ -76,17 +105,11 @@ export function ownWorkIssues(
 		);
 	}
 	const scoped = [...input.definitions].filter((d) => isTenantScoped(d.tenant_scoped)).map((d) => d.entity.name);
-	if (input.installed.has('events') && !input.eventsNameTheirTenant && scoped.length > 0) {
-		const table = `, then run \`${REWRITE_EVENTS_TABLE}\`; on the Drizzle backend, migrate too: domain_events gains tenant_id.`;
-		issues.push(
-			accessIssue(
-				'event_tenant',
-				EVENTS_TENANT_AT,
-				`${and(scoped)} ${scoped.length === 1 ? 'belongs' : 'belong'} to a tenant, and this app's events don't say whose they are, ` +
-					'so a handler or a triggered job that reads one fails, and its event is not handled again. ' +
-					`Turn it on${input.ownEventsTable ? table : '.'} ${FROM_THEN_ON}`,
-			),
-		);
+	const belong = `${and(scoped)} ${scoped.length === 1 ? 'belongs' : 'belong'} to a tenant`;
+	for (const name of TENANT_NAMING) {
+		if (scoped.length === 0 || !input.installed.has(name) || input.namesItsTenant[name]) continue;
+		const namer = TENANT_NAMERS[name];
+		issues.push(accessIssue('unnamed_tenant', tenantOptionAt(name), `${belong}, and ${namer.problem}. Turn it on${namer.afterwards(input)}`));
 	}
 	return issues;
 }

@@ -39,7 +39,7 @@ export function accessOf(entities: Doc[], config: AccessSetConfig = {}, junction
 			relations: api.relations,
 			feeds: config.feeds ?? [],
 			outside: config.outside ?? [],
-			ownWork: config.ownWork ?? { installed: new Set(), eventsNameTheirTenant: false, ownEventsTable: false },
+			ownWork: config.ownWork ?? { installed: new Set(), namesItsTenant: { events: false, integration: false }, ownEventsTable: false },
 			config: {
 				...(config.access !== undefined ? { access: AccessConfigSchema.parse(config.access) } : {}),
 				...(config.contexts !== undefined ? { contexts: ContextsConfigSchema.parse(config.contexts) } : {}),

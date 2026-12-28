@@ -682,7 +682,7 @@ describe('events that do not say whose they are, in an app with tenants', () => 
 	])('%s: an edit of the block that is there, never a second one', async (_what, events, line) => {
 		const config = `${PACKAGE}${events}${everything}`;
 		const { fix, issues } = await derive(config, task);
-		expect(issues.map((i) => [i.rule, i.severity])).toEqual([['event_tenant', 'error']]);
+		expect(issues.map((i) => [i.rule, i.severity])).toEqual([['unnamed_tenant', 'error']]);
 		const pasted = paste(config, fix!.text, 'grant');
 		expect(pasted).toBe(applyAccessEdits(config, fix!.grant.map((a) => a.edit!)));
 		expect(pasted).toContain(line);
@@ -800,5 +800,31 @@ Or say that no role has them.
 In codegen.config.yaml, line 15 becomes:
 
   nobody: [project.archive, contact.create, contact.update, contact.delete, contact.merge, invoice.read, invoice.create, invoice.update, invoice.delete, project.read, project.create, project.update, project.delete] # on purpose`);
+	});
+});
+
+describe('sync runs that do not say whose they are, in an app with tenants', () => {
+	const task = { task: ENTITY('task', 'tenant_scoped: true\n') };
+
+	it('one paste turns both options on, events too', async () => {
+		const config = `runtime: package
+subsystems:
+  install: [events, integration]
+events:
+  multi_tenant: false
+integration:
+  backend: drizzle
+  multi_tenant: false
+access:
+  roles:
+    member: { about: Works., grants: [{ entity: task, actions: [read, create, update, delete] }] }
+    system: { about: The app., grants: [] }
+`;
+		const { fix, issues } = await derive(config, task);
+		expect(issues.map((i) => i.at).sort()).toEqual(['events.multi_tenant', 'integration.multi_tenant']);
+		expect(fix!.grant.map((a) => a.under).sort()).toEqual(['events', 'integration']);
+		const pasted = paste(config, fix!.text, 'grant');
+		expect((yaml.parse(pasted) as { integration: { multi_tenant: boolean } }).integration.multi_tenant).toBe(true);
+		expect((await derive(pasted, task)).issues).toEqual([]);
 	});
 });

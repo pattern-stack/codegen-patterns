@@ -834,6 +834,8 @@ isn't under `access.nobody`, and when an app that has tenants has events that do
    code starts**: the bus writes the column on every event. (The packaged table always had it, so there it is in your database
    already.) From then on, publishing an event that names no tenant, with nobody asking, throws `MissingTenantIdError`. An event
    that was waiting in the outbox names none, so a handler that reads a tenant's rows still fails on it: let them drain first.
+   **With integration in such an app, turn `integration.multi_tenant` on too.** No column is added. A run reads only its own
+   tenant's cursor, so first set `tenant_id` on the `integration_subscriptions` rows you have.
 
 It can also stop on one of these. The message names the entity and what to change:
 

@@ -11,7 +11,7 @@
  * `callbackUrl(provider)`). The errors are the application's own (`runtime/errors.ts`), answered as any other.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { isTheAppItself, namesNobody, namesUser, personOf, tryGetRequester, type RequesterContext } from '../../../base-classes/tenant-context';
+import { isTheAppItself, namesNobody, namesUser, personSignedIn, tryGetRequester, type RequesterContext } from '../../../base-classes/tenant-context';
 import { BadRequestError, ForbiddenError } from '../../../errors';
 import { createLogger } from '../../../logger';
 import { personRequired } from '../../../requester';
@@ -140,8 +140,8 @@ function starter(provider: string, { userId, tenantId, roles }: OAuthStateRecord
 /** Whether somebody is asking who isn't `userId`: another person, or a key with a role and no person. A tenant alone and the app's own work are nobody. */
 function namesSomebodyElse(requester: RequesterContext | undefined, userId: string): boolean {
   if (requester === undefined || namesNobody(requester) || isTheAppItself(requester)) return false;
-  // An id that names the app and no person (`personOf`) is nobody's either.
-  return namesUser(requester) ? personOf(requester.userId) !== undefined && requester.userId !== userId : true;
+  // An id that names the app and no person (`personSignedIn`) is nobody's either.
+  return namesUser(requester) ? personSignedIn(requester) !== undefined && requester.userId !== userId : true;
 }
 
 /** Whether the person at the browser is another than `userId`, and says so: an admin who acts as them. */

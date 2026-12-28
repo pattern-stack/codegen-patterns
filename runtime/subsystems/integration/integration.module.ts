@@ -90,15 +90,15 @@ export interface IntegrationModuleOptions {
    * Multi-tenancy opt-in (SYNC-6).
    *
    * When `true`, every call to the orchestrator + both Drizzle backends
-   * must supply a non-null `tenantId`; missing values throw
+   * names its tenant (`null`: rows with none); a missing value throws
    * `MissingTenantIdError`. Defense-in-depth: the orchestrator rejects
    * at entry (no dangling `status=running` rows) AND the Drizzle
    * backends reject at their write boundary (belt-and-braces for any
    * path that bypasses the orchestrator). Both sites use the shared
    * `assertTenantId` helper so error messages match.
    *
-   * Memory backends accept `tenantId` unconditionally — their state is
-   * process-local; cross-tenant isolation there is not meaningful.
+   * A tenant that is named is used by every backend, whatever this says. Of the
+   * memory backends only the run list refuses a missing one.
    *
    * Defaults to `false`.
    */
@@ -150,12 +150,12 @@ export class IntegrationModule {
             // Wired as singletons via `useValue` so tests can pull
             // them out via `moduleRef.get(MemoryCursorStore)` for
             // direct assertions. Matches JOB-4 / MemoryJobStore shape.
-            { provide: MemoryCursorStore, useValue: new MemoryCursorStore() },
+            { provide: MemoryCursorStore, useValue: new MemoryCursorStore(multiTenant) },
             {
               provide: INTEGRATION_CURSOR_STORE,
               useExisting: MemoryCursorStore,
             },
-            { provide: MemoryRunRecorder, useValue: new MemoryRunRecorder() },
+            { provide: MemoryRunRecorder, useValue: new MemoryRunRecorder(multiTenant) },
             {
               provide: INTEGRATION_RUN_RECORDER,
               useExisting: MemoryRunRecorder,

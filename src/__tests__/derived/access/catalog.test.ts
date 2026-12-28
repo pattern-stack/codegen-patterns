@@ -518,7 +518,7 @@ describe('what one permission does not say (ACCESS-2c-2)', () => {
 	it('a sync saves them as the app itself: a role `system` that may not is said, naming what it lacks', () => {
 		const synced = (actions: string[]) =>
 			accessOf(EAV, {
-				ownWork: { installed: new Set(['integration'] as const), eventsNameTheirTenant: true },
+				ownWork: { installed: new Set(['integration'] as const), namesItsTenant: { events: true, integration: true } },
 				access: { roles: { system: { about: 's', grants: [{ entity: 'lead', actions: ['read'] }, ...(actions.length > 0 ? [{ entity: 'field_value', actions }] : [])] } } },
 			});
 		const [issue] = synced(['create']).issues.filter((i) => i.rule === 'synced_fields');

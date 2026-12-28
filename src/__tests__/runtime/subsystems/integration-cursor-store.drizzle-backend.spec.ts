@@ -20,7 +20,7 @@ import { describe, it, expect, beforeEach } from 'bun:test';
 import { drizzle } from 'drizzle-orm/pg-proxy';
 import type { DrizzleClient } from '../../../../runtime/types/drizzle';
 import { PostgresCursorStore } from '../../../../runtime/subsystems/integration/integration-cursor-store.drizzle-backend';
-import { MissingTenantIdError } from '../../../../runtime/subsystems/integration/integration-errors';
+import { MissingTenantIdError, SubscriptionNotSavedError } from '../../../../runtime/subsystems/integration/integration-errors';
 
 interface Captured {
   sql: string;
@@ -32,6 +32,8 @@ function makeCapturingDb(response: { rows: unknown[][] } | { rows: unknown[] }) 
   const captures: Captured[] = [];
   const db = drizzle(async (sql, params, method) => {
     captures.push({ sql, params, method });
+    // A save asks for the changed row back: one changed, unless the test says otherwise.
+    if (sql.startsWith('update') && response.rows.length === 0) return { rows: [['sub-1']] };
     return response;
   }) as unknown as DrizzleClient;
   return { db, captures };
@@ -83,13 +85,15 @@ describe('PostgresCursorStore — single-tenant', () => {
       expect(result).toBeNull();
     });
 
-    it('ignores tenantId when multi-tenant mode is off', async () => {
+    it('uses a tenantId that is given, though multi-tenant mode is off', async () => {
       await store.get('sub-1', 'tenant-a');
-      const [{ sql, params }] = captures;
-      expect(sql.toLowerCase()).not.toContain('tenant_id');
-      // tenantId is not bound as a param either — single-tenant path
-      // drops the argument entirely.
-      expect(params).not.toContain('tenant-a');
+      await store.put('sub-1', { at: 1 }, 'tenant-a');
+      await store.listAll('tenant-a');
+      expect(captures).toHaveLength(3);
+      for (const { sql, params } of captures) {
+        expect(sql.toLowerCase().split('where')[1]).toContain('tenant_id');
+        expect(params).toContain('tenant-a');
+      }
     });
   });
 
@@ -152,12 +156,6 @@ describe('PostgresCursorStore — multi-tenant', () => {
       expect(captures).toHaveLength(0);
     });
 
-    it('throws MissingTenantIdError when get() has explicit null', async () => {
-      await expect(store.get('sub-1', null)).rejects.toBeInstanceOf(
-        MissingTenantIdError,
-      );
-    });
-
     it('throws MissingTenantIdError when put() has no tenantId', async () => {
       await expect(
         store.put('sub-1', { v: 1 }),
@@ -165,11 +163,6 @@ describe('PostgresCursorStore — multi-tenant', () => {
       expect(captures).toHaveLength(0);
     });
 
-    it('throws MissingTenantIdError when put() has explicit null', async () => {
-      await expect(
-        store.put('sub-1', { v: 1 }, null),
-      ).rejects.toBeInstanceOf(MissingTenantIdError);
-    });
   });
 
   describe('queries scoped by tenant', () => {
@@ -230,15 +223,6 @@ describe('PostgresCursorStore.listAll (OBS-4) — single-tenant', () => {
     // the SELECT projection, since it's a column on integration_subscriptions).
     expect(sql.toLowerCase()).not.toContain('where');
   });
-
-  it('ignores tenantId when multi-tenant mode is off', async () => {
-    await store.listAll('tenant-a');
-    const [{ sql, params }] = captures;
-    // No WHERE clause — tenant_id in SELECT projection is the column,
-    // not a filter.
-    expect(sql.toLowerCase()).not.toContain('where');
-    expect(params).not.toContain('tenant-a');
-  });
 });
 
 describe('PostgresCursorStore.listAll (OBS-4) — multi-tenant', () => {
@@ -253,13 +237,6 @@ describe('PostgresCursorStore.listAll (OBS-4) — multi-tenant', () => {
 
   it('throws MissingTenantIdError when tenantId is omitted', async () => {
     await expect(store.listAll()).rejects.toBeInstanceOf(MissingTenantIdError);
-    expect(captures).toHaveLength(0);
-  });
-
-  it('throws MissingTenantIdError when tenantId is explicit null', async () => {
-    await expect(store.listAll(null)).rejects.toBeInstanceOf(
-      MissingTenantIdError,
-    );
     expect(captures).toHaveLength(0);
   });
 
@@ -282,5 +259,63 @@ describe('PostgresCursorStore — multiTenant constructor default', () => {
     await store.get('sub-1');
     const [{ sql }] = captures;
     expect(sql.toLowerCase()).not.toContain('tenant_id');
+  });
+});
+
+/** A database whose UPDATE changes no row; `exists` is whether the subscription is there at all. */
+function savingNothing(exists: boolean) {
+  const captures: Captured[] = [];
+  const db = drizzle(async (sql, params, method) => {
+    captures.push({ sql, params, method });
+    return { rows: sql.startsWith('select') && exists ? [['sub-1']] : [] };
+  }) as unknown as DrizzleClient;
+  return { db, captures };
+}
+
+describe('PostgresCursorStore — a save that changed no row', () => {
+  const messageOf = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => (e instanceof SubscriptionNotSavedError ? e.message : `other: ${e}`));
+
+  it.each([[false], [true]])('throws with multiTenant %p: the row is another tenant’s', async (multiTenant) => {
+    const store = new PostgresCursorStore(savingNothing(true).db, multiTenant);
+    expect(await messageOf(store.put('sub-1', { at: 1 }, 'tenant-a'))).toBe("integration subscription 'sub-1' is not tenant 'tenant-a''s, so its cursor was not saved: set its tenant_id");
+    expect(await messageOf(store.put('sub-1', { at: 1 }, null))).toBe("integration subscription 'sub-1' belongs to a tenant and this save is for rows with none, so its cursor was not saved");
+  });
+
+  it('throws when there is no such row, whether or not a tenant was named', async () => {
+    const store = new PostgresCursorStore(savingNothing(false).db);
+    for (const tenantId of [undefined, null, 'tenant-a']) {
+      expect(await messageOf(store.put('sub-1', { at: 1 }, tenantId))).toBe("integration subscription 'sub-1' has no row, so its cursor was not saved");
+    }
+  });
+});
+
+describe('PostgresCursorStore — rows with no tenant', () => {
+  const whereOf = (c: Captured) => c.sql.toLowerCase().split(' where ')[1] ?? '';
+
+  it('with multiTenant off, get and put by a named tenant also match a row with none; the list does not', async () => {
+    const { db, captures } = makeCapturingDb({ rows: [] });
+    const store = new PostgresCursorStore(db);
+    await store.get('sub-1', 'tenant-a');
+    await store.put('sub-1', { at: 1 }, 'tenant-a');
+    await store.listAll('tenant-a');
+    expect(captures.map((c) => whereOf(c).includes('"tenant_id" is null'))).toEqual([true, true, false]);
+    for (const c of captures) expect(c.params).toContain('tenant-a');
+  });
+
+  it('with multiTenant on, a named tenant matches its own rows only', async () => {
+    const { db, captures } = makeCapturingDb({ rows: [] });
+    const store = new PostgresCursorStore(db, true);
+    await store.get('sub-1', 'tenant-a');
+    await store.put('sub-1', { at: 1 }, 'tenant-a');
+    expect(captures.map((c) => whereOf(c).includes('is null'))).toEqual([false, false]);
+  });
+
+  it.each([[false], [true]])('with multiTenant %p, null is the rows with no tenant: get, put and the list', async (multiTenant) => {
+    const { db, captures } = makeCapturingDb({ rows: [] });
+    const store = new PostgresCursorStore(db, multiTenant);
+    await store.get('sub-1', null);
+    await store.put('sub-1', { at: 1 }, null);
+    await store.listAll(null);
+    expect(captures.map((c) => whereOf(c).includes('"tenant_id" is null'))).toEqual([true, true, true]);
   });
 });

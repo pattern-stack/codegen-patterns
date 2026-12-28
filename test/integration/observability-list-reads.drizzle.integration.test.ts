@@ -98,8 +98,7 @@ beforeAll(async () => {
   // Apply the schema (domain_events + CHECK).
   await pool.query(OBS_LIST_DDL);
 
-  // The table has a `tenant_id`, as an app's does with `events.multi_tenant` on. Without the option the bus has no such
-  // column to filter on, and leaves a tenant filter out.
+  // The table has a `tenant_id`, as an app's does with `events.multi_tenant` on, and the option is what writes it.
   eventBus = new DrizzleEventBus(db, testAccess(), { multiTenant: true });
   // Combiner composing the real events read port.
   // Order matches the constructor: (bridge, integrationRuns, cursors, events)

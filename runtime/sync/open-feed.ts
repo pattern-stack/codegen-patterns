@@ -12,7 +12,7 @@ import type { PgTable } from 'drizzle-orm/pg-core';
 import { requireAnyOf, type AnyOf } from '../access/access';
 import { TENANT_LEVEL } from '../access/names';
 import type { TableScope } from '../base-classes/scope-filters';
-import { MissingTenantIdError, namesUser, personOf, type RequesterContext } from '../base-classes/tenant-context';
+import { MissingTenantIdError, namesUser, personSignedIn, type RequesterContext } from '../base-classes/tenant-context';
 import { BadRequestError, NotFoundError, UnauthorizedError, type AppError, type AppErrorOptions } from '../errors';
 import { createLogger } from '../logger';
 import { feedRule, FeedRefusedError, type FeedRefusal } from './feed-rule';
@@ -75,7 +75,7 @@ export const nobodySignedIn = (): UnauthorizedError => new UnauthorizedError('si
  * everybody who comes in under it.
  */
 export function signedIn(requester: RequesterContext | undefined): SignedIn {
-  if (!namesUser(requester) || personOf(requester.userId) === undefined) throw nobodySignedIn();
+  if (!namesUser(requester) || personSignedIn(requester) === undefined) throw nobodySignedIn();
   return requester;
 }
 

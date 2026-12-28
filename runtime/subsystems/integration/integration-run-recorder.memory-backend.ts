@@ -17,12 +17,10 @@
  *
  * ## Multi-tenancy
  *
- * `tenantId` is accepted (and recorded on the in-memory row so tests can
- * assert it) but enforcement lives at the module boundary. The memory
- * backend intentionally does not throw on missing `tenantId` — that's
- * the orchestrator's job when `multiTenant=true` (SYNC-6). A permissive
- * memory recorder lets tests exercise error paths where the orchestrator
- * short-circuits before ever reaching the recorder.
+ * `tenantId` is recorded on the in-memory row, and `listRecent` lists only the
+ * tenant it is given (`null`: the runs with none). With the option on, a list
+ * that names none throws, as the Drizzle one does. The writes don't: that is
+ * the orchestrator's job (SYNC-6).
  */
 import type {
   CompleteRunInput,
@@ -32,6 +30,7 @@ import type {
   IntegrationRunSummary,
 } from './integration-run-recorder.protocol';
 import { FieldDiffSchema } from './integration-field-diff.protocol';
+import { assertTenantId } from './integration-errors';
 
 /**
  * Optional per-subscription metadata a test can seed on the memory backend
@@ -49,6 +48,7 @@ export interface MemoryIntegrationSubscription {
   externalRef: string | null;
   lastIntegrationAt?: Date | null;
   updatedAt: Date;
+  tenantId?: string | null;
 }
 
 /**
@@ -94,6 +94,8 @@ export class MemoryRunRecorder implements IIntegrationRunRecorder {
    * the subscription ids they use, production code never touches it.
    */
   readonly subscriptions: Map<string, MemoryIntegrationSubscription> = new Map();
+
+  constructor(private readonly multiTenant: boolean = false) {}
 
   async startRun(input: StartRunInput): Promise<{ id: string }> {
     const id = crypto.randomUUID();
@@ -150,16 +152,15 @@ export class MemoryRunRecorder implements IIntegrationRunRecorder {
   async listRecent(
     limit: number,
     subscriptionId?: string,
-    _tenantId?: string | null,
+    tenantId?: string | null,
   ): Promise<IntegrationRunSummary[]> {
-    // Memory backend accepts tenantId for contract symmetry but does not
-    // filter on it — state is process-local and cross-tenant isolation is
-    // not meaningful here (matches MemoryCursorStore behavior).
-    const all = Array.from(this.runs.values());
-    const filtered =
-      subscriptionId === undefined
-        ? all
-        : all.filter((r) => r.subscriptionId === subscriptionId);
+    assertTenantId(tenantId, { multiTenant: this.multiTenant, operation: 'listRecent' });
+    // As the Drizzle backend: a tenant that is named is used.
+    const filtered = Array.from(this.runs.values()).filter(
+      (r) =>
+        (subscriptionId === undefined || r.subscriptionId === subscriptionId) &&
+        (tenantId === undefined || r.tenantId === tenantId),
+    );
     return filtered
       .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
       .slice(0, limit)

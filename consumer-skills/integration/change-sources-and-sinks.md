@@ -425,25 +425,26 @@ consumers subscribe via their own handlers. See the `events` skill.
 
 ## Multi-tenancy
 
+In an app with a `tenant_scoped` entity `integration.multi_tenant` has to be on: `entity new` refuses it off and prints
+the line (`subsystem install integration` and `install identity` turn it on there). Whatever the flag says, a tenant that
+is named is used, by the run recorder's list and the cursor store on every backend. So a subscription's row needs its
+`tenant_id`: a run in a tenant reads and moves only that tenant's cursor.
+
 Three things change when `multi_tenant: true`:
 
 1. **`IntegrationModule.forRoot({ backend: 'drizzle', multiTenant: true })`** in
    `AppModule` — binds the multi-tenant flag the orchestrator and Drizzle
    backends inject.
-2. **Every `execute()` call has a tenant**: the `tenantId` it is given, or the caller's. None, or null, throws
+2. **Every `execute()` call has a tenant**: the `tenantId` it is given (`null`: rows that belong to none), or the caller's. None throws
    `MissingTenantIdError` at entry, *before* a `integration_runs` row is opened (no
    dangling `status=running` rows). The Drizzle backends re-validate at their
    write boundary (defense in depth); all sites share one helper so error
    messages match.
-3. **Schema gains `tenant_id` columns** on all three integration tables. Flip
-   `integration.multi_tenant: true` in `codegen.config.yaml`, re-run
-   `subsystem install integration --force` to re-emit the schema, then
-   apply the migration **before** flipping the module flag — otherwise the
-   Drizzle backends throw `column "tenant_id" does not exist` on every write.
+3. **The schema does not change.** All three integration tables have `tenant_id` with the flag off too.
 
-Memory backends (tests) accept `tenantId` and record it but never throw —
-process-local state has no meaningful cross-tenant isolation. Tests that assert
-isolation guarantees must target the Drizzle backends against real Postgres.
+The memory backends (tests) keep tenants apart as the Drizzle ones do; with `multiTenant: true` the memory run list
+also refuses a call that names none. A cursor save that changes no row throws `SubscriptionNotSavedError`, and the run
+fails.
 
 ## Loopback suppression (optional)
 

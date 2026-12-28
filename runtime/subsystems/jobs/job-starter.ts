@@ -25,7 +25,7 @@ import { type JobDatabase, type JobTables, PostgresJobStore } from '@pattern-sta
 
 import type { GrantResolver } from '../../access/grant-resolver';
 import { ACCESS } from '../../constants/tokens';
-import type { JobStartOptions } from './job-run-starter';
+import { type JobStartOptions, startedBy } from './job-run-starter';
 import { runTenant } from './run-tenant';
 
 export type { JobStartOptions };
@@ -51,7 +51,7 @@ export class JobStarter {
     tx?: unknown,
   ): Promise<{ run: Run; created: boolean }> {
     return this.jobs.startSystemRun(
-      { kind: 'system', tenantId: runTenant(jobKey, options.tenantId, this.access), userId: options.requestedBy ?? null },
+      { kind: 'system', tenantId: runTenant(jobKey, options.tenantId, this.access), userId: startedBy(options.requestedBy) },
       {
         jobKey,
         input,

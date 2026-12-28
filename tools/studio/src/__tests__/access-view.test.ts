@@ -168,7 +168,7 @@ describe('a project with no `access:` block', () => {
 
 describe('vocabulary', () => {
   test('every issue rule, severity, cell state and coverage state the derivation can send has a row', () => {
-    const rules: AccessIssue['rule'][] = ['reference', 'coverage', 'event_tenant', 'kind_unasked', 'synced_fields', 'tenant_unsaid', 'unused'];
+    const rules: AccessIssue['rule'][] = ['reference', 'coverage', 'unnamed_tenant', 'kind_unasked', 'synced_fields', 'tenant_unsaid', 'unused'];
     const severities: AccessIssue['severity'][] = ['error', 'warning'];
     const coverage: CoverageState[] = ['granted', 'nobody', 'ungranted'];
     expect(Object.keys(ISSUE_RULES).sort()).toEqual([...rules].sort());

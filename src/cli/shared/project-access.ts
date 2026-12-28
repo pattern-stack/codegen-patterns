@@ -9,7 +9,8 @@ import path from 'node:path';
 
 import {
 	ENTITY_INSTALLS,
-	EVENTS_TENANT_AT,
+	TENANT_NAMING,
+	tenantOptionAt,
 	deriveProjectAccess,
 	formatAccessIssues,
 	issuesOfSeverity,
@@ -24,7 +25,7 @@ import { emitAccess, type EmitAccessResult } from '../../emitters/access/index.j
 import { printInfo, printWarning } from '../ui/output.js';
 import { accessFix } from './access-fix.js';
 import type { Context } from './context.js';
-import { eventsNameTheirTenant, ownEventsTable } from './event-tenants.js';
+import { namesItsTenant, ownEventsTable } from './tenant-options.js';
 import { outsideActionsOf } from './outside-actions.js';
 import { projectLayout } from './project-layout.js';
 import { syncOf } from './project-sync.js';
@@ -61,11 +62,11 @@ function configText(ctx: Context): { source: string; file: string } {
 	return { source: fs.readFileSync(ctx.configPath, 'utf8'), file: path.relative(ctx.cwd, ctx.configPath) };
 }
 
-/** What the project starts by itself (ACCESS-2b-1): the installed subsystems that do, and whether an event names its tenant. */
+/** What the project starts by itself (ACCESS-2b-1): the installed subsystems that do, and whether each names its tenant. */
 function ownWorkOf(ctx: Context): OwnWorkInput {
 	return {
 		installed: new Set(OWN_WORK_SUBSYSTEMS.filter((name) => isSubsystemInstalled(ctx, name))),
-		eventsNameTheirTenant: eventsNameTheirTenant(ctx),
+		namesItsTenant: namesItsTenant(ctx),
 		ownEventsTable: ownEventsTable(ctx),
 	};
 }
@@ -75,8 +76,8 @@ function ownWorkOf(ctx: Context): OwnWorkInput {
  * role is granted, what the app's own work lacks, and the lines that settle both (`accessFix`).
  */
 export function accessProblems(issues: readonly AccessIssue[], fix: AccessFix | undefined): string {
-	const said = new Set(fix === undefined ? [] : ['access', ROLES_AT, EVENTS_TENANT_AT, ...fix.ungranted.map((p) => p.slice(0, p.indexOf('.')))]);
-	const others = issues.filter((i) => !((i.rule === 'coverage' || i.rule === 'event_tenant') && said.has(i.at)));
+	const said = new Set(fix === undefined ? [] : ['access', ROLES_AT, ...TENANT_NAMING.map(tenantOptionAt), ...fix.ungranted.map((p) => p.slice(0, p.indexOf('.')))]);
+	const others = issues.filter((i) => !((i.rule === 'coverage' || i.rule === 'unnamed_tenant') && said.has(i.at)));
 	const wrong =
 		others.length === 0
 			? []

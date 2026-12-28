@@ -27,6 +27,7 @@ import type { Clock, EventSink, Executor, JobStore, RunScope } from '@pattern-st
 import { type JobDatabase, type JobTables, PostgresJobStore } from '@pattern-stack/jobs/postgres';
 
 import type { GrantResolver } from '../../access/grant-resolver';
+import { personSignedIn, tryGetRequester } from '../../base-classes/tenant-context';
 import { createLogger } from '../../logger';
 import { runTenant } from './run-tenant';
 
@@ -43,10 +44,20 @@ export interface JobStartOptions {
   dedupeWindowMs?: number;
   /** Default `'agent'` (app code); the bridge passes `'event'`, a scheduler `'schedule'`. */
   trigger?: RunTrigger;
-  /** The acting user, when there is one. */
+  /** Who the run's record says started it. Omitted: the person signed in, if one is. `null`: nobody. */
   requestedBy?: string | null;
   budget?: AskedBudget;
   dryRun?: boolean;
+}
+
+/**
+ * `asked` when the caller says (`null` included), else the person signed in: who is really there (`actedBy`) before who
+ * they act as. Never the app itself or a key with no user id, else null.
+ */
+export function startedBy(asked: string | null | undefined): string | null {
+  if (asked !== undefined) return asked;
+  const requester = tryGetRequester();
+  return personSignedIn({ userId: requester?.actedBy ?? requester?.userId }) ?? null;
 }
 
 /** What a starter is built from: the engine's parts. */
@@ -88,7 +99,7 @@ export class JobRunStarter {
         input,
         tenantId: runTenant(jobKey, options.tenantId, this.parts.access),
         trigger: options.trigger ?? 'agent',
-        requestedBy: options.requestedBy ?? null,
+        requestedBy: startedBy(options.requestedBy),
         budget: options.budget,
         dedupeKey: options.dedupeKey,
         collision: options.collision,

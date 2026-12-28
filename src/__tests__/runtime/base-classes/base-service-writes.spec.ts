@@ -204,7 +204,7 @@ describe('whose event it is, under `events.multi_tenant: true`', () => {
 	it('and who wrote it is still the caller: the publish alone is in the null partition', async () => {
 		const h = harness({ typed: ['created'] });
 		await withRequester(systemActor(undefined), () => h.service['createRow']({ name: 'Ada' }));
-		expect(h.typed).toEqual([{ write: 'created', options: { tx: OPENED, metadata: { userId: SYSTEM_ACTOR_ID } }, actorId: SYSTEM_ACTOR_ID }]);
+		expect(h.typed).toEqual([{ write: 'created', options: { tx: OPENED, metadata: { userId: SYSTEM_ACTOR_ID } }, actorId: null }]);
 	});
 
 	it('a row that HAS a tenant, by a requester who names none: still refused, and rolled back', async () => {
@@ -262,6 +262,19 @@ describe('the typed event', () => {
 			}
 		});
 	}
+
+	// The event's `updated_by` and `created_by` are a person's id or nothing: the app's own actor has an id and is nobody.
+	it.each([
+		["the app's own work: a job, a handler, a sync", systemActor('t1')],
+		["a sync's 'system'", { userId: 'system' }],
+		['a blank id, as a missing header leaves', { userId: '', tenantId: 't1', roles: ['exporter'] }],
+	] as Array<[string, RequesterContext]>)('%s: written by no person', async (_who, requester) => {
+		for (const [name, write] of [['create', 'created'], ['update', 'updated'], ['delete', 'deleted']] as const) {
+			const h = harness({ typed: [write] });
+			await withRequester(requester, () => WRITES[name]!.run(h.service));
+			expect(h.typed.map((t) => t.actorId)).toEqual([null]);
+		}
+	});
 
 	it("another write's event opens nothing", async () => {
 		const h = harness({ bus: false, typed: ['deleted'] });

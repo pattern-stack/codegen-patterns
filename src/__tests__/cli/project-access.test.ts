@@ -212,7 +212,7 @@ describe('the `entity new` post-step', () => {
 	});
 
 	test('a permission no role is granted stops both files, and the error has the lines to paste', async () => {
-		expect(ISSUE_RULES).toEqual({ reference: { severity: 'error' }, coverage: { severity: 'error' }, event_tenant: { severity: 'error' }, kind_unasked: { severity: 'error' }, synced_fields: { severity: 'warning' }, tenant_unsaid: { severity: 'warning' }, unused: { severity: 'warning' } });
+		expect(ISSUE_RULES).toEqual({ reference: { severity: 'error' }, coverage: { severity: 'error' }, unnamed_tenant: { severity: 'error' }, kind_unasked: { severity: 'error' }, synced_fields: { severity: 'warning' }, tenant_unsaid: { severity: 'warning' }, unused: { severity: 'warning' } });
 		const root = mkProject(withoutInvoiceDelete);
 		const ctx = await loadContext({ cwd: root, skipDetection: true });
 		const refused = await regenerateAccess({ ctx }).catch((err: unknown) => err as AccessIssuesError);

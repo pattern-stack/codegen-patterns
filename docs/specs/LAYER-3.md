@@ -273,7 +273,8 @@ Derived once, as facts; the template prints them. The first that fits:
 1. `<entity>_id` is the row's `id`.
 2. A column of the row, a family child's base columns included.
 3. `updated_by`, and on a create `created_by`, is the requester's `userId`. With no signed-in user: `null` when the field is
-   nullable, else `SYSTEM_ACTOR_ID`, the id jobs already act under. Whoever updates or deletes a row did not create it, so
+   nullable, else `SYSTEM_ACTOR_ID`, the id jobs already act under. The app's own actor is no signed-in user
+   (`personOf`, revised 27 Dec 2026). Whoever updates or deletes a row did not create it, so
    `created_by` on those two follows the rules below.
 4. Any other field the event declares `nullable` is `null`.
 5. Anything else is a **generation error** naming the event, the field and the ways out: add the column, make the field

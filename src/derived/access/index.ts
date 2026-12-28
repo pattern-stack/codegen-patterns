@@ -35,7 +35,10 @@ export { SCAFFOLD_CONTEXT, accessBlockYaml, grantLine } from './block.js';
 export { grantPlaceFor, type Gains, type GrantPlace } from './grant-place.js';
 export { ENTITY_INSTALLS, INSTALLED_ENTITIES, grantedByInstall, type EntityInstall, type InstallGrant, type InstalledEntities } from './installed-entities.js';
 export {
-	EVENTS_TENANT_AT,
+	TENANT_NAMERS,
+	TENANT_NAMING,
+	tenantOptionAt,
+	type TenantNaming,
 	OWN_WORK_SUBSYSTEMS,
 	REWRITE_EVENTS_TABLE,
 	ROLES_AT,

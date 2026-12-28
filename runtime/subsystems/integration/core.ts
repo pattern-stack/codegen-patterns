@@ -158,7 +158,7 @@ export {
 } from './integration.tokens';
 
 // Errors + shared guards
-export { MissingTenantIdError, assertTenantId } from './integration-errors';
+export { MissingTenantIdError, SubscriptionNotSavedError, assertTenantId } from './integration-errors';
 
 // Audit schemas (SYNC-1) — Drizzle pgTable declarations + row types + enums
 export {

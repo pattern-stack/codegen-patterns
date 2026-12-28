@@ -16,24 +16,22 @@
  *
  * ## Multi-tenancy
  *
- * When `INTEGRATION_MULTI_TENANT` is true (SYNC-6):
- *   - every read/write is scoped by `AND tenant_id = $tenantId`
- *   - a null/missing `tenantId` throws `MissingTenantIdError` via the
- *     shared `assertTenantId` helper (one message shape across the
- *     orchestrator + both backends, SYNC-6)
- *   - explicit `null` also throws — matches JOB-8 / EVT-6 strict-enforcement
+ * A `tenantId` that is given is used, whatever the option says: a string scopes to that tenant, `null` to the rows with
+ * none. With `INTEGRATION_MULTI_TENANT` on, leaving it out throws `MissingTenantIdError` (`assertTenantId`, SYNC-6).
  *
- * When the flag is off, `tenantId` is ignored. Cross-tenant isolation is
- * the caller's problem in single-tenant deployments.
+ * With the option off, `get` and `put` by a named tenant also match a subscription with no `tenant_id`: nothing asked
+ * anyone to fill it in. Another tenant's row stays closed, and the list is strict.
+ *
+ * A `put` that changes no row throws `SubscriptionNotSavedError`.
  */
-import { and, desc, eq, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNull, or, type SQL } from 'drizzle-orm';
 import type { DrizzleClient } from '../../types/drizzle';
 import type {
   CursorSnapshot,
   ICursorStore,
 } from './integration-cursor-store.protocol';
 import { integrationSubscriptions } from './integration-audit.schema';
-import { assertTenantId } from './integration-errors';
+import { assertTenantId, SubscriptionNotSavedError } from './integration-errors';
 
 export class PostgresCursorStore implements ICursorStore {
   private readonly multiTenant: boolean;
@@ -68,14 +66,23 @@ export class PostgresCursorStore implements ICursorStore {
   ): Promise<void> {
     const where = this.buildWhere(subscriptionId, tenantId, 'cursor.put');
 
-    await this.db
+    const saved = await this.db
       .update(integrationSubscriptions)
       .set({
         cursor,
         lastIntegrationAt: new Date(),
         updatedAt: new Date(),
       })
-      .where(where);
+      .where(where)
+      .returning({ id: integrationSubscriptions.id });
+    if (saved.length > 0) return;
+
+    const found = await this.db
+      .select({ id: integrationSubscriptions.id })
+      .from(integrationSubscriptions)
+      .where(eq(integrationSubscriptions.id, subscriptionId))
+      .limit(1);
+    throw new SubscriptionNotSavedError(subscriptionId, tenantId, found.length > 0);
   }
 
   async listAll(tenantId?: string | null): Promise<CursorSnapshot[]> {
@@ -84,9 +91,12 @@ export class PostgresCursorStore implements ICursorStore {
       operation: 'cursor.listAll',
     });
 
-    const where = this.multiTenant
-      ? eq(integrationSubscriptions.tenantId, tenantId as string)
-      : undefined;
+    const where =
+      tenantId === undefined
+        ? undefined
+        : tenantId === null
+          ? isNull(integrationSubscriptions.tenantId)
+          : eq(integrationSubscriptions.tenantId, tenantId);
 
     const rows = await this.db
       .select({
@@ -131,12 +141,12 @@ export class PostgresCursorStore implements ICursorStore {
       multiTenant: this.multiTenant,
       operation,
     });
-    if (this.multiTenant) {
-      return and(
-        eq(integrationSubscriptions.id, subscriptionId),
-        eq(integrationSubscriptions.tenantId, tenantId as string),
-      );
-    }
-    return eq(integrationSubscriptions.id, subscriptionId);
+    const byId = eq(integrationSubscriptions.id, subscriptionId);
+    // A tenant that is named is used, whatever `multiTenant` says: the option only makes naming one compulsory.
+    if (tenantId === undefined) return byId;
+    const unowned = isNull(integrationSubscriptions.tenantId);
+    if (tenantId === null) return and(byId, unowned);
+    const own = eq(integrationSubscriptions.tenantId, tenantId);
+    return and(byId, this.multiTenant ? own : or(own, unowned));
   }
 }

@@ -1556,7 +1556,7 @@ function integrationSystemContent(integration: CompositionIntegrationInput, bann
 	const byPath = new Set(row.byPath.map((b) => b.name));
 	const fromCore = ['DeepEqualDiffer', ...[row.cursorClass, row.recorderClass].filter((c) => !byPath.has(c)), 'type IntegrationSubstrate'];
 	const uses = ['access', ...(row.usesDatabase ? [DATABASE_SYSTEM] : [])];
-	const dbArgs = row.usesDatabase ? `database.db, ${integration.multiTenant}` : '';
+	const args = row.usesDatabase ? `database.db, ${integration.multiTenant}` : `${integration.multiTenant}`;
 	return `${banner}
 /**
  * The \`integration\` system (S-3): the substrate every integration run shares, as a \`@pattern-stack/wiring\` system —
@@ -1575,8 +1575,8 @@ export const integrationSystem = defineSystem({
   uses: [${uses.map((u) => `'${u}'`).join(', ')}],
   create: ({ ${uses.join(', ')} }): IntegrationApi => ({
     access,
-    cursors: new ${row.cursorClass}(${dbArgs}),
-    recorder: new ${row.recorderClass}(${dbArgs}),
+    cursors: new ${row.cursorClass}(${args}),
+    recorder: new ${row.recorderClass}(${args}),
     differ: new DeepEqualDiffer<object>(${differ}),
     multiTenant: ${integration.multiTenant},
   }),

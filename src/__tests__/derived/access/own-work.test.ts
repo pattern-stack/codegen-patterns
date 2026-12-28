@@ -9,7 +9,11 @@ import { describe, expect, it } from 'bun:test';
 import { accessOf, entity, messages, oneRole, type Doc } from './_access';
 import { OWN_WORK_SUBSYSTEMS, type OwnWorkInput, type OwnWorkSubsystem } from '../../../derived/access';
 
-const own = (installed: OwnWorkSubsystem[], eventsNameTheirTenant = false, ownEventsTable = true): OwnWorkInput => ({ installed: new Set(installed), eventsNameTheirTenant, ownEventsTable });
+const own = (installed: OwnWorkSubsystem[], named = false, ownEventsTable = true): OwnWorkInput => ({
+	installed: new Set(installed),
+	namesItsTenant: { events: named, integration: named },
+	ownEventsTable,
+});
 const EVERYTHING = [{ entity: 'task', actions: ['read', 'create', 'update', 'delete'] }];
 const SYSTEM = { about: "The app's own work.", grants: [] };
 const task = entity('task');
@@ -44,12 +48,12 @@ describe('events that do not say whose they are, in an app whose entities have a
 	const access = (names: string[]) => ({
 		roles: { member: { about: 'Works.', grants: names.map((name) => ({ entity: name, actions: ['read', 'create', 'update', 'delete'] })) }, system: SYSTEM },
 	});
-	const told = (names: string[], ownWork: OwnWorkInput) => messages(accessOf(names.map(scoped), { access: access(names), ownWork }), 'event_tenant');
+	const told = (names: string[], ownWork: OwnWorkInput) => messages(accessOf(names.map(scoped), { access: access(names), ownWork }), 'unnamed_tenant');
 
 	it('stops generation, also in an app that declares no roles yet', () => {
 		const ruleOf = (config: { access?: unknown }) => accessOf([scoped('task')], { ...config, ownWork: own(['events']) }).issues.map((i) => [i.rule, i.severity]);
-		expect(ruleOf({ access: access(['task']) })).toEqual([['event_tenant', 'error']]);
-		expect(ruleOf({})).toContainEqual(['event_tenant', 'error']);
+		expect(ruleOf({ access: access(['task']) })).toEqual([['unnamed_tenant', 'error']]);
+		expect(ruleOf({})).toContainEqual(['unnamed_tenant', 'error']);
 	});
 
 	it('names the entities, and what to do', () => {
@@ -69,7 +73,26 @@ describe('events that do not say whose they are, in an app whose entities have a
 
 	it('nothing to say: they do say it, events are not installed, or no entity has a tenant', () => {
 		expect(told(['task'], own(['events'], true))).toEqual([]);
-		expect(told(['task'], own(['jobs', 'integration']))).toEqual([]);
+		expect(told(['task'], own(['jobs']))).toEqual([]);
 		expect(issuesOf([task], access(['task']), own(['events']))).toEqual([]);
+	});
+});
+
+describe('sync runs that do not say whose they are, in an app whose entities have a tenant', () => {
+	const access = { roles: { member: { about: 'Works.', grants: [{ entity: 'task', actions: ['read', 'create', 'update', 'delete'] }] }, system: SYSTEM } };
+	const told = (ownWork: OwnWorkInput) => messages(accessOf([scoped('task')], { access, ownWork }), 'unnamed_tenant');
+
+	it('stops generation, in the words events have, and says what to do', () => {
+		expect(told(own(['integration']))).toEqual([
+			"integration.multi_tenant: task belongs to a tenant, and this app's sync runs don't say whose they are, so nothing makes a run keep " +
+				"its log and its cursor to one tenant. Turn it on. A run then reads only its own tenant's cursor, so set tenant_id on the " +
+				'integration_subscriptions rows you have.',
+		]);
+	});
+
+	it('says nothing once it is on, without integration, or with no tenant to name', () => {
+		expect(told(own(['integration'], true))).toEqual([]);
+		expect(told(own([]))).toEqual([]);
+		expect(messages(accessOf([task], { access, ownWork: own(['integration']) }), 'unnamed_tenant')).toEqual([]);
 	});
 });

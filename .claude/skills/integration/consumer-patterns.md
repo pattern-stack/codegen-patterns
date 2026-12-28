@@ -335,7 +335,7 @@ Three changes when `multiTenant: true`:
    in `AppModule`. This binds `INTEGRATION_MULTI_TENANT=true` which both
    Drizzle backends + the orchestrator inject.
 
-2. **Every `execute()` call passes `tenantId`.** Missing / null
+2. **Every `execute()` call has a `tenantId`** (`null`: rows that belong to none). Missing
    throws `MissingTenantIdError` at entry (defense in depth — backends
    re-validate at write boundary). Extract from your tenant context:
    ```ts

@@ -16,10 +16,12 @@
  *
  * ## Multi-tenancy
  *
- * `tenantId` is accepted but ignored. The memory backend's state is
- * process-local — there's no durable storage where a cross-tenant leak
- * could occur. Tests that want to assert per-tenant isolation should
- * target the Drizzle backend.
+ * A `tenantId` that is given is used, as the Drizzle backend uses it (`null`:
+ * the rows with none). A subscription is one tenant's (its seeded `tenantId`,
+ * or, unseeded, the one that first saved its cursor): another tenant reads
+ * nothing of it, and saving its cursor throws `SubscriptionNotSavedError`. A
+ * seeded one with no tenant is open to a named tenant only with the option off.
+ * Nothing here throws on a missing `tenantId`.
  *
  * Not shipped in the upstream consumer; this is a subsystem-first addition for the
  * test surface. Consumed by:
@@ -31,6 +33,7 @@ import type {
   ICursorStore,
 } from './integration-cursor-store.protocol';
 import type { MemoryIntegrationSubscription } from './integration-run-recorder.memory-backend';
+import { SubscriptionNotSavedError } from './integration-errors';
 
 export class MemoryCursorStore implements ICursorStore {
   /**
@@ -50,10 +53,29 @@ export class MemoryCursorStore implements ICursorStore {
    */
   readonly subscriptions: Map<string, MemoryIntegrationSubscription> = new Map();
 
+  /** Subscription-id → the tenant that first saved its cursor. */
+  private readonly savedBy: Map<string, string> = new Map();
+
+  constructor(private readonly multiTenant: boolean = false) {}
+
+  /** Whose a subscription is, `null` when nothing says. */
+  private tenantOf(subscriptionId: string): string | null {
+    const seeded = this.subscriptions.get(subscriptionId);
+    return (seeded ? seeded.tenantId : this.savedBy.get(subscriptionId)) ?? null;
+  }
+
+  private isAnothers(subscriptionId: string, tenantId: string | null | undefined): boolean {
+    if (tenantId === undefined) return false;
+    const owner = this.tenantOf(subscriptionId);
+    if (owner !== null) return owner !== tenantId;
+    return tenantId !== null && this.multiTenant && this.subscriptions.has(subscriptionId);
+  }
+
   async get(
     subscriptionId: string,
-    _tenantId?: string | null,
+    tenantId?: string | null,
   ): Promise<unknown | null> {
+    if (this.isAnothers(subscriptionId, tenantId)) return null;
     // `Map.get` returns `undefined` for missing keys; the port contract
     // returns `null`. Normalize here so callers can `=== null`-check.
     const value = this.cursors.get(subscriptionId);
@@ -63,19 +85,21 @@ export class MemoryCursorStore implements ICursorStore {
   async put(
     subscriptionId: string,
     cursor: unknown,
-    _tenantId?: string | null,
+    tenantId?: string | null,
   ): Promise<void> {
+    if (this.isAnothers(subscriptionId, tenantId)) throw new SubscriptionNotSavedError(subscriptionId, tenantId, true);
+    if (typeof tenantId === 'string' && !this.subscriptions.has(subscriptionId)) this.savedBy.set(subscriptionId, tenantId);
     // Overwrite semantics — matches the port contract and the Drizzle
     // backend's `ON CONFLICT DO UPDATE` behavior.
     this.cursors.set(subscriptionId, cursor);
   }
 
-  async listAll(_tenantId?: string | null): Promise<CursorSnapshot[]> {
-    // Accepts tenantId for contract symmetry but does not filter on it —
-    // the memory backend never enforces tenancy (see class-level comment).
+  async listAll(tenantId?: string | null): Promise<CursorSnapshot[]> {
     const snapshots: CursorSnapshot[] = [];
     for (const [subscriptionId, cursor] of this.cursors.entries()) {
       const meta = this.subscriptions.get(subscriptionId);
+      const owner = this.tenantOf(subscriptionId);
+      if (tenantId !== undefined && owner !== tenantId) continue;
       snapshots.push({
         subscriptionId,
         connectionId: meta?.connectionId ?? '',
@@ -85,7 +109,7 @@ export class MemoryCursorStore implements ICursorStore {
         cursor: cursor ?? null,
         lastIntegrationAt: meta?.lastIntegrationAt ?? null,
         updatedAt: meta?.updatedAt ?? new Date(0),
-        tenantId: null,
+        tenantId: owner,
       });
     }
     return snapshots.sort(
@@ -97,5 +121,6 @@ export class MemoryCursorStore implements ICursorStore {
   clear(): void {
     this.cursors.clear();
     this.subscriptions.clear();
+    this.savedBy.clear();
   }
 }

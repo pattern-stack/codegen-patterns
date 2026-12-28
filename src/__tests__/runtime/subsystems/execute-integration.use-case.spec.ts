@@ -769,13 +769,31 @@ describe('ExecuteIntegrationUseCase', () => {
       }
     });
 
-    it.each([[undefined], [null], [SYSTEM_TENANT], [NO_TENANT]])('with multi_tenant on, %p is no tenant: refused before the run is opened', async (tenantId) => {
+    it.each([[undefined], [NO_TENANT]])('with multi_tenant on, %p is no tenant: refused before the run is opened', async (tenantId) => {
       const orch = new ExecuteIntegrationUseCase<CanonicalOpp>(
         new ArrayChangeSource([]), cursors, new DeepEqualDiffer<CanonicalOpp>(), sink, recorder, testAccess(), true,
       );
       const refused = await withRequester({ userId: 'u' }, () => orch.execute({ ...makeInput(), tenantId })).then(() => null, (err: Error) => err.name);
       expect([refused, recorder.starts.length]).toEqual(['MissingTenantIdError', 0]);
     });
+  });
+
+  it.each([[null], [SYSTEM_TENANT]])('with multi_tenant on, %p is the rows with no tenant: the run goes on', async (tenantId) => {
+    const orch = new ExecuteIntegrationUseCase<CanonicalOpp>(
+      new ArrayChangeSource([]), cursors, new DeepEqualDiffer<CanonicalOpp>(), sink, recorder, testAccess(), true,
+    );
+    await withRequester({ userId: 'u' }, () => orch.execute({ ...makeInput(), tenantId }));
+    expect((recorder.starts[0]!.input as { tenantId?: string | null }).tenantId).toBe(null);
+  });
+
+  it("a subscription that is another tenant's: the run fails and says why, it doesn't report success", async () => {
+    cursors = new MemoryCursorStore();
+    cursors.subscriptions.set(SUB.id, { connectionId: 'c', adapter: 'a', domain: 'd', externalRef: null, updatedAt: new Date(0), tenantId: 'tenant-b' });
+    const source = new ArrayChangeSource([{ externalId: 'a', operation: 'created', record: { external_id: 'a', amount: 1 } as CanonicalOpp, cursor: { v: 1 } } as Change<CanonicalOpp>]);
+    const orch = new ExecuteIntegrationUseCase<CanonicalOpp>(source, cursors, new DeepEqualDiffer<CanonicalOpp>(), sink, recorder, testAccess());
+    const result = await withRequester({ userId: 'u' }, () => orch.execute({ ...makeInput(), tenantId: 'tenant-a' }));
+    expect(result.status).toBe('failed');
+    expect(recorder.completions[0]!.input.error).toContain("is not tenant 'tenant-a''s");
   });
 
   describe('cursor passthrough (#226-2)', () => {

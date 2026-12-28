@@ -31,7 +31,7 @@ cursor store reads/writes it.
 | `config` | jsonb, default `{}` | Per-subscription config (`batchSize`, `highWatermark`, …) |
 | `cursor` | jsonb NULL | Opaque; written by the cursor store; NULL until first successful run |
 | `last_sync_at` | ts NULL | Stamped alongside `cursor` |
-| `tenant_id` | text NULL | Present only when `integration.multi_tenant: true` |
+| `tenant_id` | text NULL | Always there; `NULL` is a row with no tenant |
 | `created_at` / `updated_at` | ts | |
 
 Indexes: a unique `(connection_id, adapter, domain, external_ref)` tuple
@@ -55,7 +55,7 @@ One row per `ExecuteIntegrationUseCase.execute()` invocation.
 | `error` | text NULL | Run-level error only |
 | `started_at` | ts, default now | |
 | `completed_at` | ts NULL | NULL while `status='running'` |
-| `tenant_id` | text NULL | Present only when multi-tenant |
+| `tenant_id` | text NULL | Always there; `NULL` is a row with no tenant |
 
 Indexes: `(subscription_id, started_at)` for timelines, `(status, started_at)`
 for the stale-run sweeper.
@@ -77,7 +77,7 @@ One row per upstream change processed within a run.
 | `title` | text NULL | Optional human label |
 | `error` | text NULL | Item-level error on `status='failed'` |
 | `created_at` | ts, default now | |
-| `tenant_id` | text NULL | Present only when multi-tenant |
+| `tenant_id` | text NULL | Always there; `NULL` is a row with no tenant |
 
 Indexes: `(integration_run_id, created_at)` for within-run timelines,
 `(entity_type, external_id)` for per-record history.

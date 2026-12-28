@@ -28,9 +28,8 @@ This copies the runtime files into `<backend_src>/shared/subsystems/integration/
     multi_tenant: false
   ```
 - Writes `integration-audit.schema.ts` via a Hygen template (the runtime file is
-  skipped by `copyRuntime`). This template owns the scaffold-time
-  `tenant_id` conditional — columns on `integration_subscriptions`, `integration_runs`,
-  and `integration_run_items` are emitted only when `integration.multi_tenant: true`.
+  skipped by `copyRuntime`). `integration_subscriptions`, `integration_runs` and
+  `integration_run_items` have `tenant_id` whatever `integration.multi_tenant` says.
 
 Switch the backend with `--backend memory` (useful in tests); the default
 is `drizzle`. Unlike events, the integration scaffold has **no `generated/`
@@ -241,31 +240,25 @@ Every run produces:
 See `.claude/skills/integration/audit-model.md` for worked query examples and
 ADR-0003 rationale.
 
-### Multi-tenancy opt-in
+### Multi-tenancy
 
-Flip `integration.multi_tenant: true` in `codegen.config.yaml`, then re-run
-`subsystem install integration --force` to re-emit the schema
-with `tenant_id` columns on all three tables, and write a
-[migration](../CONSUMER-SETUP.md#migrations). Also pass
-`multiTenant: true` to `IntegrationModule.forRoot(...)` so the orchestrator and
-the Drizzle backends enforce the flag:
+A `tenantId` that is given is always used: a string is that tenant, `null` the rows that belong to none. An app with a
+`tenant_scoped` entity has to run with `integration.multi_tenant: true` (generation refuses it off), which makes naming
+one compulsory. No column is added: set `tenant_id` on the `integration_subscriptions` rows you have. Pass
+`multiTenant: true` to `IntegrationModule.forRoot(...)`:
 
 ```ts
 IntegrationModule.forRoot({ backend: 'drizzle', multiTenant: true });
 ```
 
-With `multiTenant: true`, every `ExecuteIntegrationUseCase.execute(...)` call
-MUST pass `tenantId`. The orchestrator's `execute()` method throws
-`MissingTenantIdError` at entry BEFORE opening an `integration_runs` row — no
-dangling `status=running` rows for rejected inputs. The Drizzle backends
-independently re-validate at their write boundary (defense in depth). All
-three sites use a shared `assertTenantId` helper so error messages match.
+With `multiTenant: true`, a call that names no tenant throws `MissingTenantIdError`. The orchestrator's `execute()`
+throws at entry BEFORE opening an `integration_runs` row — no dangling `status=running` rows for rejected inputs. The
+Drizzle backends independently re-validate at their boundary (defense in depth). All sites use a shared
+`assertTenantId` helper so error messages match. A cursor save that changes no row throws
+`SubscriptionNotSavedError`, and the run fails.
 
-Memory backends (`MemoryCursorStore`, `MemoryRunRecorder`) accept
-`tenantId` and record it on their in-memory rows but do not throw —
-memory state is process-local; cross-tenant isolation there is not
-meaningful. Tests that need per-tenant isolation guarantees target the
-Drizzle backends.
+The memory backends (`MemoryCursorStore`, `MemoryRunRecorder`) keep tenants apart as the Drizzle ones do; with
+`multiTenant: true` the memory run list also refuses a call that names no tenant.
 
 ### Migration from a bespoke integration pipeline
 

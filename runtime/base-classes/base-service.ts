@@ -33,7 +33,7 @@ import type { DrizzleTx } from '../types/drizzle';
 import { entitySnapshot, diffSnapshots, diffWithCustomFields, buildLifecycleEvent, buildChangeEvents } from './lifecycle-events';
 import { madeRowId, rememberMadeRow } from './made-rows';
 import { assertGeneratedReadsOwned, assertInheritedReadsAsk, declareLibraryReads, GENERATED_READS, overrideBetween, refuseOlderGeneratedCode } from './read-surface';
-import { aboutRowOf, aboutUntenantedRow, tryGetRequester } from './tenant-context';
+import { aboutRowOf, aboutUntenantedRow, personSignedIn, tryGetRequester } from './tenant-context';
 
 // ============================================================================
 // IBaseRepository interface
@@ -463,7 +463,8 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
           tx: tx as DrizzleTransaction | undefined,
           metadata: requester ? { userId: requester.userId } : undefined,
         },
-        requester?.userId ?? null,
+        // A person's id or nothing: the app's own actor has an id, and a payload that reads it would name no one real.
+        personSignedIn(requester) ?? null,
       );
     });
   }

@@ -30,9 +30,12 @@ lists of service methods. This step edits one entry of that table (`upsert_own`,
 `ISSUE_RULES.coverage` becomes `error`. An undeclared `system` role shares the row (ACCESS-2b-1), so it stops generation too. `unused` stays a
 warning.
 
-**So is an app with tenants whose events don't say whose they are** (ACCESS-2b-1's other problem, `event_tenant`, a row of its own). A handler or a
+**So is an app with tenants whose events don't say whose they are** (ACCESS-2b-1's other problem, `unnamed_tenant`, a row of its own). A handler or a
 triggered job that reads a tenant's row then fails, with nobody there to see it. It could only become an error on LAYER-3: before that, a generated
 write named no tenant for its event, and the option made the typed bus refuse it. See "An event says whose it is".
+
+Revised 27 Dec 2026: sync runs follow the same rule (`integration.multi_tenant`). The two are rows of `TENANT_NAMERS`
+(`src/derived/access/own-work.ts`), which the problem, the lines to paste and `subsystem install` all read.
 
 **It stops before anything is written.** The pre-flight runs every whole-set step on a dry run (CLI-2), the access step among them. What the step
 throws is a rejection like any other, so `entity new`, `junction new`, their dry runs and `entity validate` give one answer. Its text is printed as

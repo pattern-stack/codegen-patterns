@@ -22,7 +22,7 @@ tuple. Addressable by id by `ICursorStore`.
 | `config` | jsonb, default `{}` | Per-subscription config (`batchSize`, `highWatermark`, …) |
 | `cursor` | jsonb NULL | Opaque; written by `ICursorStore.put()`; NULL until first successful run |
 | `last_integration_at` | ts NULL | Stamped by `PostgresCursorStore.put()` alongside cursor |
-| `tenant_id` | text NULL | Scaffold-time conditional (`integration.multi_tenant: true`) |
+| `tenant_id` | text NULL | Always there; `NULL` is a row with no tenant |
 | `created_at` / `updated_at` | ts |  |
 
 **Indexes:**
@@ -46,7 +46,7 @@ One row per invocation of `ExecuteIntegrationUseCase.execute()`.
 | `error` | text NULL | From `completeRun(input.error)` — run-level error only |
 | `started_at` | ts, default now |  |
 | `completed_at` | ts NULL | NULL when `status='running'` |
-| `tenant_id` | text NULL | Scaffold-time conditional |
+| `tenant_id` | text NULL | Always there; `NULL` is a row with no tenant |
 
 **Indexes:**
 - `idx_integration_runs_subscription_started_at` — timeline: "most recent runs for this subscription"
@@ -69,7 +69,7 @@ One row per upstream change the orchestrator processed within a run.
 | `title` | text NULL | Optional human label (`"Pinnacle opportunity"`) |
 | `error` | text NULL | Item-level error on `status='failed'` |
 | `created_at` | ts, default now |  |
-| `tenant_id` | text NULL | Scaffold-time conditional |
+| `tenant_id` | text NULL | Always there; `NULL` is a row with no tenant |
 
 **Indexes:**
 - `idx_integration_run_items_run_created_at` — timeline within a run

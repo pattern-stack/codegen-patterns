@@ -235,7 +235,9 @@ Nest passes `ACCESS` in `EventsModule`'s factories (`forRoot`, `forRootAsync`); 
 `IntegrationRunnerParts` gains `access`, and `execute` does all its work inside `runAs`: the source's reads, the sink's
 writes and the change emitter. The tenant is `input.tenantId`; left out, the tenant of whoever started the run. It is
 worked out once, by `systemActor`, and the run's log, its cursor and its events take that answer: a job's step hands on its
-own run's `tenantId`, and neither of the two words may reach a table as if it were a tenant. With `integration.multi_tenant`
+own run's `tenantId`, and neither of the two words may reach a table as if it were a tenant. A tenant that is named is used
+by the run recorder and the cursor store whatever the option says, and an app with a `tenant_scoped` entity is refused with
+it off (revised 27 Dec 2026). With `integration.multi_tenant`
 on, a run that ends up with no tenant is refused before it is opened, as before.
 `input.userId` still goes to the sink as the row's owner. A "sync now" button therefore runs as the app, not as the
 person who pressed it: the run is the app's work, and its result must not depend on who asked.
