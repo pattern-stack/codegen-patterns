@@ -3,7 +3,7 @@ import type { ByteRange, FileFacts, FileStore, OpenFile } from '../file-store.ts
 import { errorResponse } from './errors.ts';
 import { type AskedRange, rangeOf } from './range.ts';
 import { clock, STALLED_AFTER } from './stalled.ts';
-import { type PageMode, shownAs } from './type.ts';
+import { isOrigin, type PageMode, shownAs } from './type.ts';
 
 /** What is read of a request: a web `Request` has it all. Its address isn't among it, so no key is ever taken from there. */
 export type FileRequest = Pick<Request, 'method' | 'headers' | 'body' | 'bodyUsed'>;
@@ -17,6 +17,11 @@ export interface SendOptions {
   download?: boolean;
   /** What becomes of HTML and SVG; `download` when absent. See `PageMode`. */
   pages?: PageMode;
+  /**
+   * The hosts a `sandboxed` page may load from and talk to, as whole origins: `https://cdn.example.com`. None when absent.
+   * Never the app's own: a page could then write to it with the reader's sign-in.
+   */
+  pagesMayLoadFrom?: readonly string[];
   /**
    * `private, no-cache` when absent: only the reader's own browser keeps it, and asks each time whether it may still show
    * it, so somebody who may no longer read a file doesn't get it from there.
@@ -119,9 +124,12 @@ function within(key: string, asked: AskedRange, facts: FileFacts | null): ByteRa
 }
 
 /** What doesn't depend on the file. Worked out first, so that a mistake in the options shows at the first request. */
-function fixedHeaders({ etag, cacheControl = 'private, no-cache' }: SendOptions): Record<string, string> {
+function fixedHeaders({ etag, cacheControl = 'private, no-cache', pagesMayLoadFrom = [] }: SendOptions): Record<string, string> {
   if (etag !== undefined && !/^[\x21\x23-\x7e]+$/.test(etag)) {
     throw new BadOptionError("An 'etag' is plain characters, without quotes or spaces: the file's SHA-256, for one.");
+  }
+  if (!pagesMayLoadFrom.every(isOrigin)) {
+    throw new BadOptionError("'pagesMayLoadFrom' has whole origins, such as 'https://cdn.example.com', without a path or a '*'.");
   }
   return {
     'accept-ranges': 'bytes',
@@ -131,8 +139,9 @@ function fixedHeaders({ etag, cacheControl = 'private, no-cache' }: SendOptions)
   };
 }
 
-function headersOf(facts: FileFacts, { pages = 'download', download = false, fileName }: SendOptions): Record<string, string> {
-  const { contentType, inline, policy } = shownAs(facts.contentType, pages);
+function headersOf(facts: FileFacts, options: SendOptions): Record<string, string> {
+  const { pages = 'download', pagesMayLoadFrom = [], download = false, fileName } = options;
+  const { contentType, inline, policy } = shownAs(facts.contentType, pages, pagesMayLoadFrom);
   return {
     'content-type': contentType,
     'content-disposition': disposition(inline && !download, fileName),

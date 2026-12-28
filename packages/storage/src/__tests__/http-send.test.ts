@@ -217,14 +217,34 @@ test('pages are shown only when the app says so, and shut in', async () => {
   for (const type of ['text/html', 'image/svg+xml', 'application/xhtml+xml']) {
     const headers = await headersFor(type, { pages: 'sandboxed' });
     assert.equal(headers.get('content-disposition'), 'inline');
-    const policy = headers.get('content-security-policy') ?? '';
-    assert.match(policy, /^sandbox allow-scripts /);
-    assert.doesNotMatch(policy, /allow-same-origin|allow-top-navigation/);
+    // Word for word, because `test:browser` proved these words, and one more could undo them.
+    assert.equal(
+      headers.get('content-security-policy'),
+      'sandbox allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox; ' +
+        "default-src 'unsafe-inline' 'unsafe-eval' data: blob:; form-action 'none'",
+    );
     const open = await headersFor(type, { pages: 'with-the-rights-of-this-address' });
     assert.deepEqual([open.get('content-disposition'), open.get('content-security-policy')], ['inline', null]);
   }
   // The option is about pages, and lets nothing else through.
   assert.equal((await headersFor('text/xml', { pages: 'sandboxed' })).get('content-disposition'), 'attachment');
+});
+
+test('a page may load from the hosts the app names, and from no other', async () => {
+  const pagesMayLoadFrom = ['https://cdn.example.com', 'https://fonts.example.com:8443', 'http://localhost:3000'];
+  const policy = (await headersFor('text/html', { pages: 'sandboxed', pagesMayLoadFrom })).get('content-security-policy');
+  assert.match(policy ?? '', /; default-src 'unsafe-inline' 'unsafe-eval' data: blob: https:\/\/cdn\.example\.com https:\/\/fonts\.example\.com:8443 http:\/\/localhost:3000; form-action 'none'$/);
+  const refused = [
+    '*', 'https://*', 'https://*.example.com', 'https:', "'self'", "'none'", 'cdn.example.com', 'http://cdn.example.com', 'https://cdn.example.com/',
+    'https://cdn.example.com/lib', 'https://a.com https://b.com', 'https://a.com;', 'https://a.com,b', 'https://a@b.com', 'data:', '', 'https://a.com\n',
+  ];
+  const asked: string[] = [];
+  const store = { ...stores.memory, get: async (key: string) => stores.memory.get(asked[asked.push(key) - 1] ?? key) };
+  for (const origin of refused) {
+    const options: SendOptions = { pages: 'sandboxed', pagesMayLoadFrom: ['https://cdn.example.com', origin] };
+    await assert.rejects(sendFile(store, 'typed', new Request('http://localhost/'), options), { code: 'bad_option' }, origin);
+  }
+  assert.deepEqual(asked, []);
 });
 
 test("a type can't smuggle in a second one", async () => {
