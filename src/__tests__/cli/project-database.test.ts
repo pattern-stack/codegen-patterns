@@ -3,7 +3,7 @@
  * must fail, never pass with nothing checked. No database here; what it does with one is `test/scaffold/tests/project-database.test.ts`.
  */
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -11,6 +11,7 @@ import { loadContext } from '../../cli/shared/context';
 import { checkedDatabaseSteps, projectDatabaseSteps, writeDatabaseFiles } from '../../cli/shared/project-database';
 import { projectLayout } from '../../cli/shared/project-layout';
 import { SCHEMA_BARREL_CONTENT } from '../../cli/shared/barrel-generator';
+import { SUBSYSTEM_TABLES } from '../../cli/shared/subsystem-tables';
 
 const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'codegen-no-model-')));
@@ -175,4 +176,74 @@ describe('project database when nothing is needed', () => {
 		expect(out).not.toContain('0 checks');
 		expect(JSON.parse(run(dir, '--check', '--json').out)).toMatchObject({ ok: true, checks: 0, note: expect.stringContaining('Nothing to check') });
 	}, 60_000);
+});
+
+describe("project database and the installed subsystems' tables", () => {
+	const JOB_TABLES = SUBSYSTEM_TABLES.jobs!.tables;
+	/** The steps of the `subsystems` owner, by what each is on. */
+	const asked = async (dir: string) =>
+		projectDatabaseSteps(await loadContext({ cwd: dir, skipDetection: true }))
+			.steps.filter((step) => step.owner === 'subsystems')
+			.map((step) => step.on);
+
+	it('each table of an installed subsystem is one step with nothing to run, and each once', async () => {
+		const dir = project('asked', { 'codegen.config.yaml': `runtime: package\n${POSTGRES}subsystems: { install: [events, jobs, bridge] }\n`, 'entities/tag.yaml': TAG });
+		expect(await asked(dir)).toEqual(['events: domain_events', ...JOB_TABLES.map((table) => `jobs: ${table}`), 'bridge: bridge_delivery']);
+		const { steps } = projectDatabaseSteps(await loadContext({ cwd: dir, skipDetection: true }));
+		expect(steps.find((step) => step.on === 'events: domain_events')).toEqual({
+			owner: 'subsystems',
+			on: 'events: domain_events',
+			ready: `to_regclass('"domain_events"') IS NOT NULL`,
+			run: null,
+			missing: 'there is no table domain_events in the database: run the migration',
+			severity: 'error',
+		});
+		expect(await asked(project('none', { 'codegen.config.yaml': POSTGRES, 'entities/tag.yaml': TAG }))).toEqual([]);
+	});
+
+	/** A generated project (vendored), and the CLI in it. */
+	async function generated(name: string) {
+		const dir = project(name, { 'codegen.config.yaml': `runtime: vendored\n${POSTGRES}`, 'entities/tag.yaml': TAG });
+		const ctx = await loadContext({ cwd: dir, skipDetection: true });
+		writeDatabaseFiles(ctx, { generatedDir: projectLayout(dir, ctx.config).generated });
+		const subsystem = (...args: string[]) => {
+			const r = Bun.spawnSync(['bun', CLI, 'subsystem', ...args], { cwd: dir, env: { ...process.env, NO_COLOR: '1' }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
+			if (r.exitCode !== 0) throw new Error(`${r.stdout.toString()}${r.stderr.toString()}`);
+		};
+		const file = () => readFileSync(path.join(dir, 'src/generated/database-steps.ts'), 'utf8');
+		/** True when the check gets as far as the database: the files are of this YAML. */
+		const current = () => run(dir, '--check', '--database-url', NOWHERE).out.includes('could not connect to');
+		return { dir, subsystem, file, current };
+	}
+
+	it('install and remove write the files again; a memory backend with no table is not asked for', async () => {
+		const p = await generated('install');
+		p.subsystem('install', 'events');
+		expect(p.file()).toContain('events: domain_events');
+		expect(p.current()).toBe(true);
+
+		p.subsystem('install', 'cache', '--backend', 'memory');
+		expect(await asked(p.dir)).toEqual(['events: domain_events']);
+		expect(p.file()).not.toContain('cache_entries');
+
+		p.subsystem('remove', 'events', '--force');
+		expect(p.file()).not.toContain('domain_events');
+		expect(p.current()).toBe(true);
+
+		// A project generated before the check asked for these: its files lack them, and an install brings them in.
+		p.subsystem('install', 'events');
+		writeFileSync(path.join(p.dir, 'src/generated/database-steps.ts'), p.file().replace(/\n.*events: domain_events.*/, ''));
+		expect(p.current()).toBe(false);
+		p.subsystem('install', 'events');
+		expect(p.current()).toBe(true);
+	}, 120_000);
+
+	it('an install after an edit nobody generated from leaves the files, so the check still stops', async () => {
+		const p = await generated('stale');
+		writeFileSync(path.join(p.dir, 'entities/note.yaml'), 'entity: { name: note, plural: notes }\nfields:\n  text: { type: string, required: true }\n');
+		const before = p.file();
+		p.subsystem('install', 'events');
+		expect(p.file()).toBe(before);
+		expect(run(p.dir, '--check', '--database-url', NOWHERE).out).toContain('has changed since this project was last generated');
+	}, 120_000);
 });

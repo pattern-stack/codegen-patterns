@@ -49,14 +49,14 @@ export class ProjectDatabaseCommand extends Command {
 			replaced; one that a row refuses stays as it was, and the command fails with the query that lists the rows. It names what the push takes away before it goes, and stops at what the schema can't put back and that held data or
 			guarded it: a sequence, a policy, row security, a column's own numbering or values. \`--allow-loss\` says yes to those.
 			A push is for a development database: where the rows matter, migrate, then \`--apply\`.
-			\`--apply\` applies them alone, after a migration. \`--check\` only reads. It asks that each entity's table is there, that its
-			tenant column is NOT NULL, and that each foreign key of more than one column is as generated, with the NOT NULL and
+			\`--apply\` applies them alone, after a migration. \`--check\` only reads. It asks that each entity's table and each
+			installed subsystem's is there, that an entity's tenant column is NOT NULL, and that each foreign key of more than one column is as generated, with the NOT NULL and
 			CHECKs that keep a NULL out of it. It exits 1 at one that isn't, or a step that was not applied. A key holds a row to
 			its own tenant, so this is also the check that no reference between two tenant-scoped entities can cross, except
 			where the YAML says \`cross_tenant: true\`.
 
 			It asks about nothing else: not other columns, foreign keys of one column, uniques, indexes, \`min:\` / \`max:\` or
-			\`checks:\` rules, nor a subsystem's or a junction's table. A migration that never ran can pass it.
+			\`checks:\` rules, nor a junction's table. A migration that never ran can pass it.
 
 			It compares the database with the project's YAML, so it runs where that is, with what generating needs: the project's
 			own pattern files and the packages they import. With no entity files it fails, and never says that all is
@@ -156,8 +156,8 @@ export class ProjectDatabaseCommand extends Command {
 		if (checks === 0) printSuccess(this.nothing);
 		else if (errors.length === 0) {
 			printSuccess(
-				`As generated (${checks} ${checks === 1 ? 'check' : 'checks'}): the entity tables, tenant columns NOT NULL, and keys of more than one column. ` +
-					'Not asked about: other columns, one-column keys, uniques, indexes, range and `checks:` rules, subsystem and junction tables.',
+				`As generated (${checks} ${checks === 1 ? 'check' : 'checks'}): the entity and subsystem tables, tenant columns NOT NULL, and keys of more than one column. ` +
+					'Not asked about: other columns, one-column keys, uniques, indexes, range and `checks:` rules, junction tables.',
 			);
 		}
 		return failed ? 1 : 0;

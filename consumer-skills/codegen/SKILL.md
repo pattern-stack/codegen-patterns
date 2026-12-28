@@ -227,10 +227,10 @@ uncommitted file codegen didn't make.
   rows don't matter; one that fails halfway isn't undone.
 - **Where the rows matter, migrate:** `drizzle-kit generate`, read the SQL, commit it, `drizzle-kit migrate`. Put
   `<generated>/database.sql` in a `generate --custom` migration (or run `codegen project database --apply`). End the deploy with
-  `--check`, which looks at the entities' tables and at the keys that hold a row to its tenant; that the migrations ran is what
+  `--check`, which looks at the tables of the entities and of the installed subsystems, and at the keys that hold a row to its tenant; that the migrations ran is what
   `migrate`'s exit code says. See
   [Migrations](https://github.com/pattern-stack/codegen-patterns/blob/main/docs/CONSUMER-SETUP.md#migrations).
-- **`[database] not as generated: …` in the app's log** names a key a migration or a push never brought, or
+- **`[database] not as generated: …` in the app's log** names a table or a key a migration or a push never brought, or
   `database.sql` not applied. The line says which command fixes it.
 - **When a release moves Drizzle, do that first and alone,** with the codegen you have (from 0.37.1; from an older one, take both in one step).
   1. With the old kit, `bunx drizzle-kit generate`: it must find nothing, or commit and apply what it writes.

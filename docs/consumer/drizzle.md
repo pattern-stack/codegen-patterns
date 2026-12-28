@@ -177,12 +177,12 @@ codegen writes `<paths.generated>/database.sql`. `generate` doesn't write it.
 - A push needs neither: `codegen project database --push` does these steps.
 
 **`bunx codegen project database --check` ends a deploy** (`--database-url` when the shell has no `DATABASE_URL`). It only
-reads. It asks that each entity's table is there, that its tenant column is NOT NULL, and that each foreign key of more
+reads. It asks that each entity's table and each installed subsystem's is there, that an entity's tenant column is NOT NULL, and that each foreign key of more
 than one column is as generated, with the NOT NULL and CHECKs that keep a NULL out of it. It exits 1 and names what
 isn't: a migration that never ran, or `database.sql` not applied.
 
 - **It asks about nothing else:** not other columns, foreign keys of one column, uniques, indexes, `min:`, `max:` or
-  `checks:` rules, nor a subsystem's table (events, jobs) or a junction's. A migration that never ran can pass it.
+  `checks:` rules, nor a junction's table. A migration that never ran can pass it.
   `migrate`'s exit code is what says that the migrations ran. It does warn, with exit 0, when a required reference of one
   column can be NULL.
 - **Run it where the YAML is,** for instance in the pipeline, not in an image that holds only the built app: it compares

@@ -965,8 +965,8 @@ bunx codegen project database --check
 - **`migrate` exits 1 when a statement is refused, and nothing of what was pending stays.** Stop the deploy there.
 - **`electric.sql` is applied after the migrations, every time:** a migration that makes a table does not publish it
   ([Streaming rows to the browser](./consumer/sync.md#set-up-the-database)).
-- **`--check` asks about each entity's table, its tenant column's NOT NULL, and foreign keys of more than one column,**
-  not about the rest of the schema. It exits 1 naming each that isn't as generated.
+- **`--check` asks about each entity's and installed subsystem's table, each tenant column's NOT NULL, and foreign keys of
+  more than one column,** not about the rest of the schema. It exits 1 naming each that isn't as generated.
 
 A renamed column, a new required field, a renamed choice, a database that has only ever been pushed to, and what CI runs:
 [drizzle-kit](./consumer/drizzle.md#drizzle-kit).

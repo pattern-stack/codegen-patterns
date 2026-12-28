@@ -58,7 +58,7 @@ export function renderDatabaseSql({ steps, notes }: DatabaseSteps): string {
 
 /** What the app asks at boot: every step that is an error, whether or not a statement can fix it. */
 export function renderDatabaseStepsModule(steps: readonly DatabaseStep[], runtimeImport: string): string {
-	const checks = steps.filter((s) => s.severity === 'error').map(({ on, ready, missing }) => ({ on, ready, missing }));
+	const checks = steps.filter((s) => s.severity === 'error').map(checkEntry);
 	return `${CODEGEN_BANNER}
 
 import type { DatabaseCheck } from '${runtimeImport}';
@@ -68,7 +68,7 @@ import type { DatabaseCheck } from '${runtimeImport}';
  * the keys that hold a row to its tenant, asked of the catalog. The app asks once when it boots and logs what is missing; it
  * never applies anything. \`codegen project database --check\` asks the same.
  */
-export const DATABASE_CHECKS: readonly DatabaseCheck[] = [${checks.map((c) => `\n  ${JSON.stringify(c)},`).join('')}${checks.length > 0 ? '\n' : ''}];
+export const DATABASE_CHECKS: readonly DatabaseCheck[] = [${checks.map((c) => `\n  ${c},`).join('')}${checks.length > 0 ? '\n' : ''}];
 `;
 }
 
@@ -76,16 +76,28 @@ export const DATABASE_CHECKS: readonly DatabaseCheck[] = [${checks.map((c) => `\
  * The checks in a generated steps module, without what a project's formatter or linter changes: the space, the quotes, the marks at
  * the end of a line, and all that stands above them, the import included.
  */
-const checksIn = (text: string): string => text.slice(text.indexOf('DATABASE_CHECKS')).replaceAll(/[\s'"`\\,;]/g, '');
+const unformatted = (text: string): string => text.replaceAll(/[\s'"`\\,;]/g, '');
+const checksIn = (text: string): string => unformatted(text.slice(text.indexOf('DATABASE_CHECKS')));
+
+/** One check as the module lists it. */
+const checkEntry = ({ on, ready, missing }: Pick<DatabaseStep, 'on' | 'ready' | 'missing'>): string => JSON.stringify({ on, ready, missing });
 
 /**
  * Whether `<generated>/database-steps.ts` is what these steps print, so whether what was generated is of this YAML. True where
- * nothing generated is there at all, as in an image of the built app with the YAML beside it: then nobody can say.
+ * nothing generated is there at all, as in an image of the built app with the YAML beside it: then nobody can say. Checks in
+ * `either` may be there or not, on both sides.
  */
-export function databaseStepsAreCurrent(steps: readonly DatabaseStep[], generatedDir: string): boolean {
+export function databaseStepsAreCurrent(
+	steps: readonly DatabaseStep[],
+	generatedDir: string,
+	either: ReadonlyArray<Pick<DatabaseStep, 'on' | 'ready' | 'missing'>> = [],
+): boolean {
+	const rest = (text: string) => either.reduce((left, check) => left.replaceAll(unformatted(checkEntry(check)), ''), checksIn(text));
 	const file = path.join(generatedDir, DATABASE_STEPS_FILE);
-	if (!fs.existsSync(file)) return !fs.existsSync(generatedDir) || steps.every((step) => step.severity !== 'error');
-	return checksIn(fs.readFileSync(file, 'utf8')) === checksIn(renderDatabaseStepsModule(steps, ''));
+	if (!fs.existsSync(file)) {
+		return !fs.existsSync(generatedDir) || steps.every((step) => step.severity !== 'error' || either.some(({ on }) => on === step.on));
+	}
+	return rest(fs.readFileSync(file, 'utf8')) === rest(renderDatabaseStepsModule(steps, ''));
 }
 
 export interface EmitDatabaseFilesResult {
