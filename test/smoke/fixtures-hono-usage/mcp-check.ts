@@ -291,7 +291,7 @@ export async function mcpCheck(url: string): Promise<void> {
     }
 
     // A number is a number (NUM-1): what a decimal or an integer can't hold is refused by the field, and nothing is written.
-    for (const more of [{ price: 'NaN' }, { price: 'Infinity' }, { price: '12,50' }, { price: '' }, { price: '0x10' }, { price: ['1'] }, { price: true }, { size: 1.5 }, { size: 3000000000 }, { size: '7' }, { size: null }]) {
+    for (const more of [{ price: 'abc' }, { price: '1e400' }, { price: 'NaN' }, { price: 'Infinity' }, { price: '12,50' }, { price: '' }, { price: '0x10' }, { price: ['1'] }, { price: true }, { size: 1.5 }, { size: 3000000000 }, { size: '7' }, { size: null }]) {
       for (const [tool, args] of [
         ['create_record', { entity: 'widget', values: { title: 'x', size: 1, active: true, ...more } }],
         ['update_record', { entity: 'widget', id: some.id, values: more }],
@@ -302,7 +302,8 @@ export async function mcpCheck(url: string): Promise<void> {
     }
     // What a client is told: the field and the words, the whole answer printed.
     for (const [entity, values, path, code, message] of [
-      ['widget', { title: 'x', size: 1, active: true, price: 'NaN' }, 'price', 'custom', 'expected a number, as 12.50'],
+      ['widget', { title: 'x', size: 1, active: true, price: 'abc' }, 'price', 'custom', 'expected a number, as 12.50'],
+      ['widget', { title: 'x', size: 1, active: true, price: '1e400' }, 'price', 'custom', 'expected a number up to 1.7e308'],
       ['widget', { title: 'x', size: 3000000000, active: true }, 'size', 'too_big', 'expected a whole number from -2147483648 to 2147483647'],
       ['customer', { name: 'x', visits: -1 }, 'visits', 'too_small', 'Too small: expected number to be >=0'],
     ] as const) {

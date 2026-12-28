@@ -65,6 +65,7 @@ describe('what each type refuses', () => {
 		['text', 'x'.repeat(10_001)],
 		['number', '1e'],
 		['number', '1e1000'],
+		['number', '1e400'],
 		['number', 1.234567890123456e21],
 		['number', '1,200'],
 		['number', ' 12'],

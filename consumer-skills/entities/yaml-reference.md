@@ -216,10 +216,10 @@ value the field does not accept (an enum example outside its choices, a string o
 `min` / `max`) is a validation error on the field.
 
 **What a request may send for a number,** with or without `min:` / `max:`, on every way in. Anything else is a 400 that names the field.
-- **`decimal`:** a text (`"12.50"`, `"1e-7"`) of at most 100 digits before its exponent, or a JSON number. It is saved and answered as text.
+- **`decimal`:** a text (`"12.50"`, `"1e-7"`) of at most 100 digits before its exponent and up to 1.7e308, or a JSON number. It is saved and answered as text.
   A JSON number with more than 15 digits, or past 9007199254740991, is refused, since it may have been rounded on the way. **Send an
   amount as text:** digits past the 15th of a JSON fraction can be lost before anybody sees them (`12.3000000000000000001` arrives as `12.3`). No `"NaN"`,
-  `"Infinity"`, `"0x10"`, `"1_000"`, `"12,50"`, `""`, `".5"` or space around it.
+  `"Infinity"`, `"1e400"`, `"0x10"`, `"1_000"`, `"12,50"`, `""`, `".5"` or space around it.
 - **`integer`:** a JSON number, whole, from -2147483648 to 2147483647. A text (`"7"`) is taken by a search's filter only.
 - `null` only where the column is nullable.
 

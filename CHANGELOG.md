@@ -30,7 +30,7 @@ All notable changes to this project will be documented in this file.
 
 - **A `decimal` in a create or an update is a text (`"12.50"`, `"1e-7"`) or a JSON number,** with or without `min:` / `max:`. `"NaN"`,
   `"Infinity"`, `"0x10"`, `"1_000"`, `["1"]`, `""`, `".5"` and `"+1"` were saved, or a 500; each is a 400 that names the field. So is a text of
-  more than 100 digits, and a JSON number with more than 15 or past 9007199254740991, which may have been rounded on the way. Send an amount
+  more than 100 digits, one past 1.7e308 (`"1e400"`), and a JSON number with more than 15 or past 9007199254740991, which may have been rounded on the way. Send an amount
   as text: a JSON fraction such as `12.3000000000000000001` is `12.3` before anybody can see it, and a sum in floats
   (`59.969999999999995`) is refused.
 - **An `integer` is a whole JSON number that a 32-bit column holds.** One past it was a 500.
