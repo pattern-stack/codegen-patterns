@@ -85,7 +85,14 @@ The `auth-integrations` install:
 `AuthModule`'s injector) resolves the `AUTH_CONNECTION_*` providers exposed
 by it.
 
+## On a Hono app
+
+Nothing to register: `<generated>/http.ts` mounts the connect and callback routes from your provider YAMLs. The steps
+for one provider, start to end: [Connect Google for mail and calendar](../../docs/consumer/auth.md#connect-google-for-mail-and-calendar).
+
 ## Whose account gets saved
+
+A person has one account per provider: a second connect replaces the first.
 
 `AUTH_CONNECTION_GRANT_SINK` saves an account for the person who started the connect. The auth subsystem makes sure it is
 theirs: only the browser that opened `GET /auth/:provider/connect` can finish it. Any other gets a 403 before the
@@ -188,7 +195,8 @@ After install:
 - [ ] `createOrUpdateFromOAuthGrant({ userId, provider, accessToken, ... })`
       upserts on `(user_id, provider)`. Re-running with a different access
       token replaces the prior token; omitting `refreshToken` keeps the
-      existing ciphertext.
+      existing ciphertext, unless both grants name an `externalAccountId` and
+      they differ.
 - [ ] Start a connect, copy the provider's link into a private window and approve there: the callback answers 403 and
       nothing is saved.
 - [ ] `markRequiresReauth(connectionId)` flips status to `requires_reauth`.

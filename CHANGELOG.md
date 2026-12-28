@@ -114,6 +114,15 @@ package doesn't ship, they give its link. The set-up guide lists the subsystems 
 
 A decimal field with `min:` or `max:` and a `description:` lost the sentence that says its range: the API document
 showed only your text. The create and update fields now say both, your text first. Run `codegen entity new --all`.
+### A second connect with another account no longer keeps the first one's refresh token
+
+The connections starter kept the stored refresh token whenever a new grant had none, also when the person had picked
+another account. After the next refresh the app read the first account again. It now keeps the token only for the same
+`externalAccountId` (or when either grant names none); otherwise the connection has no refresh token and the person is
+asked to reconnect. An app that has the starter copies the change into its
+`modules/connections/oauth/use-cases/create-or-update-from-oauth-grant.use-case.ts`, or runs
+`codegen subsystem install auth-integrations --force` (over its edits; commit first).
+
 ### A Hono app connects an outside account (AUTH-2)
 
 A Nest app had `GET /auth/:provider/connect` and `GET /auth/:provider/callback`; a pattern-stack app with `http: hono` had everything

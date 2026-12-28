@@ -1,0 +1,18 @@
+# One provider for Gmail and Google Calendar: a person approves once, for both.
+slug: google
+display_name: Google
+auth:
+  type: oauth2
+  strategy: '@app/integrations/providers/google/strategy#GoogleStrategy'
+  # The same list as `GOOGLE_SCOPES` in the strategy, which is what Google is asked for.
+  scopes:
+    - openid
+    - https://www.googleapis.com/auth/gmail.readonly
+    - https://www.googleapis.com/auth/calendar.readonly
+client:
+  class: '@app/integrations/providers/google/strategy#GoogleClient'
+  base_url: https://www.googleapis.com
+surfaces: [mail, calendar]
+settings:
+  client_id: { description: The client ID of your web application in Google's console }
+  client_secret: { secret: true, description: The client secret of that application }

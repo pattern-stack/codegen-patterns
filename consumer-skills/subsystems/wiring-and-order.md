@@ -70,6 +70,10 @@ export class AppModule {}
 
 ## Connecting a provider account (auth)
 
+A Hono app (`target.http: hono`) has both routes below in `<generated>/http.ts` once `auth` and the connections starter are
+installed: nothing to register, and no `AuthModule`. Start to end, with Google's files:
+https://github.com/pattern-stack/codegen-patterns/blob/main/docs/consumer/auth.md#connect-google-for-mail-and-calendar
+
 With `enableController: true`, `AuthController` serves two routes:
 
 - `GET /auth/:provider/connect?redirect=/settings/connections`: for someone signed in. Sends their browser to the
@@ -93,9 +97,10 @@ with the roles they had there. So:
   `callback` can't see that somebody else is signed in, and saves their account as the starter's.
 - **Your own `IOAuthStateStore`** keeps every field of the record, `browserKeyHash`, `tenantId` and `roles` included (`null`
   and `undefined` are two answers, and so are `[]` and none), and says its `ttlMs`.
-- **Your own connect routes** call `startOAuthConnect` / `finishOAuthConnect` / `forgetOAuthConnect` from the auth
-  subsystem, not the state store. Call `startOAuthConnect` inside the requester, because the tenant and the roles are read there, and
-  save the account inside `access.runAs(storeAs, …)`, which `finishOAuthConnect` returns.
+- **Your own connect routes.** On Hono you write none: they are generated. `auth.connect: false` in a provider's YAML is for a
+  provider nobody connects, or whose routes are your own. Routes of your own call `startOAuthConnect` / `finishOAuthConnect` /
+  `forgetOAuthConnect` from the auth subsystem, not the state store. Call `startOAuthConnect` inside the requester, because the
+  tenant and the roles are read there, and save the account inside `access.runAs(storeAs, …)`, which `finishOAuthConnect` returns.
 - **A connect is for the request's requester.** With `resolveRequester` in your `IUserContext`, that is the user it names;
   `getCurrentUserId` is asked only where the first isn't there. **If an admin can act as one of your users, set `actedBy`** to the
   admin's id there: `connect` then answers 403 `acting_as_another`. Without it the admin's own account is saved as that user's.

@@ -17,10 +17,11 @@ import type { Connection } from '../../connection.entity';
  * the port and use case share the same boundary type. Encryption is
  * applied here (inside the use case) before ciphertexts hit the row.
  *
- * Re-connect semantics: if the new grant omits `refreshToken`
- * (provider didn't return one), the existing ciphertext is preserved
- * — providers commonly omit the refresh token on a re-grant when
- * they haven't rotated it.
+ * Re-connect semantics: a grant without a `refreshToken` keeps the stored one only if it is the same outside account.
+ * A provider often leaves the refresh token out when the same account approves again. A person who picks another account
+ * must not keep the first one's: the row would hold the new account's access token, and after the next refresh the app
+ * would read the old account again. So it is dropped, and the next refresh says the person must reconnect. When either
+ * grant names no `externalAccountId`, nothing says the accounts differ, and the token is kept.
  */
 export class CreateOrUpdateFromOAuthGrantUseCase {
   constructor(
@@ -52,14 +53,14 @@ export class CreateOrUpdateFromOAuthGrantUseCase {
     };
 
     if (existing) {
-      // Preserve the existing refresh-token ciphertext when the grant
-      // didn't include a new refresh token (common on re-grants).
+      const otherAccount =
+        existing.externalAccountId != null &&
+        input.externalAccountId !== undefined &&
+        existing.externalAccountId !== input.externalAccountId;
       const patch: Partial<Connection> = {
         ...baseRow,
         refreshTokenEncrypted:
-          refreshTokenEncrypted !== undefined
-            ? refreshTokenEncrypted
-            : existing.refreshTokenEncrypted,
+          refreshTokenEncrypted ?? (otherAccount ? null : existing.refreshTokenEncrypted),
       };
       return updateConnection(this.connections, existing.id, patch);
     }

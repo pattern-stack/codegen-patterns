@@ -317,6 +317,12 @@ export const principalSource: PrincipalSource = {
 Put your own row in `users`, and make a workspace with `POST /workspaces`: whoever makes it is its owner. A request names its workspace in the
 `X-Workspace` header (`identity.workspace_from`), and the user's membership there decides their role.
 
+### Connecting an outside account
+
+With `auth`, the connections starter and a provider YAML, `createApp` has `GET /auth/<provider>/connect` and its callback:
+a person clicks a link, approves at the provider, and your code gets a token. [Connect Google for mail and
+calendar](consumer/auth.md#connect-google-for-mail-and-calendar) is that, start to end.
+
 ### The API document and its page
 
 ```yaml

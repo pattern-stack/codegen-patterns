@@ -85,6 +85,9 @@ export async function connectCheck(url: string): Promise<void> {
     ACME_MAIL_BASE_URL: provider.url,
     ACME_MAIL_CLIENT_ID: provider.clientId,
     ACME_MAIL_CLIENT_SECRET: provider.clientSecret,
+    // Composing needs Google's too. Nothing here connects Google.
+    GOOGLE_CLIENT_ID: 'made-up-client',
+    GOOGLE_CLIENT_SECRET: 'made-up-secret',
   });
   const stops: Array<() => Promise<void>> = [() => provider.stop()];
 

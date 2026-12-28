@@ -9,13 +9,25 @@ const same = (actual: unknown, expected: unknown, what: string): void => {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`routes-check: ${what}: got ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}`);
 };
 
-// The made-up app's keys: composing needs them, and nothing here sends them anywhere.
-Object.assign(process.env, { ACME_MAIL_CLIENT_ID: 'made-up-client', ACME_MAIL_CLIENT_SECRET: 'made-up-secret' });
+// Made-up keys for both apps: composing needs them, and nothing here sends them anywhere.
+Object.assign(process.env, {
+  ACME_MAIL_CLIENT_ID: 'made-up-client',
+  ACME_MAIL_CLIENT_SECRET: 'made-up-secret',
+  GOOGLE_CLIENT_ID: 'made-up-client',
+  GOOGLE_CLIENT_SECRET: 'made-up-secret',
+});
 const app = composeApp({ databaseUrl: 'postgresql://stub:stub@127.0.0.1:1/stub' });
 const http = createApp(app, { listenOn: '127.0.0.1' });
 same(
   [...new Set(http.routes.map((r) => r.path).filter((p) => p.includes('/auth/')))].sort(),
-  ['/auth/acme-mail/callback', '/auth/acme-mail/connect', '/w/:workspaceId/auth/acme-mail/connect'],
+  [
+    '/auth/acme-mail/callback',
+    '/auth/acme-mail/connect',
+    '/auth/google/callback',
+    '/auth/google/connect',
+    '/w/:workspaceId/auth/acme-mail/connect',
+    '/w/:workspaceId/auth/google/connect',
+  ],
   'the connect routes',
 );
 
