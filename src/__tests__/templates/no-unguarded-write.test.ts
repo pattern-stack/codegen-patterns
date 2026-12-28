@@ -121,7 +121,13 @@ function locksIn(file: string): { file: string; at: string; guarded: boolean }[]
 	}));
 }
 
+/** `locks` counts a file's locks outside a `this.changing(…)` call. */
 const LOCK_EXCEPTIONS: ReadonlyArray<{ file: string; locks: number; why: string }> = [
+	{
+		file: 'runtime/base-classes/base-repository.ts',
+		locks: 1,
+		why: 'the owners of the rows a create numbers, locked by what `changing` runs before its write: after the version, before any row',
+	},
 	{
 		file: 'runtime/base-classes/inheritance.ts',
 		locks: 3,
@@ -174,6 +180,6 @@ describe('no write on a repository’s table outside `changing`', () => {
 		expect(locks.filter((lock) => lock.guarded)).toHaveLength(3);
 		const named = (file: string) => LOCK_EXCEPTIONS.find((e) => e.file === file);
 		expect(locks.filter((lock) => !lock.guarded && !named(lock.file)).map((lock) => lock.at)).toEqual([]);
-		for (const e of LOCK_EXCEPTIONS) expect(locks.filter((lock) => lock.file === e.file), e.why).toHaveLength(e.locks);
+		for (const e of LOCK_EXCEPTIONS) expect(locks.filter((lock) => lock.file === e.file && !lock.guarded), e.why).toHaveLength(e.locks);
 	});
 });

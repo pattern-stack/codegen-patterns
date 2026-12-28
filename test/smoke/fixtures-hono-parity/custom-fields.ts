@@ -65,7 +65,10 @@ export async function customFields(send: Send, { sql, recorded }: AppDatabase): 
 	// By position, which is not the alphabet.
 	await addOption('tags', 'rent', 1);
 	await addOption('tags', 'travel', 2);
-	await addOption('tags', 'food', 3);
+	// Without a position: after the last one.
+	const last = await ask(201, 'add the option tags.food', 'POST', '/field_options', { json: { fieldId: field.tags, key: 'food', label: 'FOOD' } });
+	same((last.body as { position: number }).position, 3, 'an option left without a position goes after the last one');
+	option['tags.food'] = (last.body as { id: string }).id;
 	await ask(409, 'a second field of one key', 'POST', '/field_definitions', { json: { entityType: 'customer', key: 'budget', type: 'text', label: 'x' } });
 	await ask(400, 'a field of a type there is not', 'POST', '/field_definitions', { json: { entityType: 'customer', key: 'j', type: 'json', label: 'x' } });
 	await ask(400, 'an option key of 300 characters', 'POST', '/field_options', { json: { fieldId: field.stage, key: 'k'.repeat(300), position: 9, label: 'x' } });

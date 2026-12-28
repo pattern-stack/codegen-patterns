@@ -140,7 +140,9 @@ async function customFields(
   await define('budget', 'number');
   const tags = await define('tags', 'options');
   await define('site', 'project');
-  for (const [key, position] of [['rent', 2], ['food', 1]] as const) await asAda.fieldOptions.create.mutate({ fieldId: tags, key, position, label: key.toUpperCase() });
+  await asAda.fieldOptions.create.mutate({ fieldId: tags, key: 'food', position: 1, label: 'FOOD' });
+  // Without a position: after the last one.
+  same((await asAda.fieldOptions.create.mutate({ fieldId: tags, key: 'rent', label: 'RENT' })).position, 2, 'an option left without a position');
   const site = (await asAda.projects.create.mutate({ title: 'the site' })).id;
   const theirSite = (await asBen.projects.create.mutate({ title: 'their site' })).id;
 

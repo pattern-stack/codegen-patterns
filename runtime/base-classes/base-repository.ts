@@ -251,7 +251,22 @@ export type BehaviorConfig = TenantAxis & {
    * from the relations manifest's `<TABLE>_SCOPE`, the one printed copy.
    */
   seenThrough?: SeenThrough;
+  /**
+   * A column the server numbers (an option's `position`): a create that leaves `key` out gets one more than the highest
+   * among the rows with the same `within`, which names a row of `owner`. Absent on any other entity.
+   */
+  numbered?: Numbering;
 };
+
+/** {@link BehaviorConfig.numbered}. `key` and `within` are property keys. */
+export interface Numbering {
+  readonly key: string;
+  readonly within: string;
+  readonly owner: PgTable;
+}
+
+/** The most a numbered column holds. Rows past it share it, and the reads' second sort column tells them apart. */
+const LAST_NUMBER = 2_147_483_647;
 
 /**
  * The unique an upsert names, by its columns (camel keys). A tenant-scoped repository adds the tenant column, so a
@@ -651,7 +666,7 @@ export abstract class BaseRepository<
    * when the caller can't read that one ({@link assertFollowedReadable}).
    */
   async create(input: Partial<TEntity>, tx?: DrizzleTx): Promise<TEntity> {
-    const data = this.insertValues(input as Record<string, unknown>);
+    const data = this.numberable(this.insertValues(input as Record<string, unknown>));
     // First whether the caller may see what the write names, then the version's freeze: a refusal by the freeze names it.
     await this.assertFollowedReadable(data, tx);
     return this.changing({ kind: 'create', input: data }, tx, async (runner) => {
@@ -883,7 +898,8 @@ export abstract class BaseRepository<
     if (version !== undefined) assertUpsertKeepsVersion(version, this.tableRef, key.conflictTarget, this.constructor.name);
     // First whether the caller may see what the rows name, then the freeze, as `create()` has it.
     const later = await this.assertBatchFollowsReadable(everyRow, key, this.runner(tx));
-    return this.changing(everyRow.map((input) => ({ kind: 'create' as const, input })), tx, async (handle) => {
+    const rows = statements.flatMap(({ at, values }) => values.map((input, i) => ({ kind: 'create' as const, input, at: at[i]! })));
+    return this.changing(rows, tx, async (handle) => {
       const on = this.runner(handle);
       const written: Array<Upserted<TEntity>> = [];
       const ids = new Set<unknown>();
@@ -1077,7 +1093,7 @@ export abstract class BaseRepository<
     const names = this.keyColumns(key);
     const rows = inputs.map((entity, at) => {
       const input = entity as Record<string, unknown>;
-      const values = this.insertValues(input);
+      const values = this.numberable(this.insertValues(input));
       this.assertCanConflict(key, values);
       const target = this.conflictTarget(key, values);
       const set = this.conflictSet(input, key.conflictTarget);
@@ -1105,7 +1121,9 @@ export abstract class BaseRepository<
       let most = mostOfShape.get(shape);
       if (most === undefined) {
         const bound = this.upsertOf(this.runner(undefined), { ...statement, values: [values] }).toSQL().params.length;
-        mostOfShape.set(shape, (most = Math.floor(MOST_BOUND_VALUES / (bound + names.length))));
+        // A numbered column is filled after this is asked, and binds one more.
+        const numbered = this.behaviors.numbered === undefined ? 0 : 1;
+        mostOfShape.set(shape, (most = Math.floor(MOST_BOUND_VALUES / (bound + names.length + numbered))));
       }
       return most;
     };
@@ -1443,11 +1461,21 @@ export abstract class BaseRepository<
     const asked: readonly RowChange[] = [change].flat();
     // Under no version too, and for a write by hand: the methods here have asked it before their first read.
     for (const { kind } of asked) this.refuseInsertOnly(kind);
+    const numbering = this.numbering(asked);
+    if (numbering !== null) {
+      const then = write;
+      write = async (handle) => {
+        await numbering(handle!);
+        return then(handle);
+      };
+    }
+    // A number is read and written in one transaction.
+    const run = () => (numbering === null ? onceMore(tx, () => write(tx)) : inTransactionAgain(this.db, tx, write));
     // Under either rule the write is this transaction's or one statement's: without a `tx` it runs again when Postgres gave
     // it up (RETRY-1).
-    if (tree === undefined) return onceMore(tx, () => write(tx));
+    if (tree === undefined) return run();
     const changes = asked.filter((one) => changeNeedsVersion(tree, this.tableRef, one));
-    if (changes.length === 0) return onceMore(tx, () => write(tx));
+    if (changes.length === 0) return run();
     return inTransactionAgain(this.db, tx, async (handle) => {
       for (const one of askedOnce(tree, this.tableRef, changes)) {
         const there = await assertChangeable(handle, tree, this.tableRef, one, {
@@ -1461,6 +1489,62 @@ export abstract class BaseRepository<
       }
       return write(handle);
     });
+  }
+
+  /** `values` as an object this repository may write a number into, which is not the caller's. */
+  private numberable(values: Record<string, unknown>): Record<string, unknown> {
+    return this.behaviors.numbered === undefined ? values : { ...values };
+  }
+
+  /** The rows {@link numbering} has filled, so that a write run again numbers them again. */
+  private readonly numberedHere = new WeakSet<object>();
+
+  /**
+   * What fills the numbered column of the new rows among `changes` that leave it out, or `null` when none does. It takes
+   * two statements: the owners are locked first, and only then are their highest numbers read, because a statement that
+   * waits for a lock still reads what was there when it began. So two creates for one owner go one after the other.
+   * The lock is the weakest that does that: a row that only points at the owner does not wait.
+   *
+   * The rows are numbered in the order the caller gave them, a number it gave counted as it comes. An upsert numbers each
+   * row that names none, and a row that is there keeps its own.
+   */
+  private numbering(changes: ReadonlyArray<RowChange | NewRow>): ((tx: DrizzleTx) => Promise<void>) | null {
+    const { numbered } = this.behaviors;
+    if (numbered === undefined) return null;
+    const { key, within, owner } = numbered;
+    const news = changes.filter((one): one is NewRow => one.kind === 'create').sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+    const rows = news.map(({ input }) => input as Record<string, unknown>);
+    const ours = new Set(rows.filter((row) => row[key] === undefined || this.numberedHere.has(row)));
+    if (ours.size === 0) return null;
+    return async (tx) => {
+      const group = this.col(within);
+      const ownerOf = (row: Record<string, unknown>) => String(keyOf(group, row[within]));
+      const id = column(owner, 'id', this.constructor.name);
+      const named = [...new Set(rows.flatMap((row) => (row[within] == null ? [] : [ownerOf(row)])))];
+      // Under the tenant too: nobody locks another tenant's row, which the insert then refuses.
+      const locked = await tx
+        .select({ id })
+        .from(owner)
+        .where(and(sql`${id} = any(cast(${sql.param(named)} as ${sql.raw(id.getSQLType())}[]))`, this.tenantAxisAbove(owner, this.constructor.name)))
+        .orderBy(id)
+        .for('no key update');
+      const ids = locked.map((row) => row.id as string);
+      const found = await tx
+        .select({ of: group, highest: sql<number>`max(${this.col(key)})` })
+        .from(this.tableRef)
+        .where(sql`${group} = any(cast(${sql.param(ids)} as ${sql.raw(group.getSQLType())}[]))`)
+        .groupBy(group);
+      const highest = new Map<string, number>(found.map((one) => [String(keyOf(group, one.of)), Number(one.highest)]));
+      for (const row of rows) {
+        const of = ownerOf(row);
+        const last = highest.get(of);
+        if (ours.has(row)) {
+          row[key] = Math.min((last ?? 0) + 1, LAST_NUMBER);
+          this.numberedHere.add(row);
+        }
+        highest.set(of, Math.max(last ?? (row[key] as number), row[key] as number));
+      }
+    };
   }
 
   /** The operations on this version entity's rows (VERSION-1), for the methods a generated repository offers. */

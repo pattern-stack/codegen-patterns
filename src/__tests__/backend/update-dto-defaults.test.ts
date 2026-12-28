@@ -4,7 +4,7 @@
  * An update DTO built as `Create.partial()` carries the create schema's `.default()` along. Zod 3 ignores a default
  * under `.optional()`; Zod 4 applies it, so `Update.parse({})` would come back `{ active: true }` and a PATCH that
  * leaves `active` out would reset it. Every update DTO therefore restates its create schema's defaulted fields
- * without the default (`updateDefaultOverrides`), and a family child's update extends its base's update.
+ * without the default (`updateRestated`), and a family child's update extends its base's update.
  *
  * The generated DTOs themselves are loaded and parsed here, with the Zod the generated apps run (Zod 4 since ZOD-1b;
  * ZOD-1a ran them under Zod 3 as well).

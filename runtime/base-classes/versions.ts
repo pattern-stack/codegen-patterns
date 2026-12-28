@@ -193,6 +193,8 @@ export function askedOnce(tree: VersionTree, table: PgTable, changes: readonly R
 export interface NewRow {
   readonly kind: 'create';
   readonly input: Readonly<Record<string, unknown>>;
+  /** Where the caller put it in a batch that is written in another order. */
+  readonly at?: number;
 }
 
 /** A change a repository is about to make to one row, by its id. */

@@ -1292,6 +1292,13 @@ grant it, it is a 403 that names the permission. Roles and grants are the `acces
 
 **Breaking.** Opening a feed asks for what the entity's service asks for. Without it the answer is a 403 `not_granted` that names the permission. A part's feed opens on its owner's `read`, or, for a version or a log (`insert_only`) that names a `read` of its own, on that. A link's opens on either end's. A base's asks for its own `read` and that of each kind a grant on the base doesn't reach. `codegen project sync` prints it for each feed.
 
+### A custom field's option may leave out its position
+
+- **`position` is no longer needed to create an option.** Left out, the option goes after the field's last one, over REST, tRPC, MCP and in
+  a definition created with its options. Two creates at once get different positions. Given one, it is stored as before. An update is
+  unchanged, and the column is still NOT NULL. To upgrade: with `runtime: vendored` run `codegen project update` first, then
+  `codegen entity new --all`. No migration.
+
 ### Filter and sort by custom fields (FIELDS-2)
 
 An entity with `custom_fields:` now has a search, `GET /<plural>/search`, whether or not its YAML declares one; `queries: - name: search` adds columns to it.
