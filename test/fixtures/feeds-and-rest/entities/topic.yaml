@@ -1,0 +1,5 @@
+# It declares no tenant column: codegen adds one, the rule reads it, and nobody gets it.
+entity: { name: topic, plural: topics, sync: electric }
+tenant_scoped: true
+fields:
+  name: { type: string, required: true }

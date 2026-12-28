@@ -111,6 +111,8 @@ new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: 
    data: what is inside is mounted anew for each session, so nothing it keeps in its own state goes on to the next. Outside React, `setSession(of)`.
 
    **A page that never says it keeps the last person's rows.** No feed is asked for, but what was read over REST stays when somebody else signs in. So it must say it.
+   **One that said the first person and doesn't say the next** keeps the first one's rows too. A live entity's stay until its waiting request ends, up to some 20 seconds, and then the new person's come in their
+   place, table by table, so the page can show both for a while. What was read over REST stays until it is asked for again.
 3. **The address.** The browser asks under `frontend.sync.apiUrl`, `/api` unless you set it: `/api/tasks`, `/api/sync/shape`. In development, proxy `/api/` to your app and take the prefix
    off, keeping `Host` (in Vite, the object form of `server.proxy`). Or set `apiUrl`, or `apiBaseUrlImport`, to where the app answers.
 

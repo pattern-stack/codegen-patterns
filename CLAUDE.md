@@ -66,7 +66,7 @@ just test-smoke-frontend             # Frontend smoke: generate.frontend + real 
 just test-all                        # typecheck + unit + baseline + 8 smokes + junction + integration-emit + studio (CI)
 just test-integration                # Everything that needs Docker, in the parts CI runs side by side (`just test-integration-part-scaffold`: codegen + NestJS + CRUD)
 just test-project-sync               # electric.sql and `project sync --check` on a real Postgres (Docker) — CI's integration job
-just test-electric                   # A real Electric: what it takes in a where, feeds = repository rows, and a generated app per target serving them (Docker, ~2 min)
+just test-electric                   # A real Electric: what it takes in a where, feeds = repository rows = the same person's REST list, and a generated app per target serving them (Docker, ~5 min)
 
 # Database (scaffold testing)
 just db-up                           # Start Postgres
@@ -907,7 +907,8 @@ errors with bodies of its own, by the `ANSWERS` table.
   `this.claimFeedScope()` when `asksForFeed` holds (`hasFeed`; a junction's, when `linkFeed` says it is live), and the base
   throws naming the class.
 - `just test-electric` serves `test/fixtures/feeds` as a generated app on each target over a real Electric; every feed
-  opened there also carries a lie about the table and the filter.
+  opened there also carries a lie about the table and the filter. It serves `test/fixtures/feeds-and-rest` too, where each
+  feed must hold the rows, columns and values of the same person's REST list (`feeds-and-rest.integration.test.ts`).
 
 ### Commands (H-1, `docs/specs/H-1.md`)
 

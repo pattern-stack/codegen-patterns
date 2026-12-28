@@ -1,0 +1,7 @@
+# A kind that is a part: in sight while its base and its note both are.
+entity: { name: visit, plural: visits, sync: electric }
+inherits: communication
+fields:
+  address: { type: string, required: true }
+relationships:
+  note: { type: part_of, target: note, foreign_key: note_id, inverse: visits }

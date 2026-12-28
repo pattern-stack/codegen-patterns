@@ -1,6 +1,6 @@
 /**
- * `test/fixtures/feeds` generated once for each HTTP target and served (SYNC-2): the app a browser would talk to, over the
- * suite's Postgres and Electric. Each app's sign-in reads two headers, `Authorization` and one for the workspace, where that target's
+ * A fixture, `test/fixtures/feeds` unless a suite names its own, generated once for each HTTP target and served (SYNC-2): the
+ * app a browser would talk to, over the suite's Postgres and Electric. Each app's sign-in reads two headers, `Authorization` and one for the workspace, where that target's
  * apps read who is asking.
  */
 import 'reflect-metadata';
@@ -54,11 +54,14 @@ export interface FeedProject {
 	remove(): void;
 }
 
+/** The projects of `test/fixtures` that these suites generate. */
+export type FeedFixture = 'feeds' | 'feeds-and-rest';
+
 /** A project of its own, `project init` first: its runtime is vendored, and its tsconfig is what resolves its imports. */
-function generate(target: string | null): string {
+function generate(fixture: FeedFixture, target: string | null): string {
 	mkdirSync(SCRATCH, { recursive: true });
 	const dir = mkdtempSync(join(SCRATCH, 'feeds-'));
-	cpSync(join(REPO, 'test/fixtures/feeds'), dir, { recursive: true });
+	cpSync(join(REPO, 'test/fixtures', fixture), dir, { recursive: true });
 	if (target !== null) appendFileSync(join(dir, 'codegen.config.yaml'), `target: ${target}\n`);
 	const cli = (...argv: string[]) => {
 		const run = spawnSync('bun', [join(REPO, 'src/cli/index.ts'), ...argv, '--cwd', dir], { cwd: REPO, encoding: 'utf-8' });
@@ -91,8 +94,8 @@ const project = (dir: string, serve: FeedProject['serve']): FeedProject => ({
 });
 
 /** Nest: the `AppModule` that `project init` writes, and the app's own sign-in beside it. */
-function nest(): FeedProject {
-	const dir = generate(null);
+function nest(fixture: FeedFixture = 'feeds'): FeedProject {
+	const dir = generate(fixture, null);
 	return project(dir, async (url, signIn = asTheySay) => {
 		const { NestFactory } = await import('@nestjs/core');
 		process.env.DATABASE_URL = url;
@@ -117,8 +120,8 @@ function nest(): FeedProject {
 }
 
 /** Hono: the composed app `project init` writes, and `createApp` with the app's own requester port, served as its `main.ts` does. */
-function hono(): FeedProject {
-	const dir = generate('{ database: postgres, orm: drizzle, wiring: pattern-stack, http: hono }');
+function hono(fixture: FeedFixture = 'feeds'): FeedProject {
+	const dir = generate(fixture, '{ database: postgres, orm: drizzle, wiring: pattern-stack, http: hono }');
 	return project(dir, async (url, signIn = asTheySay) => {
 		const { serve } = await import('@hono/node-server');
 		const { composeApp } = (await import(join(dir, 'src/compose.ts'))) as { composeApp: (o: object) => { start(): Promise<void>; stop(): Promise<void> } };
@@ -143,4 +146,4 @@ function hono(): FeedProject {
 }
 
 /** One per HTTP target that serves feeds. */
-export const FEED_PROJECTS: Readonly<Record<'nest' | 'hono', () => FeedProject>> = { nest, hono };
+export const FEED_PROJECTS: Readonly<Record<'nest' | 'hono', (fixture?: FeedFixture) => FeedProject>> = { nest, hono };

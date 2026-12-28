@@ -1,0 +1,3 @@
+# One end is a base, whose kinds are not all read by the same people.
+pattern: Junction
+between: [communication, topic]

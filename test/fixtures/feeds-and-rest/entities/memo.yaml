@@ -1,0 +1,10 @@
+# Loaded on demand, so its rows are asked for by subsets.
+entity:
+  name: memo
+  plural: memos
+  sync: { mode: electric, load: on_demand }
+tenant_scoped: true
+behaviors: [timestamps, soft_delete, external_id_tracking]
+fields:
+  workspace_id: { type: uuid, required: true }
+  title: { type: string, required: true }

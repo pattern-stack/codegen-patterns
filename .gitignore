@@ -44,6 +44,8 @@ packages/db/
 # Runtime artifacts
 agent-logs/
 codegen.config.yaml
+# A test's project: without its config it is another project, and git add says nothing.
+!test/fixtures/**/codegen.config.yaml
 
 # IDE
 .vscode/

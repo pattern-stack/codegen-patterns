@@ -1,0 +1,10 @@
+# A base. Who reads it doesn't read its kinds by that.
+entity: { name: communication, plural: communications, sync: electric }
+tenant_scoped: true
+discriminator: kind
+behaviors: [timestamps, soft_delete]
+access: { grant_children_automatically: false }
+fields:
+  workspace_id: { type: uuid, required: true }
+  kind: { type: enum, choices: [meeting, call, visit], required: true }
+  subject: { type: string, required: true }

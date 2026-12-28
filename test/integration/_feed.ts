@@ -81,6 +81,8 @@ export async function askElectric(
  */
 interface HeldRow {
 	readonly id: string;
+	/** What Electric sent of it, by column. An update brings only what changed. */
+	readonly row: ElectricRow;
 	readonly tags: readonly string[];
 	readonly active: boolean[];
 }
@@ -88,8 +90,10 @@ interface HeldRow {
 const isHeld = ({ tags, active }: HeldRow): boolean =>
 	tags.length === 0 || tags.some((tag) => tag.split('/').every((needs, pos) => needs === '' || active[pos] === true));
 
+/** A row as Electric sends one: text by SQL column. */
+export type ElectricRow = Readonly<Record<string, string | null>>;
 /** A row's name, from the columns Electric sent of it. Every message of a row carries its primary key. */
-export type NameRow = (row: Readonly<Record<string, string | null>>) => string;
+export type NameRow = (row: ElectricRow) => string;
 const byId: NameRow = (row) => row.id!;
 
 /** An open feed, as a browser holds one. */
@@ -120,6 +124,11 @@ export class Feed {
 	/** The names of the rows held, sorted. Whole only at "up to date", which is where every read below stops. */
 	ids(): string[] {
 		return [...this.#rows.values()].map((row) => row.id).sort();
+	}
+
+	/** The rows held, whole, by name. */
+	rows(): Map<string, ElectricRow> {
+		return new Map([...this.#rows.values()].map(({ id, row }) => [id, row]));
 	}
 
 	/** Where the feed was read to. Its `handle` is Electric's name for the feed: the same rule gets the same one. */
@@ -196,8 +205,10 @@ export class Feed {
 				// An update carries the primary key and what changed; an insert, the whole row.
 				const held = kind === 'update' ? this.#rows.get(key!) : undefined;
 				const kept = held?.tags.filter((tag) => !headers.removed_tags?.includes(tag)) ?? [];
+				const row = { ...held?.row, ...value! };
 				this.#rows.set(key!, {
-					id: this.#nameRow(value!),
+					id: this.#nameRow(row),
+					row,
 					tags: [...new Set([...kept, ...(headers.tags ?? [])])],
 					active: [...(headers.active_conditions ?? held?.active ?? [])],
 				});

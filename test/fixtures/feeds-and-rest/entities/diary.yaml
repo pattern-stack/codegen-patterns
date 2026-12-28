@@ -1,0 +1,7 @@
+# Each row is one person's own. A feed can't say that, so this has none.
+entity: { name: diary, plural: diaries, sync: api }
+tenant_scoped: true
+behaviors: [user_tracking]
+fields:
+  workspace_id: { type: uuid, required: true }
+  text: { type: string, required: true }
