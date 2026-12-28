@@ -155,7 +155,10 @@ async function whoIsAsking(send: Send, { recorded, sql }: AppDatabase): Promise<
 	if (event!.tenant_id !== idOf(household, founded)) throw new Error(`requests: the event of '${founded}' is in ${String(event!.tenant_id)}`);
 }
 
-/** UNIQUE-1: two people in two workspaces each hold "Taxes"; one person holds it once, and a `code` is one for both. */
+/**
+ * UNIQUE-1: two people in two workspaces each hold "Taxes"; one person holds it once, and a `code` is one for both. A deleted
+ * row's name and code are free again.
+ */
 async function onePerPerson(send: Send, { recorded }: AppDatabase): Promise<void> {
 	const wish = async (status: number, step: string, as: Who, method: string, path: string, json?: object): Promise<Answer> => {
 		const answer = await send(step, method, path, json === undefined ? undefined : { json }, as);
@@ -172,10 +175,14 @@ async function onePerPerson(send: Send, { recorded }: AppDatabase): Promise<void
 	await wish(409, 'wish: an update to a name Ann holds is 409', 'ann', 'PATCH', `/wishes/${rent}`, { name: 'Taxes' });
 	await wish(409, "wish: a code of another person's is 409", 'bob in A', 'POST', '/wishes', { name: 'Car', code: 'K1' });
 	await wish(201, 'wish: the code in another workspace', 'bob', 'POST', '/wishes', { name: 'Car', code: 'K1' });
+	await wish(204, 'delete the wish with a code', 'ann', 'DELETE', `/wishes/${rent}`);
+	await wish(201, "wish: a deleted row's name and code are free again", 'ann', 'POST', '/wishes', { name: 'Rent', code: 'K1' });
 	const written = ['created', 'updated'].map((write) => `wish.${write}`);
 	await recorded('events: the wishes made and updated, and none for a 409', [
 		...[1, 2, 3, 4].flatMap(() => written),
 		'wish.created',
+		'wish.created',
+		'wish.deleted',
 		'wish.created',
 	]);
 }

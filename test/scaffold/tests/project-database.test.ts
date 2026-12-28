@@ -7,6 +7,7 @@
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { sql } from 'drizzle-orm';
@@ -17,6 +18,7 @@ import { databaseGaps, databaseStepHint, type DatabaseQuery, type DatabaseStep }
 import { loadContext } from '../../../src/cli/shared/context';
 import { putBackForeignKeys, readForeignKeys } from '../../../src/cli/shared/foreign-key-net';
 import { applyDatabaseSteps, pushDatabase, refusingRows, withDatabase } from '../../../src/cli/shared/project-database';
+import { swapChangedRules } from '../../../src/cli/shared/rule-swap';
 import type { StoredKey } from '../../../src/derived/constraints/types';
 import { renderDatabaseSql } from '../../../src/emitters/database';
 import { foreignKeySteps, keyRules } from '../../../src/targets/postgres/database-steps';
@@ -1091,6 +1093,16 @@ const WIRINGS = {
   },
 };
 
+/** A port the system says is free. A number picked here can be somebody's already. */
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const probe = createServer().once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+
 for (const [wiring, { flags, host, signIn }] of Object.entries(WIRINGS)) {
   d(`the app at boot, ${wiring}`, () => {
     let p: Awaited<ReturnType<typeof project>>;
@@ -1103,7 +1115,7 @@ for (const [wiring, { flags, host, signIn }] of Object.entries(WIRINGS)) {
 
     /** Start the generated app, wait until it listens, ask it once, give the catalog question a moment, and stop it. */
     async function boot(databaseUrl: string, ask = (base: string) => fetch(`${base}/tags`)) {
-      const port = 20_000 + Math.floor(Math.random() * 20_000);
+      const port = await freePort();
       const child = Bun.spawn(['bun', 'src/main.ts'], {
         cwd: p.dir, env: { ...process.env, NO_COLOR: '1', PORT: String(port), DATABASE_URL: databaseUrl }, stdout: 'pipe', stderr: 'pipe',
       });
@@ -1215,8 +1227,8 @@ ${more}`;
     expect(refused.code).toBe(1);
     const said = JSON.parse(refused.out);
     expect(said.checksChanged).toEqual(['tickets.tickets_labels_in']);
-    expect(said.checksLeft).toMatchObject([{ table: 'tickets', check: 'tickets_status_in', rows: { count: 1 } }]);
-    expect((await p.client.query(said.checksLeft[0].rows.query)).rows.map((r) => r.status)).toEqual(['sent']);
+    expect(said.rulesLeft).toMatchObject([{ table: 'tickets', rule: 'tickets_status_in', refusing: { what: 'rows', count: 1 } }]);
+    expect((await p.client.query(said.rulesLeft[0].refusing.query)).rows.map((r) => r.status)).toEqual(['sent']);
     expect((await rules()).tickets_status_in).toBe(before.tickets_status_in!);
     expect(await add(`'b', 'issued', NULL, 1`)).toBe('23514');
 
@@ -1235,5 +1247,90 @@ ${more}`;
     const stopped = push();
     expect([stopped.code, replaced(stopped.out)]).toEqual([1, []]);
     expect(await rules()).toEqual(standing);
+  }, 300_000);
+});
+
+/** UNIQUE-1, step B: drizzle-kit leaves an index whose `where:`, order or expression changed out of a push too. */
+d('a push brings a changed index', () => {
+  const badge = ({ word = '', order = 'asc', expression = 'lower(name)' } = {}) => `
+entity: { name: badge, plural: badges }
+tenant_scoped: { nullable: true }
+behaviors: [soft_delete]
+fields:
+  name: { type: string, required: true }
+  code: { type: string }
+  open: { type: boolean, default: true }
+unique_indexes:
+  - { fields: [name], where: "open IS TRUE", name: badges_open_name_uniq${word} }
+  - { fields: [code]${word} }
+indexes:
+  - { fields: [{ field: open, order: ${order} }], name: badges_open_idx }
+  - { fields: [{ expression: "${expression}" }], name: badges_name_text_idx }`;
+  const TENANT = '11111111-1111-4111-8111-111111111111';
+
+  test('a predicate, an order and an expression; values that refuse one; and nothing to do', async () => {
+    const p = await project('indexes', { badge: badge({ word: ', after_delete: taken' }) });
+    const push = () => p.codegen('project database --push');
+    const indexes = async () =>
+      Object.fromEntries(
+        (await p.client.query(`SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'badges' ORDER BY 1`)).rows.map((r) => [r.indexname as string, r.indexdef as string]),
+      );
+    const replaced = (out: string) => [...out.matchAll(/index badges\.(\w+): replaced/g)].map((m) => m[1]).sort();
+    const add = (name: string, tenant: string | null) =>
+      sqlState(p.client.query(`INSERT INTO badges (id, name, code, tenant_id) VALUES (gen_random_uuid(), $1, $1, $2)`, [name, tenant]));
+
+    expect(push().code).toBe(0);
+    const unchanged = push();
+    expect([unchanged.code, replaced(unchanged.out)]).toEqual([0, []]);
+    for (const tenant of [TENANT, null]) expect(await add('a', tenant)).toBeNull();
+    await p.client.query('UPDATE badges SET deleted_at = now()');
+    for (const tenant of [TENANT, null]) expect(await add('a', tenant)).toBe('23505');
+    const before = await indexes();
+
+    // The live rows alone, another order and another expression. A fresh database is the measure of what each should be.
+    const live = { badge: badge({ order: 'desc', expression: 'upper(name)' }) };
+    p.generate(live);
+    const pushed = push();
+    expect(pushed.code).toBe(0);
+    expect(replaced(pushed.out)).toEqual(expect.arrayContaining(['badges_name_text_idx', 'badges_open_idx', 'badges_open_name_uniq']));
+    const fresh = await project('indexes_fresh', live);
+    expect(fresh.codegen('project database --push').code).toBe(0);
+    const wanted = Object.fromEntries((await fresh.client.query(`SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'badges' ORDER BY 1`)).rows.map((r) => [r.indexname, r.indexdef]));
+    expect(await indexes()).toEqual(wanted);
+    for (const tenant of [TENANT, null]) expect([await add('a', tenant), await add('a', tenant)]).toEqual([null, '23505']);
+    const again = push();
+    expect([again.code, replaced(again.out)]).toEqual([0, []]);
+
+    // One whose making failed halfway is there, and Postgres doesn't use it: made again.
+    await p.client.query(`UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'badges_open_idx'::regclass`);
+    const unfinished = push();
+    expect([unfinished.code, replaced(unfinished.out)]).toEqual([0, ['badges_open_idx']]);
+    expect(await indexes()).toEqual(wanted);
+
+    // Back to a value that stays taken, while a deleted row and a live one hold the same: said, with the query, and left as it was.
+    const standing = await indexes();
+    p.generate({ badge: badge({ word: ', after_delete: taken', order: 'desc', expression: 'upper(name)' }).replace('{ fields: [code], after_delete: taken }', '{ fields: [code] }') });
+    const refused = p.codegen('project database --push --json');
+    expect(refused.code).toBe(1);
+    const said = JSON.parse(refused.out);
+    expect(said.rulesLeft.map((r: { rule: string }) => r.rule).sort()).toEqual(Object.keys(before).filter((name) => name.startsWith('badges_open_name_uniq')).sort());
+    for (const left of said.rulesLeft) {
+      expect(left.refusing).toMatchObject({ what: 'values', count: 1 });
+      expect((await p.client.query(left.refusing.query)).rows).toMatchObject([{ name: 'a', rows: '2' }]);
+    }
+    expect(await indexes()).toEqual(standing);
+
+    // The index a hand-written table's replica identity uses: kept through the change, and the change left out where it can't be.
+    await p.client.query(`
+      CREATE TABLE far (a int NOT NULL, b int);
+      CREATE UNIQUE INDEX far_a ON far (a);
+      ALTER TABLE far REPLICA IDENTITY USING INDEX far_a;`);
+    const swap = (rule: string) =>
+      swapChangedRules(async (sql) => (await p.client.query(sql)).rows ?? [], () => ['CREATE TABLE "far" ("a" int NOT NULL, "b" int);', `CREATE UNIQUE INDEX "far_a" ON "far" ${rule};`]);
+    const identity = async () => (await p.client.query(`SELECT pg_get_indexdef(indexrelid) AS d FROM pg_index WHERE indrelid = 'far'::regclass AND indisreplident`)).rows;
+    expect(await swap('("a" DESC)')).toEqual({ checks: [], indexes: ['far.far_a'], left: [] });
+    expect(await identity()).toEqual([{ d: expect.stringContaining('(a DESC)') }]);
+    expect((await swap('("a") WHERE "b" > 0')).left).toMatchObject([{ rule: 'far_a', reason: expect.stringContaining('replica identity') }]);
+    expect(await identity()).toEqual([{ d: expect.stringContaining('(a DESC)') }]);
   }, 300_000);
 });

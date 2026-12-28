@@ -146,6 +146,11 @@ function withoutSeenThrough(scope: ScopeConfigLiteral): ScopeConfigLiteral {
 	return rest;
 }
 
+/** Whether a row it follows can be soft-deleted, at any level: the row is then deleted with it and doesn't say so itself (UNIQUE-1). */
+export function hasDeletedAxis(cfg: ScopeConfigLiteral | null): boolean {
+	return cfg !== null && (cfg.softDelete || followedScopes(cfg).some((row) => hasDeletedAxis(row.scope)));
+}
+
 /**
  * Whether its rows are each one tenant's: by the entity's own column, or by that of a row it follows. A part of the tenant itself
  * has no tenant column and is still read only with it (TEN-2), so `scope.tenantScoped` alone doesn't answer this.

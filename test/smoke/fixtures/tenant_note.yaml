@@ -12,9 +12,9 @@
 #   - the `tenant_id uuid` column + its index,
 #   - `tenantScoped: true` in the generated BehaviorConfig (a REQUIRED field —
 #     an entity that stopped emitting it would not compile),
-#   - the tenant prefix on a composite `unique_indexes:` entry, NULLS NOT DISTINCT
-#     over required columns, with an opt-out and a partial entry (#784; IDENT-1:
-#     the partial one has a second index, for the rows with no tenant),
+#   - the tenant prefix on a composite `unique_indexes:` entry, with an opt-out and a
+#     partial entry (#784). `soft_delete` makes each of them cover the live rows alone
+#     (UNIQUE-1), so each has a second index for the rows with no tenant (IDENT-1),
 #   - `user_tracking` alongside tenancy, with the `user_id` it adds (USER-1), so
 #     both axes COMPILE on one repo. The runtime proof of both in one statement is
 #     `test/scaffold/tests/user-scope.test.ts`.
@@ -76,9 +76,9 @@ behaviors:
   - user_tracking
 
 # Per-tenant uniqueness: two tenants may each hold a note with the same slug.
-# With `user: false` it is one for all people of the tenant (UNIQUE-1), so the emitted
-# constraint is `(tenant_id, title, slug)`, NULLS NOT DISTINCT: both columns are
-# required, so the only empty value it compares is the tenant (#784).
+# With `user: false` it is one for all people of the tenant (UNIQUE-1): `(tenant_id, title, slug)`
+# and, for the notes with no tenant, `(title, slug)`. A deleted note's value is free again, so both
+# cover the live rows alone.
 unique_indexes:
   - fields: [title, slug]
     user: false

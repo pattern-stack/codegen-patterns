@@ -65,10 +65,10 @@ Forgotten, it fails loudly at `migrate` when a row holds the old value. Neither 
 1. **`push` doesn't see a changed check.** drizzle-kit leaves changed checks out of a push on purpose. After adding a choice it says "No changes detected", exits 0, and
    the database refuses the new choice (`23514`). Today it is taken. `codegen dev up` and Studio push, so every new choice would meet this.
    **Mend (as built):** `codegen project database --push` (DATABASE-1), the one way to push and what both of them run, replaces each changed check *after* a push that
-   worked (`src/cli/shared/check-swap.ts`). `drizzle-kit export --output json` gives the schema's `CREATE` statements; the types and tables without a schema are made as
+   worked (`src/cli/shared/rule-swap.ts`). `drizzle-kit export --output json` gives the schema's `CREATE` statements; the types and tables without a schema are made as
    temporary ones (`SET LOCAL search_path = pg_temp, <as it was>`) in a transaction that is always rolled back, and `pg_get_constraintdef` prints both sides. Nothing of
    ours reads SQL. A check the database holds under the same table and name with another text is replaced in one statement, `DROP CONSTRAINT n, ADD CONSTRAINT n …`.
-   A row that refuses it leaves the old one standing; the others are still replaced, and the push fails (exit 1, `--json` `checksLeft`) naming the check, how many rows
+   A row that refuses it leaves the old one standing; the others are still replaced, and the push fails (exit 1, `--json` `rulesLeft`) naming the check, how many rows
    and the query that lists them. A table that can't be made (a role without the TEMPORARY right) fails the same way where the database has a check on it.
    This also ends the known gap for `checks:` and ranges, not the one for indexes. A table in a schema of its own is not compared.
    *Why not as first written* (drop every check, then push, which puts them back): a push that stops halfway would leave none.

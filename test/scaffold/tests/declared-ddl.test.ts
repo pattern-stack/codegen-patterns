@@ -124,9 +124,9 @@ const DEFINITIONS = {
     invoices_labels_idx: 'gin (labels)',
     invoices_number_prefix_idx: 'btree (number text_pattern_ops)',
     invoices_tenant_id_paid_at_idx: 'btree (tenant_id, paid_at DESC NULLS LAST)',
-    invoices_number_lower_uniq: 'unique btree (tenant_id, lower((number)::text))',
-    invoices_number_lower_uniq_no_tenant: 'unique btree (lower((number)::text)) WHERE (tenant_id IS NULL)',
-    invoices_share_slug_uniq: 'unique btree (share_slug)',
+    invoices_number_lower_uniq: 'unique btree (tenant_id, lower((number)::text)) WHERE (deleted_at IS NULL)',
+    invoices_number_lower_uniq_no_tenant: 'unique btree (lower((number)::text)) WHERE ((deleted_at IS NULL) AND (tenant_id IS NULL))',
+    invoices_share_slug_uniq: 'unique btree (share_slug) WHERE (deleted_at IS NULL)',
   },
   checks: {
     invoices_line_count_range_check: 'CHECK ((line_count >= 1))',

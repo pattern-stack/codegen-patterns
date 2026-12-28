@@ -1802,6 +1802,7 @@ export const EntityDefinitionSchema = z
     //                                      rewritten to Drizzle column references. `name` is required.
     //   { fields, natural_key: true }      the upsert's ON CONFLICT target (below)
     //   { fields, user: false }            one value for everybody, where each person would have their own (UNIQUE-1)
+    //   { fields, after_delete: taken }    a soft-deleted row keeps its value (UNIQUE-1)
     // `where` and `nulls_not_distinct: true` are exclusive: drizzle-orm 1.0.0-rc.5 has no NULLS
     // option on a partial index. `name` defaults to <table>_<col1>_<col2>_uniq.
     unique_indexes: z
@@ -1831,6 +1832,10 @@ export const EntityDefinitionSchema = z
               .literal(false, { error: "unique_indexes user takes only 'false' (one value for everybody); leave it out otherwise" })
               .optional()
               .describe("false: one value for everybody, on a user_tracking entity or on rows that are one person's by their owner or base. Left out, each person has their own values"),
+            after_delete: z
+              .literal('taken', { error: "unique_indexes after_delete takes only 'taken' (a deleted row keeps its value); leave it out otherwise" })
+              .optional()
+              .describe("taken: a soft-deleted row keeps its value, so it is never used twice. Left out, the rule covers the live rows alone on a soft_delete entity (a natural_key always stays taken)"),
             natural_key: z.boolean().optional().describe("The ON CONFLICT target of the pair upsert. At most one per entity; every column NOT NULL, unless nulls_not_distinct: true makes an empty value a value; a child declares none (RFC-0006 R11)"),
           })
           .strict()

@@ -120,14 +120,18 @@ export function tenantIndex(tableName: string, columns: readonly NamedColumn[]):
  * The columns whose own `index: true` prints nothing, because another index of the table already starts with them: the
  * tenant column (its index is the table's tenant index), and, where uniques carry no tenant column in front, a field that
  * is `unique: true` too (#511). Under a tenant the unique starts with the tenant column and can't serve a lookup on the
- * field alone, so the field's index stays. The one owner: what prints and what is checked for a shared name both read it.
+ * field alone, so the field's index stays; so does one whose unique is partial (`partialUniques`: it covers the live rows
+ * alone, UNIQUE-1), which a parent's delete can't use. The one owner: what prints and what is checked for a shared name
+ * both read it.
  */
 export function servedByAnotherIndex(
 	fields: Iterable<readonly [string, { readonly unique?: boolean; readonly index?: boolean } | null | undefined]>,
 	uniqueTenantColumn: string | null,
+	partialUniques: ReadonlySet<string>,
 ): Set<string> {
 	if (uniqueTenantColumn !== null) return new Set([uniqueTenantColumn]);
-	return new Set([...fields].filter(([name, field]) => name !== 'id' && field?.unique === true && field.index === true).map(([name]) => name));
+	const served = [...fields].filter(([name, field]) => name !== 'id' && field?.unique === true && field.index === true && !partialUniques.has(name));
+	return new Set(served.map(([name]) => name));
 }
 
 /** A foreign key's own column, and every column the key carries: itself, then its `match:` columns and the tenant (`keyPairsOf`). */

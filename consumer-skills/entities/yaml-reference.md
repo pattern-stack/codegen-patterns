@@ -190,7 +190,7 @@ fields:
     example: ada@example.com  # optional: the API docs' "Try it out" prefill (must be a value the field accepts)
     index: true            # single-column index (several columns, an order, live rows only: `indexes:` below)
                            # a reference's key has one unasked: `index: false` there says no
-    unique: true           # unique index; per tenant under tenant_scoped, per person under user_tracking (`user: false`: not)
+    unique: true           # unique index; per tenant under tenant_scoped, per person under user_tracking (`user: false`: not), live rows alone under soft_delete
   status:
     type: enum
     choices: [active, inactive, archived]   # enum members
@@ -258,11 +258,9 @@ the tenant column itself means one row per tenant: `unique('<table>_<tenant colu
 `belongs_to` FK column declared in `fields:` with `unique: true` is a one-to-one.
 On a non-tenant entity, `unique: true` + `index: true` on one field emits only the
 unique index (it already leads with the column); under `tenant_scoped` both are
-kept, since `(<tenant column>, <col>)` cannot serve a lookup on `<col>` alone.
-The unique is not partial: on a `soft_delete` entity a soft-deleted row still occupies it;
-for "soft-deleted rows do not count" use a single-field `unique_indexes:` entry with
-`where: "deleted_at IS NULL"` (#784) instead of the flag. A
-`queries:` entry's `unique: true` is a finder hint (one row or null) and emits no
+kept, since `(<tenant column>, <col>)` cannot serve a lookup on `<col>` alone, and under `soft_delete` too, since the
+unique covers the live rows alone.
+A `queries:` entry's `unique: true` is a finder hint (one row or null) and emits no
 DDL; declare the constraint with field `unique: true` or `unique_indexes:`. It throws `SeveralRowsError` when two rows
 fit, naming the finder and never whose rows they are.
 
@@ -276,6 +274,19 @@ rows has no `user_id`: add the key to its owner to the rule, or say `user: false
 a `has_one` onto rows that are each one person's, and a field's `foreign_key:` to a column other than `id` that no unique
 holds over every row. Warned of: a `queries:` finder with `unique: true` that leaves `user_id` out, over the columns of a
 rule that is per person. If it is only for one person's own rows, nothing has to change.
+
+**On a `soft_delete` entity a deleted row's value is free again.** The unique covers the live rows alone. `restore(id)` is
+then a 409 if somebody took the value. **Write `after_delete: taken` for a value that is never used twice,** such as an
+invoice number: `unique_indexes: [{ fields: [number], after_delete: taken }]`. A `natural_key` always stays taken: a sync or
+an import would otherwise bring back what a person deleted. So a link with a natural key that was soft-deleted can't be made
+again by a `create`; `restore(id)` in code brings it back. A `where:` that names `deleted_at` is left as you wrote it.
+
+- A rule over the live rows can't be what a `foreign_key:` points at, nor what `upsertMany` upserts on: say
+  `after_delete: taken` on it.
+- It can't be NULLS NOT DISTINCT: `nulls_not_distinct: true` needs `after_delete: taken`.
+- A part is deleted with its owner, and a kind with its base, and neither marks the row itself. So a rule on a part of a
+  soft-deleted row lists the key to the owner (one per owner) or says `after_delete: taken`; on a kind it says
+  `after_delete: taken`, or the field and its unique move to the base.
 
 Type notes:
 - `uuid` — typically the PK and foreign keys.
@@ -970,7 +981,8 @@ indexes:
 - `using:` is `btree` (default) or `gin`. A gin index keeps no order. SQLite has only btree, no `nulls` and no `opclass`.
 - Generation errors: an unknown column, a column listed twice, the tenant column listed under a prefixed entry, the same
   index declared twice (including a field's `index: true`).
-- **A push doesn't notice a changed index** whose name, method and number of keys stay the same: drop the old one by hand.
+- **A bare `drizzle-kit push` doesn't notice a changed index** whose name, method and number of keys stay the same.
+  `codegen project database --push` replaces it.
   `drizzle-kit generate` notices every change.
 - **A changed CHECK** (a choice, a `checks:` rule, a range) is brought by `codegen project database --push`, which replaces
   it after the push; one that a row refuses stays as it was, and the command says which rows. `drizzle-kit push` alone
@@ -1035,6 +1047,8 @@ unique_indexes:
     tenant: false                           # one value across every tenant
   - fields: [token]
     user: false                             # user_tracking only: one value for all people, not one each
+  - fields: [number]
+    after_delete: taken                     # soft_delete only: a deleted row keeps it
 ```
 
 **Two empty values never collide, except that rows with no tenant count as one tenant; write `nulls_not_distinct: true`
@@ -1050,6 +1064,11 @@ each row below, and `nulls_not_distinct` is never set for you: where the table s
 rule where nothing can be empty, it is `uniqueIndex(n).on(tenant, cols, userId)` and, if the tenant column can be empty,
 a second one over the rows with no tenant. Rows with an empty `user_id` (one you declared nullable) don't collide, unless the
 entry says `nulls_not_distinct: true`, which makes every empty value equal, the person's too.
+
+**Live rows only** (a `soft_delete` entity, and no `natural_key`, `after_delete: taken` or `where:` naming `deleted_at`):
+each rule below is partial, over `deleted_at IS NULL` (ANDed onto your `where:`), so it is a `uniqueIndex` with a `.where`
+in every row, never `unique(...).nullsNotDistinct()`, with the second index for the rows with no tenant when the tenant
+column can be empty.
 
 What each entry becomes (the first column is on a non-tenant entity, the second on `tenant_scoped: true`, where the
 tenant column is prefixed onto the columns. The one `tenant_scoped` adds itself can be empty only when you write
@@ -1081,7 +1100,7 @@ tenant column is prefixed onto the columns. The one `tenant_scoped` adds itself 
   option on such an index.
 - NULLS NOT DISTINCT needs PostgreSQL 15+.
 - Generation errors: a `fields:` name that is not a column of the table, the tenant column listed on a tenant-scoped
-  entity beside other fields (with `tenant: false` too: the rule would be per tenant again), a key repeated within an entry, two constraints with one name, and two non-partial uniques over the
+  entity beside other fields (with `tenant: false` too: the rule would be per tenant again), a key repeated within an entry, two constraints with one name, and two uniques with no `where:` over the
   same columns (including a field `unique: true` repeated here).
 
 ## `generate:` — output toggles

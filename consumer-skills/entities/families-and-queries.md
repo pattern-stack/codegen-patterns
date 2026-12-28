@@ -40,8 +40,9 @@ await settings.upsertMany([{ key: 'theme', value: 'dark' }, { key: 'locale', val
 ```
 
 The second argument is the columns of one unique the entity declares: `unique: true`, or a `unique_indexes:` entry with
-no `where:`, no `expression:` and no `tenant: false`. Any other columns are refused, and the message lists the ones you can
-use. Leave the tenant column out: it is added on a `tenant_scoped` entity. The person's column is not: on a
+no `where:`, no `expression:` and no `tenant: false`. **On a `soft_delete` entity it must say `after_delete: taken`**, or it
+covers the live rows alone and nothing can be upserted on it. Any other columns are refused, and the message lists the ones you
+can use. Leave the tenant column out: it is added on a `tenant_scoped` entity. The person's column is not: on a
 `user_tracking` entity name it, `['key', 'userId']`, unless the unique says `user: false`
 (`settings.upsertMany(rows, ['key', 'userId'])`, with `userId` left out of the rows of a request).
 

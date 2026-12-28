@@ -424,12 +424,12 @@ function assertFieldUniqueEmission(tmpDir: string): void {
 	const tenantNote = reads('modules/tenant-notes/tenant-note.entity.ts');
 	assertContains(
 		tenantNote,
-		/uniqueIndex\('tenant_notes_tenant_id_slug_uniq'\)\.on\(tCols\.tenantId, tCols\.slug, tCols\.userId\)/,
-		"tenant_note.slug unique -> one per tenant and person, since a note is one person's (#511, UNIQUE-1)",
+		/uniqueIndex\('tenant_notes_tenant_id_slug_uniq'\)\.on\(tCols\.tenantId, tCols\.slug, tCols\.userId\)\.where\(sql`\$\{tCols\.deletedAt\} IS NULL`\)/,
+		"tenant_note.slug unique -> one per tenant and person among the notes that aren't deleted (#511, UNIQUE-1)",
 	);
 	assertContains(
 		tenantNote,
-		/uniqueIndex\('tenant_notes_slug_uniq'\)\.on\(tCols\.slug, tCols\.userId\)\.where\(sql`\$\{tCols\.tenantId\} IS NULL`\)/,
+		/uniqueIndex\('tenant_notes_slug_uniq'\)\.on\(tCols\.slug, tCols\.userId\)\.where\(sql`\(\$\{tCols\.deletedAt\} IS NULL\) AND \$\{tCols\.tenantId\} IS NULL`\)/,
 		'tenant_note.slug unique covers the rows with no tenant too (IDENT-1, UNIQUE-1)',
 	);
 	assertContains(
@@ -470,13 +470,18 @@ function assertUniqueIndexShapes(tmpDir: string): void {
 	const tenantNote = reads('modules/tenant-notes/tenant-note.entity.ts');
 	assertContains(
 		tenantNote,
-		/unique\('tenant_notes_tenant_id_title_slug_uniq'\)\.on\(tCols\.tenantId, tCols\.title, tCols\.slug\)\.nullsNotDistinct\(\)/,
-		'tenant_note composite unique with `user: false`, over required columns, is NULLS NOT DISTINCT (#784, UNIQUE-1)',
+		/uniqueIndex\('tenant_notes_tenant_id_title_slug_uniq'\)\.on\(tCols\.tenantId, tCols\.title, tCols\.slug\)\.where\(sql`\$\{tCols\.deletedAt\} IS NULL`\)/,
+		'tenant_note composite unique with `user: false` is one for all people of the tenant, among live rows (#784, UNIQUE-1)',
 	);
 	assertContains(
 		tenantNote,
-		/uniqueIndex\('tenant_notes_tenant_id_owner_workspace_id_uniq'\)\.on\(tCols\.tenantId, tCols\.ownerWorkspaceId, tCols\.userId\)/,
-		'tenant_note nulls_not_distinct: false opt-out -> plain uniqueIndex (#784)',
+		/uniqueIndex\('tenant_notes_title_slug_uniq'\)\.on\(tCols\.title, tCols\.slug\)\.where\(sql`\(\$\{tCols\.deletedAt\} IS NULL\) AND \$\{tCols\.tenantId\} IS NULL`\)/,
+		'tenant_note composite unique covers the live rows with no tenant too (IDENT-1, UNIQUE-1)',
+	);
+	assertContains(
+		tenantNote,
+		/uniqueIndex\('tenant_notes_tenant_id_owner_workspace_id_uniq'\)\.on\(tCols\.tenantId, tCols\.ownerWorkspaceId, tCols\.userId\)\.where\(sql`\$\{tCols\.deletedAt\} IS NULL`\)/,
+		'tenant_note nulls_not_distinct: false opt-out -> one index, over the live rows (#784, UNIQUE-1)',
 	);
 	assertContains(
 		tenantNote,

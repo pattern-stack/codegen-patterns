@@ -49,9 +49,9 @@ export const invoices = pgTable(
     index('invoices_unpaid_due_idx').on(tCols.tenantId, tCols.dueAt).where(sql`${tCols.paidAt} IS NULL AND ${tCols.deletedAt} IS NULL`),
     index('invoices_contact_email_lower_idx').on(tCols.tenantId, sql`(lower(${tCols.contactEmail}))`),
     // tenant_scoped — unique per tenant; this index does not cover rows with no tenant
-    uniqueIndex('invoices_number_lower_uniq').on(tCols.tenantId, sql`(lower(${tCols.number}))`),
+    uniqueIndex('invoices_number_lower_uniq').on(tCols.tenantId, sql`(lower(${tCols.number}))`).where(sql`${tCols.deletedAt} IS NULL`),
     // tenant: false — unique across every tenant: a value another tenant holds is refused, which tells the caller it exists (ADR-042)
-    uniqueIndex('invoices_share_slug_uniq').on(tCols.shareSlug),
+    uniqueIndex('invoices_share_slug_uniq').on(tCols.shareSlug).where(sql`${tCols.deletedAt} IS NULL`),
     check('invoices_status_in', sql`${tCols.status} IN ('open', 'paid')`),
     check('invoices_line_count_range_check', sql`${tCols.lineCount} >= 1`),
     check('invoices_discount_percent_range_check', sql`${tCols.discountPercent} >= 0 AND ${tCols.discountPercent} <= 100`),

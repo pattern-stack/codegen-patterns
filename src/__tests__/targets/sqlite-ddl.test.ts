@@ -244,9 +244,9 @@ describe('a tenant-scoped unique over a column that can be empty (IDENT-1), on r
 		export: 'suppliers',
 		columns: [col('id', 'id', false, { origin: 'id', kind: 'uuid' }), tenant, email, code],
 		constraints: [
-			...uniqueFactsOf({ keys: [email], tenant, person: null, where: null, nullsNotDistinct, names: uniqueNames('suppliers', ['email'], 'tenant_id', undefined) }),
+			...uniqueFactsOf({ keys: [email], tenant, person: null, live: null, where: null, nullsNotDistinct, names: uniqueNames('suppliers', ['email'], 'tenant_id', undefined) }),
 			// One that says an empty value is a value, before and after.
-			...uniqueFactsOf({ keys: [code], tenant, person: null, where: null, nullsNotDistinct: true, names: uniqueNames('suppliers', ['code'], 'tenant_id', undefined) }),
+			...uniqueFactsOf({ keys: [code], tenant, person: null, live: null, where: null, nullsNotDistinct: true, names: uniqueNames('suppliers', ['code'], 'tenant_id', undefined) }),
 		].map((fact) => ({ kind: 'unique' as const, fact })),
 	});
 	let n = 0;
@@ -349,7 +349,7 @@ describe('a unique per person, on rows (UNIQUE-1)', () => {
 	const tenant = column('tenant_id', 'tenantId', true, 'uuid');
 	const name = column('name', 'name', false, 'string');
 	const user = column('user_id', 'userId', false, 'uuid');
-	const facts = uniqueFactsOf({ keys: [name], tenant, person: user, where: null, nullsNotDistinct: undefined, names: uniqueNames('tasks', ['name'], 'tenant_id', undefined) });
+	const facts = uniqueFactsOf({ keys: [name], tenant, person: user, live: null, where: null, nullsNotDistinct: undefined, names: uniqueNames('tasks', ['name'], 'tenant_id', undefined) });
 	const db = () => {
 		const open = new Database(':memory:');
 		open.exec(
@@ -369,4 +369,34 @@ describe('a unique per person, on rows (UNIQUE-1)', () => {
 			expect(() => insert(open, ten, 'u1')).toThrow(/UNIQUE constraint failed/);
 		}
 	});
+});
+
+describe('a unique over the live rows alone, on rows (UNIQUE-1)', () => {
+	const column = (name: string, prop: string, nullable: boolean, kind: 'uuid' | 'string') =>
+		({ name, prop, path: [name], origin: 'field', kind, isArray: false, nullable, default: null, choices: null, maxLength: null, withTimezone: null, generatedId: false }) as ColumnFact;
+	const name = column('name', 'name', false, 'string');
+	const deletedAt = column('deleted_at', 'deletedAt', true, 'string');
+	// A tenant that is always there, and one that may be empty: one index, and two.
+	for (const nullable of [false, true]) {
+		it(`a deleted row's name is free again, a live one's is taken (tenant ${nullable ? 'may be empty' : 'NOT NULL'})`, () => {
+			const tenant = column('tenant_id', 'tenantId', nullable, 'uuid');
+			const facts = uniqueFactsOf({ keys: [name], tenant, person: null, live: deletedAt, where: null, nullsNotDistinct: undefined, names: uniqueNames('projects', ['name'], 'tenant_id', undefined) });
+			expect(facts).toHaveLength(nullable ? 2 : 1);
+			const db = new Database(':memory:');
+			db.exec(
+				renderSqliteDdl([
+					{ name: 'projects', export: 'projects', columns: [tenant, name, deletedAt], constraints: facts.map((fact) => ({ kind: 'unique' as const, fact })) },
+				]),
+			);
+			for (const ten of nullable ? ['t1', null] : ['t1']) {
+				const insert = () => db.query('INSERT INTO projects (tenant_id, name) VALUES (?, ?)').run(ten, 'Taxes');
+				insert();
+				expect(insert).toThrow(/UNIQUE constraint failed/);
+				db.query("UPDATE projects SET deleted_at = 'then' WHERE deleted_at IS NULL").run();
+				insert();
+				expect(insert).toThrow(/UNIQUE constraint failed/);
+				db.query("UPDATE projects SET deleted_at = 'then' WHERE deleted_at IS NULL").run();
+			}
+		});
+	}
 });

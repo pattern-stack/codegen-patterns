@@ -113,6 +113,16 @@ describe('MetadataEntityRepository.upsertMany', () => {
 		expect(statements).toEqual([]);
 	});
 
+	it("names 'after_delete: taken' where the rows are soft-deleted, since a unique there holds the live rows alone", async () => {
+		class DeletedTagRepository extends TagRepository {
+			protected override readonly behaviors = { timestamps: false, softDelete: true, userTracking: false };
+		}
+		const { db } = makeDb();
+		await expect(new DeletedTagRepository(db).upsertMany([{ name: 'x' }], ['name'])).rejects.toThrow(
+			"It has none. On a 'soft_delete' entity a unique needs 'after_delete: taken' for this, or it holds the live rows alone. Never one:",
+		);
+	});
+
 	it('says so when the table has none, and where a joined-table child is upserted', async () => {
 		const { db } = makeDb();
 		await expect(new TagRepository(db).upsertMany([{ name: 'x' }], ['name'])).rejects.toThrow(

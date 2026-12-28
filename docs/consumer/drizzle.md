@@ -308,10 +308,11 @@ narrower (a lower `max_length` cuts the text). To keep one, declare it in a file
 `schema` reads (`pgSequence`, `pgPolicy(…).link(table)`); to lose it, add `--allow-loss`. Functions, triggers, grants,
 publications and replica identities stay.
 
-**A changed CHECK is replaced after the push.** drizzle-kit leaves a CHECK whose rule changed (a choice, a `checks:` entry, a
-range) as it was. The command compares each with the schema, by making the schema's tables as temporary ones that are rolled
+**A changed CHECK or index is replaced after the push.** drizzle-kit leaves a CHECK whose rule changed (a choice, a `checks:`
+entry, a range) as it was, and an index whose `where:`, order or expression changed under one name. The command compares each with the schema, by making the schema's tables as temporary ones that are rolled
 back, and replaces the ones that differ, so the database's role needs the TEMPORARY right. If rows refuse a new rule, the old
-one stays, everything else is pushed, and the command fails with the query that lists the rows. A table in a schema of its own
+one stays, everything else is pushed, and the command fails with the query that lists the rows, or for a unique the values
+that several rows hold. Readers of the table wait while its index is built. A table in a schema of its own
 is not compared.
 
 **Rows that would refuse a key stop the push before anything is dropped.** drizzle-kit drops the old foreign keys before it adds

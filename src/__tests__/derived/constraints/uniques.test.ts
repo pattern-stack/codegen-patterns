@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'bun:test';
 import type { PredicateSegment } from '../../../derived/constraints/predicate';
-import { identityNames, personOfRule, uniqueFactsOf, uniqueNames } from '../../../derived/constraints/uniques';
+import { identityNames, liveOfRule, personOfRule, uniqueFactsOf, uniqueNames } from '../../../derived/constraints/uniques';
 
 const column = (name: string, prop: string, nullable: boolean) => ({ name, prop, nullable });
 const email = column('email', 'email', true);
@@ -20,6 +20,7 @@ const facts = (over: Partial<Parameters<typeof uniqueFactsOf>[0]>) =>
 		keys: [email],
 		tenant: optionalTenant,
 		person: null,
+		live: null,
 		where: null,
 		nullsNotDistinct: undefined,
 		names: { name: 'one', noTenantName: 'two' },
@@ -168,5 +169,44 @@ describe('personOfRule (UNIQUE-1)', () => {
 		expect(personOfRule({ fields: ['name', 'user_id'] }, user)).toBeNull();
 		expect(personOfRule({ fields: [{ field: 'user_id' }] }, user)).toBeNull();
 		expect(personOfRule({ fields: [{ expression: 'lower(user_id)' }] }, user)).toBe(user);
+	});
+});
+
+describe('uniqueFactsOf: a soft-deleted row`s value is free again (UNIQUE-1)', () => {
+	const deletedAt = column('deleted_at', 'deletedAt', true);
+	const text = (where: readonly PredicateSegment[] | null) => where?.map((s) => ('text' in s ? s.text : s.column)).join('') ?? null;
+	const wheres = (over: Parameters<typeof facts>[0]) => facts({ live: deletedAt, ...over }).map((f) => text(f.where));
+	const open: PredicateSegment[] = [{ column: 'paid_at', prop: 'paidAt' }, { text: ' IS NULL OR x' }];
+
+	it('the live rows alone, never NULLS NOT DISTINCT, even where every column is NOT NULL', () => {
+		expect(brief({ keys: [code], tenant: requiredTenant, live: deletedAt })).toEqual(['one: tenantId, code [each]']);
+		expect(wheres({ keys: [code], tenant: requiredTenant })).toEqual(['deleted_at IS NULL']);
+		expect(wheres({ tenant: null })).toEqual(['deleted_at IS NULL']);
+	});
+
+	it('the author`s where: is parenthesised, and so is the whole before the rows with no tenant', () => {
+		expect(wheres({ keys: [code], where: open })).toEqual([
+			'(paid_at IS NULL OR x) AND deleted_at IS NULL',
+			'((paid_at IS NULL OR x) AND deleted_at IS NULL) AND tenant_id IS NULL',
+		]);
+		expect(wheres({})).toEqual(['deleted_at IS NULL', '(deleted_at IS NULL) AND tenant_id IS NULL']);
+	});
+});
+
+describe('liveOfRule', () => {
+	const deletedAt = column('deleted_at', 'deletedAt', true);
+
+	it('is the table`s deleted_at, and null where it has none', () => {
+		expect(liveOfRule({}, deletedAt)).toBe(deletedAt);
+		expect(liveOfRule({ where: 'paid_at IS NULL' }, deletedAt)).toBe(deletedAt);
+		expect(liveOfRule({}, null)).toBeNull();
+	});
+
+	it('is null when deleted rows keep the value, or the where: names the column', () => {
+		expect(liveOfRule({ natural_key: true }, deletedAt)).toBeNull();
+		expect(liveOfRule({ after_delete: 'taken' }, deletedAt)).toBeNull();
+		expect(liveOfRule({ where: 'DELETED_AT IS NOT NULL' }, deletedAt)).toBeNull();
+		// Text, or another table's column, is not this table's.
+		expect(liveOfRule({ where: "note = 'deleted_at'" }, deletedAt)).toBe(deletedAt);
 	});
 });
