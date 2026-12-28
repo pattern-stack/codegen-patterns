@@ -394,7 +394,7 @@ function waysInNeeds(ctx: Context, waysIn: readonly WayIn[]): string[] {
 		const packages = row.packages.filter((p) => !lists(p.slice(0, p.lastIndexOf('@'))));
 		const files = config.runtime === 'vendored' ? row.runtimeFiles.filter((f) => !fs.existsSync(path.join(shared, f))) : [];
 		return [
-			...(packages.length > 0 ? [`${row.label} needs ${packages.join(' ')}, which package.json does not list. Run \`bun add ${packages.join(' ')}\`.`] : []),
+			...(packages.length > 0 ? [`${row.label} needs ${packages.join(' ')}, which package.json does not list. Run \`bun add ${packages.map((wanted) => (wanted.includes('^') ? `'${wanted}'` : wanted)).join(' ')}\`.`] : []),
 			...(files.length > 0 ? [`${row.label} needs its runtime (${files.join(', ')}). Run \`codegen project update\`.`] : []),
 		];
 	});

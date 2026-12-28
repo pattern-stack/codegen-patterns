@@ -68,6 +68,7 @@ export function mcpHandler(app: App): WayInHandler;
   depth.
 - **Hints:** `readOnlyHint` and `idempotentHint` follow the command's effect; `destructiveHint` follows `destructive`, a fact of each row of `ACTIONS`: it removes or overwrites what can't be had back, so an update does. A test holds every tool's hints to the rows of the commands it runs.
   A hand-written command says it itself (`Command.destructive`), and a write that does not say is told as one that may destroy.
+- **A body that is a list** (protocol 2025-03-26) holds at most 20 messages, as a tRPC batch does: a longer one is a 400 with a JSON-RPC error, and nothing of it runs.
 - **Who is asking** is WAYS-1's step, once per request, before any tool is listed or run. A refused request is answered as REST answers it, status and body.
 - `@modelcontextprotocol/server` 2 is an optional peer, from `WAYS_IN.mcp`'s row. Its `createMcpHandler` takes a web `Request` and gives a `Response`, so it runs on Bun and Node. It serves the 2026 protocol with one JSON answer, and
   the 2025 one, where the one answer comes as an event stream. The server's name and version are the project's (`openapi.title`, `openapi.version`).

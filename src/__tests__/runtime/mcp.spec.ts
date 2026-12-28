@@ -814,6 +814,28 @@ describe('a hand-written command as a tool', () => {
   });
 });
 
+describe('a list of messages in one request', () => {
+  const sent = (calls: number) => {
+    const handler = servedWayIn(mcpWayIn(APP, {}), { path: '/mcp', requester: somebody, access });
+    const one = (id: number) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'delete_record', arguments: { entity: 'project', id: ID } } });
+    const headers = { accept: 'application/json, text/event-stream', 'content-type': 'application/json', 'mcp-protocol-version': '2025-03-26' };
+    return handler(new Request('http://app.test/mcp', { method: 'POST', headers, body: JSON.stringify(Array.from({ length: calls }, (_, i) => one(i + 1))) }));
+  };
+
+  it('of 20 runs whole; of 21 runs nothing, and says so', async () => {
+    const whole = await sent(20);
+    await whole.text();
+    expect([whole.status, ran.length]).toEqual([200, 20]);
+    ran.length = 0;
+    const over = await sent(21);
+    expect([over.status, await over.json(), ran]).toEqual([
+      400,
+      { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'One request holds at most 20 messages, and this one has 21. Send them in several requests.' } },
+      [],
+    ]);
+  });
+});
+
 /** A stop has nothing of MCP's to end (HONO-2): there is no session, and no answer stays open. */
 describe('a request held open', () => {
   it('is none: no stream to read, and a subscription ends as soon as it is acknowledged', async () => {

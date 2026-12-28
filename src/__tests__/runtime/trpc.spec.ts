@@ -174,6 +174,29 @@ describe('a refusal', () => {
 	});
 });
 
+describe('a batch', () => {
+	const batch = (calls: number, way: 'things.open' | 'things.create') => {
+		const each = Object.fromEntries(Array.from({ length: calls }, (_, i) => [i, { name: 'a' }]));
+		return ask(apis((name) => name), `${Array(calls).fill(way).join(',')}?batch=1`, way === 'things.open' ? { sent: each } : { body: each });
+	};
+
+	it('of 20 runs whole; of 21 runs nothing, and says what to set', async () => {
+		for (const way of ['things.open', 'things.create'] as const) {
+			const whole = await batch(20, way);
+			expect([whole.status, (whole.answer as unknown as Answered[]).length, whole.ran]).toEqual([200, 20, 20]);
+			const over = await batch(21, way);
+			expect([over.status, over.ran]).toEqual([400, 0]);
+			const [error] = [over.answer].flat();
+			expect(error!.error).toMatchObject({ message: "A batch holds at most 20 calls. Set maxItems: 20 on the client's httpBatchLink, and it sends more in several requests.", data: { code: 'BAD_REQUEST' } });
+		}
+	});
+
+	it("can't hide its size: a comma that is written as %2C counts too", async () => {
+		const over = await ask(apis((name) => name), `${Array(21).fill('things.mine').join('%2C')}?batch=1`);
+		expect([over.status >= 400, over.ran]).toEqual([true, 0]);
+	});
+});
+
 describe('who is asking', () => {
 	it('is there while the command runs; with no port, or one that names nobody, every call is a 401 and none runs', async () => {
 		const who = apis(() => tryGetRequester()?.userId ?? 'nobody');

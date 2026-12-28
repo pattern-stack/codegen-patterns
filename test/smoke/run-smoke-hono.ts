@@ -351,7 +351,7 @@ function withTrpc(tmpDir: string): void {
 	const said = generated.stdout;
 	if (generated.status !== 0) fail(`entity new --all with tRPC on failed:\n${said}`);
 	if (said.includes('before their YAML changed')) fail(`entity new --all leaves no entity's files behind:\n${said}`);
-	for (const says of ['bun add @trpc/server@11', 'codegen project update']) {
+	for (const says of ["bun add '@trpc/server@^11.15.0'", 'codegen project update']) {
 		if (!said.includes(says)) fail(`entity new should say '${says}' while tRPC is on and not there:\n${said}`);
 	}
 	run(`${CLI} project update --force --skip-skills --skip-subsystems`, tmpDir);

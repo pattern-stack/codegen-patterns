@@ -42,7 +42,7 @@ function entityNewWith(installed: Readonly<Record<string, string>>, runtime: str
 }
 const needs = (out: string) => (JSON.parse(out) as { needs: string[] }).needs;
 
-const PACKAGE = 'tRPC needs @trpc/server@11, which package.json does not list. Run `bun add @trpc/server@11`.';
+const PACKAGE = "tRPC needs @trpc/server@^11.15.0, which package.json does not list. Run `bun add '@trpc/server@^11.15.0'`.";
 
 test('the package, until package.json lists it, in --json and in text', () => {
 	expect(needs(entityNew('package', {}, '--json'))).toEqual([PACKAGE]);
@@ -63,10 +63,10 @@ test('another version than codegen works with, in --json and in text; the run go
 	const installed = { hono: '5.0.6', '@hono/node-server': '1.19.19', '@trpc/server': '10.45.2' };
 	expect(needs(entityNewWith(installed, 'package', TRPC, '--json'))).toEqual([
 		HONO_5,
-		"@trpc/server 10.45.2 is installed, and codegen works with 11. Run `bun add '@trpc/server@11'`.",
+		"@trpc/server 10.45.2 is installed, and codegen works with ^11.15.0. Run `bun add '@trpc/server@^11.15.0'`.",
 	]);
 	expect(entityNewWith(installed, 'package', TRPC)).toContain(HONO_5);
-	expect(needs(entityNewWith({ hono: '4.13.0', '@hono/node-server': '1.0.0', '@trpc/server': '11.8.1' }, 'package', TRPC, '--json'))).toEqual([]);
+	expect(needs(entityNewWith({ hono: '4.13.0', '@hono/node-server': '1.0.0', '@trpc/server': '11.15.0' }, 'package', TRPC, '--json'))).toEqual([]);
 }, 60_000);
 
 test('which versions a row takes', () => {

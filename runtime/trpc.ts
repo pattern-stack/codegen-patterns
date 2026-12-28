@@ -16,7 +16,7 @@ import type { AnyRouter } from '@trpc/server';
 import type { z } from 'zod';
 import type { Command, Outcome, Refusal } from '@pattern-stack/wiring/commands';
 import { enterRequest, type RequesterContext } from './base-classes/tenant-context';
-import { attempt, expectCommand, invokeCommand, type WorkspaceFree } from './commands';
+import { attempt, CALLS_IN_ONE_REQUEST, expectCommand, invokeCommand, type WorkspaceFree } from './commands';
 import { logCrash } from './database-steps';
 import type { ConstraintViolationStatus } from './db-constraint-errors';
 import type { AppErrorStatus } from './errors';
@@ -73,6 +73,10 @@ interface TrpcContext {
   readonly refused?: TRPCError;
 }
 
+/** What tRPC says of a batch over `maxBatchSize`, and what is said instead: how many it may hold, and what to set. */
+const BATCH_TOO_LARGE = 'Batch call exceeds maximum size';
+const SMALLER_BATCHES = `A batch holds at most ${CALLS_IN_ONE_REQUEST} calls. Set maxItems: ${CALLS_IN_ONE_REQUEST} on the client's httpBatchLink, and it sends more in several requests.`;
+
 const t = initTRPC.context<TrpcContext>().create({
   // No stack in an answer, whatever NODE_ENV says.
   isDev: false,
@@ -80,7 +84,8 @@ const t = initTRPC.context<TrpcContext>().create({
     if (error.cause instanceof RefusalCause) return { ...shape, data: { ...shape.data, refusal: error.cause.refusal } };
     // Not a refusal: a crash says nothing of what happened inside, and tRPC's own refusals (no such procedure, a body that
     // isn't JSON, a query sent as a mutation) keep their words.
-    return { ...shape, message: error.code === 'INTERNAL_SERVER_ERROR' ? 'Internal server error' : shape.message, data: { ...shape.data, refusal: undefined as TrpcRefusal | undefined } };
+    const message = error.code === 'INTERNAL_SERVER_ERROR' ? 'Internal server error' : error.message === BATCH_TOO_LARGE ? SMALLER_BATCHES : shape.message;
+    return { ...shape, message, data: { ...shape.data, refusal: undefined as TrpcRefusal | undefined } };
   },
 });
 
@@ -142,6 +147,7 @@ export function trpcWayIn(appRouter: AnyRouter, app: unknown): WayInHandler {
         req: request,
         router: appRouter,
         createContext,
+        maxBatchSize: CALLS_IN_ONE_REQUEST,
         onError: ({ error, path }) => {
           if (error.code === 'INTERNAL_SERVER_ERROR') logCrash(logger, path ?? 'a request', error.cause ?? error);
         },

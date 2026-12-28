@@ -83,6 +83,12 @@ export const REFUSALS = {
 
 export type RefusalReason = keyof typeof REFUSALS;
 
+/**
+ * The most calls one HTTP request may carry, over tRPC and MCP, which both take several. They run at once and share the app's
+ * database connections, so without a limit one request keeps everybody else waiting; and a limit on requests counts it as one.
+ */
+export const CALLS_IN_ONE_REQUEST = 20;
+
 /** Each known error's reason: one `known-errors.ts` or `errors.ts` adds doesn't compile until it's here. */
 const REASONS: Readonly<Record<KnownErrorKey, RefusalReason>> = {
   invalid_input: 'invalid-input',
