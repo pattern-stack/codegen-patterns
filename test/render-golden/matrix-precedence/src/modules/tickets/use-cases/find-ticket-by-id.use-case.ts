@@ -8,7 +8,7 @@ import type { TicketShapes, TicketReadOptions, TicketResultOfRead } from '../tic
 export class FindTicketByIdUseCase {
   constructor(private readonly service: TicketService) {}
 
-  execute<R extends TicketReadOptions = typeof TicketShapes.detailed>(
+  execute<R extends TicketReadOptions = typeof TicketShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<TicketResultOfRead<R>> {

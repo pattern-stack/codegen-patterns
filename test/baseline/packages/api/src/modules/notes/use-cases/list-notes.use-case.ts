@@ -11,7 +11,7 @@ import type { NoteShapes, NoteReadOptions, NoteResultOfRead } from '../note.shap
 export class ListNotesUseCase {
   constructor(private readonly service: NoteService) {}
 
-  execute<R extends NoteReadOptions = typeof NoteShapes.summary>(
+  execute<R extends NoteReadOptions = typeof NoteShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof notes> } = {},
   ): Promise<Page<NoteResultOfRead<R>>> {

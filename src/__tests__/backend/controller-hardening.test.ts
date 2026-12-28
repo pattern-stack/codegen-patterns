@@ -72,8 +72,8 @@ describe("backend service get — throws not-found (D2, LAYER-2)", () => {
     const locals = buildBackendLocals(baseEntity, withEntities());
     const output = render('service.ejs.t', locals);
 
-    // SHAPES-1: the read defaults to `detailed` and its type is the read's own result, never `| null`.
-    expect(output).toContain('async get<R extends ContactReadOptions = typeof ContactShapes.detailed>(');
+    // HTTP-1: the read defaults to `http.detailed` and its type is the read's own result, never `| null`.
+    expect(output).toContain('async get<R extends ContactReadOptions = typeof ContactShapes.http.detailed>(');
     expect(output).toContain('): Promise<ContactResultOfRead<R>> {');
   });
 
@@ -90,7 +90,7 @@ describe("backend service get — throws not-found (D2, LAYER-2)", () => {
 
     expect(output).toContain('return this.service.get(id, read);');
     expect(output).not.toContain('NotFoundException');
-    expect(output).toContain('execute<R extends ContactReadOptions = typeof ContactShapes.detailed>(');
+    expect(output).toContain('execute<R extends ContactReadOptions = typeof ContactShapes.http.detailed>(');
   });
 });
 

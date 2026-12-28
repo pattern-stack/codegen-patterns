@@ -8,7 +8,7 @@ import type { InvoiceShapes, InvoiceReadOptions, InvoiceResultOfRead } from '../
 export class FindInvoiceByIdUseCase {
   constructor(private readonly service: InvoiceService) {}
 
-  execute<R extends InvoiceReadOptions = typeof InvoiceShapes.detailed>(
+  execute<R extends InvoiceReadOptions = typeof InvoiceShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<InvoiceResultOfRead<R>> {

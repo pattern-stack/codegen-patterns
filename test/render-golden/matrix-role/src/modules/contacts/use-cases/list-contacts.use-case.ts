@@ -11,7 +11,7 @@ import type { ContactShapes, ContactReadOptions, ContactResultOfRead } from '../
 export class ListContactsUseCase {
   constructor(private readonly service: ContactService) {}
 
-  execute<R extends ContactReadOptions = typeof ContactShapes.summary>(
+  execute<R extends ContactReadOptions = typeof ContactShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof contacts> } = {},
   ): Promise<Page<ContactResultOfRead<R>>> {

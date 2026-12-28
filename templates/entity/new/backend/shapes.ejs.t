@@ -29,10 +29,11 @@ import type { <%= classNames.entity %>Columns, <%= classNames.entity %>Include, 
 <%_ if (shapes.internal.asPart !== null) { _%>
  *  - `asPart`: `detailed` without the edge back to its owner, which is what the owner nests.
 <%_ } _%>
- *  - `http`: the same, minus any hop to an entity with no HTTP data plane (`api: false`)<% if (shapes.hidesColumns) { %> and the columns the output
- *    schema leaves out<% } %>, for the HTTP defaults.
+ *  - `http`: the same for the HTTP defaults, without<% if (shapes.hidesColumns) { %> the columns the output schema leaves out and<% } %> any hop to an
+ *    entity with no way in (`api: false`), but for a person's reference (`seen_through`).
  *
- * A repository read with no options is still the plain row; the service's `get` and `page` default to these.
+ * A repository read with no options is still the plain row; the service's `get` and `page` default to `http.detailed`
+ * and `http.summary` (HTTP-1).
  */
 export const <%= shapes.shapesConst %> = {
   reference: <%= shapes.referenceConst %>,

@@ -8,7 +8,7 @@ import type { CatalogEntryShapes, CatalogEntryReadOptions, CatalogEntryResultOfR
 export class FindCatalogEntryByIdUseCase {
   constructor(private readonly service: CatalogEntryService) {}
 
-  execute<R extends CatalogEntryReadOptions = typeof CatalogEntryShapes.detailed>(
+  execute<R extends CatalogEntryReadOptions = typeof CatalogEntryShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<CatalogEntryResultOfRead<R>> {

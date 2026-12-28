@@ -11,7 +11,7 @@ import type { WorkspaceShapes, WorkspaceReadOptions, WorkspaceResultOfRead } fro
 export class ListWorkspacesUseCase {
   constructor(private readonly service: WorkspaceService) {}
 
-  execute<R extends WorkspaceReadOptions = typeof WorkspaceShapes.summary>(
+  execute<R extends WorkspaceReadOptions = typeof WorkspaceShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof workspaces> } = {},
   ): Promise<Page<WorkspaceResultOfRead<R>>> {

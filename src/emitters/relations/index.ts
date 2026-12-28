@@ -20,6 +20,11 @@ import { buildIncludeAllowlists } from './build-includes';
 import { API_INCLUDES_FILE, buildApiIncludes } from './emit-includes';
 import { buildRelationsManifest, ENTITIES_SCHEMA_IMPORT, RELATIONS_MANIFEST_FILE } from './emit-manifest';
 import { DEFAULT_SCOPE_FILTERS_IMPORT, DEFAULT_VERSIONS_IMPORT } from './emit-manifest';
+import { derivePublicRows, PUBLIC_ROWS_FILE, renderPublicRows } from './emit-public';
+
+/** `runtime/http/output` as a vendored project imports it, where a caller of this emitter names none. */
+const DEFAULT_OUTPUT_IMPORT = '@shared/http/output';
+export { derivePublicRows, PUBLIC_ROWS_FILE, renderPublicRows } from './emit-public';
 import type { RelationsEmitContext } from './types';
 
 export type { ColumnRef, RelationEdge, RelationsEmitContext } from './types';
@@ -64,6 +69,10 @@ export interface EmitRelationsResult {
 	includesFile: string;
 	/** Planned allowlist content. Always populated; whole-set, like the manifest. */
 	includesContent: string;
+	/** Absolute path of the written `public.ts` (HTTP-1). */
+	publicFile: string;
+	/** Planned `public.ts` content. Always populated. */
+	publicContent: string;
 	/** Non-fatal problems (unresolvable targets / junction endpoints, skipped transitive relationships). */
 	warnings: string[];
 	/** True when both files were actually written to disk. */
@@ -94,9 +103,11 @@ export function emitRelationsManifest(
 		ctx.versionsImport ?? DEFAULT_VERSIONS_IMPORT,
 	);
 	const includesContent = buildApiIncludes(buildIncludeAllowlists(ctx, graph));
+	const publicContent = renderPublicRows(derivePublicRows(ctx, graph), ctx.outputImport ?? DEFAULT_OUTPUT_IMPORT);
 
 	const file = path.resolve(outDir, RELATIONS_MANIFEST_FILE);
 	const includesFile = path.resolve(outDir, API_INCLUDES_FILE);
+	const publicFile = path.resolve(outDir, PUBLIC_ROWS_FILE);
 
 	if (opts.dryRun) {
 		return {
@@ -104,6 +115,8 @@ export function emitRelationsManifest(
 			content,
 			includesFile,
 			includesContent,
+			publicFile,
+			publicContent,
 			warnings: graph.warnings,
 			written: false,
 		};
@@ -112,11 +125,14 @@ export function emitRelationsManifest(
 	fs.mkdirSync(outDir, { recursive: true });
 	writeRecorded(file, content);
 	writeRecorded(includesFile, includesContent);
+	writeRecorded(publicFile, publicContent);
 	return {
 		file,
 		content,
 		includesFile,
 		includesContent,
+		publicFile,
+		publicContent,
 		warnings: graph.warnings,
 		written: true,
 	};

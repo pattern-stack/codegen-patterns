@@ -118,19 +118,19 @@ export class PersonService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /**
-   * SHAPES-1 (ADR-048 §3): with no `read`, a person comes back `detailed` — every column, each entity it
-   * refers to as its reference, its parts in full — in one statement. A caller passing its own read options (the
-   * controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets exactly those, and
-   * the exact nested result type, because `R` is inferred at the call site. A missing row throws.
+   * HTTP-1: with no `read`, a person comes back `http.detailed` — the columns an answer may hold, each
+   * entity it refers to as its reference, its parts in full — in one statement. A caller passing its own read options
+   * (`PersonShapes.detailed` for every column) gets exactly those, and the exact nested result type,
+   * because `R` is inferred at the call site. A missing row throws.
    */
-  async get<R extends PersonReadOptions = typeof PersonShapes.detailed>(
+  async get<R extends PersonReadOptions = typeof PersonShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<PersonResultOfRead<R>> {
     this.access.require('person.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
-    const entity = (await this.repository.findById(id, (read ?? PersonShapes.detailed) as never)) as unknown as
+    const entity = (await this.repository.findById(id, (read ?? PersonShapes.http.detailed) as never)) as unknown as
       | PersonResultOfRead<R>
       | null;
     if (entity === null || entity === undefined) throw this.notFound(id);
@@ -158,17 +158,17 @@ export class PersonService extends WithAnalytics(
    * `(created_at, id)`, which this entity has no `created_at` for. Add the
    * `timestamps` behavior to the YAML if you want cursor paging.
    *
-   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — every column, with each entity it refers to as its reference. A caller passing its own read
+   * HTTP-1: with no `read`, each row is the `http.summary`, the columns an answer may hold: all of them, with each entity it refers to as its reference. A caller passing its own read
    * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
    * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
    * widening what the reader can see.
    */
-  async page<R extends PersonReadOptions = typeof PersonShapes.summary>(
+  async page<R extends PersonReadOptions = typeof PersonShapes.http.summary>(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof persons> } = {},
   ): Promise<RuntimePage<PersonResultOfRead<R>>> {
     this.access.require('person.read');
-    const { read: readShape = PersonShapes.summary, where: whereClause } = listOptions;
+    const { read: readShape = PersonShapes.http.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
     // Default sort: `id desc`. This entity has no `timestamps` behavior, and

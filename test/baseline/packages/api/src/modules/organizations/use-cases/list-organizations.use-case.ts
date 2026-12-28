@@ -11,7 +11,7 @@ import type { OrganizationShapes, OrganizationReadOptions, OrganizationResultOfR
 export class ListOrganizationsUseCase {
   constructor(private readonly service: OrganizationService) {}
 
-  execute<R extends OrganizationReadOptions = typeof OrganizationShapes.summary>(
+  execute<R extends OrganizationReadOptions = typeof OrganizationShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof organizations> } = {},
   ): Promise<Page<OrganizationResultOfRead<R>>> {

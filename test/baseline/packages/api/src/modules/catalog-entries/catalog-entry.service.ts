@@ -132,19 +132,19 @@ export class CatalogEntryService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /**
-   * SHAPES-1 (ADR-048 §3): with no `read`, a catalog_entry comes back `detailed` — every column, each entity it
-   * refers to as its reference, its parts in full — in one statement. A caller passing its own read options (the
-   * controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets exactly those, and
-   * the exact nested result type, because `R` is inferred at the call site. A missing row throws.
+   * HTTP-1: with no `read`, a catalog_entry comes back `http.detailed` — the columns an answer may hold, each
+   * entity it refers to as its reference, its parts in full — in one statement. A caller passing its own read options
+   * (`CatalogEntryShapes.detailed` for every column) gets exactly those, and the exact nested result type,
+   * because `R` is inferred at the call site. A missing row throws.
    */
-  async get<R extends CatalogEntryReadOptions = typeof CatalogEntryShapes.detailed>(
+  async get<R extends CatalogEntryReadOptions = typeof CatalogEntryShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<CatalogEntryResultOfRead<R>> {
     this.access.require('catalog_entry.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
-    const entity = (await this.repository.findById(id, (read ?? CatalogEntryShapes.detailed) as never)) as unknown as
+    const entity = (await this.repository.findById(id, (read ?? CatalogEntryShapes.http.detailed) as never)) as unknown as
       | CatalogEntryResultOfRead<R>
       | null;
     if (entity === null || entity === undefined) throw this.notFound(id);
@@ -171,17 +171,17 @@ export class CatalogEntryService extends WithAnalytics(
    * the marked seam below — fetch by `WHERE (created_at, id) < decodeCursor(cursor)`
    * instead of `offset` — and is otherwise invisible to the controller/UI.
    *
-   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — every column, with each entity it refers to as its reference. A caller passing its own read
+   * HTTP-1: with no `read`, each row is the `http.summary`, the columns an answer may hold: all of them, with each entity it refers to as its reference. A caller passing its own read
    * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
    * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
    * widening what the reader can see.
    */
-  async page<R extends CatalogEntryReadOptions = typeof CatalogEntryShapes.summary>(
+  async page<R extends CatalogEntryReadOptions = typeof CatalogEntryShapes.http.summary>(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof catalog_entries> } = {},
   ): Promise<RuntimePage<CatalogEntryResultOfRead<R>>> {
     this.access.require('catalog_entry.read');
-    const { read: readShape = CatalogEntryShapes.summary, where: whereClause } = listOptions;
+    const { read: readShape = CatalogEntryShapes.http.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
     // Default sort: `created_at desc, id desc` (id is the stable keyset

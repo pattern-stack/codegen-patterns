@@ -225,3 +225,34 @@ Tests: `derived/searches.test.ts` (each kind of column), `cli/search-columns.tes
 misspelt key in a body is dropped as today, and a `PATCH` that knows none of its keys is a 200. The answer's columns: revert its commit, by hand in two
 places: later commits' steps in the parity script and its `note.yaml` build on it. With DATE-1 already on top, regenerate the goldens after either: the create DTOs import from the same file. The rest are a line each: the
 empty update and the unknown sort (one condition), a body that isn't JSON (one guard and one line in `jsonBody`), strict `with-fields` (one parameter).
+
+## The service's `get` and `page`, and `public<Entity>` (2026-12-27)
+
+**Why.** The generated routes asked for public columns by name, and a service's own reads did not. A route of an app's
+own that returned `service.get(id)` gave out what the vendor sent, with nothing said.
+
+**The reads.** `get(id)`, `page(query)` and `search(input)` default to the `http` shapes, so their type has no hidden
+column and no relation to an `api: false` entity but a person's. Asked for another read (`get(id, ContactShapes.detailed)`) they give it.
+`findById`, `findByIds` and `list` stay the plain row, which syncs and the base classes live on. A kind's `get` and `page`
+take an include tree and are unchanged.
+
+**Every other row.** `<generated>/public.ts` has `public<Entity>(row)` for each entity: its public columns
+(`outputColumns`), and the same for every related row it holds, however deep. A list is mapped, `null` stays `null`, a
+row may lack anything. A relation to an `api: false` entity is dropped. A kind's takes the flat row, with its base's
+columns and relations. An encrypted column is dropped, as no generated answer holds one. The generated controllers and
+commands use the same function; `pickOutput` and `pickOutputPage` are gone, and `publicPage(page, publicX)` maps a
+page.
+
+**A person** (`seen_through`, PEOPLE-1) is the exception: the relation stays, as their reference and nothing else,
+also out of a row read with the whole person: the table has a row for it (`'user.reference'`), and which relations
+have it is what the shapes say (`ShapeHop.exposed`), so there is no second rule. `publicUser(row)` itself gives a
+person's public columns, the email among them, as it does for any entity with no way in. A person with a way in (`api:
+true`) is an entity like any other: `public<Entity>` gives their public columns there too.
+
+It is one file and one table (`PUBLIC_ROWS`), written by the relations step over the relation graph the manifest is
+printed from, and not a function beside each entity's shapes: relations have cycles, so those files would import each other.
+
+**What it doesn't catch.** A row returned as it is from `findById`, `list` or a write. People at the far end of a link
+(`project.members`) are dropped, not shown: no shape reads that hop. `publicCommunication` over a row of
+`findAllKinds` keeps the base's columns only: take the kind's own function for its columns. A column of your own called
+`token` or `secret` is public.

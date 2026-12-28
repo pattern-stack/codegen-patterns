@@ -11,7 +11,7 @@ import type { EmailThreadShapes, EmailThreadReadOptions, EmailThreadResultOfRead
 export class ListEmailThreadsUseCase {
   constructor(private readonly service: EmailThreadService) {}
 
-  execute<R extends EmailThreadReadOptions = typeof EmailThreadShapes.summary>(
+  execute<R extends EmailThreadReadOptions = typeof EmailThreadShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof email_threads> } = {},
   ): Promise<Page<EmailThreadResultOfRead<R>>> {

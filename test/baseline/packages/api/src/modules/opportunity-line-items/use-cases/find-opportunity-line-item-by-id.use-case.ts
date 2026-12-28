@@ -8,7 +8,7 @@ import type { OpportunityLineItemShapes, OpportunityLineItemReadOptions, Opportu
 export class FindOpportunityLineItemByIdUseCase {
   constructor(private readonly service: OpportunityLineItemService) {}
 
-  execute<R extends OpportunityLineItemReadOptions = typeof OpportunityLineItemShapes.detailed>(
+  execute<R extends OpportunityLineItemReadOptions = typeof OpportunityLineItemShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<OpportunityLineItemResultOfRead<R>> {

@@ -6,8 +6,7 @@ import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
 import { includeQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
-import { pickOutput, type OutputOf as RuntimeOutputOf } from '@shared/http/output';
-import { OrderOutputSchema, type OrderOutputDto } from './dto/order-output.dto';
+import { publicOrder, type PublicOrder as RuntimePublicRow } from '../../generated/public';
 import { ListOrdersQuerySchema } from './dto/list-orders.query';
 import type { ListOrdersQueryDto } from './dto/list-orders.query';
 import { FindOrderByIdUseCase } from './use-cases/find-order-by-id.use-case';
@@ -136,8 +135,7 @@ export class OrderController {
     @Query(new ZodValidationPipe(includeQuerySchema)) { include }: RuntimeIncludeQuery,
   ): Promise<OrderApiResult> {
     // The service's API read throws not-found on a missing row (LAYER-2).
-    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
-    // widens it (SHAPES-1).
+    // The default is `http.detailed` (see the shapes file); an allowlisted `?include=` widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
       withInclude(OrderShapes.http.detailed, this.resolveInclude(include, undefined)),
@@ -157,8 +155,8 @@ export class OrderController {
   @UseGuards(JsonBodyGuard)
   async create(
     @Body(new ZodValidationPipe(CreateOrderSchema)) dto: CreateOrderDto,
-  ): Promise<RuntimeOutputOf<Order, OrderOutputDto>> {
-    return pickOutput(OrderOutputSchema, await this.createUseCase.execute(dto));
+  ): Promise<RuntimePublicRow<Order>> {
+    return publicOrder(await this.createUseCase.execute(dto));
   }
 
   @ApiOperation({ summary: 'Update order', operationId: 'updateOrder' })
@@ -176,9 +174,9 @@ export class OrderController {
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateOrderSchema)) dto: UpdateOrderDto,
-  ): Promise<RuntimeOutputOf<Order, OrderOutputDto>> {
+  ): Promise<RuntimePublicRow<Order>> {
     // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
-    return pickOutput(OrderOutputSchema, await this.updateUseCase.execute(id, dto));
+    return publicOrder(await this.updateUseCase.execute(id, dto));
   }
 
   @ApiOperation({ summary: 'Delete order', operationId: 'deleteOrder' })

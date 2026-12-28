@@ -8,7 +8,7 @@ import type { TeamShapes, TeamReadOptions, TeamResultOfRead } from '../team.shap
 export class FindTeamByIdUseCase {
   constructor(private readonly service: TeamService) {}
 
-  execute<R extends TeamReadOptions = typeof TeamShapes.detailed>(
+  execute<R extends TeamReadOptions = typeof TeamShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<TeamResultOfRead<R>> {

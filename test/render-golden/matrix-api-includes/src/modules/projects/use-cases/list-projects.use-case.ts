@@ -11,7 +11,7 @@ import type { ProjectShapes, ProjectReadOptions, ProjectResultOfRead } from '../
 export class ListProjectsUseCase {
   constructor(private readonly service: ProjectService) {}
 
-  execute<R extends ProjectReadOptions = typeof ProjectShapes.summary>(
+  execute<R extends ProjectReadOptions = typeof ProjectShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof projects> } = {},
   ): Promise<Page<ProjectResultOfRead<R>>> {

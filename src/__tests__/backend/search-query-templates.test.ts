@@ -165,11 +165,9 @@ describe('backend search templates — service and use-case rendering', () => {
     const output = render('service.ejs.t', locals);
 
     expect(output).toContain('export interface SearchOpportunitiesInput extends RuntimeListQuery {');
-    // `summary` by default and the caller's own read otherwise, as `page` is: the service doesn't know which surface
-    // called it (ADR-049 §1), so the HTTP summary is the use case's to pass.
-    expect(output).toContain('async search<R extends OpportunityReadOptions = typeof OpportunityShapes.summary>(');
+    // Public columns by default (`http.summary`, HTTP-1) and the caller's own read otherwise, as `page` is.
+    expect(output).toContain('async search<R extends OpportunityReadOptions = typeof OpportunityShapes.http.summary>(');
     expect(output).toContain('searchOptions: { read?: R } = {},');
-    expect(output).not.toContain('http.summary');
     // The service claims the names it defines (READ-1 §3.4), the search's among them.
     expect(output).toContain("this.claimGeneratedReads(OpportunityService, ['get', 'page', 'search'], 'opportunity.read');");
     // The list endpoint's envelope, from the list's own specifier — never a

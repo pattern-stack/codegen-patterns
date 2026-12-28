@@ -11,7 +11,7 @@ import type { ShipmentShapes, ShipmentReadOptions, ShipmentResultOfRead } from '
 export class ListShipmentsUseCase {
   constructor(private readonly service: ShipmentService) {}
 
-  execute<R extends ShipmentReadOptions = typeof ShipmentShapes.summary>(
+  execute<R extends ShipmentReadOptions = typeof ShipmentShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof shipments> } = {},
   ): Promise<Page<ShipmentResultOfRead<R>>> {

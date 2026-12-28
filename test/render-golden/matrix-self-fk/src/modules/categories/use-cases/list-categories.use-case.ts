@@ -11,7 +11,7 @@ import type { CategoryShapes, CategoryReadOptions, CategoryResultOfRead } from '
 export class ListCategoriesUseCase {
   constructor(private readonly service: CategoryService) {}
 
-  execute<R extends CategoryReadOptions = typeof CategoryShapes.summary>(
+  execute<R extends CategoryReadOptions = typeof CategoryShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof categories> } = {},
   ): Promise<Page<CategoryResultOfRead<R>>> {

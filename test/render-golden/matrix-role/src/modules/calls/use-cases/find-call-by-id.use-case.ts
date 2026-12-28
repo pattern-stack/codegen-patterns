@@ -8,7 +8,7 @@ import type { CallShapes, CallReadOptions, CallResultOfRead } from '../call.shap
 export class FindCallByIdUseCase {
   constructor(private readonly service: CallService) {}
 
-  execute<R extends CallReadOptions = typeof CallShapes.detailed>(
+  execute<R extends CallReadOptions = typeof CallShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<CallResultOfRead<R>> {

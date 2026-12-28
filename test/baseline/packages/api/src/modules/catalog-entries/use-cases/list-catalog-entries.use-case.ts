@@ -11,7 +11,7 @@ import type { CatalogEntryShapes, CatalogEntryReadOptions, CatalogEntryResultOfR
 export class ListCatalogEntriesUseCase {
   constructor(private readonly service: CatalogEntryService) {}
 
-  execute<R extends CatalogEntryReadOptions = typeof CatalogEntryShapes.summary>(
+  execute<R extends CatalogEntryReadOptions = typeof CatalogEntryShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof catalog_entries> } = {},
   ): Promise<Page<CatalogEntryResultOfRead<R>>> {

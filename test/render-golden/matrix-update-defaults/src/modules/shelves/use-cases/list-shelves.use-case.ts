@@ -11,7 +11,7 @@ import type { ShelfShapes, ShelfReadOptions, ShelfResultOfRead } from '../shelf.
 export class ListShelvesUseCase {
   constructor(private readonly service: ShelfService) {}
 
-  execute<R extends ShelfReadOptions = typeof ShelfShapes.summary>(
+  execute<R extends ShelfReadOptions = typeof ShelfShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof shelves> } = {},
   ): Promise<Page<ShelfResultOfRead<R>>> {

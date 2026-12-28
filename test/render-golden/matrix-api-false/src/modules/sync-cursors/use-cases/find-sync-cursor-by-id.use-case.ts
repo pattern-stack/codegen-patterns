@@ -8,7 +8,7 @@ import type { SyncCursorShapes, SyncCursorReadOptions, SyncCursorResultOfRead } 
 export class FindSyncCursorByIdUseCase {
   constructor(private readonly service: SyncCursorService) {}
 
-  execute<R extends SyncCursorReadOptions = typeof SyncCursorShapes.detailed>(
+  execute<R extends SyncCursorReadOptions = typeof SyncCursorShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<SyncCursorResultOfRead<R>> {

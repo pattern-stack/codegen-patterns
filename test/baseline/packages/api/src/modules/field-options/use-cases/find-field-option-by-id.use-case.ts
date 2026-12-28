@@ -8,7 +8,7 @@ import type { FieldOptionShapes, FieldOptionReadOptions, FieldOptionResultOfRead
 export class FindFieldOptionByIdUseCase {
   constructor(private readonly service: FieldOptionService) {}
 
-  execute<R extends FieldOptionReadOptions = typeof FieldOptionShapes.detailed>(
+  execute<R extends FieldOptionReadOptions = typeof FieldOptionShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<FieldOptionResultOfRead<R>> {

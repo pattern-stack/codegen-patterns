@@ -11,21 +11,20 @@ import type { McpField, McpFieldType, McpRelated } from '../../../runtime/mcp.js
 import { camelCase } from '../../config/file-naming.js';
 import { buildRelationGraph } from '../../emitters/relations/build-graph.js';
 import { buildIncludeAllowlists } from '../../emitters/relations/build-includes.js';
-import { belongsToOptional, scopeOfEntity } from '../../emitters/relations/scope.js';
 import type { RelationsEmitContext } from '../../emitters/relations/types.js';
 import { descriptionOf } from '../../schema/description.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import type { WayIn } from '../../schema/expose.js';
 import { numericRange } from '../../schema/field-range.js';
 import { inheritsOf, matchPairsOf } from '../../schema/inheritance.js';
-import { partsOf } from '../../schema/parts.js';
 import { isSeenThrough } from '../../schema/people.js';
 import { holdsKey, ownsTarget } from '../../schema/relationship-kinds.js';
 import { wayInRow } from '../../targets/ways-in.js';
-import { answerColumns, outputColumns } from '../tables/columns.js';
+import { outputColumns } from '../tables/columns.js';
 import { entityTableColumns, relationshipsOf, type DefinitionOf } from '../tables/entity.js';
 import type { ColumnFact, ColumnKind } from '../tables/types.js';
-import { deriveEntityShapes, type EntityShapes, type ShapeHop } from '../shapes/index.js';
+import type { ShapeHop } from '../shapes/index.js';
+import { shapesOverSet } from '../shapes/project.js';
 import { exposure } from './exposure.js';
 
 export interface EntityDescription {
@@ -62,7 +61,7 @@ const FIELD_TYPES: Readonly<Record<ColumnKind, McpFieldType>> = {
 };
 
 export function describeEntities(relations: RelationsEmitContext, exposed: (definition: EntityDefinition) => boolean): Map<string, EntityDescription> {
-	const { definitions, tenancyColumn, tablePrefix } = relations;
+	const { definitions, tenancyColumn } = relations;
 	const all = [...definitions.values()];
 	const definitionOf: DefinitionOf = (name, why) => {
 		const found = definitions.get(name);
@@ -100,27 +99,7 @@ export function describeEntities(relations: RelationsEmitContext, exposed: (defi
 	/** Only what an answer holds, and a caller can sort by, is a field to them (HTTP-1). */
 	const shownColumns = (definition: EntityDefinition): ColumnFact[] => outputColumns(columnsOf(definition));
 
-	const scopes = { definitions: () => all, definitionOf: (name: string) => definitions.get(name), pluralOf: (name: string) => definitions.get(name)?.entity.plural, tenancyColumn, tablePrefix };
-	/** An entity's shapes, from the function its reads are printed from. */
-	const shapesOf = (definition: EntityDefinition): EntityShapes => {
-		const columns = columnsOf(definition);
-		return deriveEntityShapes({
-			definition,
-			parts: partsOf(definition.entity.name, all),
-			lookup: (name) => definitions.get(name) ?? null,
-			// The rule the generated shapes are printed with.
-			referenceOptional: (_relationship, rel) =>
-				belongsToOptional(
-					{ fields: definition.fields ?? {} },
-					{ ...rel, foreign_key: rel.foreign_key! },
-					scopeOfEntity(definition.entity.name, scopes),
-					scopeOfEntity(rel.target, scopes),
-				),
-			columns: columns.map((c) => ({ column: c.name, prop: c.prop })),
-			answerColumns: answerColumns(columns),
-			pagingColumn: columns.some((c) => c.origin === 'behavior:timestamps' && c.name === 'created_at') ? 'created_at' : null,
-		});
-	};
+	const shapesOf = shapesOverSet(relations, columnsOf);
 
 	const isPerson = (name: string) => isSeenThrough(definitions.get(name)!, (n) => definitions.get(n));
 

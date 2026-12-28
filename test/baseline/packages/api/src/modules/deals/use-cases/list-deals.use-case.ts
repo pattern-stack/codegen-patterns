@@ -11,7 +11,7 @@ import type { DealShapes, DealReadOptions, DealResultOfRead } from '../deal.shap
 export class ListDealsUseCase {
   constructor(private readonly service: DealService) {}
 
-  execute<R extends DealReadOptions = typeof DealShapes.summary>(
+  execute<R extends DealReadOptions = typeof DealShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof deals> } = {},
   ): Promise<Page<DealResultOfRead<R>>> {

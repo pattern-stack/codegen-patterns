@@ -11,7 +11,7 @@ import type { AccountShapes, AccountReadOptions, AccountResultOfRead } from '../
 export class ListAccountsUseCase {
   constructor(private readonly service: AccountService) {}
 
-  execute<R extends AccountReadOptions = typeof AccountShapes.summary>(
+  execute<R extends AccountReadOptions = typeof AccountShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof accounts> } = {},
   ): Promise<Page<AccountResultOfRead<R>>> {

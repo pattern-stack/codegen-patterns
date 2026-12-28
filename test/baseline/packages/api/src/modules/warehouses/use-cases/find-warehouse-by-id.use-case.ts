@@ -8,7 +8,7 @@ import type { WarehouseShapes, WarehouseReadOptions, WarehouseResultOfRead } fro
 export class FindWarehouseByIdUseCase {
   constructor(private readonly service: WarehouseService) {}
 
-  execute<R extends WarehouseReadOptions = typeof WarehouseShapes.detailed>(
+  execute<R extends WarehouseReadOptions = typeof WarehouseShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<WarehouseResultOfRead<R>> {

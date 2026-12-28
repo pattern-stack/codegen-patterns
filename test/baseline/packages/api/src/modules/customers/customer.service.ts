@@ -132,19 +132,19 @@ export class CustomerService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /**
-   * SHAPES-1 (ADR-048 §3): with no `read`, a customer comes back `detailed` — every column, each entity it
-   * refers to as its reference, its parts in full — in one statement. A caller passing its own read options (the
-   * controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets exactly those, and
-   * the exact nested result type, because `R` is inferred at the call site. A missing row throws.
+   * HTTP-1: with no `read`, a customer comes back `http.detailed` — the columns an answer may hold, each
+   * entity it refers to as its reference, its parts in full — in one statement. A caller passing its own read options
+   * (`CustomerShapes.detailed` for every column) gets exactly those, and the exact nested result type,
+   * because `R` is inferred at the call site. A missing row throws.
    */
-  async get<R extends CustomerReadOptions = typeof CustomerShapes.detailed>(
+  async get<R extends CustomerReadOptions = typeof CustomerShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<CustomerResultOfRead<R>> {
     this.access.require('customer.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
-    const entity = (await this.repository.findById(id, (read ?? CustomerShapes.detailed) as never)) as unknown as
+    const entity = (await this.repository.findById(id, (read ?? CustomerShapes.http.detailed) as never)) as unknown as
       | CustomerResultOfRead<R>
       | null;
     if (entity === null || entity === undefined) throw this.notFound(id);
@@ -172,7 +172,7 @@ export class CustomerService extends WithAnalytics(
    * `(created_at, id)`, which this entity has no `created_at` for. Add the
    * `timestamps` behavior to the YAML if you want cursor paging.
    *
-   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — every column, with each entity it refers to as its reference. A caller passing its own read
+   * HTTP-1: with no `read`, each row is the `http.summary`, the columns an answer may hold: all of them, with each entity it refers to as its reference. A caller passing its own read
    * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
    * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
    * widening what the reader can see.
@@ -180,12 +180,12 @@ export class CustomerService extends WithAnalytics(
    * FIELDS-2: `fields` keeps the rows whose custom fields have these values, and a `sort_by` of `fields.<key>` sorts by one,
    * with the rows that don't have it last. Their keys are looked up first, in one statement.
    */
-  async page<R extends CustomerReadOptions = typeof CustomerShapes.summary>(
+  async page<R extends CustomerReadOptions = typeof CustomerShapes.http.summary>(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof customers>; fields?: RuntimeCustomFieldInputs } = {},
   ): Promise<RuntimePage<CustomerResultOfRead<R>>> {
     this.access.require('customer.read');
-    const { read: readShape = CustomerShapes.summary, where: rowFilter, fields: fieldValues } = listOptions;
+    const { read: readShape = CustomerShapes.http.summary, where: rowFilter, fields: fieldValues } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
     // A custom field's key is read before a column's name is turned to camelCase, so `fields.due_date` stays that key.
@@ -254,9 +254,9 @@ export class CustomerService extends WithAnalytics(
    * Every custom field is a filter too, under `fields`, by its key.
    *
    * It pages through `page`, so paging, sort and the `Page<T>` envelope are the list endpoint's own (#744).
-   * With no `read`, each row is the `summary`, as `page`'s is.
+   * With no `read`, each row is the `http.summary`, as `page`'s is.
    */
-  async search<R extends CustomerReadOptions = typeof CustomerShapes.summary>(
+  async search<R extends CustomerReadOptions = typeof CustomerShapes.http.summary>(
     searchInput: SearchCustomersInput,
     searchOptions: { read?: R } = {},
   ): Promise<RuntimePage<CustomerResultOfRead<R>>> {

@@ -6,8 +6,7 @@ import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
 import { includeQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
-import { pickOutput, type OutputOf as RuntimeOutputOf } from '@shared/http/output';
-import { ContactOutputSchema, type ContactOutputDto } from './dto/contact-output.dto';
+import { publicContact, type PublicContact as RuntimePublicRow } from '../../generated/public';
 import { ListContactsQuerySchema } from './dto/list-contacts.query';
 import type { ListContactsQueryDto } from './dto/list-contacts.query';
 import { FindContactByIdUseCase } from './use-cases/find-contact-by-id.use-case';
@@ -136,8 +135,7 @@ export class ContactController {
     @Query(new ZodValidationPipe(includeQuerySchema)) { include }: RuntimeIncludeQuery,
   ): Promise<ContactApiResult> {
     // The service's API read throws not-found on a missing row (LAYER-2).
-    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
-    // widens it (SHAPES-1).
+    // The default is `http.detailed` (see the shapes file); an allowlisted `?include=` widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
       withInclude(ContactShapes.http.detailed, this.resolveInclude(include, undefined)),
@@ -157,8 +155,8 @@ export class ContactController {
   @UseGuards(JsonBodyGuard)
   async create(
     @Body(new ZodValidationPipe(CreateContactSchema)) dto: CreateContactDto,
-  ): Promise<RuntimeOutputOf<Contact, ContactOutputDto>> {
-    return pickOutput(ContactOutputSchema, await this.createUseCase.execute(dto));
+  ): Promise<RuntimePublicRow<Contact>> {
+    return publicContact(await this.createUseCase.execute(dto));
   }
 
   @ApiOperation({ summary: 'Update contact', operationId: 'updateContact' })
@@ -176,9 +174,9 @@ export class ContactController {
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateContactSchema)) dto: UpdateContactDto,
-  ): Promise<RuntimeOutputOf<Contact, ContactOutputDto>> {
+  ): Promise<RuntimePublicRow<Contact>> {
     // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
-    return pickOutput(ContactOutputSchema, await this.updateUseCase.execute(id, dto));
+    return publicContact(await this.updateUseCase.execute(id, dto));
   }
 
   @ApiOperation({ summary: 'Delete contact', operationId: 'deleteContact' })

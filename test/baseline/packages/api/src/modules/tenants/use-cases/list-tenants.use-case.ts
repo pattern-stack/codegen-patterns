@@ -11,7 +11,7 @@ import type { TenantShapes, TenantReadOptions, TenantResultOfRead } from '../ten
 export class ListTenantsUseCase {
   constructor(private readonly service: TenantService) {}
 
-  execute<R extends TenantReadOptions = typeof TenantShapes.summary>(
+  execute<R extends TenantReadOptions = typeof TenantShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof tenants> } = {},
   ): Promise<Page<TenantResultOfRead<R>>> {

@@ -11,7 +11,7 @@ import type { ParcelShapes, ParcelReadOptions, ParcelResultOfRead } from '../par
 export class ListParcelsUseCase {
   constructor(private readonly service: ParcelService) {}
 
-  execute<R extends ParcelReadOptions = typeof ParcelShapes.summary>(
+  execute<R extends ParcelReadOptions = typeof ParcelShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof parcels> } = {},
   ): Promise<Page<ParcelResultOfRead<R>>> {

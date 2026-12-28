@@ -8,7 +8,7 @@ import type { PriceChangeShapes, PriceChangeReadOptions, PriceChangeResultOfRead
 export class FindPriceChangeByIdUseCase {
   constructor(private readonly service: PriceChangeService) {}
 
-  execute<R extends PriceChangeReadOptions = typeof PriceChangeShapes.detailed>(
+  execute<R extends PriceChangeReadOptions = typeof PriceChangeShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<PriceChangeResultOfRead<R>> {

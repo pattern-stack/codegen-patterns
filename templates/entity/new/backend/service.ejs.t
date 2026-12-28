@@ -677,19 +677,19 @@ _%>
 <%_ } else { _%>
 
   /**
-   * SHAPES-1 (ADR-048 §3): with no `<%= _read %>`, a <%= entityName %> comes back `detailed` — every column, each entity it
-   * refers to as its reference, its parts in full — in one statement. A caller passing its own read options (the
-   * controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets exactly those, and
-   * the exact nested result type, because `R` is inferred at the call site. A missing row throws.
+   * HTTP-1: with no `<%= _read %>`, a <%= entityName %> comes back `http.detailed` — the columns an answer may hold, each
+   * entity it refers to as its reference, its parts in full — in one statement. A caller passing its own read options
+   * (`<%= shapes.shapesConst %>.detailed` for every column) gets exactly those, and the exact nested result type,
+   * because `R` is inferred at the call site. A missing row throws.
    */
-  async <%= m.name %><R extends <%= E %>ReadOptions = typeof <%= shapes.shapesConst %>.detailed>(
+  async <%= m.name %><R extends <%= E %>ReadOptions = typeof <%= shapes.shapesConst %>.http.detailed>(
     <%= _id %>: string,
     <%= _read %>?: R,
   ): Promise<<%= E %>ResultOfRead<R>> {
 <%- _asks(m) -%>
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
-    const entity = (await this.repository.<%= m.delegatesTo.method %>(<%= _id %>, (<%= _read %> ?? <%= shapes.shapesConst %>.detailed) as never)) as unknown as
+    const entity = (await this.repository.<%= m.delegatesTo.method %>(<%= _id %>, (<%= _read %> ?? <%= shapes.shapesConst %>.http.detailed) as never)) as unknown as
       | <%= E %>ResultOfRead<R>
       | null;
 <%_ } _%>
@@ -762,8 +762,8 @@ _%>
     const { include: includeTree, where: whereClause } = <%= _opts %>;
 <%_ } else { _%>
    *
-   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — <% if (shapes.summaryOrigin) { %>the columns
-   * `<%= shapes.summaryOrigin %>` lists<% } else { %>every column<% } %>, with each entity it refers to as its reference. A caller passing its own read
+   * HTTP-1: with no `read`, each row is the `http.summary`, the columns an answer may hold: <% if (shapes.summaryOrigin) { %>those
+   * `<%= shapes.summaryOrigin %>` lists<% } else { %>all of them<% } %>, with each entity it refers to as its reference. A caller passing its own read
    * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
    * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
    * widening what the reader can see.
@@ -773,12 +773,12 @@ _%>
    * with the rows that don't have it last. Their keys are looked up first, in one statement.
 <%_ } _%>
    */
-  async <%= m.name %><R extends <%= E %>ReadOptions = typeof <%= shapes.shapesConst %>.summary>(
+  async <%= m.name %><R extends <%= E %>ReadOptions = typeof <%= shapes.shapesConst %>.http.summary>(
     <%= _query %>?: RuntimeListQuery,
     <%= _opts %>: { read?: R; where?: RuntimeRowFilter<typeof <%= _sortTable %>><% if (_cf) { %>; fields?: RuntimeCustomFieldInputs<% } %> } = {},
   ): Promise<RuntimePage<<%= E %>ResultOfRead<R>>> {
 <%- _asks(m) -%>
-    const { read: readShape = <%= shapes.shapesConst %>.summary, where: <%= _cf ? 'rowFilter, fields: fieldValues' : 'whereClause' %> } = <%= _opts %>;
+    const { read: readShape = <%= shapes.shapesConst %>.http.summary, where: <%= _cf ? 'rowFilter, fields: fieldValues' : 'whereClause' %> } = <%= _opts %>;
 <%_ } _%>
     const resolvedQuery = resolveListQuery(<%= _query %>);
 <%_ if (_cf) { _%>
@@ -967,9 +967,9 @@ _%>
   ): Promise<RuntimePage<<%= E %>Flat<TWith>>> {
 <%- _asks(m) -%>
 <%_ } else { _%>
-   * With no `read`, each row is the `summary`, as `<%= m.delegatesTo.method %>`'s is.
+   * With no `read`, each row is the `http.summary`, as `<%= m.delegatesTo.method %>`'s is.
    */
-  async <%= m.name %><R extends <%= E %>ReadOptions = typeof <%= shapes.shapesConst %>.summary>(
+  async <%= m.name %><R extends <%= E %>ReadOptions = typeof <%= shapes.shapesConst %>.http.summary>(
     <%= _in %>: <%= searchQuery.inputTypeName %>,
     <%= _opts %>: { read?: R } = {},
   ): Promise<RuntimePage<<%= E %>ResultOfRead<R>>> {

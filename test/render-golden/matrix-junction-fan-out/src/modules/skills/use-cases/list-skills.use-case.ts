@@ -11,7 +11,7 @@ import type { SkillShapes, SkillReadOptions, SkillResultOfRead } from '../skill.
 export class ListSkillsUseCase {
   constructor(private readonly service: SkillService) {}
 
-  execute<R extends SkillReadOptions = typeof SkillShapes.summary>(
+  execute<R extends SkillReadOptions = typeof SkillShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof skills> } = {},
   ): Promise<Page<SkillResultOfRead<R>>> {

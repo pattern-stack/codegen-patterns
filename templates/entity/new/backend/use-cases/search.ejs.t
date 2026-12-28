@@ -28,8 +28,7 @@ export class <%= searchQuery.useCaseClassName %> {
 <% if (isInheritanceChild) { -%>
     return this.service.<%= _search %>(searchInput);
 <% } else { -%>
-    // SHAPES-1: a way in from outside (the search route, its command), so its rows are the HTTP summary, which leaves
-    // out any hop to an entity with no HTTP data plane.
+    // SHAPES-1: a way in from outside (the search route, its command), so its rows are the HTTP summary.
     return this.service.<%= _search %>(searchInput, { read: <%= shapes.shapesConst %>.http.summary });
 <% } -%>
   }

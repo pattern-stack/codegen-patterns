@@ -181,12 +181,12 @@ import { <%= entityNamePlural %>, type <%= classNames.entity %> } from './<%= en
 // SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
 import type { <%= shapes.shapesConst %>, <%= classNames.entity %>ResultOfRead } from './<%= entityFileStem %>.shapes';
 <%_ } _%>
-<%_ const _outputTypes = [...(_included ? ['IncludedOf as RuntimeIncludedOf'] : []), ...(_child && answers.picks ? ['OutputOf as RuntimeOutputOf'] : [])]; _%>
+<%_ const _outputTypes = _included ? ['IncludedOf as RuntimeIncludedOf'] : []; _%>
 <%_ if (_outputTypes.length > 0) { _%>
 import type { <%= _outputTypes.join(', ') %> } from '<%= outputImport %>';
 <%_ } _%>
 <%_ if (_child && answers.picks) { _%>
-import type { <%= classNames.outputDto %> } from './dto/<%= outputDtoStem %>.dto';
+import type { Public<%= classNames.entity %> as RuntimePublicRow } from '<%= publicImport %>';
 <%_ } _%>
 <%_ if (_child) { _%>
 import { <%= _child.baseTable %>, type <%= _child.baseClass %> } from '<%= _child.baseImportPath %>';

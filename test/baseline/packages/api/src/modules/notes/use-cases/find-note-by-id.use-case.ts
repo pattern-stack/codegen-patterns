@@ -8,7 +8,7 @@ import type { NoteShapes, NoteReadOptions, NoteResultOfRead } from '../note.shap
 export class FindNoteByIdUseCase {
   constructor(private readonly service: NoteService) {}
 
-  execute<R extends NoteReadOptions = typeof NoteShapes.detailed>(
+  execute<R extends NoteReadOptions = typeof NoteShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<NoteResultOfRead<R>> {

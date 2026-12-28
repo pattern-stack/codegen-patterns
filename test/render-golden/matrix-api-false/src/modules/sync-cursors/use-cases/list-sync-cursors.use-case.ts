@@ -11,7 +11,7 @@ import type { SyncCursorShapes, SyncCursorReadOptions, SyncCursorResultOfRead } 
 export class ListSyncCursorsUseCase {
   constructor(private readonly service: SyncCursorService) {}
 
-  execute<R extends SyncCursorReadOptions = typeof SyncCursorShapes.summary>(
+  execute<R extends SyncCursorReadOptions = typeof SyncCursorShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof sync_cursors> } = {},
   ): Promise<Page<SyncCursorResultOfRead<R>>> {

@@ -1,0 +1,16 @@
+# PEOPLE-1: who belongs to which tenant, so who may see a person.
+entity:
+  name: person_member
+  plural: person_members
+  context: crm
+
+api: false
+tenant_scoped: true
+
+fields: {}
+
+relationships:
+  person:
+    type: belongs_to
+    target: person
+    foreign_key: person_id

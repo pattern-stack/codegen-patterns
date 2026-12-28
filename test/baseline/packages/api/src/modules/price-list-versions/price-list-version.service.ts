@@ -220,19 +220,19 @@ export class PriceListVersionService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /**
-   * SHAPES-1 (ADR-048 §3): with no `read`, a price_list_version comes back `detailed` — every column, each entity it
-   * refers to as its reference, its parts in full — in one statement. A caller passing its own read options (the
-   * controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets exactly those, and
-   * the exact nested result type, because `R` is inferred at the call site. A missing row throws.
+   * HTTP-1: with no `read`, a price_list_version comes back `http.detailed` — the columns an answer may hold, each
+   * entity it refers to as its reference, its parts in full — in one statement. A caller passing its own read options
+   * (`PriceListVersionShapes.detailed` for every column) gets exactly those, and the exact nested result type,
+   * because `R` is inferred at the call site. A missing row throws.
    */
-  async get<R extends PriceListVersionReadOptions = typeof PriceListVersionShapes.detailed>(
+  async get<R extends PriceListVersionReadOptions = typeof PriceListVersionShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<PriceListVersionResultOfRead<R>> {
     this.access.require('price_list.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
-    const entity = (await this.repository.findById(id, (read ?? PriceListVersionShapes.detailed) as never)) as unknown as
+    const entity = (await this.repository.findById(id, (read ?? PriceListVersionShapes.http.detailed) as never)) as unknown as
       | PriceListVersionResultOfRead<R>
       | null;
     if (entity === null || entity === undefined) throw this.notFound(id);
@@ -259,17 +259,17 @@ export class PriceListVersionService extends WithAnalytics(
    * the marked seam below — fetch by `WHERE (created_at, id) < decodeCursor(cursor)`
    * instead of `offset` — and is otherwise invisible to the controller/UI.
    *
-   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — every column, with each entity it refers to as its reference. A caller passing its own read
+   * HTTP-1: with no `read`, each row is the `http.summary`, the columns an answer may hold: all of them, with each entity it refers to as its reference. A caller passing its own read
    * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
    * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
    * widening what the reader can see.
    */
-  async page<R extends PriceListVersionReadOptions = typeof PriceListVersionShapes.summary>(
+  async page<R extends PriceListVersionReadOptions = typeof PriceListVersionShapes.http.summary>(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof price_list_versions> } = {},
   ): Promise<RuntimePage<PriceListVersionResultOfRead<R>>> {
     this.access.require('price_list.read');
-    const { read: readShape = PriceListVersionShapes.summary, where: whereClause } = listOptions;
+    const { read: readShape = PriceListVersionShapes.http.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
     // Default sort: `created_at desc, id desc` (id is the stable keyset

@@ -8,7 +8,7 @@ import type { TenantShapes, TenantReadOptions, TenantResultOfRead } from '../ten
 export class FindTenantByIdUseCase {
   constructor(private readonly service: TenantService) {}
 
-  execute<R extends TenantReadOptions = typeof TenantShapes.detailed>(
+  execute<R extends TenantReadOptions = typeof TenantShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<TenantResultOfRead<R>> {

@@ -161,12 +161,12 @@ const barrels = (kind: { modulesBarrel: boolean; junctions: boolean }) =>
  */
 const sync = step(generated, ({ ctx }, { dryRun }) => regenerateSync({ ctx, dryRun }), (r) => r.report.files);
 
-/** The relations manifest and the include allowlist (REL-1, REL-2): one `defineRelations()` over the whole set. */
+/** The relations manifest, the include allowlist and `public.ts` (REL-1, REL-2, HTTP-1): one graph over the whole set. */
 const relations = step(
 	generated,
 	({ ctx, layout }, { dryRun }) =>
 		regenerateRelationsManifest({ ctx, entitiesDir: layout.entities, generatedDir: layout.generated, dryRun }),
-	(r) => [r.file, r.includesFile],
+	(r) => [r.file, r.includesFile, r.publicFile],
 );
 
 /** `<generated>/permissions.ts` and `ACCESS.md` (ACCESS-1). */

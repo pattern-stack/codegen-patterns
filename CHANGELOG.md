@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A service's `get` and `page` give public columns, and `public<Entity>(row)` does it for any other row (breaking)
+
+A route of your own that returned `service.get(id)` gave out every column, what the vendor sent among them. Now `get`,
+`page` and `search` give what the generated routes give, and `src/generated/public.ts` has `publicContact(row)` and its
+like for a write's row, `list`, `findById` or a query, related rows included. `pickOutput` and `pickOutputPage` are gone.
+
+To upgrade: a bare `get` or `page` no longer has the hidden columns (`provider`, `providerMetadata`, a tenant column
+codegen added, a `match:` copy) or a relation to an `api: false` entity (a person's reference, `seen_through`, stays); where you read them, ask with
+`get(id, ContactShapes.detailed)` or `page(query, { read: ContactShapes.summary })`, and where you called
+`pickOutput(XOutputSchema, row)`, call `publicX(row)`.
+
 ### People's names on rows (`seen_through: membership`)
 
 A row that points at a person now says who it is: `GET /purchases/:id` answers `"paidBy": { "id": "…", "displayName": "Bob" }`, over REST, tRPC and MCP, though

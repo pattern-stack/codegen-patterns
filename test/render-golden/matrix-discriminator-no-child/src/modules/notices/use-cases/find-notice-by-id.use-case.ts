@@ -8,7 +8,7 @@ import type { NoticeShapes, NoticeReadOptions, NoticeResultOfRead } from '../not
 export class FindNoticeByIdUseCase {
   constructor(private readonly service: NoticeService) {}
 
-  execute<R extends NoticeReadOptions = typeof NoticeShapes.detailed>(
+  execute<R extends NoticeReadOptions = typeof NoticeShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<NoticeResultOfRead<R>> {

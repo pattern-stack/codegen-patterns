@@ -8,7 +8,7 @@ import type { PersonShapes, PersonReadOptions, PersonResultOfRead } from '../per
 export class FindPersonByIdUseCase {
   constructor(private readonly service: PersonService) {}
 
-  execute<R extends PersonReadOptions = typeof PersonShapes.detailed>(
+  execute<R extends PersonReadOptions = typeof PersonShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<PersonResultOfRead<R>> {

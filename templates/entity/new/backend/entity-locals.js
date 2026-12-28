@@ -1755,6 +1755,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const relationsImport = relativeFromModule(`${generatedDirRel}/relations`);
   const apiIncludesImport = relativeFromModule(`${generatedDirRel}/api-includes`);
   const permissionsImport = relativeFromModule(`${generatedDirRel}/permissions`);
+  const publicImport = relativeFromModule(`${generatedDirRel}/public`);
 
 
   // EAV (ADR-13) — when true, emit paired reads + transactional compound
@@ -3559,9 +3560,9 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     // How an answer that is a whole row is printed (`templates/_shared/output.mjs`): picked, where a column is hidden.
     answers: wholeRowAnswers({
       picksOutput: hidden.own.length + hidden.base.length > 0,
-      outputSchema: classNames.outputSchema,
-      outputDto: classNames.outputDto,
+      publicName: `public${classNames.entity}`,
     }),
+    publicImport,
     // H-1b2: every routed command's OpenAPI operation (`templates/_shared/openapi-operations.mjs`): the Nest
     // controller's decorators and the Hono app's `registerPath` calls both print from it.
     openApiOperations: openApiOperations({

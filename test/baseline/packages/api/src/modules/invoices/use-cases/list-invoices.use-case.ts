@@ -11,7 +11,7 @@ import type { InvoiceShapes, InvoiceReadOptions, InvoiceResultOfRead } from '../
 export class ListInvoicesUseCase {
   constructor(private readonly service: InvoiceService) {}
 
-  execute<R extends InvoiceReadOptions = typeof InvoiceShapes.summary>(
+  execute<R extends InvoiceReadOptions = typeof InvoiceShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof invoices> } = {},
   ): Promise<Page<InvoiceResultOfRead<R>>> {

@@ -67,6 +67,8 @@ const FIXTURES = [
  * project alone: the one with MCP brings a `letter` of its own.
  */
 const SYNCED_FAMILY = ['message.yaml', 'letter.yaml'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-parity', f));
+/** HTTP-1: an entity with vendor columns and a person on it, for the routes of the app's own that the usage check mounts. In the plain project alone. */
+const OWN_ROUTES_FIXTURES = ['supplier', 'person', 'person_member'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-usage', `${f}.yaml`));
 const USAGE_FILE = path.join(import.meta.dirname, 'fixtures-hono-usage', 'http-check.ts');
 const PAGE_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'page-check.ts');
 const SCOPED_FIXTURE = path.join(import.meta.dirname, 'fixtures-hono-requester', 'project.yaml');
@@ -239,7 +241,7 @@ async function noRequester(tmpDir: string): Promise<void> {
 	// 3. Entities.
 	fs.copyFileSync(USAGE_FILE, path.join(tmpDir, 'src', 'http-check.ts'));
 	fs.copyFileSync(PAGE_CHECK, path.join(tmpDir, 'src', 'page-check.ts'));
-	withEntities(tmpDir, [...FIXTURES, ...SYNCED_FAMILY]);
+	withEntities(tmpDir, [...FIXTURES, ...SYNCED_FAMILY, ...OWN_ROUTES_FIXTURES]);
 
 	// 4a. Nest-free.
 	const leaks = sourceFiles(tmpDir).filter((f) => NEST_IMPORT.test(fs.readFileSync(f, 'utf8')));

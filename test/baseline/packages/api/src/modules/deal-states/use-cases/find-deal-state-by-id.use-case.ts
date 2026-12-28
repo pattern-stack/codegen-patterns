@@ -8,7 +8,7 @@ import type { DealStateShapes, DealStateReadOptions, DealStateResultOfRead } fro
 export class FindDealStateByIdUseCase {
   constructor(private readonly service: DealStateService) {}
 
-  execute<R extends DealStateReadOptions = typeof DealStateShapes.detailed>(
+  execute<R extends DealStateReadOptions = typeof DealStateShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<DealStateResultOfRead<R>> {

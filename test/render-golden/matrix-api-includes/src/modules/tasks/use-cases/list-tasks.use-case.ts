@@ -11,7 +11,7 @@ import type { TaskShapes, TaskReadOptions, TaskResultOfRead } from '../task.shap
 export class ListTasksUseCase {
   constructor(private readonly service: TaskService) {}
 
-  execute<R extends TaskReadOptions = typeof TaskShapes.summary>(
+  execute<R extends TaskReadOptions = typeof TaskShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof tasks> } = {},
   ): Promise<Page<TaskResultOfRead<R>>> {

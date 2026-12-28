@@ -12,6 +12,7 @@ import { invokeCommand } from '../../../runtime/commands';
 import type { Command } from '@pattern-stack/wiring/commands';
 import { acting } from '../../../test/_acting';
 import { anyClass, evaluate } from './_evaluate';
+import { publicRowsFile } from './_public-rows';
 import { renderAllBackendFiles } from './_render';
 import { RENDER_MATRIX, type MatrixCase } from './_render-matrix';
 
@@ -32,7 +33,9 @@ describe('an eav entity under Nest', () => {
 	beforeAll(async () => {
 		const set = matrix('matrix-eav');
 		const useCases = anyClass();
-		const { LeadController } = await evaluate(renderAllBackendFiles(set, every(set)), 'src/modules/leads/lead.controller.ts', { '.use-case.ts': useCases });
+		const files = renderAllBackendFiles(set, every(set));
+		files.set('src/generated/public.ts', publicRowsFile(set));
+		const { LeadController } = await evaluate(files, 'src/modules/leads/lead.controller.ts', { '.use-case.ts': useCases });
 		const controller = LeadController as Type;
 		const providers = (Reflect.getMetadata('design:paramtypes', controller) as Type[]).map((provide) => ({
 			provide,

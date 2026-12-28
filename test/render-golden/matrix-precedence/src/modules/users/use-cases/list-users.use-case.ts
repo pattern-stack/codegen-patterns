@@ -11,7 +11,7 @@ import type { UserShapes, UserReadOptions, UserResultOfRead } from '../user.shap
 export class ListUsersUseCase {
   constructor(private readonly service: UserService) {}
 
-  execute<R extends UserReadOptions = typeof UserShapes.summary>(
+  execute<R extends UserReadOptions = typeof UserShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof users> } = {},
   ): Promise<Page<UserResultOfRead<R>>> {

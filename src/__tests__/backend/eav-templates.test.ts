@@ -325,9 +325,9 @@ describe('backend eav templates — controller rendering', () => {
     );
     expect(output).toContain("@Get('with-fields')");
     expect(output).toContain("@Get(':id/with-fields')");
-    expect(output).toContain('return (await this.listWithFieldsUseCase.execute()).map((row) => pickOutput(OpportunityOutputSchema, row, { fields: true }));');
+    expect(output).toContain('return publicOpportunity(await this.listWithFieldsUseCase.execute());');
     // LAYER-2: the service throws the 404; the handler makes one call.
-    expect(output).toContain('return pickOutput(OpportunityOutputSchema, await this.findByIdWithFieldsUseCase.execute(id), { fields: true });');
+    expect(output).toContain('return publicOpportunity(await this.findByIdWithFieldsUseCase.execute(id));');
 
     // Ordering: static /with-fields route must be declared before the :id
     // param route so NestJS doesn't capture "with-fields" as an id.

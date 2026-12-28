@@ -8,7 +8,7 @@ import type { EmailThreadShapes, EmailThreadReadOptions, EmailThreadResultOfRead
 export class FindEmailThreadByIdUseCase {
   constructor(private readonly service: EmailThreadService) {}
 
-  execute<R extends EmailThreadReadOptions = typeof EmailThreadShapes.detailed>(
+  execute<R extends EmailThreadReadOptions = typeof EmailThreadShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<EmailThreadResultOfRead<R>> {

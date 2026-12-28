@@ -32,8 +32,8 @@ import { queryWithFields } from '<%= queryFieldsImport %>';
 import { <%= _search.useCase %> } from './use-cases/search-<%= entityPluralFileStem %>.use-case';
 <% if (isInheritanceChild) { -%>
 <% if (answers.picks) { -%>
-import { pickOutputPage, type OutputOf as RuntimeOutputOf } from '<%= outputImport %>';
-import { <%= classNames.outputSchema %>, type <%= classNames.outputDto %> } from './dto/<%= outputDtoStem %>.dto';
+import { public<%= classNames.entity %>, type Public<%= classNames.entity %> as RuntimePublicRow } from '<%= publicImport %>';
+import { publicPage } from '<%= outputImport %>';
 <% } -%>
 import type { <%= classNames.entity %>Flat } from './<%= entityFileStem %>.repository';
 <% } else { -%>

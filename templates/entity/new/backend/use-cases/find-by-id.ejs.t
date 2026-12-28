@@ -29,7 +29,7 @@ export class <%= classNames.findByIdUseCase %> {
     return this.service.<%= _get %>(id, include);
   }
 <% } else { -%>
-  execute<R extends <%= classNames.entity %>ReadOptions = typeof <%= shapes.shapesConst %>.detailed>(
+  execute<R extends <%= classNames.entity %>ReadOptions = typeof <%= shapes.shapesConst %>.http.detailed>(
     id: string,
     read?: R,
   ): Promise<<%= classNames.entity %>ResultOfRead<R>> {

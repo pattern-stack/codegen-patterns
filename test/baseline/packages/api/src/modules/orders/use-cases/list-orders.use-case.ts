@@ -11,7 +11,7 @@ import type { OrderShapes, OrderReadOptions, OrderResultOfRead } from '../order.
 export class ListOrdersUseCase {
   constructor(private readonly service: OrderService) {}
 
-  execute<R extends OrderReadOptions = typeof OrderShapes.summary>(
+  execute<R extends OrderReadOptions = typeof OrderShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof orders> } = {},
   ): Promise<Page<OrderResultOfRead<R>>> {

@@ -8,7 +8,7 @@ import type { TaskShapes, TaskReadOptions, TaskResultOfRead } from '../task.shap
 export class FindTaskByIdUseCase {
   constructor(private readonly service: TaskService) {}
 
-  execute<R extends TaskReadOptions = typeof TaskShapes.detailed>(
+  execute<R extends TaskReadOptions = typeof TaskShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<TaskResultOfRead<R>> {

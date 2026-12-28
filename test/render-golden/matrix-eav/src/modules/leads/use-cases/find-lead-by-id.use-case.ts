@@ -8,7 +8,7 @@ import type { LeadShapes, LeadReadOptions, LeadResultOfRead } from '../lead.shap
 export class FindLeadByIdUseCase {
   constructor(private readonly service: LeadService) {}
 
-  execute<R extends LeadReadOptions = typeof LeadShapes.detailed>(
+  execute<R extends LeadReadOptions = typeof LeadShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<LeadResultOfRead<R>> {
