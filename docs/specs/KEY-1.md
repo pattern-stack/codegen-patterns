@@ -239,6 +239,22 @@ so it says `cross_tenant: true`. Of the starters it caught one, `examples/eav`: 
 IDENT-1's resolvers find a parent in the row's own tenant, so they agree, and the local parent key it leaves open is now held. **Junctions are not covered:** a junction has no tenant column, and the
 database accepts one across tenants. LINK-1 (#704) refuses it in the repository. When a link becomes an ordinary part (ADR-048 step 5), this rule holds both ends.
 
+## A shared row takes no tenant's rows (added 28 Dec 2026)
+
+A tenant's row onto a shared table keeps its single key, so the key says nothing of whose rows a delete takes. `vendor` is every tenant's, `price_line` is a tenant's with `belongs_to: vendor`,
+`on_delete: cascade`: a person of one tenant deletes a vendor, and every tenant's price lines under it were gone, with no error. 0.37.1 did it too.
+
+**The rule** (`src/parser/validate-shared-deletes.ts`, one message for the whole model): `entity new` and `entity validate` refuse an entity that is no tenant's and that a way in or the commands table really deletes, when a
+cascade takes a tenant's rows, however far down: through a second shared row, a part, a family's base or kind, a role, a link written as an entity. Ways out: `restrict`, `set_null`, `soft_delete`, `generate: { writes: false }`.
+
+- **A warning, not a refusal,** where the delete empties the reference in every tenant (`set_null`, or the value of a custom field that points there).
+- **Which ways are open** is what the rule on custom-field definitions reads (`waysOpen`, `aWayInRemoves`), so `api: false` alone still leaves the commands table, whatever the target. Whether anybody is granted the permission isn't asked: a grant is config, and it can change.
+- **Not refused:** what only the app's own code deletes, so identity's `user` as it ships may take an author's rows with it. The tenant's own row and its parts. A tenant's family child with the cascading key of its own: its repository
+  refuses that delete (FAM-1). One person's row (`user_tracking`): only who can read it can point at it (REF-2), its user or a
+  requester whose scope reaches past their own rows (an organization's admin), so its delete takes rows one of them chose to point there, not every tenant's. Where a shared row goes with it that anybody can point at, it is refused.
+- **A sync that deletes the row** has its own warning (SYNC-DELETE-1). Where a person can delete it too, only the refusal is said, and it names both.
+- The two rules share the walk (`src/parser/tenant-rows.ts`). Nothing changes at run time.
+
 ## Tests, each able to fail on its own subject
 
 - **Facts, refusals, text:** one test per row of the tables above; both databases; `entity new` in either order gives the same bytes. **Types:** the smoke app gains a self-reference

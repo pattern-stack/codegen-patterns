@@ -26,7 +26,7 @@ const holder = (relationships: object, name = 'note'): RawYaml =>
 function messages(raws: RawYaml[], junctions: { name: string; between: [string, string] }[] = [], tenantEntity: string | null = null): string[] {
 	const found = validateSyncDeletes(
 		raws.map((raw) => parseRaw(raw)),
-		{ definitions: definitionsOf(raws), junctions, tenantEntity },
+		{ definitions: definitionsOf(raws), junctions, tenantEntity, tenancyColumn: 'tenant_id', tablePrefix: '' },
 	);
 	expect(found.every((i) => i.severity === 'warning')).toBe(true);
 	return found.map((i) => i.message);
@@ -77,6 +77,9 @@ describe('validateSyncDeletes', () => {
 });
 
 describe('a delete by one tenant that takes the rows of others', () => {
+	// Deleted by the sync alone. What a person can delete too is refused: `validate-shared-deletes.test.ts`.
+	const syncOnly = { generate: { writes: false } };
+	const account = () => synced('account', syncOnly as never);
 	const scoped = (name: string, relationships: object = {}, over: object = {}): RawYaml =>
 		({ entity: { name, plural: `${name}s` }, tenant_scoped: true, fields: { name: text }, relationships, ...over }) as RawYaml;
 	const cascade = (target: string) => ({ [target]: belongsTo(target, { on_delete: 'cascade' }) });
@@ -97,7 +100,7 @@ describe('a delete by one tenant that takes the rows of others', () => {
 	});
 
 	it('goes through a family: a kind of the synced base, and a role that cascades', () => {
-		const base = synced('account', { discriminator: 'kind', fields: { name: text, kind: { type: 'enum', choices: ['partner'], required: true } } } as never);
+		const base = synced('account', { ...syncOnly, discriminator: 'kind', fields: { name: text, kind: { type: 'enum', choices: ['partner'], required: true } } } as never);
 		const partner = { entity: { name: 'partner', plural: 'partners' }, inherits: 'account', fields: { tier: text } } as RawYaml;
 		const deal = scoped('deal', {}, { roles: { seller: { target: 'account', cardinality: 'one', on_delete: 'cascade' } } });
 		expect(messages([base, partner, scoped('note', cascade('partner')), deal])).toEqual([expect.stringContaining('account (deal, note through partner).')]);
@@ -111,7 +114,7 @@ describe('a delete by one tenant that takes the rows of others', () => {
 
 	it('ends where a cascade goes in a circle', () => {
 		const folder = holder({ ...cascade('account'), parent: belongsTo('folder', { foreign_key: 'parent_id', on_delete: 'cascade', nullable: true }) }, 'folder');
-		const circle = synced('account', { relationships: cascade('folder') } as never);
+		const circle = synced('account', { ...syncOnly, relationships: cascade('folder') } as never);
 		expect(messages([circle, folder, scoped('memo', cascade('folder'))])).toEqual([expect.stringContaining('account (memo through folder).')]);
 	});
 
@@ -122,8 +125,8 @@ describe('a delete by one tenant that takes the rows of others', () => {
 	});
 
 	it('is silent for a synced entity that is a tenant’s, or the tenant itself, and in an app without tenants', () => {
-		expect(messages([synced('account', { tenant_scoped: true } as never), scoped('deal', cascade('account'))])).toEqual([]);
-		const household = synced('household');
+		expect(messages([synced('account', { ...syncOnly, tenant_scoped: true } as never), scoped('deal', cascade('account'))])).toEqual([]);
+		const household = synced('household', syncOnly as never);
 		const member = scoped('member', cascade('household'));
 		expect(messages([household, member], [], 'household')).toEqual([]);
 		expect(messages([account(), holder(cascade('account'), 'deal')])).toEqual([]);
@@ -135,14 +138,14 @@ describe('a delete by one tenant that takes the rows of others', () => {
 	});
 
 	it.each([{ behaviors: ['soft_delete'] }, { integration: { sink: { delete: 'tombstone' } } }, { integration: { sink: { delete: 'noop' } } }])('is silent with %j', (over) => {
-		expect(messages([synced('account', over as never), scoped('deal', cascade('account'))])).toEqual([]);
+		expect(messages([synced('account', { ...syncOnly, ...over } as never), scoped('deal', cascade('account'))])).toEqual([]);
 	});
 });
 
 describe('a written `delete` that `soft_delete` rules out', () => {
 	const sink = (value: string) => ({ integration: { sink: { delete: value } } });
 	const errors = (raw: RawYaml) =>
-		validateSyncDeletes([parseRaw(raw)], { definitions: definitionsOf([raw]), junctions: [], tenantEntity: null }).map((i) => `${i.severity} ${i.message}`);
+		validateSyncDeletes([parseRaw(raw)], { definitions: definitionsOf([raw]), junctions: [], tenantEntity: null, tenancyColumn: 'tenant_id', tablePrefix: '' }).map((i) => `${i.severity} ${i.message}`);
 
 	it('refuses `soft` without it, synced or not', () => {
 		expect(errors(synced('account', sink('soft') as never))).toEqual([expect.stringContaining("error 'account': integration.sink.delete: 'soft' marks the row")]);

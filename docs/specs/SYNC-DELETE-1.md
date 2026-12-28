@@ -112,7 +112,7 @@ One for the whole model, not one for each entity: `restrict` is the default, so 
 (Text corrected 28 Dec 2026: a junction's YAML can't write `on_delete`. Deleting the link first is an answer only where the source sends the link's delete too, so the guide says it, with that condition, and the warning doesn't.)
 
 - The references are those of `heldReferences` (`src/parser/validate-parts.ts`), and the ends of links. A key under `fields:` can't say `on_delete`, and the warning says to declare it under `relationships:`. What holds a family child is named under its synced base. Direct references only: a reference onto a part of the entity, or onto a row that a cascade takes, isn't named. `entity validate` reads the links as `entity new` does.
-- **A second warning, of other tenants' rows** (added 28 Dec 2026). A synced entity that isn't a tenant's is found by every
+- **A second warning, of other tenants' rows** (added 28 Dec 2026; where a person can delete the row too, KEY-1 refuses the model and names the sync there instead). A synced entity that isn't a tenant's is found by every
   tenant's sync, so one tenant's delete takes, by `cascade`, the rows of the others. It names each such entity, and each
   tenant-scoped entity below it with the way there (`takenWith`: through shared entities, parts and families), written or
   not: `account (deal, memo through folder)`. The tenant's own entity and its parts count as a tenant's. Before this step a

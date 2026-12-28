@@ -82,7 +82,7 @@ describe('deleted_at_source', () => {
 		const taken = { ...SYNCED, fields: { deleted_at_source: { type: 'datetime' } } };
 		// Not by the file alone: an app's pattern, not loaded when a file is first read, can be what gives `soft_delete`.
 		expect(EntityDefinitionSchema.safeParse(taken).success).toBe(true);
-		const issues = validateSyncDeletes([], { definitions: [EntityDefinitionSchema.parse(taken)], junctions: [], tenantEntity: null });
+		const issues = validateSyncDeletes([], { definitions: [EntityDefinitionSchema.parse(taken)], junctions: [], tenantEntity: null, tenancyColumn: 'tenant_id', tablePrefix: '' });
 		expect(issues.map((i) => i.severity)).toEqual(['error']);
 		expect(issues[0]!.message).toContain("'deleted_at_source' column that a synced entity");
 	});

@@ -35,6 +35,7 @@ import { validateIndexNames } from '../../parser/validate-index-names.js';
 import { validateLinks } from '../../parser/validate-links.js';
 import { validateUniques } from '../../parser/validate-uniques.js';
 import { validateParts } from '../../parser/validate-parts.js';
+import { validateSharedDeletes } from '../../parser/validate-shared-deletes.js';
 import { validateSyncDeletes } from '../../parser/validate-sync-deletes.js';
 import { validateSyncedNames } from '../../parser/validate-synced-names.js';
 import { validatePeople } from '../../parser/validate-people.js';
@@ -251,12 +252,14 @@ export function modelRejections(
 		// SYNC-DIFF-1: a field of a synced entity named like a member of the record.
 		...validateSyncedNames(entities, { definitions: definitions.map((s) => s.definition), tenancyColumn }),
 		// SYNC-DELETE-1: a synced row that a delete at the source really deletes: what can stop it, and whose rows go with it. Warnings.
-		...validateSyncDeletes(entities, { ...tenancy, definitions: definitions.map((s) => s.definition), junctions }),
+		...validateSyncDeletes(entities, { ...tenancy, ...project, definitions: definitions.map((s) => s.definition), junctions }),
 		// VERSION-1: a version against its owner and everything under it. Its tree is in every repository under it.
 		...validateVersions(entities, { junctions, tenancyColumn }),
 		// KEY-1: whether a reference can be held to its row's tenant. The unique it needs is on the target's table.
 		// While nobody can tell which entity is the tenant, its advice could contradict that question.
 		...(tenant.kind === 'refused' ? [] : validateReferences(entities, tenancy)),
+		// KEY-1: a row no one tenant owns, whose delete by a way in takes the rows of every tenant.
+		...(tenant.kind === 'refused' ? [] : validateSharedDeletes({ ...tenancy, ...project, definitions: definitions.map((s) => s.definition) })),
 		// PEOPLE-1: whether what a person is seen through says who belongs where. It asks which entity is the tenant, too.
 		...(tenant.kind === 'refused' ? [] : validatePeople(definitions, { ...tenancy, ...project, links: junctions.map((j) => j.name) })),
 		// EAV-1: a custom-field value table left open gives away what the owners' and the definitions' YAMLs say is somebody's.

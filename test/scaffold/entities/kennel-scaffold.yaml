@@ -8,6 +8,10 @@ entity:
 
 discriminator: kind
 
+# Every tenant's leases go with a kennel (`kennel_lease`), so no person deletes one (KEY-1). The sync does, and is warned of.
+generate:
+  writes: false
+
 fields:
   kind:
     type: enum

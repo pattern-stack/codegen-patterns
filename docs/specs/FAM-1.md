@@ -122,4 +122,5 @@ command), the manifest's text, the re-rendered target.
   child hangs under it. Run it inside `withRequester(...)`.
 
 ## Not in this
-Events for the rows a cascade removes (a part sends none today). The plain rows of every tenant that a cascade from a row with no tenant takes: only a family child stops such a delete.
+Events for the rows a cascade removes (a part sends none today). The plain rows of every tenant that a cascade from a row with no tenant takes: only a family child stops such a delete
+while running. Generation refuses the model where a way in deletes that row (KEY-1, 28 Dec 2026).
