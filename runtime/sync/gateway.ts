@@ -98,13 +98,12 @@ export function wrongMethod(method: string | undefined): Response | null {
 export const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
   Response.json(body, { status, headers: { ...headers, 'cache-control': 'no-store' } });
 
-/** What the gateway does with an answer of Electric's. */
-type Answer = (answer: Response) => Response | 'pass';
-const pass: Answer = () => 'pass';
+/** What the gateway does with an answer of Electric's: sends it on, or answers itself, by its headers and what it said. */
+type Answer = 'pass' | ((headers: Headers, said: string) => Response);
 /** Electric asks to be left alone for a while: the client waits as long as it says. */
 const wait =
   (status: 429 | 503): Answer =>
-  ({ headers }) => {
+  (headers) => {
     const after = headers.get('retry-after');
     return refuse(status, 'feed_busy', 'the feed is busy: try again shortly', after === null ? {} : { 'retry-after': after });
   };
@@ -112,16 +111,33 @@ const wait =
 export const unavailable = (): Response => refuse(502, 'feed_unavailable', "the feed can't be read right now");
 
 /**
+ * What the app writes into every question to Electric, and no client can: which of it Electric doesn't take, or null when its
+ * 400 is about something else. Right after a migration that is a new column: Electric looks at its tables about once a minute.
+ */
+const APPS_PART = ['table', 'where', 'params', 'columns'];
+function appsPartOf(said: string): Readonly<Record<string, unknown>> | null {
+  const errors = (parsed(said) as { errors?: unknown } | null | undefined)?.errors;
+  if (typeof errors !== 'object' || errors === null || Array.isArray(errors)) return null;
+  const about = Object.keys(errors);
+  return about.length > 0 && about.every((name) => APPS_PART.includes(name)) ? (errors as Record<string, unknown>) : null;
+}
+const NOT_READY = 'feed_not_ready';
+
+/**
  * What Electric's answer becomes, by its status. Only these are told apart; every other one is a 502, a refused secret
  * included: a 401 would tell the browser that nobody is signed in. No error of Electric's is sent on, because it can quote
  * the rule.
  */
 const ANSWERS: Readonly<Record<number, Answer>> = {
-  200: pass,
-  204: pass,
+  200: 'pass',
+  204: 'pass',
   // Start over: the client needs the handle of the feed that replaces this one.
-  409: pass,
-  400: () => refuse(400, 'feed_request_refused', "the feed can't be read like that: start it again from offset -1"),
+  409: 'pass',
+  // About the app's own part it is no fault of the client's: said as one, every open page would drop its rows at a deploy.
+  400: (_headers, said) =>
+    appsPartOf(said) === null
+      ? refuse(400, 'feed_request_refused', "the feed can't be read like that: start it again from offset -1")
+      : refuse(503, NOT_READY, "the feed isn't ready yet: try again shortly"),
   429: wait(429),
   503: wait(503),
 };
@@ -162,6 +178,9 @@ export function createShapeGateway(options: ShapeGatewayOptions): ShapeGateway {
 
   const untilStopped = endedByStop(stopping);
 
+  /** The feeds whose table Electric doesn't know as the app does. Each is a line in the log once, until the feed is read again. */
+  const notReady = new Set<string>();
+
   /** Counted, so that the log says how often it happens without anybody counting its lines. */
   let askedAgain = 0;
   const askingAgain = (feed: string): void => {
@@ -179,7 +198,7 @@ export function createShapeGateway(options: ShapeGatewayOptions): ShapeGateway {
       const callers = gone === undefined ? [request.signal] : [request.signal, gone];
       // Any `live` but a plain no: how Electric reads the word is its own affair.
       const longestWait = query.has('live') && query.get('live') !== 'false' ? longestWaitMs : null;
-      return await relay({ feed: feed.id, callers, untilStopped, longestWait, askAgainMs, askingAgain, ask, url, subset });
+      return await relay({ feed: feed.id, callers, untilStopped, longestWait, askAgainMs, askingAgain, notReady, ask, url, subset });
     } catch (error) {
       if (error instanceof BodyRefused) return error.response;
       throw error;
@@ -283,6 +302,15 @@ async function jsonObject(request: Request): Promise<Readonly<Record<string, unk
   return body as Readonly<Record<string, unknown>>;
 }
 
+/** Electric's words on a table and its columns hold only their names. Those on a rule can quote it, so of that only the kind is said. */
+function notReadyLine(feed: string, unknown: Readonly<Record<string, unknown>>): string {
+  const about = Object.entries(unknown).map(([part, said]) => (part === 'columns' || part === 'table' ? `${part}: ${String(said).slice(0, 300)}` : part));
+  return (
+    `the feed ${feed}: Electric doesn't know its table as the app does (${about.join('; ')}). After a migration that lasts up to a minute, and open pages keep their rows. ` +
+    'If it lasts, a migration or electric.sql has not run on this database: `codegen project sync --check --database-url` says which.'
+  );
+}
+
 /** What kind of error it was. Never its message: a failed `fetch`'s quotes the address on Node, Electric's secret and all, and a failed statement's its values. */
 export function codeOf(error: unknown): string {
   const code = (from: unknown): unknown => (typeof from === 'object' && from !== null && 'code' in from ? from.code : undefined);
@@ -325,11 +353,12 @@ async function relay(input: {
   askAgainMs: number;
   /** Told when it is, with the feed's name. */
   askingAgain: (feed: string) => void;
+  notReady: Set<string>;
   ask: NonNullable<ShapeGatewayOptions['fetch']>;
   url: URL;
   subset: Subset | null;
 }): Promise<Response> {
-  const { feed, callers, untilStopped, longestWait, askAgainMs, askingAgain, ask, url, subset } = input;
+  const { feed, callers, untilStopped, longestWait, askAgainMs, askingAgain, notReady, ask, url, subset } = input;
   const upstream = new AbortController();
   const leave = (): void => upstream.abort();
   if (callers.some((caller) => caller.aborted)) leave();
@@ -376,15 +405,21 @@ async function relay(input: {
     return unavailable();
   }
 
-  const instead = (Object.hasOwn(ANSWERS, answer.status) ? ANSWERS[answer.status]! : unavailable)(answer);
+  const instead = Object.hasOwn(ANSWERS, answer.status) ? ANSWERS[answer.status]! : unavailable;
   if (instead !== 'pass') {
     const said = await answer.text().catch(() => '');
     finish();
-    logger.warn(`the feed ${feed}: Electric answered ${answer.status}`);
+    const unknown = answer.status === 400 ? appsPartOf(said) : null;
+    if (unknown === null) logger.warn(`the feed ${feed}: Electric answered ${answer.status}`);
+    else if (!notReady.has(feed)) {
+      notReady.add(feed);
+      logger.warn(notReadyLine(feed, unknown));
+    }
     // It can quote the rule: a workspace's id, or a value somebody filtered by. So it isn't left to the logger that is bound.
     if (logLevelEnabled('debug')) logger.debug(`the feed ${feed}: ${said.slice(0, 500)}`);
-    return instead;
+    return instead(answer.headers, said);
   }
+  notReady.delete(feed);
 
   answered();
   // Let go of while Electric was answering: what would be left of the body must not go out as a whole one.

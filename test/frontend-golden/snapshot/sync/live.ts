@@ -119,6 +119,8 @@ interface Opening {
 	readonly empty: () => void;
 	/** Its last request came to nothing. */
 	missed: boolean;
+	/** Since when the server says that the feed isn't ready yet, or null. */
+	unready: number | null;
 	/** Its last answer didn't bring it up to date: there is more, and it is asked for at once. */
 	behind: boolean;
 	/** It found no place to wait in when it last looked: it is asked every few seconds. */
@@ -305,13 +307,18 @@ function stop(opening: Opening, problem: FeedProblem): void {
 	held.delete(opening);
 }
 
+const UNREADY = 60_000;
+
 /**
  * A request that came to nothing, and is made again. A feed already read past its start is let off the first time: else a
- * network that drops for a second, or isn't back yet when a computer wakes, shows an error on every open page.
+ * network that drops for a second, or isn't back yet when a computer wakes, shows an error on every open page. One that isn't
+ * ready yet is let off for a minute: that is how long it lasts after a migration.
  */
-function miss(opening: Opening, status: number | null, begun: boolean): void {
+function miss(opening: Opening, status: number | null, begun: boolean, unready = false): void {
 	const { feed } = opening;
-	if (!begun || opening.missed) {
+	opening.unready = unready ? (opening.unready ?? Date.now()) : null;
+	const letOff = unready ? Date.now() - opening.unready! < UNREADY : !opening.missed;
+	if (!begun || !letOff) {
 		tell(opening, new FeedProblem(feed, 'unavailable', "the feed can't be reached right now, and is being asked for again", status));
 	}
 	opening.missed = true;
@@ -439,9 +446,10 @@ async function ask(opening: Opening, ...[input, init]: globalThis.Parameters<typ
 	if (status >= 400 && status < 500 && status !== 429 && status !== 409) stop(opening, await refusal(feed, status, body)); // 429: later. 409: start over.
 	else if (answer.ok || status === 409) {
 		opening.missed = false;
+		opening.unready = null;
 		opening.behind = status === 200 && !upToDate;
 		tell(opening, null);
-	} else miss(opening, status, begun);
+	} else miss(opening, status, begun, status === 503 && (await refusal(feed, status, body)).reason === 'feed_not_ready');
 	// After a refusal has taken this feed out of the count.
 	warnIfFull(address);
 
@@ -497,7 +505,7 @@ export function liveCollection<TRow extends Row<unknown>>(feed: FeedId, { parser
 				},
 			},
 		});
-	const openingOf = (empty: () => void): Opening => ({ feed, empty, missed: false, behind: false, turning: false, stopped: false, over: false });
+	const openingOf = (empty: () => void): Opening => ({ feed, empty, missed: false, unready: null, behind: false, turning: false, stopped: false, over: false });
 	let library = optionsOf(openingOf(() => {}));
 
 	return {

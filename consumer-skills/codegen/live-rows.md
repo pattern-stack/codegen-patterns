@@ -54,6 +54,7 @@ Electric's port is 3000 there, which is also the app's default. Give one of them
   sets the replica identity, the grant and the publication for every table a feed reads, which includes tables with no
   feed of their own (the owner of a part, the base of a kind). Skip it for a new table and that feed never moves, with
   no error anywhere. It can be run again safely. Never edit it; don't copy its lines into a migration.
+- **A deploy that adds a column:** migrate, apply the file, then start the new code. For up to a minute Electric doesn't know the column (`feed_not_ready`): open pages keep their rows, nothing new reaches them, and then they go on by themselves.
 - **It also takes back this project's own tables that no feed reads any more:** they leave Electric's publication, and Electric's login loses the
   `SELECT` it was given on them. So apply it again when an entity stops being a feed: screens of the version before lose that feed within about
   a minute. **After a rollback, wait until the feed answers with an error (`feed_busy`) before you apply that version's file:** given back sooner, it misses what was
@@ -101,6 +102,8 @@ point a browser at Electric, and never write a route that proxies it.
   const { data: tasks } = useLiveQuery((q) => q.from({ task: taskCollection }).orderBy(({ task }) => task.title)); // from '@tanstack/react-db'
   const problem = useFeedProblem('tasks');
   ```
+- **A live row carries a person's id, not their name.** No feed sends the people (`user` is `api: false`), so `entity new` says that a relation to `user` is skipped: that is as it should be. The REST answers nest the
+  name (`assignee: { id, displayName }`); beside live rows, take the names from `GET /memberships` once and look them up by id.
 - An entity with `load: on_demand`, and its whole family, is read over REST there for now: a table too big to load whole.
 - **Serve the page over HTTP/2 when it reads five or more live tables.** Over HTTP/1.1 only four of its feeds wait for a change; each of the others is asked every 5 seconds, so a change there, your own save too, shows up to
   about 5 seconds later. The console says once which these are. On a plain `http:` address that isn't `localhost` it is two for each window.
