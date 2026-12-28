@@ -1,0 +1,17 @@
+# A live entity with custom fields: the server puts their values into its feed's rows.
+entity:
+  name: ticket
+  plural: tickets
+  sync: electric
+
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+custom_fields: true
+
+fields:
+  workspace_id:
+    type: uuid
+    required: true
+  title:
+    type: string
+    required: true

@@ -27,7 +27,7 @@ import type { Asked, Command, Person, Render, Rows, Said } from './_live-page';
 type Target = keyof typeof FEED_PROJECTS;
 const TARGETS = Object.keys(FEED_PROJECTS) as Target[];
 const projects = TARGETS.map((target) => [target, FEED_PROJECTS[target]()] as const);
-const FEEDS = ['notes', 'note_lines', 'topics', 'note_topics'] as const;
+const FEEDS = ['notes', 'note_lines', 'topics', 'note_topics', 'tickets'] as const;
 
 let stack: ElectricStack | undefined;
 let pool: Pool | undefined;
@@ -35,7 +35,7 @@ let folder: string | undefined;
 const apps = new Map<Target, FeedApp>();
 const pages: { close(): void }[] = [];
 
-// ---- The rows. Each number is a note with a line of its own, and a topic it is linked to.
+// ---- The rows. Each number is a note with a line of its own, a topic it is linked to, and a ticket with a custom field.
 
 /** What there is to read of a workspace now, by number. */
 interface Holds {
@@ -44,6 +44,7 @@ interface Holds {
 	lines: number[];
 	links: number[];
 	topics: number[];
+	tickets: number[];
 }
 interface Workspace {
 	readonly id: string;
@@ -57,7 +58,7 @@ const MEMOS = [1, 2];
 let workspaces = 0;
 /** What a row is called in a failure, and by it whose it is: `south: note 2`. */
 const called = new Map<string, string>();
-const KINDS = { note: 1, line: 2, topic: 3, memo: 4 } as const;
+const KINDS = { note: 1, line: 2, topic: 3, memo: 4, ticket: 5, field: 6 } as const;
 const uuid = (kind: number, workspace: string, n: number): string => `${String(kind).padStart(8, '0')}-0000-4000-8000-${workspace.slice(-6)}${String(n).padStart(6, '0')}`;
 function idOf({ id, name }: Workspace, kind: keyof typeof KINDS, n: number): string {
 	const row = uuid(KINDS[kind], id, n);
@@ -77,29 +78,37 @@ const insertLink = (at: Workspace, n: number) => {
 };
 const insertTopic = (at: Workspace, n: number) => `INSERT INTO app_topics (id, name, workspace_id) VALUES ('${idOf(at, 'topic', n)}', 'any', '${at.id}')`;
 const titleOf = (n: number): string => String(n).padStart(3, '0');
-/** A note with all that hangs on it, in one transaction: each of the four feeds has a change. */
+/** What a ticket's custom field says: it names its workspace, as every row's name does. */
+const markOf = (at: Workspace, n: number): string => `${at.name}: ticket ${n} says`;
+const insertTicket = (at: Workspace, n: number): string =>
+	[
+		`INSERT INTO app_tickets (id, title, workspace_id) VALUES ('${idOf(at, 'ticket', n)}', 'any', '${at.id}')`,
+		`INSERT INTO app_ticket_field_values (ticket_id, field_id, workspace_id, type, text_value) VALUES ('${idOf(at, 'ticket', n)}', '${idOf(at, 'field', 1)}', '${at.id}', 'text', '${markOf(at, n)}')`,
+	].join('; ');
+/** A note with all that hangs on it, and a ticket, in one transaction: each of the five feeds has a change. */
 const insertAll = (at: Workspace, n: number): string =>
-	[`INSERT INTO app_notes (id, title, stage, workspace_id) VALUES ('${idOf(at, 'note', n)}', '${titleOf(n)}', 'open', '${at.id}')`, insertLine(at, n), insertTopic(at, n), insertLink(at, n)].join('; ');
+	[`INSERT INTO app_notes (id, title, stage, workspace_id) VALUES ('${idOf(at, 'note', n)}', '${titleOf(n)}', 'open', '${at.id}')`, insertLine(at, n), insertTopic(at, n), insertLink(at, n), insertTicket(at, n)].join('; ');
 
 async function change(at: Workspace, ...statements: string[]): Promise<void> {
 	await pool!.query(statements.join('; '));
 	at.changed = Date.now();
 }
 async function add(at: Workspace, n: number): Promise<void> {
-	const { notes, lines, links, topics } = at.holds;
-	at.holds = { notes: [...notes, n], lines: [...lines, n], links: [...links, n], topics: [...topics, n] };
+	const { notes, lines, links, topics, tickets } = at.holds;
+	at.holds = { notes: [...notes, n], lines: [...lines, n], links: [...links, n], topics: [...topics, n], tickets: [...tickets, n] };
 	await change(at, insertAll(at, n));
 }
 async function workspace(name: string): Promise<Workspace> {
 	workspaces += 1;
-	const at: Workspace = { id: uuid(0, '000000', workspaces), name, holds: { notes: FIRST, lines: FIRST, links: FIRST, topics: FIRST }, changed: 0 };
-	await change(at, ...FIRST.map((n) => insertAll(at, n)), ...MEMOS.map((n) => `INSERT INTO app_memos (id, title, stage, workspace_id) VALUES ('${idOf(at, 'memo', n)}', 'any', 'open', '${at.id}')`));
+	const at: Workspace = { id: uuid(0, '000000', workspaces), name, holds: { notes: FIRST, lines: FIRST, links: FIRST, topics: FIRST, tickets: FIRST }, changed: 0 };
+	const field = `INSERT INTO app_field_definitions (id, workspace_id, entity_type, key, label, type) VALUES ('${idOf(at, 'field', 1)}', '${at.id}', 'ticket', 'mark', 'Mark', 'text')`;
+	await change(at, field, ...FIRST.map((n) => insertAll(at, n)), ...MEMOS.map((n) => `INSERT INTO app_memos (id, title, stage, workspace_id) VALUES ('${idOf(at, 'memo', n)}', 'any', 'open', '${at.id}')`));
 	return at;
 }
 
 /** What each place of a page shows of a workspace. */
 function shownOf(at: Workspace): Rows {
-	const { notes, lines, links, topics } = at.holds;
+	const { notes, lines, links, topics, tickets } = at.holds;
 	const rows = (kind: keyof typeof KINDS, numbers: number[]) => numbers.map((n) => `${at.name}: ${kind} ${n}`);
 	const both = (one: number[], other: number[]) => one.filter((n) => other.includes(n));
 	const linked = links.map((n) => `${at.name}: link ${n}`);
@@ -124,6 +133,8 @@ function shownOf(at: Workspace): Rows {
 		'a query over note_lines': rows('line', lines),
 		'a query over topics': rows('topic', topics),
 		'a query over note_topics': linked,
+		'a query over tickets': rows('ticket', tickets),
+		'the values of the tickets': tickets.map((n) => markOf(at, n)),
 		...REST(at),
 	};
 }
@@ -131,7 +142,7 @@ const REST = (at: Workspace): Rows => {
 	const memos = MEMOS.map((n) => `${at.name}: memo ${n}`);
 	return { 'the list of memos, over REST': memos, 'a query over memos, over REST': memos };
 };
-const NOTHING: Holds = { notes: [], lines: [], links: [], topics: [] };
+const NOTHING: Holds = { notes: [], lines: [], links: [], topics: [], tickets: [] };
 
 // ---- Who signs in. Both apps ask this on every request.
 
@@ -158,7 +169,7 @@ function failingFirst(then: RequesterOutcome): () => RequesterOutcome {
 
 // ---- The pages.
 
-/** How a page's feeds hear of a change. `waiting`: the most of its four that wait at once. */
+/** How a page's feeds hear of a change. `waiting`: the most of its five that wait at once. */
 const WAYS = {
 	/** Each has a request that waits. */
 	'all wait': { origin: 'https://app.test', waiting: FEEDS.length },
@@ -323,25 +334,27 @@ function goneAfter(said: Said, place: string, at: number): number {
 }
 
 const CASES: Readonly<Record<string, (run: Run) => Promise<void>>> = {
-	'a note that is hidden goes with its line and its link, and a line and a link that are deleted go; undone, all of it is back': async (run) => {
+	'a note that is hidden goes with its line and its link, and a line, a link and a hidden ticket go; undone, all of it is back': async (run) => {
 		const north = await workspace('north');
 		const ada = member(`ada-1-${run.who}`, north);
 		const page = await Page.open(run, ada);
 		await page.shows(ada, shownOf(north));
 
 		const all = north.holds;
-		north.holds = { notes: [2, 3], lines: [3], links: [2], topics: FIRST };
+		north.holds = { notes: [2, 3], lines: [3], links: [2], topics: FIRST, tickets: [2, 3] };
 		const [note, topic] = linkOf(north, 3).split(':');
 		await change(
 			north,
 			`UPDATE app_notes SET deleted_at = now() WHERE id = '${idOf(north, 'note', 1)}'`,
 			`DELETE FROM app_note_lines WHERE id = '${idOf(north, 'line', 2)}'`,
 			`DELETE FROM app_note_topics WHERE note_id = '${note}' AND topic_id = '${topic}'`,
+			`UPDATE app_tickets SET deleted_at = now() WHERE id = '${idOf(north, 'ticket', 1)}'`,
 		);
 		await page.shows(ada, shownOf(north));
 
 		north.holds = all;
-		await change(north, `UPDATE app_notes SET deleted_at = NULL WHERE id = '${idOf(north, 'note', 1)}'`, insertLine(north, 2), insertLink(north, 3));
+		const restored = [`UPDATE app_notes SET deleted_at = NULL WHERE id = '${idOf(north, 'note', 1)}'`, `UPDATE app_tickets SET deleted_at = NULL WHERE id = '${idOf(north, 'ticket', 1)}'`];
+		await change(north, ...restored, insertLine(north, 2), insertLink(north, 3));
 		const said = await page.shows(ada, shownOf(north));
 		expect(said.renders.filter(({ of }) => of !== null).flatMap(({ problems }) => problems)).toEqual([]);
 		expect(said.unheard).toEqual([]);
@@ -417,7 +430,7 @@ const CASES: Readonly<Record<string, (run: Run) => Promise<void>>> = {
 		}
 		const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 		measured.push(`${run.target}, ${run.way}: somebody taken out saw the feeds' rows for up to ${seconds(Math.max(...Object.values(stood)))}, and ${seconds(stood.topics!)} where a row changed at once`);
-		expect(said.collections).toEqual({ notes: [], note_lines: [], topics: [], note_topics: [] });
+		expect(said.collections).toEqual({ notes: [], note_lines: [], topics: [], note_topics: [], tickets: [] });
 		expect([...new Set(lastOf(said, 'inside')!.problems.map((problem) => problem.split(': ')[1]))]).toEqual([reason]);
 
 		// What was read over REST is no feed's: asked again it is refused, and the page keeps what it has until the app says that it is nobody's.
@@ -440,13 +453,13 @@ const CASES: Readonly<Record<string, (run: Run) => Promise<void>>> = {
 		// A change in each feed, so none waits for the server to end its request.
 		await add(north, 4);
 		// A link is there for whoever may read one of its ends, as over REST. The memos are what the page read before.
-		north.holds = { ...north.holds, notes: [], lines: [] };
+		north.holds = { ...north.holds, notes: [], lines: [], tickets: [] };
 		await page.until((now) => differences(now, ada, shownOf(north)));
 		await change(north, insertTopic(north, 5));
 		north.holds = { ...north.holds, topics: [...north.holds.topics, 5] };
 		const said = await page.until((now) => differences(now, ada, shownOf(north)));
 
-		expect(FEEDS.map((feed) => [feed, lastAsked(said, feed, ada)!.status])).toEqual([['notes', 403], ['note_lines', 403], ['topics', undefined], ['note_topics', undefined]]);
+		expect(FEEDS.map((feed) => [feed, lastAsked(said, feed, ada)!.status])).toEqual([['notes', 403], ['note_lines', 403], ['topics', undefined], ['note_topics', undefined], ['tickets', 403]]);
 		const { problems } = lastOf(said, 'inside')!;
 		expect([...new Set(problems.map((problem) => problem.split(': ')[1]))]).toEqual(['not_granted']);
 		expect(problems.filter((problem) => /^(a topic|the list of topics)/.test(problem))).toEqual([]);
@@ -524,7 +537,7 @@ const MOMENTS = [0, 1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 40] as const;
 /** The cases that have a page whose feeds take turns as well: rows that come and go, what another person writes, somebody else, and one who is refused. */
 const TAKING_TURNS = [
 	'what one person adds, renames and deletes is on the page of another, in its lists as in its queries',
-	'a note that is hidden goes with its line and its link, and a line and a link that are deleted go; undone, all of it is back',
+	'a note that is hidden goes with its line and its link, and a line, a link and a hidden ticket go; undone, all of it is back',
 	'one person goes to another workspace and comes back: no render holds a row of the other',
 	'somebody who is taken out of the workspace keeps no row of a feed once its next request is refused',
 ];

@@ -306,7 +306,8 @@ test.each(['feeds', 'sync'])("%s: a feed's columns are the output schema's field
 		listed.push(...lists);
 		expect([feed.id, streamed.filter((name) => lists.includes(name))]).toEqual([feed.id, []]);
 		expect([feed.id, streamed.filter((name) => !flat.includes(name))]).toEqual([feed.id, []]);
-		expect([feed.id, (own.length > 0 ? own : flat).filter((name) => !streamed.includes(name))]).toEqual([feed.id, []]);
+		// `fields` is no column: the server puts an entity's custom fields into its feed's rows.
+		expect([feed.id, (own.length > 0 ? own : flat).filter((name) => name !== 'fields' && !streamed.includes(name))]).toEqual([feed.id, []]);
 	}
 	const columnsOf = (id: string) => sync.feeds.find((f) => f.id === id)?.columns;
 	// What makes the tests able to fail: an entity whose create answers with parts, and a table with more columns than its feed.

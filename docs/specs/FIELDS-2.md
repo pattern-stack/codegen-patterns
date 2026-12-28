@@ -345,8 +345,22 @@ without one. `GET /purchases/custom-fields` carries the same header, read before
 - **A renamed option is a first load for every open page** that has the entity, all within 20 seconds: the figures of the first loads above, turns included.
 - The look-up reads the database that was written to. From a replica that lags it could read the values from before the save.
 
-**Run:** the table, who sees a value, `fields-version`, and the real generated collection: its `row.fields` was REST's after a first load, a save of only `fields`, one of only a column, a clearing and a new record. **Counted:** the feeds a page holds. **Run in the frontend smoke,** with the real library over a made-up server: a page opens one feed anew and keeps its rows meanwhile (`run/fields-live.ts`), and each change of the table (`run/fields-rows-right.ts`). **Not measured:** HTTP/2, several live entities, Node, and an import of
+**Run:** the table, who sees a value, `fields-version`, and the real generated collection: its `row.fields` was REST's after a first load, a save of only `fields`, one of only a column, a clearing and a new record. **Counted:** the feeds a page holds. **Run in the frontend smoke,** with the real library over a made-up server: a page opens one feed anew and keeps its rows meanwhile (`run/fields-live.ts`), and each change of the table (`run/fields-rows-right.ts`). **Not measured:** HTTP/2, and an import of
 thousands of rows while pages wait, which brings each of them a big answer at once.
+
+**Run on a real Electric, both targets** (`just test-electric`, `test/integration/live-fields.integration.test.ts`): Hono on Bun 1.3.14 and Nest on Node 25, the real generated collections. One run on a shared, busy Mac, so the figures say what order of time, not what a change of the code costs:
+
+| Middle and worst | Hono on Bun | Nest on Node |
+|---|---|---|
+| First load of 10,000 rows alone, until the page holds them (3 runs) | 1.3, 1.7 s | 1.8, 1.9 s |
+| Ten such first loads at once; each ended (10) | 8.4, 13.9 s | 9.0, 14.1 s |
+| A save until a waiting page shows it, nothing else going (5) | 45, 167 ms | 11, 22 ms |
+| The same during the ten loads (76 and 99 saves) | 71, 239 ms | 29, 279 ms |
+| First load of 200 rows, one live entity with custom fields (5) | 93, 121 ms | 85, 148 ms |
+| The same, four of them on one page (5) | 132, 192 ms | 140, 202 ms |
+| A save of only `fields` until the page with four shows it (24) | 23, 74 ms | 44, 121 ms |
+
+A change showed 20.0 to 20.2 s after a field or an option changed: Electric ends a wait after 20 seconds.
 
 **Tests, each red without its rule:** a live row equals REST's for every type, for tags under the key `value` and in a subset · a save of only `fields` shows, also with the clock standing still · of two saves close together the page ends with the last · an entity without `timestamps` is refused, with its name and both ways out, also one with an `updated_at` of its own and a part of an owner that has them; with `sync: api` it generates as before · for each line of "who may not", the value is in no
 answer, also when the record goes between Electric's answer and the look-up · a look-up that fails is no answer with empty `fields` · a renamed key, another order, a retired and a restored field show within 20 seconds, and an added option opens nothing anew · the header has a value

@@ -123,6 +123,7 @@ const COLLECTIONS = {
 	note_lines: generated.noteLineCollection,
 	topics: generated.topicCollection,
 	note_topics: generated.noteTopicCollection,
+	tickets: generated.ticketCollection,
 };
 
 const landed: boolean[] = [];
@@ -167,6 +168,9 @@ function Everything({ where, person }: { where: 'inside' | 'beside'; person: Per
 	for (const [name, collection] of Object.entries(COLLECTIONS)) {
 		shown[`a query over ${name}`] = { rows: names(useLiveQuery((q) => q.from({ row: collection as typeof generated.noteCollection })).data) };
 	}
+	// The custom field of each ticket, which only the feed's server put there.
+	const tickets = useLiveQuery((q) => q.from({ row: generated.ticketCollection })).data;
+	shown['the values of the tickets'] = { rows: tickets.map((row) => String(row.fields?.['mark'] ?? `${row.id} without its value`)).sort() };
 	if (where === 'inside') {
 		shown['the list of memos, over REST'] = list(generated.useMemoList());
 		shown['a query over memos, over REST'] = { rows: names(useLiveQuery((q) => q.from({ row: generated.memoCollection })).data) };

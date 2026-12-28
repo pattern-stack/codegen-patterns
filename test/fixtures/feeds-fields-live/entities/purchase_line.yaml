@@ -1,0 +1,10 @@
+# A part: out of sight when its purchase is.
+entity: { name: purchase_line, plural: purchase_lines, sync: electric }
+tenant_scoped: true
+behaviors: [timestamps]
+custom_fields: true
+relationships:
+  purchase: { type: part_of, target: purchase, foreign_key: purchase_id, inverse: lines }
+fields:
+  workspace_id: { type: uuid, required: true }
+  note: { type: string, required: true }
