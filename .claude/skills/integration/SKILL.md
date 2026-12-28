@@ -120,8 +120,9 @@ meaningful.
 
 1. **One port for three modes.** Poll, CDC, and webhook adapters ALL
    implement `IChangeSource<T>` —
-   `listChanges(subscription, cursor): AsyncIterable<Change<T>>`
-   (#226-2 / ADR-033). Per-mode concerns (CDC replay_id, webhook
+   `listChanges(subscription, cursor, run?): AsyncIterable<Change<T>>`
+   (#226-2 / ADR-033; `run.positionLost`, SYNC-DELETE-1). Only a change that says `deleted` deletes; a missing record
+   never does. Per-mode concerns (CDC replay_id, webhook
    event_id) live in `Change<T>` metadata: `source`, `dedupKey`. Don't
    introduce mode-specific ports — we rejected that design explicitly.
    "CDC" here means *cursor-based event endpoints* (Stripe-style
@@ -281,7 +282,7 @@ Files that ship to the consumer app (not templates):
   `WebhookChangeSource<T>` webhook-mode primitive: parameterized by a
   parsed `DetectionConfig` (`mode: 'webhook'`) + a consumer-supplied
   `WebhookFetchCallback<T>` that iterates the consumer-owned inbound
-  staging queue, yielding `{ record, eventId?, cursor? }`. Stamps
+  staging queue, yielding `{ record, eventId?, cursor? }` or `{ deleted: true, externalId, … }` (SYNC-DELETE-1). Stamps
   `Change<T>.source = 'webhook'`, derives `dedupKey` with the precedence
   **yielded `eventId` > `webhook.eventIdField` record extraction >
   undefined** (`eventIdField` is optional — the yield is the right channel

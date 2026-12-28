@@ -64,6 +64,21 @@ describe('MemoryRunRecorder.listRecent', () => {
     });
   });
 
+  describe('a lost position (SYNC-DELETE-1)', () => {
+    it('is kept as text a column takes, and `null` for a run that had none', async () => {
+      const end = { status: 'failed' as const, recordsFound: 0, recordsProcessed: 0, cursorAfter: null, durationMs: 1 };
+      const lost = await recorder.startRun({ subscriptionId: 'sub-a', direction: 'inbound', action: 'poll' }, async () => null);
+      await recorder.completeRun(lost.id, { ...end, positionLost: '410\u0000gone' });
+      const [row] = await recorder.listRecent(1);
+      expect(row!.positionLost).not.toContain('\u0000');
+      expect(row!.positionLost).toContain('gone');
+
+      const plain = await recorder.startRun({ subscriptionId: 'sub-b', direction: 'inbound', action: 'poll' }, async () => null);
+      await recorder.completeRun(plain.id, end);
+      expect((await recorder.listRecent(1, 'sub-b'))[0]!.positionLost).toBeNull();
+    });
+  });
+
   describe('ordering + limit', () => {
     it('orders by startedAt DESC', async () => {
       await seedRun(recorder, 'sub-a', 3_000);
@@ -172,6 +187,7 @@ describe('MemoryRunRecorder.listRecent', () => {
         startedAt: new Date(1_000),
         completedAt: new Date(2_000),
         recordsProcessed: 7,
+        positionLost: null,
         tenantId: 'tenant-a',
       });
     });

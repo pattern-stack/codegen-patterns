@@ -76,7 +76,8 @@ export const messages = three<Required<CanonicalMessage>>((n) => ({
 	reactions: [{ emoji: 'wave', count: 2 }],
 	files: [{ externalId: 'file-1', name: undefined, mime: 'text/plain' }],
 	editedAt: LATER,
-	deletedAt: LATER,
+	// A message with a time here was deleted at the source: `check.ts` gives one its time on a later run.
+	deletedAt: null,
 	visibility: 'public',
 	isAppAuthored: false,
 }));

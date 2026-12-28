@@ -119,6 +119,19 @@ describe('createLoopbackMiddleware', () => {
     ]);
   });
 
+  it('passes a change with no record through without asking: there is nothing to compare', async () => {
+    const store = new RecordingStore(new Set(['gone', 'broken']));
+    const changes: Change<CanonicalOpp>[] = [
+      { externalId: 'gone', operation: 'deleted', cursor: 1, source: 'poll' },
+      { externalId: 'broken', operation: 'unread', error: new Error('x'), cursor: 2, source: 'poll' },
+    ];
+
+    const yielded = await collect(createLoopbackMiddleware<CanonicalOpp>(store)(arrayInner(changes))(SUB, null));
+
+    expect(yielded).toEqual(changes);
+    expect(store.calls).toEqual([]);
+  });
+
   it('uses subscription.domain as the entityType argument to the store', async () => {
     const store = new RecordingStore(new Set());
     const mw = createLoopbackMiddleware<CanonicalOpp>(store);

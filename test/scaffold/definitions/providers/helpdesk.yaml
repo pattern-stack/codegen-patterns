@@ -9,4 +9,4 @@ auth:
 client:
   class: './test/scaffold/definitions/stubs/helpdesk.client#HelpdeskClient'
   base_url: https://helpdesk.example
-surfaces: [crm]
+surfaces: [crm, calendar]

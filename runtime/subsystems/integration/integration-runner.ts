@@ -38,6 +38,10 @@
  * "stopped: the app is stopping", with the cursor a broken source gets. From then on `execute` refuses a new run
  * (`AppIsStoppingError`).
  *
+ * Only a change that says `deleted` deletes a row. A record the source did not send is not one, whatever the run found.
+ * A source that lost its position and reads everything again says so (`positionLost`): the first reason is logged and on
+ * the result, and nothing is cleared for it.
+ *
  * Loopback suppression — when a consumer's writes echo back on the next
  * inbound poll/CDC/webhook — is composed into the source's middleware
  * chain via `createLoopbackMiddleware(store)` (#226-5 / ADR-033). The
@@ -69,7 +73,7 @@ import { rowFor } from '../../keyed-row';
 import { createLogger } from '../../logger';
 import { isPassing, type FailureFrom } from '../../passing-error';
 import type { DrizzleTx } from '../../types/drizzle';
-import type { IChangeSource, Change } from './integration-change-source.protocol';
+import type { IChangeSource, Change, ChangeRunContext } from './integration-change-source.protocol';
 import type { ICursorStore } from './integration-cursor-store.protocol';
 import type { Comparison, IFieldDiffer, FieldDiff } from './integration-field-diff.protocol';
 import { COMPARISONS } from './deep-equal.differ';
@@ -138,6 +142,8 @@ export interface ExecuteIntegrationResult {
   readonly cursorAfter: unknown | null;
   readonly durationMs: number;
   readonly error?: string | null;
+  /** Why the source lost its position and read everything again, the first reason it gave. `null` when it didn't. */
+  readonly positionLost: string | null;
 }
 
 /** What the sink's write did with a record: what its audit row says, and the event it is, if any. */
@@ -168,6 +174,9 @@ interface Failure {
   /** A sink with no `tx` kept the row, and its event was not published. */
   readonly rowWithoutEvent: boolean;
 }
+
+/** A change that carries the record. */
+type RecordChange<T> = Extract<Change<T>, { operation: 'created' | 'updated' }>;
 
 /** Why an external id names no record, or `null` when it does. A source is someone else's code: its type is not asked. */
 function unusableId(id: unknown): string | null {
@@ -408,13 +417,23 @@ export class IntegrationRunner<T> {
     /** `app.stop()` ended the run before the source did. */
     let halted = false;
     let status: 'success' | 'no_changes' | 'failed' = 'no_changes';
+    let positionLost: string | null = null;
+    const toSource: ChangeRunContext = {
+      positionLost: (why) => {
+        if (positionLost !== null) return;
+        positionLost = storableText(String(why) || 'the source gave no reason', ERROR_MAX_LENGTH);
+        this.logger.warn(
+          `the source lost its position (${positionLost}), so everything is read again: subscription=${input.subscription.id}.`,
+        );
+      },
+    };
 
     try {
       let previous: string | null = null;
       const told = new Set<string>();
       // Asked between the claim and here: the source isn't asked at all.
       halted = this.runs.asked;
-      for await (const change of halted ? [] : source.listChanges(input.subscription, cursorBefore)) {
+      for await (const change of halted ? [] : source.listChanges(input.subscription, cursorBefore, toSource)) {
         lease.heard();
         if (lease.lost) throw new IntegrationRunLostError(runId);
         // Asked while the run waited for its source: this record is left for the next run.
@@ -423,7 +442,7 @@ export class IntegrationRunner<T> {
           break;
         }
         recordsFound++;
-        if (change.operation !== 'deleted') this.tellUnnamed(input, change.record, told);
+        if (change.operation === 'created' || change.operation === 'updated') this.tellUnnamed(input, change.record, told);
 
         // A record nobody can name is never written. Its log row says where it stood, under an id that can be stored.
         const unusable = unusableId(change.externalId);
@@ -515,7 +534,7 @@ export class IntegrationRunner<T> {
     let durationMs = 0;
     const closing = (cursorAfter: unknown): CompleteRunInput => {
       durationMs = Date.now() - startedAt;
-      return { status, recordsFound, recordsProcessed, cursorAfter, durationMs, error: runError };
+      return { status, recordsFound, recordsProcessed, cursorAfter, durationMs, error: runError, positionLost };
     };
 
     if (recordsProcessed === 0 || reached.cursor === cursorBefore) {
@@ -567,6 +586,7 @@ export class IntegrationRunner<T> {
       cursorAfter: saved.cursor,
       durationMs,
       error: runError,
+      positionLost,
     };
   }
 
@@ -578,6 +598,8 @@ export class IntegrationRunner<T> {
    * there already: then the record is read again.
    */
   private async tryChange(runId: string, input: ExecuteIntegrationInput<T>, change: Change<T>): Promise<Failure | null> {
+    // The source could not say what it is: the record's own failure, so nothing is written for it and the run goes on.
+    if (change.operation === 'unread') return { error: change.error, passing: false, rowWithoutEvent: false };
     const kept: Kept = {};
     for (let tried = 1; ; tried++) {
       const at: Reached = { from: 'work', committing: false };
@@ -601,7 +623,7 @@ export class IntegrationRunner<T> {
   private async processChange(
     runId: string,
     input: ExecuteIntegrationInput<T>,
-    change: Change<T>,
+    change: Exclude<Change<T>, { operation: 'unread' }>,
     at: Reached,
     kept: Kept,
   ): Promise<void> {

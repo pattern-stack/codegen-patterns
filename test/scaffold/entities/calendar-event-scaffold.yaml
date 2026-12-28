@@ -1,0 +1,26 @@
+# SYNC-DELETE-1: the calendar guide's entity (consumer-skills/integration/calendar.md), which
+# tests/sync-calendar.test.ts runs the guide's source into. Only the provider's name differs from the page.
+entity:
+  name: calendar_event
+  plural: calendar_events
+  surface: calendar
+  pattern: Integrated
+tenant_scoped: true
+behaviors:
+  - timestamps
+  - soft_delete
+  - user_tracking
+fields:
+  title: { type: string, nullable: true }
+  starts_at: { type: datetime, nullable: true }
+  ends_at: { type: datetime, nullable: true }
+  status: { type: string, nullable: true }
+  series_id: { type: string, nullable: true }
+  original_start_at: { type: datetime, nullable: true }
+integration:
+  providers:
+    helpdesk:
+      remote_entity: event
+      direction: inbound
+  sink:
+    emit_changes: true

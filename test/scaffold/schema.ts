@@ -447,6 +447,8 @@ export * from '@gen/modules/kennel-cards/kennel-card.entity';
 export * from '@gen/modules/kennel-cards/kennel-card.custom-fields';
 export * from '@gen/modules/kennel-rooms/kennel-room.entity';
 export * from '@gen/modules/kennel-shares/kennel-share.entity';
+// SYNC-DELETE-1: the calendar guide's entity.
+export * from '@gen/modules/calendar-events/calendar-event.entity';
 // IMPORT-1: a user-tracked family base with a natural key.
 export * from '@gen/modules/stamps/stamp.entity';
 export * from '@gen/modules/ink-stamps/ink-stamp.entity';

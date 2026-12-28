@@ -42,6 +42,7 @@ import type {
   ChangeIterator,
   ChangeMiddleware,
 } from './integration-middleware.protocol';
+import { badDeleted, markOf, type DeletedMark } from './source-mark';
 
 // ============================================================================
 // Cursor + adapter callback shapes
@@ -66,14 +67,28 @@ export interface PollFetchContext {
 }
 
 /**
- * Consumer-supplied fetch callback. Returns an async iterable of
- * `{ record, cursor }` pairs — `record` is already the canonical `T`
- * (the adapter does provider-side translation), `cursor` is the post-record
- * cursor the orchestrator should persist if the run completes successfully.
+ * What the callback yields: a record, or a delete the provider told it of, which needs no record. `cursor` is the
+ * position after it, which the orchestrator persists if the run completes successfully. `dedupKey` is the deleted
+ * item's event id, and is required when `poll.provenance === 'cdc'`.
  */
-export type PollFetchCallback<T> = (
-  ctx: PollFetchContext,
-) => AsyncIterable<{ record: T; cursor: PollCursor }>;
+export type PollItem<T> =
+  | { readonly record: T; readonly cursor: PollCursor; readonly deleted?: false }
+  | {
+      readonly deleted: true;
+      readonly externalId: string;
+      readonly cursor: PollCursor;
+      readonly dedupKey?: string;
+      readonly record?: undefined;
+    };
+
+/**
+ * Consumer-supplied fetch callback. Returns an async iterable of {@link PollItem}s; `record` is already the canonical
+ * `T` (the adapter does provider-side translation). For a provider that sends a deleted record whole, with a mark on
+ * it, give the callback an `isDeleted(record)` member.
+ */
+export interface PollFetchCallback<T> extends DeletedMark<T> {
+  (ctx: PollFetchContext): AsyncIterable<PollItem<T>>;
+}
 
 // ============================================================================
 // Constructor options
@@ -193,7 +208,33 @@ export class PollChangeSource<T> implements IChangeSource<T> {
       filters: this.filters,
     };
 
-    for await (const { record, cursor: nextCursor } of this.adapter(ctx)) {
+    for await (const item of this.adapter(ctx)) {
+      const change = { cursor: item.cursor, source: this.source };
+      // Only `true` is a delete: a record that is not sent, or not marked, is never one.
+      const odd: unknown = item.deleted;
+      if (odd !== true && odd !== false && odd !== undefined) {
+        const externalId = this.requireString(
+          (item as { externalId?: unknown }).externalId ??
+            (item.record as Record<string, unknown> | undefined)?.[this.externalIdSourceField],
+          'an item',
+          'externalId',
+        );
+        yield { ...change, externalId, operation: 'unread', error: badDeleted(odd, externalId, this.label) };
+        continue;
+      }
+      if (item.deleted === true) {
+        yield {
+          ...change,
+          externalId: this.requireString(item.externalId, 'a deleted item', 'externalId'),
+          operation: 'deleted',
+          ...(this.dedupKeySourceField !== null
+            ? { dedupKey: this.requireString(item.dedupKey, 'a deleted item of cdc provenance', 'dedupKey') }
+            : {}),
+        };
+        continue;
+      }
+
+      const { record } = item;
       const externalIdRaw = (record as Record<string, unknown>)[
         this.externalIdSourceField
       ];
@@ -215,21 +256,23 @@ export class PollChangeSource<T> implements IChangeSource<T> {
         dedupKey = dedupRaw;
       }
 
-      const change: Change<T> = {
+      const named = {
+        ...change,
         externalId: externalIdRaw,
-        // Polling cannot distinguish create vs. update vs. delete on its
-        // own — all yielded records are surfaced as 'updated'. The
-        // orchestrator's diff stage classifies create-vs-update against
-        // local state; soft-delete detection is out of scope for the
-        // primitive (consumer drives via tombstone records or a separate
-        // sweep — see ADR-033).
-        operation: 'updated',
-        record,
-        cursor: nextCursor,
-        source: this.source,
         ...(dedupKey !== undefined ? { dedupKey } : {}),
       };
-      yield change;
+      // A record is 'updated': the orchestrator's diff stage classifies create-vs-update against local state.
+      const mark = markOf(this.adapter, record, 'PollChangeSource');
+      if ('error' in mark) yield { ...named, operation: 'unread', error: mark.error };
+      else if (mark.deleted) yield { ...named, operation: 'deleted' };
+      else yield { ...named, operation: 'updated', record };
     }
+  }
+
+  private requireString(value: unknown, of: string, key: string): string {
+    if (typeof value !== 'string' || value.length === 0) {
+      throw new Error(`PollChangeSource: ${of} is missing string '${key}'`);
+    }
+    return value;
   }
 }

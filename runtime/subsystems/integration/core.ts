@@ -16,6 +16,7 @@
 // Protocols
 export type {
   Change,
+  ChangeRunContext,
   ChangeSource,
   IChangeSource,
   IntegrationSubscriptionView,
@@ -97,6 +98,7 @@ export type {
 // Loopback middleware factory (#226-5) — replaces the orchestrator's prior
 // `@Optional() INTEGRATION_LOOPBACK_FINGERPRINT_STORE` branch. Consumers compose
 // `createLoopbackMiddleware(store)` into their primitive's middleware chain.
+export type { DeletedMark } from './source-mark';
 export { createLoopbackMiddleware } from './loopback.middleware';
 
 // Poll primitive (#226-3) — generic poll-mode IChangeSource<T>
@@ -105,6 +107,7 @@ export {
   type PollChangeSourceOptions,
   type PollCursor,
   type PollFetchCallback,
+  type PollItem,
   type PollFetchContext,
 } from './poll-change-source';
 
@@ -130,6 +133,7 @@ export {
   type WebhookCursor,
   type WebhookFetchCallback,
   type WebhookFetchContext,
+  type WebhookItem,
 } from './webhook-change-source';
 
 // buildChangeSource (#250, ADR-033.1 b) — mode-dispatching factory consumed

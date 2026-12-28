@@ -4,6 +4,35 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A source can say that a record was deleted (SYNC-DELETE-1)
+
+Spec: `docs/specs/SYNC-DELETE-1.md` (part 2). Until now only a source written by hand could say so: the shipped
+polling, webhook and incremental-read sources sent every record as `updated`.
+
+- An incremental read marks a ref `deleted: true`; a polling or webhook callback yields
+  `{ deleted: true, externalId, cursor }`, or has an `isDeleted(record)` member. No record is needed. An incremental
+  read has the `isDeleted(record)` member too, for a record that comes whole.
+- A `deleted` that is neither `true`, `false` nor left out fails that record.
+- **A message with `deletedAt` counts as deleted at its source:** the adapter scaffold for the messaging surface writes
+  `isDeleted`. A scaffold you already have is yours: add it there.
+- **Nothing is ever inferred from a record that is missing.**
+- A run says why a source lost its position: an incremental read calls `ctx.positionLost(why)`; the run logs it and has
+  it on its result as `positionLost`, and in `integration_runs.position_lost`.
+- A new guide, `consumer-skills/integration/calendar.md`, builds a Google Calendar source.
+
+#### Upgrading
+
+- **A migration:** one nullable column, `integration_runs.position_lost`, which `listRecent` and the run's row give. One
+  migration with `lease_until` (SYNC-LOCK-1) does both. With `runtime: vendored` the same two commands add it.
+- A run recorder of your own: `completeRun`'s input has `positionLost`, and `listRecent` answers it.
+- **`Change<T>` is a union.** `record` is there on `created` and `updated` only. A source that yields
+  `{ operation: 'deleted', record }` no longer compiles: leave the record out. A middleware or test that reads
+  `change.record` narrows on `operation` first.
+- A `PollFetchCallback` or `WebhookFetchCallback` you wrote compiles as before.
+- A source of your own that `implements IChangeSource` compiles unless it yields a delete with a record.
+- An `IncrementalReadBase` subclass that overrides `read()` no longer changes what a sync reads.
+- Generated adapters are emit-once: yours keeps the old `enumerate` comment.
+
 ### A row deleted at the source is deleted here (SYNC-DELETE-1)
 
 Spec: `docs/specs/SYNC-DELETE-1.md` (part 1). Without `soft_delete`, a record deleted at its source left its row behind,

@@ -15,6 +15,7 @@
  * orchestrator before reaching the recorder, so the recorder's input is
  * always a `FieldDiff`.
  */
+import { storableText } from '../../failure-reason';
 import type { DrizzleTx } from '../../types/drizzle';
 import type { FieldDiff } from './integration-field-diff.protocol';
 
@@ -61,7 +62,13 @@ export interface CompleteRunInput {
   readonly cursorAfter: unknown | null;
   readonly durationMs: number;
   readonly error?: string | null;
+  /** Why the source lost its position and read everything again (SYNC-DELETE-1); `null` when it didn't. */
+  readonly positionLost?: string | null;
 }
+
+/** `positionLost` as a backend stores it: text a column takes (a NUL character would fail the run's end). */
+export const storedReason = (why: string | null | undefined): string | null =>
+  why === null || why === undefined ? null : storableText(why, 2000);
 
 /**
  * Reads the subscription's cursor inside the start of a run, on its transaction: `cursors.get(id, tenant, { tx })`,
@@ -99,6 +106,8 @@ export interface IntegrationRunSummary {
   readonly startedAt: Date;
   readonly completedAt: Date | null;
   readonly recordsProcessed: number;
+  /** Why the source lost its position in this run, or `null`. */
+  readonly positionLost: string | null;
   readonly tenantId: string | null;
 }
 

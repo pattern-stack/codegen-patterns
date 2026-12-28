@@ -39,6 +39,7 @@ import type {
   StartRunInput,
   IntegrationRunSummary,
 } from './integration-run-recorder.protocol';
+import { storedReason } from './integration-run-recorder.protocol';
 import { integrationRuns, integrationRunItems, integrationSubscriptions } from './integration-audit.schema';
 import { FieldDiffSchema } from './integration-field-diff.protocol';
 import {
@@ -227,6 +228,7 @@ export class DrizzleIntegrationRunRecorder implements IIntegrationRunRecorder {
         startedAt: integrationRuns.startedAt,
         completedAt: integrationRuns.completedAt,
         recordsProcessed: integrationRuns.recordsProcessed,
+        positionLost: integrationRuns.positionLost,
         tenantId: integrationRuns.tenantId,
       })
       .from(integrationRuns)
@@ -246,6 +248,7 @@ export class DrizzleIntegrationRunRecorder implements IIntegrationRunRecorder {
       startedAt: row.startedAt,
       completedAt: row.completedAt,
       recordsProcessed: row.recordsProcessed,
+      positionLost: row.positionLost,
       tenantId: row.tenantId,
     }));
   }
@@ -264,6 +267,7 @@ export class DrizzleIntegrationRunRecorder implements IIntegrationRunRecorder {
           cursorAfter: input.cursorAfter ?? null,
           durationMs: input.durationMs,
           error: input.error ?? null,
+          positionLost: storedReason(input.positionLost),
           completedAt: new Date(),
         })
         .where(and(eq(integrationRuns.id, runId), eq(integrationRuns.status, 'running')))

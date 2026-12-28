@@ -25,6 +25,9 @@ export type CanonicalMeeting = {
   organizerEmail: string | null;
   attendeeEmails: string[] | null;
   location: string | null;
-  /** confirmed | tentative | cancelled — cancelled is preserved, never tombstoned. */
+  /**
+   * confirmed | tentative | cancelled. `cancelled` alone is not a delete: a source says that an event was deleted
+   * with `deleted: true` on its ref, which needs no record.
+   */
   status: string | null;
 };

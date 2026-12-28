@@ -15,10 +15,11 @@
  *     entities have outbound writeback, others don't) without DI gymnastics.
  *
  * Behavior:
- *   - For every change yielded by the inner iterator, call
+ *   - For every change with a record (`created`, `updated`), call
  *     `store.isEchoOfOwnWrite(subscription.domain, change.externalId, change.record)`.
  *   - If the store returns `true`, the change is dropped (not yielded).
- *   - Otherwise the change is passed through untouched.
+ *   - Otherwise the change is passed through untouched. A `deleted` or `unread` change has no record to compare and
+ *     is passed through without asking.
  *
  * The middleware does not record audit rows for suppressed changes —
  * the orchestrator no longer learns about them. This is the deliberate
@@ -49,12 +50,10 @@ export function createLoopbackMiddleware<T>(
   return (next: ChangeIterator<T>): ChangeIterator<T> => {
     return async function* (subscription, cursor): AsyncIterable<Change<T>> {
       for await (const change of next(subscription, cursor)) {
-        const isEcho = await store.isEchoOfOwnWrite(
-          subscription.domain,
-          change.externalId,
-          change.record,
-        );
-        if (isEcho) continue;
+        if (change.operation === 'created' || change.operation === 'updated') {
+          const isEcho = await store.isEchoOfOwnWrite(subscription.domain, change.externalId, change.record);
+          if (isEcho) continue;
+        }
         yield change;
       }
     };
