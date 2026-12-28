@@ -21,6 +21,11 @@ export function checkKey(key: string): FileKey {
   return key as FileKey;
 }
 
+/** The same rule, for names a store holds that need not be ours. */
+export function isKey(name: string): name is FileKey {
+  return wrongWith(name, 'key') === null;
+}
+
 /** The rule for `prefix` and `after`: the beginning of some key, cut anywhere. */
 export function checkPrefix(option: 'prefix' | 'after', value: string): KeyPrefix {
   const wrong = value === '' ? null : wrongWith(value, 'beginning');

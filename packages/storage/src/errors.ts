@@ -38,6 +38,18 @@ export class BadOptionError extends FileStoreError {
   readonly code = 'bad_option';
 }
 
+/** The file is longer than this store can keep. `limit` is the most it takes, in bytes. */
+export class FileTooLargeError extends FileStoreError {
+  readonly code = 'file_too_large';
+  readonly key: string;
+  readonly limit: number;
+  constructor(key: string, limit: number) {
+    super(`'${key}' is larger than the ${limit} bytes this store takes.`);
+    this.key = key;
+    this.limit = limit;
+  }
+}
+
 /** The range begins at or after the file's end. `size` is what an HTTP answer (416) names. */
 export class RangeNotSatisfiableError extends FileStoreError {
   readonly code = 'range_not_satisfiable';
