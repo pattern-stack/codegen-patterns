@@ -123,13 +123,25 @@ export async function requesterCheck(url: string): Promise<void> {
       ['GET', '/projects/search?search=a', undefined],
       ['POST', '/projects', { title: 'nobody' }],
       ['GET', '/accounts', undefined],
-      ['POST', '/workspaces', { name: 'nobody', slug: 'nobody' }],
       ['POST', '/memberships', { userId: ada, role: 'owner' }],
     ] as const) {
       refused(await call(method, path, { workspace: north, body }), 401, 'unauthenticated', `${method} ${path} with nobody signed in`);
       refused(await call(method, path, { who: ada, workspace: 'north', body }), 400, 'bad-workspace', `${method} ${path} in a malformed workspace`);
       refused(await call(method, path, { who: ben, workspace: north, body }), 403, 'not-a-member', `${method} ${path} in another's workspace`);
     }
+    // What asks nothing of a workspace answers whoever is signed in, whatever workspace the request names: one that is
+    // no id, or another's. A new workspace is then its maker's own, and the one named is as it was.
+    refused(await call('POST', '/workspaces', { workspace: north, body: { name: 'nobody', slug: 'nobody' } }), 401, 'unauthenticated', 'POST /workspaces with nobody signed in');
+    const membersOfNorth = await call('GET', '/memberships', { who: ada, workspace: north });
+    for (const [who, workspace, slug] of [[ada, 'north', 'named-no-id'], [ben, north, 'named-anothers']] as const) {
+      const made = await call('POST', '/workspaces', { who, workspace, body: { name: slug, slug } });
+      assert(made.status === 201 && made.body!.role === 'owner', `POST /workspaces naming '${workspace}': ${JSON.stringify(made)}`);
+      const { id } = made.body!.workspace as { id: string };
+      const theirs = await call('GET', '/workspaces/mine', { who, workspace });
+      same((theirs.body as unknown as Array<{ workspace: { id: string } }>).map((m) => m.workspace.id).sort(), [who === ada ? north : south, id].sort(), `GET /workspaces/mine naming '${workspace}'`);
+      same((await call('GET', '/users/me', { who, workspace })).body!.id, who, `GET /users/me naming '${workspace}'`);
+    }
+    same(await call('GET', '/memberships', { who: ada, workspace: north }), membersOfNorth, "north's members are as they were");
     // Signed in, naming no workspace: what is in one is refused, what isn't is answered.
     refused(await call('GET', '/projects', { who: ada }), 400, 'workspace_required', 'a list of projects in no workspace');
     refused(await call('GET', `/projects/${north}`, { who: ada }), 400, 'workspace_required', 'a project in no workspace');
@@ -206,10 +218,16 @@ export async function requesterCheck(url: string): Promise<void> {
     assert((await call('DELETE', `/memberships/${cleo}`, { who: ada, workspace: north })).status === 204, 'DELETE /memberships/:userId removes Cleo');
     refused(await call('GET', '/projects', { who: cleo, workspace: north }), 403, 'not-a-member', 'a removed member');
     refused(await call('GET', '/memberships', { who: cleo, workspace: north }), 403, 'not-a-member', "a removed member's list");
-    refused(await call('GET', '/users/me', { who: cleo, workspace: north }), 403, 'not-a-member', 'a removed member naming the workspace they left');
     const after = await call('GET', '/memberships', { who: ada, workspace: north });
     assert(!JSON.stringify(after.body).includes(cleo), `a removed member is in no list: ${JSON.stringify(after.body)}`);
     assert((await call('GET', '/users/me', { who: cleo })).status === 200, 'who has left still reads who they are, in no workspace');
+    // Their page's way out: who they are and what they are left with answer too while it still names the workspace they left.
+    const still = await call('GET', '/users/me', { who: cleo, workspace: north });
+    assert(still.status === 200 && still.body!.id === cleo, `a removed member still reads who they are: ${JSON.stringify(still)}`);
+    const left = await call('GET', '/workspaces/mine', { who: cleo, workspace: north });
+    assert(left.status === 200 && !JSON.stringify(left.body).includes(north), `a removed member's own list: ${JSON.stringify(left)}`);
+    const gone = await call('GET', '/projects', { who: cleo, workspace: north });
+    assert(![cleo, north].some((id) => JSON.stringify(gone.body).includes(id)), `a refusal names nobody by their id: ${JSON.stringify(gone.body)}`);
 
     // Nobody signed in: an unknown route is still a 404, and the document is public.
     for (const [method, path] of [['GET', '/nope'], ['GET', '/contacts/a/b'], ['PUT', '/contacts']] as const) {

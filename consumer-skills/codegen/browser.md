@@ -57,6 +57,8 @@ export function getWorkspaceId(): string | null {
 
 The first is sent as `Authorization` on every request (`frontend.auth.function` renames it; `null` sends none). The
 second says which workspace, by `identity.workspace_from`: the `X-Workspace` header, or `/w/<id>` in front of the path.
+A 403 with the `code` `not-a-member` means that they were taken out of it: ask for `/workspaces/mine` again, which still answers
+([When somebody is taken out](https://github.com/pattern-stack/codegen-patterns/blob/main/docs/consumer/identity.md#when-somebody-is-taken-out-while-their-page-is-open)).
 
 **The address.** The browser asks `/api/<entities>` (`frontend.sync.apiUrl`, default `/api`) and the app answers
 `/<entities>`. In development, proxy it in `vite.config.ts` and take the prefix off:

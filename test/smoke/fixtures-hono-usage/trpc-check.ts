@@ -321,6 +321,9 @@ export async function trpcCheck(url: string): Promise<void> {
     const north = (await as(ada).workspaces.create.mutate({ name: 'north', slug: 'trpc-north' })).workspace.id;
     const south = (await as(ben).workspaces.create.mutate({ name: 'south', slug: 'trpc-south' })).workspace.id;
     same((await as(ada).workspaces.listMine.query()).map((m) => m.workspace.id), [north], "Ada's workspaces");
+    for (const named of [south, 'north']) {
+      same((await as(ada, named).workspaces.listMine.query()).map((m) => m.workspace.id), [north], `Ada's workspaces, naming '${named}': another's, or no id`);
+    }
     await as(ada, north).memberships.add.mutate({ userId: cleo, role: 'member' });
 
     // Who is in the workspace, and who you are (ID-1), as REST answers them: typed by the shapes, and no email but your own.

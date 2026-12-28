@@ -48,6 +48,11 @@ const appRouter = router({
 			defineCommand({ name: 'thing mine', summary: 'Mine', effect: 'read', input: z.object({ all: z.boolean().optional() }), run: (things: App['things']) => attempt(() => things.open('mine')) }),
 			(app: App) => app.things,
 		),
+		whoAmI: query(
+			'thing who',
+			{ ...defineCommand({ name: 'thing who', summary: 'Who', effect: 'read' as const, input: z.object({}), run: (things: App['things']) => attempt(() => things.open('who')) }), needsNoWorkspace: true },
+			(app: App) => app.things,
+		),
 	}),
 });
 
@@ -215,6 +220,21 @@ describe('who is asking', () => {
 			expect(one.error!.data).toMatchObject({ code: 'UNAUTHORIZED', httpStatus: 401, refusal: { reason: 'unauthenticated', body: { statusCode: 401, code: 'unauthenticated' } } });
 		}
 		expect(runs).toBe(0);
+	});
+
+	it('refused only for the workspace they named: what needs none runs as them, in none and with no role; the rest is refused', async () => {
+		const refusal = { reason: 'not-a-member', detail: 'you are not in it', instead: 'choose another' } as const;
+		const asked = apis(() => ({ who: tryGetRequester(), holds: [...(tryGetRequester()?.grants?.keys() ?? [])] }));
+		const batch = 'things.open,things.whoAmI,things.mine?batch=1';
+		const both = await ask(asked, batch, { sent: { 0: { name: 'a' }, 1: {}, 2: {} }, port: { resolve: async () => ({ refusal, signedInAs: 'ada' }) } });
+		const [open, me, mine] = both.answer as unknown as Answered[];
+		expect(both.ran).toBe(1);
+		expect(me!.result!.data).toMatchObject({ who: { userId: 'ada', roles: [] }, holds: [] });
+		expect((me!.result!.data as { who: object }).who).not.toHaveProperty('tenantId');
+		for (const one of [open, mine]) expect(one!.error!.data).toMatchObject({ code: 'FORBIDDEN', refusal: { body: { code: 'not-a-member' } } });
+		// Nobody said who they are: every call is refused, this one too.
+		const none = await ask(asked, 'things.whoAmI', { port: { resolve: async () => ({ refusal }) } });
+		expect([none.status, none.ran]).toEqual([403, 0]);
 	});
 
 	it('a crash in the port is a 500 that says nothing, and nothing runs', async () => {

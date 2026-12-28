@@ -16,12 +16,12 @@ import type { AnyRouter } from '@trpc/server';
 import type { z } from 'zod';
 import type { Command, Outcome, Refusal } from '@pattern-stack/wiring/commands';
 import { enterRequest, type RequesterContext } from './base-classes/tenant-context';
-import { attempt, expectCommand, invokeCommand } from './commands';
+import { attempt, expectCommand, invokeCommand, type WorkspaceFree } from './commands';
 import { logCrash } from './database-steps';
 import type { ConstraintViolationStatus } from './db-constraint-errors';
 import type { AppErrorStatus } from './errors';
 import { createLogger } from './logger';
-import type { WayInHandler } from './requester';
+import { inNoWorkspace, type WayInHandler } from './requester';
 
 const logger = createLogger('trpc');
 
@@ -69,6 +69,8 @@ export function trpcError({ reason, detail, instead, data }: Refusal): TRPCError
 /** What every procedure is called with: the composed app. */
 interface TrpcContext {
   readonly app: unknown;
+  /** The request named a workspace its person isn't in: what every procedure answers but one that needs none. */
+  readonly refused?: TRPCError;
 }
 
 const t = initTRPC.context<TrpcContext>().create({
@@ -102,8 +104,9 @@ function crashed(cause: unknown): never {
  * Runs a command as every way in does. A refusal is thrown as tRPC's error, a crash as `crashed`. `T` stays the
  * command's own result: tRPC types a `Date` as the string it is sent as.
  */
-async function run<Apis, I, T>(command: Command<Apis, I, T>, apis: Apis, input: unknown): Promise<T> {
-  const outcome: Outcome<T> = await invokeCommand(command, apis, input ?? {}, {}).catch(crashed);
+async function run<App, Apis, I, T>(command: Command<Apis, I, T> & WorkspaceFree, apis: (app: App) => Apis, { app, refused }: TrpcContext, input: unknown): Promise<T> {
+  if (refused && !command.needsNoWorkspace) throw refused;
+  const outcome: Outcome<T> = await invokeCommand(command, apis(app as App), input ?? {}, {}).catch(crashed);
   if (!outcome.ok) throw trpcError(outcome.refusal);
   return outcome.result;
 }
@@ -117,18 +120,19 @@ const asSent = <S extends z.ZodType>() => (raw: unknown) => raw as Sent<S>;
  */
 export function query<App, Apis, S extends z.ZodType, T>(name: string, command: TypedCommand<Apis, S, T>, apis: (app: App) => Apis) {
   expectCommand(name, command);
-  return t.procedure.input(asSent<S>()).query(({ ctx, input }) => run(command, apis(ctx.app as App), input));
+  return t.procedure.input(asSent<S>()).query(({ ctx, input }) => run(command, apis, ctx, input));
 }
 
 /** Any other command as a mutation. */
 export function mutation<App, Apis, S extends z.ZodType, T>(name: string, command: TypedCommand<Apis, S, T>, apis: (app: App) => Apis) {
   expectCommand(name, command);
-  return t.procedure.input(asSent<S>()).mutation(({ ctx, input }) => run(command, apis(ctx.app as App), input));
+  return t.procedure.input(asSent<S>()).mutation(({ ctx, input }) => run(command, apis, ctx, input));
 }
 
 /**
  * The router as a way in the HTTP layer mounts, which hands it who is asking (`who`). A refused requester is every call's
- * error, in a batch too, and one whose look-up crashed is every call's crash: neither ever runs as nobody.
+ * error, in a batch too, and one whose look-up crashed is every call's crash: neither ever runs as nobody. Somebody refused only
+ * for the workspace they named still gets what needs none (`WorkspaceFree`), and the refusal for every other call of the batch.
  */
 export function trpcWayIn(appRouter: AnyRouter, app: unknown): WayInHandler {
   return async (request, endpoint, who) => {
@@ -143,13 +147,21 @@ export function trpcWayIn(appRouter: AnyRouter, app: unknown): WayInHandler {
         },
       });
     let asking: Outcome<RequesterContext>;
+    let refusedWith: unknown;
     try {
-      asking = await attempt(who);
+      asking = await attempt(() =>
+        who().catch((refused: unknown) => {
+          refusedWith = refused;
+          throw refused;
+        }),
+      );
     } catch (cause: unknown) {
       return serve(() => crashed(cause));
     }
     if (!asking.ok) {
       const refused = trpcError(asking.refusal);
+      const person = inNoWorkspace(refusedWith);
+      if (person !== null) return enterRequest(person, () => serve(() => ({ app, refused })));
       return serve(() => {
         throw refused;
       });

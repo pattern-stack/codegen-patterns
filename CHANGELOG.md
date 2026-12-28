@@ -123,6 +123,21 @@ workspace, or had lost the right, the next change, up to 20 seconds later.
 - **On Nest** a step of your own that enters somebody (`enterRequest`) is not asked again: the first answer stands there.
 - **`createFeedServer`'s function takes `{ requester, again }`** where it took the requester. The generated routes do; only a server of your own over it has to.
 
+### Somebody taken out of a workspace (ID-1)
+
+#### Changed
+
+- **`GET /workspaces/mine`, `GET /users/me` and `POST /workspaces` answer whoever is signed in,** also where the request names a
+  workspace they aren't in or something that is no id, over tRPC too. Before, they were a 403 `not-a-member` or a 400
+  `bad-workspace`, and an open page couldn't find its way out. They run in no workspace and with no role; everything else is refused as before.
+- **Identity's refusals can be shown to a person.** They no longer hold a user's or a workspace's id: `you aren't a member of
+  this workspace: choose one you belong to, or ask an owner of this one to add you`. The `code`s are the same. The error
+  `runAs` throws says the same, with both ids in its `cause`, for a log.
+
+#### Documentation
+
+- What a page does when somebody is taken out of a workspace while it is open: `docs/consumer/identity.md`.
+
 ### An import records what it changed, and only that (IMPORT-1)
 
 Spec: `docs/specs/IMPORT-1.md`; the author's view is "`natural_key: true`" in `consumer-skills/entities/yaml-reference.md`.

@@ -17,7 +17,7 @@ Agreed with the Hono lane (H-2 calls it; this step implements it):
 ```ts
 export interface RequestFacts { header(name: string): string | undefined; path: string }
 export interface RequesterRefusal { reason: 'unauthenticated' | 'not-a-member' | 'bad-workspace'; detail: string; instead: string }
-export type RequesterOutcome = { requester: RequesterContext } | { refusal: RequesterRefusal };
+export type RequesterOutcome = { requester: RequesterContext } | { refusal: RequesterRefusal; signedInAs?: string };
 export interface RequesterPort { resolve(request: RequestFacts): Promise<RequesterOutcome> }
 /** Who a request is: the app's sign-in (the identity release after this one ships one). Null: nobody signed in. */
 export interface PrincipalSource { principalOf(request: RequestFacts): Promise<string | null> }
@@ -107,7 +107,12 @@ transaction with the cache invalidation, and reads the requester from the reques
   Whoever is added shares no workspace with the caller yet, so nobody's request sees them (PEOPLE-1): that one look-up of the
   user runs inside `withAllTenants`, and nothing else of the operation does. So a user's id can be tried for whether it exists,
   by an owner or admin, as before.
-- `listMine()`: the principal's workspaces, each with its role.
+- `listMine()`: the principal's workspaces, each with its role. It, `me()` and `createWorkspace` ask nothing of a workspace
+  (`WORKSPACE_ROUTES`: `under: 'root'`), so over HTTP and tRPC they answer whoever is signed in, also where the request names a
+  workspace they aren't in or a malformed one. The refusal then carries `signedInAs`, and they run as that person in no
+  workspace and with no role (`inNoWorkspace`). MCP refuses such a connection whole.
+- No refusal names a user or a workspace by its id: a page shows the sentence as it is. What `runAs` throws has both ids
+  in its `cause`, for a log.
 - `listMembers()`: who is in the requester's workspace, each `{ user, role }`, where `user` is the reference shape
   `user.yaml` declares (the id alone when it declares none): never the email, `invited_by` or the membership's columns.
   It takes nothing, so no other workspace can be asked for. Oldest membership first, then by id; no paging. The

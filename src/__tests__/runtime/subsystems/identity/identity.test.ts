@@ -89,6 +89,13 @@ describe('the lookup resolver', () => {
     expect(await resolver.resolve(facts(A, W))).toEqual({ requester: { userId: A, tenantId: W, roles: ['owner'] } });
   });
 
+  it('says who is signed in where only the workspace was refused, and never for a principal that is no user', async () => {
+    for (const workspace of ['acme', W]) expect(await resolver.resolve(facts(B.toUpperCase(), workspace))).toMatchObject({ signedInAs: B });
+    for (const [who, workspace] of [[undefined, W], ['auth0|42', W], ['auth0|42', 'acme']]) {
+      expect(await resolver.resolve(facts(who, workspace))).not.toHaveProperty('signedInAs');
+    }
+  });
+
   it('every refusal says what to do instead', async () => {
     for (const out of [await resolver.resolve(facts()), await resolver.resolve(facts(A, 'acme')), await resolver.resolve(facts(B, W))]) {
       expect('refusal' in out && out.refusal.instead.length > 0).toBe(true);
@@ -139,6 +146,17 @@ describe('the lookup resolver', () => {
       const refused = await resolver.runAs(who, () => (ran = true)).then(() => null, (err: unknown) => err);
       expect(refused).toBeInstanceOf(error);
       expect([(refused as AppError).code, ran]).toEqual([code, false]);
+    });
+
+    it('no refusal names who or which workspace: a page may show it. The ids are in the cause, for a log', async () => {
+      for (const who of [{ principalId: B, workspaceId: W }, { principalId: 'ada@home.test', workspaceId: W }]) {
+        const refused = (await resolver.runAs(who, () => null).catch((err: unknown) => err)) as AppError;
+        expect((refused.cause as Error).message).toBe(`user ${who.principalId}, workspace ${W}`);
+        for (const said of [JSON.stringify(errorBody(refused)), JSON.stringify(await resolver.resolve(facts(who.principalId, W)).then((asked) => 'refusal' in asked && asked.refusal))]) {
+          expect([who.principalId, W].filter((id) => said.includes(id))).toEqual([]);
+        }
+      }
+      expect(await resolver.resolve(facts(B, W))).toMatchObject({ refusal: { detail: "you aren't a member of this workspace" } });
     });
   });
 
@@ -345,6 +363,28 @@ describe('the workspace operations', () => {
     await expect(withRequester({ userId: B, tenantId: W }, () => t.service.removeMember({ userId: B }))).rejects.toMatchObject({
       code: 'role_unresolved',
     });
+  });
+
+  it('no refusal names a person or a workspace by id: a page shows it as it is', async () => {
+    const t = setup();
+    const nobody = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    await withRequester({ userId: A }, () => t.service.createWorkspace({ name: 'Acme', slug: 'acme' }));
+    await t.as(A, 'owner')(() => t.service.addMember({ userId: B, role: 'member' }));
+    const refused = [
+      () => t.as(A, 'owner')(() => t.service.addMember({ userId: nobody, role: 'member' })),
+      () => t.as(A, 'owner')(() => t.service.addMember({ userId: B, role: 'member' })),
+      () => t.as(A, 'owner')(() => t.service.changeRole({ userId: nobody, role: 'admin' })),
+      () => t.as(A, 'owner')(() => t.service.removeMember({ userId: A })),
+      () => t.as(B)(() => t.service.removeMember({ userId: B })),
+    ];
+    const said = await Promise.all(refused.map((ask) => ask().then(() => 'not refused', (err: AppError) => err.message)));
+    expect(said).toEqual([
+      'there is no such user',
+      'this person is already a member of this workspace',
+      "this person isn't a member of this workspace",
+      "the last owner of this workspace can't be removed: make another member an owner first",
+      'no role in this workspace was resolved for this request',
+    ]);
   });
 
   it('the last owner stays whatever the case of the id sent (ids are normalised where they come in)', async () => {
