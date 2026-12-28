@@ -11,9 +11,13 @@
  * removes what it started. A run that is interrupted or killed leaves the removal to testcontainers' reaper, which
  * deletes everything carrying the run's session label once the process is gone.
  *
+ * `stop()` first prints what Electric itself warned of: the gateway's log has only a status, and the container, with the reason in
+ * its log, is gone after the run.
+ *
  * Docker is required: without it the suites fail rather than skip, because a gate that can't run can't fail.
  */
 import { randomBytes } from 'node:crypto';
+import type { Readable } from 'node:stream';
 import { Client } from 'pg';
 import { GenericContainer, Network, Wait, type StartedNetwork, type StartedTestContainer } from 'testcontainers';
 
@@ -69,10 +73,48 @@ function loginStatement(electricSql: string): string {
 	return statement.replace('...', ROLE_PASSWORD);
 }
 
+/** The most lines of Electric's own log that a run prints. */
+const LOG_LINES = 120;
+
+/** Keeps what Electric's log says at `warning` or worse, each entry whole: a stack trace's lines have no head of their own. */
+export function electricWarnings(): { read(stream: Readable): void; print(run: string): void } {
+	const kept: string[] = [];
+	let dropped = 0;
+	let keeping = false;
+	const line = (coloured: string): void => {
+		const text = Bun.stripANSI(coloured);
+		const level = /^\d\d:\d\d:\d\d\.\d+ .*?\[(\w+)\]/.exec(text)?.[1];
+		if (level !== undefined) keeping = !['debug', 'info', 'notice'].includes(level);
+		if (!keeping || text.trim() === '') return;
+		kept.push(text);
+		if (kept.length > LOG_LINES) {
+			kept.shift();
+			dropped += 1;
+		}
+	};
+	return {
+		read(stream) {
+			let rest = '';
+			stream.on('data', (chunk: Buffer | string) => {
+				const lines = (rest + chunk.toString()).split('\n');
+				rest = lines.pop()!;
+				for (const text of lines) line(text);
+			});
+			stream.on('end', () => line(rest));
+		},
+		print(run) {
+			if (kept.length === 0) return;
+			console.log(`---- What Electric warned of (${run})${dropped > 0 ? `, the last ${LOG_LINES} lines, ${dropped} before them left out` : ''}\n${kept.join('\n')}\n----`);
+		},
+	};
+}
+
 export async function startElectric({ ddl, electricSql }: ElectricDatabase): Promise<ElectricStack> {
 	const run = `codegen-electric-${checkoutId()}-${randomBytes(4).toString('hex')}`;
 	const started: { stop(): Promise<unknown> }[] = [];
+	const warnings = electricWarnings();
 	const stop = async (): Promise<void> => {
+		warnings.print(run);
 		// Last started, first removed: a network can't go while a container is on it. One that fails to go doesn't keep the
 		// others.
 		const failures: unknown[] = [];
@@ -127,6 +169,7 @@ export async function startElectric({ ddl, electricSql }: ElectricDatabase): Pro
 				ELECTRIC_USAGE_REPORTING: 'false',
 			})
 			.withExposedPorts(3000)
+			.withLogConsumer(warnings.read)
 			.withWaitStrategy(Wait.forHttp('/v1/health', 3000).forStatusCode(200))
 			.withStartupTimeout(60_000)
 			.start();
