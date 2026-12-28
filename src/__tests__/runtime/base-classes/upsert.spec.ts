@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import type { SQL } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
 import { date, PgDialect, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 
 import { BaseRepository, type BehaviorConfig, type ConflictKey } from '../../../../runtime/base-classes/base-repository';
@@ -17,6 +18,7 @@ import {
 	RepeatedKeyError,
 } from '../../../../runtime/base-classes/inheritance';
 import { CrossUserWriteError, withAllTenants, withRequester } from '../../../../runtime/base-classes/tenant-context';
+import { rowsNamed } from '../../../../runtime/base-classes/scope-filters';
 import { askedOnce } from '../../../../runtime/base-classes/versions';
 import { MissingReferenceError } from '../../../../runtime/db-constraint-errors';
 
@@ -62,15 +64,26 @@ function client(on: string, statements: Statement[], returned: (values: Row[], n
 		insert: () => ({
 			values: (values: Row[]) => ({
 				onConflictDoUpdate: (conflict: Statement['conflict']) => ({
-					returning: async () => {
-						statements.push({ on, values, conflict });
-						return returned(values, statements.length).map((row) => ({ ...row, upsertCreated: true }));
+					// Run when awaited: the repository also asks a statement how many values it binds, and runs nothing then.
+					returning: () => {
+						const run = async () => {
+							statements.push({ on, values, conflict });
+							return returned(values, statements.length).map((row) => ({ ...row, upsertCreated: true }));
+						};
+						return { toSQL: () => ({ params: [] }), then: (done: (rows: any[]) => unknown, failed: (error: unknown) => unknown) => run().then(done, failed) };
 					},
 				}),
 			}),
 		}),
 		select: () => ({
 			from: () => ({
+				// The read behind a row the write did not return: by default no row is there.
+				innerJoin: (_keys: unknown, _on: unknown) => ({
+					where: async (where: SQL) => {
+						reads.push(where);
+						return [];
+					},
+				}),
 				// A read, with a `limit` or without one: awaited as it is, or through `limit()`.
 				where: (where: SQL) => {
 					reads.push(where);
@@ -185,7 +198,7 @@ describe('under a version (VERSION-1), an upsert names the row`s owner in its ke
 	it('changes nothing for an entity under no version', async () => {
 		const { repo, statements } = setup();
 		await repo.one({ code: 'a', listId: 'l' });
-		expect(statements.map((s) => s.on)).toEqual(['db']);
+		expect(statements.map((s) => s.on)).toEqual(['db > transaction']);
 	});
 });
 
@@ -256,11 +269,11 @@ describe('upsertRows: one statement per set of columns, in input order', () => {
 		const { repo, statements } = setup();
 		const written = await repo.upsert([{ code: 'a', value: '1' }, { code: 'b', note: 'n' }, { code: 'c', value: '3' }]);
 		expect(statements.map((s) => [s.values.map((v) => v.code), Object.keys(s.conflict.set)])).toEqual([
-			[['a', 'c'], ['value']],
 			[['b'], ['note']],
+			[['a', 'c'], ['value']],
 		]);
 		expect(written.map(({ row }) => row.code)).toEqual(['a', 'b', 'c']);
-		expect(written[0]).toEqual({ row: { id: '1.0', code: 'a', value: '1' }, created: true });
+		expect(written[0]).toEqual({ row: { id: '2.0', code: 'a', value: '1' }, created: true, changed: true });
 	});
 
 	it('a row with no tenant goes to the index of its own, where the key says there is one', async () => {
@@ -284,6 +297,57 @@ describe('upsertRows: one statement per set of columns, in input order', () => {
 	});
 });
 
+describe('upsertRows: a row of the batch is written before a row that names it (IMPORT-1)', () => {
+	const nodes = pgTable('nodes', { id: text('id').primaryKey(), code: text('code'), parentId: text('parent_id').references((): any => nodes.id), note: text('note') });
+	class Nodes extends Things {
+		override readonly table = nodes as never;
+	}
+	const written = async (rows: Row[]) => {
+		const { statements } = setup();
+		const db = client('db', statements, (values) => values.map((v) => ({ ...v })), [], []);
+		await new Nodes(db).upsert(rows);
+		return statements.map((s) => s.values.map((v) => v.code).join(''));
+	};
+	const node = (id: string, parentId: string | null, over: Row = {}): Row => ({ id, code: id, parentId, ...over });
+
+	it('by depth, then by the columns named, then by the key; one statement for each run of one shape', async () => {
+		// `a` under `b` under `c`; `d` and `e` stand on nothing.
+		expect(await written([node('a', 'b'), node('e', null), node('b', 'c'), node('c', null), node('d', 'outside')])).toEqual(['cdeba']);
+		expect(await written([node('a', 'b', { note: 'n' }), node('b', 'c'), node('c', null)])).toEqual(['cb', 'a']);
+	});
+
+	it('rows that name each other, and a row that names itself, stand as deep as one another', async () => {
+		expect(await written([node('c', 'b'), node('b', 'a'), node('a', 'b'), node('d', 'd')])).toEqual(['abdc']);
+	});
+
+	it('a chain as long as a batch', async () => {
+		const chain = Array.from({ length: 30_000 }, (_, i) => node(String(100_000 - i), i === 29_999 ? null : String(99_999 - i)));
+		const statements = await written(chain);
+		expect(statements[0]!.startsWith('70001')).toBe(true);
+	});
+});
+
+describe('the rows a batch names are asked for in pieces (IMPORT-1)', () => {
+	it('70,000 ids take three reads, and each is answered', async () => {
+		const asked: number[] = [];
+		const on = {
+			select: () => ({
+				from: () => ({
+					where: async (where: SQL) => {
+						const { params } = dialect.sqlToQuery(where);
+						asked.push(params.length);
+						return params.map((named) => ({ named }));
+					},
+				}),
+			}),
+		};
+		const ids = Array.from({ length: 70_000 }, (_, i) => `p${i}`);
+		const there = await rowsNamed(on as never, parents, parents.id, ids, undefined);
+		expect(asked).toEqual([30_000, 30_000, 10_000]);
+		expect([ids.every(there), there('p70000')]).toEqual([true, false]);
+	});
+});
+
 describe('upsertRows: a batch lands whole or not at all', () => {
 	const two = [{ code: 'a', value: '1' }, { code: 'b', value: '2' }];
 	const mixed = [{ code: 'a', value: '1' }, { code: 'b', note: '2' }];
@@ -293,12 +357,9 @@ describe('upsertRows: a batch lands whole or not at all', () => {
 		return [...new Set(statements.map((s) => s.on))];
 	};
 
-	it('one row, or one statement nothing can refuse, is whole by itself', async () => {
-		expect(await where([two[0]!], { userTracking: true }, false)).toEqual(['db']);
-		expect(await where(two, {}, false)).toEqual(['db']);
-	});
-
-	it('several statements, or a guard that can leave one row alone, run in a transaction', async () => {
+	it('any batch runs in a transaction: a row the write leaves alone stays locked until it is read (IMPORT-1)', async () => {
+		expect(await where([two[0]!], { userTracking: true }, false)).toEqual(['db > transaction']);
+		expect(await where(two, {}, false)).toEqual(['db > transaction']);
 		expect(await where(mixed, {}, false)).toEqual(['db > transaction']);
 		expect(await where(two, { userTracking: true }, false)).toEqual(['db > transaction']);
 		expect(await where(two, { discriminator: 'kind' }, false)).toEqual(['db > transaction']);
@@ -319,16 +380,17 @@ describe('upsertRows: a batch lands whole or not at all', () => {
 			return statements.map(({ on, conflict }) => [on, conflict.setWhere === undefined ? null : render(conflict.setWhere)]);
 		};
 		const inTenant = (tenantId: string | null) => two.map((row) => ({ ...row, tenantId }));
-		expect(await batch(inTenant(null))).toEqual([['db > transaction', '("things"."tenant_id" is null)']]);
+		const compared = '("things"."value") is distinct from (excluded."value")';
+		expect(await batch(inTenant(null))).toEqual([['db > transaction', `((("things"."tenant_id" is null)) and (${compared}))`]]);
 		// A row in a tenant targets that tenant's own index, which nothing else fits.
-		expect(await batch(inTenant('t'))).toEqual([['db', null]]);
+		expect(await batch(inTenant('t'))).toEqual([['db > transaction', compared]]);
 	});
 
-	it('`upsertRow` is one statement on whatever it is given', async () => {
+	it('`upsertRow` is one write, in the caller`s transaction or one of its own', async () => {
 		const { repo, statements, tx } = setup();
 		expect(await repo.one(two[0]!)).toMatchObject({ row: { code: 'a' }, created: true });
 		await repo.one(two[0]!, undefined, tx);
-		expect(statements.map((s) => s.on)).toEqual(['db', 'tx']);
+		expect(statements.map((s) => s.on)).toEqual(['db > transaction', 'tx']);
 	});
 });
 
@@ -361,7 +423,8 @@ describe('upsertRows: whose rows (USER-1)', () => {
 			await as(() => upsert(repo));
 			// As `update()` has it: the user counts, the soft delete doesn't.
 			expect(statements.map((s) => render(s.conflict.setWhere))).toEqual([
-				'not exists (select 1 from "parents" where "parents"."id" = "things"."id" and not exists (select 1 from "lists" where (("lists"."id" = "parents"."kind") and ("lists"."user_id" = $1))))',
+				// The guard, and no column to differ: these rows name only their key.
+				'((not exists (select 1 from "parents" where "parents"."id" = "things"."id" and not exists (select 1 from "lists" where (("lists"."id" = "parents"."kind") and ("lists"."user_id" = $1))))) and (false))',
 			]);
 			expect(await thrown(as(() => upsert(setup({ children }, () => []).repo)))).toBeInstanceOf(OutOfScopeWriteError);
 		}
@@ -380,11 +443,52 @@ describe('upsertRows: whose rows (USER-1)', () => {
 	});
 });
 
+describe('upsertRows: a row that is there already is left alone (IMPORT-1)', () => {
+	const where = async (row: Row, over: ConstructorParameters<typeof Things>[1] = {}) => {
+		const { repo, statements } = setup(over);
+		await repo.upsert([row]);
+		return render(statements[0]!.conflict.setWhere);
+	};
+
+	it('compares what the input names, not the key, `updated_at`, or a derived `match:` column', async () => {
+		expect(await where({ code: 'a', value: 'v', note: null }, { timestamps: true })).toBe(
+			'("things"."value", "things"."note") is distinct from (excluded."value", excluded."note")',
+		);
+		expect(await where({ code: 'a', otherParentId: 'p' }, { derived: true })).toBe(
+			'("things"."other_parent_id") is distinct from (excluded."other_parent_id")',
+		);
+	});
+
+	it('writes no row that is there when it names only its key, or rows are only ever added', async () => {
+		expect(await where({ code: 'a' }, { timestamps: true })).toBe('false');
+		expect(await where({ code: 'a', value: 'v' }, { insertOnly: 'thing' })).toBe('false');
+	});
+
+	it('reads the rows the write did not return, and puts each at its input`s place', async () => {
+		const there = [{ upsertAt: 2, id: 'c', code: 'c' }, { upsertAt: 0, id: 'a', code: 'a' }, { upsertAt: 1, id: 'b', code: 'b' }];
+		const { repo } = setup({}, () => [{ id: 'b', code: 'b', value: 'new' }]);
+		Object.assign(repo, { underKeys: async () => there });
+		const written = await repo.upsert([{ code: 'a', value: '1' }, { code: 'b', value: 'new' }, { code: 'c', value: '3' }]);
+		expect(written.map(({ row, created, changed }) => [row.code, row.value, created, changed])).toEqual([
+			['a', undefined, false, false],
+			['b', 'new', true, true],
+			['c', undefined, false, false],
+		]);
+		expect(written[0]!.row).not.toHaveProperty('upsertAt');
+	});
+
+	it('one row under two inputs is one key twice', async () => {
+		const { repo } = setup({}, () => []);
+		Object.assign(repo, { underKeys: async () => [{ upsertAt: 0, id: 'a' }, { upsertAt: 1, id: 'a' }] });
+		expect(await thrown(repo.upsert([{ code: 'a', value: '1' }, { code: 'a', value: '1' }]))).toBeInstanceOf(RepeatedKeyError);
+	});
+});
+
 describe('upsertRows: refusals', () => {
 	it('updates only a row `update()` would, of the same kind', async () => {
 		const { repo, statements } = setup({ userTracking: true, discriminator: 'kind' });
 		await withRequester({ userId: 'u', organizationId: null }, () => repo.upsert([{ code: 'a', kind: 'memo' }]));
-		expect(render(statements[0]!.conflict.setWhere)).toBe('(("things"."kind" = excluded."kind") and ("things"."user_id" = $1))');
+		expect(render(statements[0]!.conflict.setWhere)).toBe('(((("things"."kind" = excluded."kind") and ("things"."user_id" = $1))) and (false))');
 	});
 
 	const refusing = (over: ConstructorParameters<typeof Things>[1], kinds: Row[] = []) =>
@@ -410,10 +514,11 @@ describe('upsertRows: refusals', () => {
 			await thrown(plain.repo.upsert([{ code: 'a' }], key));
 			await thrown(base.repo.upsert([{ code: 'a', alias: null, kind: 'memo' }], key));
 		});
-		expect(plain.reads).toEqual([]);
+		// Both read the rows under their keys first; only a family base reads a second time, for the other kind.
+		expect(plain.reads).toHaveLength(1);
 		// Matched any other way, the read misses the row, and another kind under this key is reported as another user's row.
 		// And only among the caller's own, or the answer would say what kind another user's row is.
-		expect(base.reads.map(render)).toEqual([
+		expect(base.reads.slice(1).map(render)).toEqual([
 			'(("things"."kind" <> $1) and ((("things"."code" = $2) and (("things"."alias" is null)) and ("things"."level" = $3))) and ("things"."user_id" = $4))',
 		]);
 	});
@@ -421,13 +526,13 @@ describe('upsertRows: refusals', () => {
 	it('a date key left out went in as today, not as the moment `now()` is', async () => {
 		const { repo, reads } = setup({ userTracking: true, discriminator: 'kind' }, () => []);
 		await as(() => thrown(repo.upsert([{ kind: 'memo' }], { conflictTarget: ['day'] })));
-		expect(reads.map(render)).toEqual(['(("things"."kind" <> $1) and ("things"."day" = cast(now() as date)) and ("things"."user_id" = $2))']);
+		expect(reads.slice(1).map(render)).toEqual(['(("things"."kind" <> $1) and ("things"."day" = cast(now() as date)) and ("things"."user_id" = $2))']);
 	});
 
 	it('a kind left out is the one the column gives it: that is what the refusal names, and what the read compares', async () => {
 		const refused = async (kinds: Row[]) => {
 			const { repo, reads } = setup({ userTracking: true, discriminator: 'sort' }, () => [], kinds);
-			return { error: await as(() => thrown(repo.upsert([{ code: 'a' }]))), read: dialect.sqlToQuery(reads[0]!) };
+			return { error: await as(() => thrown(repo.upsert([{ code: 'a' }]))), read: dialect.sqlToQuery(reads[1]!) };
 		};
 		const mine = await refused([{ id: 'x' }]);
 		expect(mine.read).toMatchObject({ sql: '(("things"."sort" <> $1) and ("things"."code" = $2) and ("things"."user_id" = $3))', params: ['memo', 'a', 'u'] });
@@ -491,5 +596,58 @@ describe('upsertRows: refusals', () => {
 			throw driver;
 		});
 		expect(await thrown(repo.upsert([{ code: 'a' }]))).toBe(driver);
+	});
+});
+
+describe('a batch of any size (IMPORT-1)', () => {
+	/** A client that builds each statement with Drizzle, so what it binds is what Postgres would be sent. */
+	const building = () => {
+		const statements: Array<{ bound: number; codes: unknown[] }> = [];
+		const db: any = {
+			insert: (table: typeof things) => ({
+				values: (values: Row[]) => ({
+					onConflictDoUpdate: (conflict: any) => ({
+						returning: (fields: any) => {
+							const built = drizzle.mock().insert(table).values(values as any).onConflictDoUpdate(conflict).returning(fields);
+							const run = async () => {
+								statements.push({ bound: built.toSQL().params.length, codes: values.map((row) => row['code']) });
+								return values.map((row) => ({ ...row, id: row['code'], upsertCreated: true }));
+							};
+							return { toSQL: () => built.toSQL(), then: (done: any, failed: any) => run().then(done, failed) };
+						},
+					}),
+				}),
+			}),
+			transaction: (run: (tx: unknown) => unknown) => run(db),
+		};
+		return { db, statements };
+	};
+
+	// A `match:` column of two sources binds more for a row than it has columns, and the same whether the keys are empty.
+	const rows = Array.from({ length: 20_000 }, (_, i) => ({
+		code: String(i).padStart(5, '0'),
+		parentId: i % 3 === 0 ? null : 'p',
+		otherParentId: i % 2 === 0 ? null : 'q',
+		value: 'v',
+		note: 'n',
+	}));
+
+	it('no statement binds more than Postgres takes, and the answer is in the caller`s order', async () => {
+		const { db, statements } = building();
+		const written = await new Things(db, { derived: true }).upsert([...rows].reverse());
+		expect(statements.length).toBeGreaterThan(1);
+		expect(Math.max(...statements.map(({ bound }) => bound))).toBeLessThanOrEqual(65_535);
+		expect(statements.flatMap(({ codes }) => codes)).toEqual(rows.map(({ code }) => code));
+		expect(written.map(({ row }) => row['code'])).toEqual(rows.map(({ code }) => code).reverse());
+	});
+
+	it('two shapes are written in one order, however the batch met them', async () => {
+		const mixed = [{ code: 'b', note: 'n' }, { code: 'd', value: 'v' }, { code: 'a', note: 'n' }, { code: 'c', value: 'v' }];
+		const written = async (batch: Row[]) => {
+			const { db, statements } = building();
+			await new Things(db).upsert(batch);
+			return statements.map(({ codes }) => codes);
+		};
+		expect(await written(mixed)).toEqual(await written([...mixed].reverse()));
 	});
 });

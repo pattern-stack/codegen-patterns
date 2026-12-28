@@ -140,7 +140,7 @@ describe('an update of custom fields alone, from code (no body has them on this 
 			const written: string[] = [];
 			const events: string[] = [];
 			const eventBus = { publishMany: async (published: { type: string }[]) => void events.push(...published.map((e) => e.type)) };
-			const repository = { findForWrite: async () => row, update: async () => (written.push('row'), row), tenantOf: () => undefined, isEncrypted: () => false };
+			const repository = { findForWrite: async () => row, update: async () => (written.push('row'), row), tenantOf: () => undefined, isDeleted: () => false, isEncrypted: () => false };
 			const useCase = new (UpdateLeadUseCase as new (...args: unknown[]) => { execute(id: string, dto: object): Promise<unknown> })(
 				acting({ holds: ['lead.update'] }, Object.assign(new (LeadService as new (...args: unknown[]) => object)(repository), { eventBus })),
 				{ requireFieldsWrite: () => undefined, upsertFieldsTransactional: async (...args: unknown[]) => void written.push(JSON.stringify(args[3])) },
@@ -196,7 +196,7 @@ describe('the events of a row, where a declared field has a column name of a beh
 			update(id: string, input: object): Promise<unknown>;
 		};
 		const events: { type: string; payload: { fieldName?: string; snapshot?: object } }[] = [];
-		const made = new Service({ findForWrite: async () => BEFORE, update: async () => AFTER, tenantOf: () => undefined, isEncrypted: () => false, transaction: (fn: (tx: object) => Promise<unknown>) => fn({}) });
+		const made = new Service({ findForWrite: async () => BEFORE, update: async () => AFTER, tenantOf: () => undefined, isDeleted: () => false, isEncrypted: () => false, transaction: (fn: (tx: object) => Promise<unknown>) => fn({}) });
 		Object.assign(made, { eventBus: { publishMany: async (published: typeof events) => void events.push(...published) } });
 		await acting({ holds: ['offer.update', 'gift.update'] }, made).update(ID, { name: 'b' });
 		const changes = events.flatMap((e) => (e.type.endsWith('.field_changed') ? [`${e.type.split('.')[0]}.${e.payload.fieldName}`] : []));

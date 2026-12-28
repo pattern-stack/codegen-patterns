@@ -143,6 +143,9 @@ class Purchases extends BaseRepository<Row, typeof purchases, any> {
 	upsertOne(row: Row) {
 		return this.upsertRow(row, { conflictTarget: ['code'] });
 	}
+	upsertEach(rows: Row[]) {
+		return this.upsertRows(rows, { conflictTarget: ['code'] });
+	}
 }
 class SyncedPurchases extends IntegratedEntityRepository<Row, typeof purchases, any, Row, Row> {
 	protected readonly table = purchases;
@@ -399,6 +402,18 @@ describe('a write that names a person', () => {
 			expect(await purchasesRepo.update(dans['id'], { ...dans, title: 'two' } as any)).toMatchObject({ title: 'two', paidById: dan });
 			await purchasesRepo.upsertOne({ code: 'Dan', title: 'three', paidById: dan });
 			expect(await refusal(() => purchasesRepo.update(dans['id'], { paidById: cy } as any), cy)).toMatchObject({ statusCode: 422 });
+		});
+	});
+
+	test('an upsert that changes nothing of a row whose payer left is unchanged, not refused (IMPORT-1)', async () => {
+		await as(inFirst(ann), async () => {
+			const version = async () => (await pool.query(`SELECT xmin::text AS xmin FROM people_seen.purchases WHERE code = 'Dan'`)).rows[0].xmin;
+			const before = await version();
+			expect(await purchasesRepo.upsertOne({ code: 'Dan', paidById: dan })).toMatchObject({ created: false, changed: false, row: { paidById: dan } });
+			const written = await purchasesRepo.upsertEach([{ code: 'Ann', paidById: ann }, { code: 'Dan', paidById: dan }]);
+			expect(written.map(({ changed }) => changed)).toEqual([false, false]);
+			expect(await version()).toBe(before);
+			expect(await refusal(() => purchasesRepo.upsertOne({ code: 'Dan', paidById: cy }), cy)).toMatchObject({ statusCode: 422 });
 		});
 	});
 

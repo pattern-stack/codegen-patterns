@@ -42,7 +42,7 @@ function serviceOver(table: PgTable, before: Row, after: Row, base?: { name: str
 		protected override baseSliceKeys = base && new Set(base.keys);
 		protected override eventBus = { publishMany: async (published: DomainEvent[]) => void events.push(...published) };
 		/** As the generated upsert and a version's operation do it, and a method written by hand. */
-		upsert = (created: boolean) => this.emitUpserted(after, created, created, undefined);
+		upsert = (created: boolean) => this.emitUpserted({ row: after, created, changed: true }, undefined);
 		publishVersion = () => this.recordWrite('updated', after, undefined, undefined);
 		byHand = (row: Row, was: Row) => this.recordWrite('updated', row, was, undefined);
 	}

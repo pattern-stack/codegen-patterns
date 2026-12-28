@@ -37,6 +37,12 @@ const EXCEPTIONS: ReadonlyArray<{ file: string; write: string; near: string; why
 		why: 'the sync delete: likewise',
 	},
 	{
+		file: 'runtime/base-classes/base-repository.ts',
+		write: '.insert(this.tableRef)',
+		near: 'onConflictDoUpdate',
+		why: '`upsertOf` builds the statement of an upsert, which `writeUpsert` alone runs, inside `changing` (held below)',
+	},
+	{
 		file: 'runtime/base-classes/junction-integration-repository.ts',
 		write: '.insert(this.tableRef)',
 		near: 'onConflictDoUpdate',
@@ -139,10 +145,17 @@ describe('no write on a repository’s table outside `changing`', () => {
 			'.delete(this.tableRef)',
 			// `restore` (LAYER-3).
 			'.update(this.tableRef)',
-			// `writeUpsert`, which every upsert but a sync's goes through (UPSERT-1).
-			'.insert(this.tableRef)',
 		]);
 		expect(writes.filter((w) => w.file.endsWith('.ejs.t') && w.guarded)).toHaveLength(1);
+	});
+
+	it('runs an upsert`s statement once, inside `changing`', () => {
+		// Every upsert but a sync's (UPSERT-1). The other call of `upsertOf` asks how many values it binds, and runs nothing.
+		const { source, guarded } = scan('runtime/base-classes/base-repository.ts');
+		const runs = [...source.matchAll(/await this\.upsertOf\(/g)].map((m) => guarded.some(([from, to]) => m.index > from && m.index < to));
+		expect(runs).toEqual([true]);
+		expect([...source.matchAll(/this\.upsertOf\((?:[^;]*?)\)\.toSQL\(\)/g)]).toHaveLength(1);
+		expect([...source.matchAll(/this\.upsertOf\(/g)]).toHaveLength(2);
 	});
 
 	it('every other one is a named exception, and every exception is there', () => {

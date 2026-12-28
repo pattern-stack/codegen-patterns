@@ -52,7 +52,7 @@ function harness(over: { row?: Contact | null; failBus?: boolean; typed?: readon
 		// The tenant's own table answers a row's id.
 		tenantOf: (written) => (over.isTenantItself ? written.id : (written as { tenantId?: string }).tenantId),
 		isTenantItself: over.isTenantItself ?? false,
-		isEncrypted: () => false,
+		isDeleted: () => false, isEncrypted: () => false,
 		transaction: async (fn) => {
 			transactions.push('open');
 			try {
@@ -89,12 +89,12 @@ function harness(over: { row?: Contact | null; failBus?: boolean; typed?: readon
 			(over.typed ?? []).map((w) => [w, record(w)]),
 		) as TypedWriteEvents<Contact>;
 		/** As the generated `upsertByNaturalKey` does it. */
-		upsert(input: Partial<Contact>, tx?: unknown) {
+		upsert(input: Partial<Contact>, tx?: unknown, said = { created: true, changed: true }) {
 			return this.writing(tx, async (handle) => {
 				const written = await this.repository.create(input, handle);
-				await this.emitUpserted(written, true, true, handle);
+				await this.emitUpserted({ row: written, ...said }, handle);
 				return written;
-			});
+			}, ['created', 'updated']);
 		}
 	}
 	return { service: new ContactService(repository), calls, events, typed, transactions: () => transactions };
@@ -186,7 +186,7 @@ describe('whose event it is, under `events.multi_tenant: true`', () => {
 
 	it('an upsert there too', async () => {
 		const upsert = (s: Service) => s.upsert({ name: 'Ada', tenantId: 't2' } as Partial<Contact>);
-		expect(await tenantsOf({ userId: 'admin', tenantId: 't1' }, upsert, true)).toEqual([['contact.created', 't2']]);
+		expect(await tenantsOf({ userId: 'admin', tenantId: 't1' }, upsert, true)).toEqual([['contact.created', 't2'], ['contact_created', 't2']]);
 	});
 
 	const untenanted = (s: Service) => s['createRow']({ name: 'Ada' });
@@ -238,6 +238,26 @@ describe('whose event it is, under `events.multi_tenant: true`', () => {
 
 	it('anywhere else, the caller’s, which is the row’s', async () => {
 		expect(await tenantsOf({ userId: 'u1', tenantId: 't2' }, create, false)).toEqual([['contact.created', 't2'], ['contact_created', 't2']]);
+	});
+});
+
+describe('what an upsert publishes (IMPORT-1)', () => {
+	const typedBoth = { typed: ['created', 'updated'] as const };
+
+	it('an unchanged row publishes nothing, on either bus', async () => {
+		const h = harness(typedBoth);
+		await h.service.upsert({ name: 'Ada' }, undefined, { created: false, changed: false });
+		expect(h.events).toEqual([]);
+		expect(h.typed).toEqual([]);
+		expect(h.calls.map(({ call }) => call)).toEqual(['create']);
+	});
+
+	it('a changed row that is soft-deleted records the lifecycle event, and not the declared one', async () => {
+		const h = harness(typedBoth);
+		Object.assign(h.service['repository'], { isDeleted: () => true });
+		await h.service.upsert({ name: 'Ada' }, undefined, { created: false, changed: true });
+		expect(h.events.map(({ type }) => type)).toEqual(['contact.updated']);
+		expect(h.typed).toEqual([]);
 	});
 });
 

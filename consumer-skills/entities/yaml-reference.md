@@ -693,7 +693,7 @@ unique_indexes:
 
 - **No update or delete is generated:** no use case, route, command, frontend mutation or method of the service. The
   repository's `update` and `delete` answer 409, `insert_only`, and so does `upsertMany`, which couldn't say which rows were there.
-- **`upsertByNaturalKey` adds the row, or returns the one that is there as it is,** with `created: false` and no event.
+- **`upsertByNaturalKey` adds the row, or returns the one that is there as it is,** with `created: false`, `changed: false` and no event.
 - **The owner's default read leaves these rows out,** because a log only grows. Ask for them: `with: { changes: true }`, or
   `changes` in the owner's `api.includes`. They come as bare rows: what a row refers to needs a path of its own
   (`changes.vendor`).
@@ -867,13 +867,30 @@ having no value is itself a value of the key (a lookup by source, group and code
 an optional column is allowed by saying so: `nulls_not_distinct: true` on the entry, and two upserts that leave it empty
 are one row. It adds
 **`upsertByNaturalKey(input, tx?)`** to the repository and service of that entity — family or not — returning
-`{ row, created }` (a child: `{ row, created, baseCreated }` through its base's key; a child of a keyless base has no upsert). One statement per table, one transaction. An existing
+`{ row, created, changed }` (a child: `{ row, created, changed, baseCreated }` through its base's key; a child of a keyless base has no upsert). One transaction. An existing
 soft-deleted row is updated and **stays deleted**; under `tenant_scoped` the tenant is part of the key; a key that
 already exists under another kind throws `KindMismatchError` and writes nothing. So does one on a row the caller may not
 change (another user's, or a part of one): `OutOfScopeWriteError`. An input key that is no column is refused by name.
 On a `user_tracking` entity the person is part of the key too, unless the entry says `user: false`: each person upserts their
 own row, a job names `userId` (`MissingUserIdError`), and `userId: null` on a column that allows it is `EmptyKeyError`.
 With `generate: { writes: false }` only the repository has it.
+
+**A row whose values are the same is left alone**: no new `updated_at`, no event, `changed: false`. A new row is
+`changed: true`. Postgres compares the columns you name, so `12.5` is `12.50`, and `jsonb` compares by content.
+
+- So `updated_at` is no "last seen" stamp. Use a column of your own that you send. A new value in it is a change, though:
+  every such row then gets a new `updated_at` and publishes `_updated`.
+- A value you encrypt anew for each write is always another value, so its row always counts as changed.
+- In a table of your own, a column whose type has no `=` (`json`, `point`) can't be named in an upsert. A `citext` value
+  that differs only in case is the same value.
+- In a table of your own, a trigger that rewrites a key column (lower-casing an email) gets an unchanged row refused as
+  `OutOfScopeWriteError`: the row is looked for under the key you sent.
+- On a child, `changed` is true when either row was written, and `updated_at`, which is the base's, moves then.
+- A frozen version refuses the upsert also when nothing would change.
+
+A row that changed publishes what a `create` or an `update` publishes (`events` skill, "An upsert, and an import"). A
+soft-deleted row that changed publishes the lifecycle event only, never the one `emits:` declares: it stays deleted, and
+no read finds it.
 
 ## `expose:` — which ways in the entity has
 
@@ -1154,9 +1171,9 @@ a keyed upsert with its events:
 ```ts
 return this.writing(tx, async (handle) => {
   const result = await this.repository.upsertByNaturalKey(input, handle);
-  await this.emitUpserted(result.row, result.created, result.created, handle);
+  await this.emitUpserted(result, handle);
   return result;
-});
+}, ['created', 'updated']);
 ```
 
 On a version (`version_of`) it also takes the operations (`publish`, `retire`, …) off the service; they stay on the repository.

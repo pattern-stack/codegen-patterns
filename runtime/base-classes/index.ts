@@ -60,6 +60,7 @@ export {
   MatchColumnImmutableError,
   OrphanBaseError,
   OutOfScopeWriteError,
+  PAIR_TOUCH,
   PAIR_WRITE,
   RepeatedKeyError,
   splitByOwner,

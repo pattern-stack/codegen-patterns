@@ -59,8 +59,10 @@ describe('entity new of a person who is now seen through a membership (PEOPLE-1)
 		for (const [name, doc] of Object.entries(entities)) write(name, doc);
 		grantEverything(root);
 		codegen(root, 'entity', 'new', '--all', '--force');
+		// The error alone says nothing: every kind's upsert names it, for a row it left alone and can't read.
+		const checksWhoMayWrite = 'setWhere: and(this.scopeAnd(), ';
 		expect(read(root, 'user.repository.ts')).not.toContain('seenThrough');
-		expect(read(root, 'driver.repository.ts')).not.toContain('OutOfScopeWriteError');
+		expect(read(root, 'driver.repository.ts')).not.toContain(checksWhoMayWrite);
 		expect(read(root, 'purchase.repository.ts')).not.toContain('_REFERENCES');
 		expect(read(root, 'purchase.shapes.ts')).not.toContain('UserReferenceSchema');
 		expect(read(root, 'public.ts')).not.toContain('paidBy:');
@@ -79,7 +81,7 @@ describe('entity new of a person who is now seen through a membership (PEOPLE-1)
 		// The same object as the manifest's: `scopeConditions` leaves a condition out by identity.
 		expect(read(root, 'user.repository.ts')).toContain('seenThrough: USERS_SCOPE.seenThrough,');
 		// A kind's upsert finds a person by their email, so one its caller can't see must be refused.
-		expect(read(root, 'driver.repository.ts')).toContain('OutOfScopeWriteError');
+		expect(read(root, 'driver.repository.ts')).toContain(checksWhoMayWrite);
 		expect(read(root, 'purchase.repository.ts')).toContain('references: PURCHASES_REFERENCES,');
 		const shapes = read(root, 'purchase.shapes.ts');
 		expect(shapes).toContain('paidBy: UserReferenceSchema.nullable()');

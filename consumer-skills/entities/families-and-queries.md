@@ -39,7 +39,8 @@ base); use the project's existing convention if one is present.
 ## Batch upsert (`Metadata`)
 
 ```ts
-await settings.upsertMany([{ key: 'theme', value: 'dark' }, { key: 'locale', value: 'en' }], ['key'], tx);
+// In a method on the settings service: `upsertMany` is the repository's, so ask for the permission yourself.
+await this.repository.upsertMany([{ key: 'theme', value: 'dark' }, { key: 'locale', value: 'en' }], ['key'], tx);
 ```
 
 The second argument is the columns of one unique the entity declares: `unique: true`, or a `unique_indexes:` entry with
@@ -52,11 +53,21 @@ can use. Leave the tenant column out: it is added on a `tenant_scoped` entity. T
 - Each row writes its own values. On a row that is already there, a column you don't name keeps its value, an explicit
   `null` clears it, and the key, the `id`, the `created_at` of `timestamps`, the tenant and a `user_tracking` entity's `user_id` never change. A row
   names every required column, because it may be inserted.
-- The batch lands whole or not at all, and the result is in the order you gave.
+- A batch may have any number of rows. It lands whole or not at all, and the result is in the order you gave.
+- A row whose values are the ones there is left alone, `updated_at` too.
+- It records **no events**, so no job triggered by `_created` or `_updated` starts.
+- **The batch is written in an order of its own**, not yours: a row after every row of the batch it names by a foreign key
+  onto its own table (a folder and its parent are one batch), then by the columns it names and its key.
+- So **a unique value can't move from one row to another inside one batch** (a "main" flag, a rank): it may be a 23505.
+  Make two calls in one transaction, the row that gives the value up first.
+- **Two batches at once don't deadlock over their order** when each row they share names the same columns in both. Name a row
+  with other columns in one of them and they can, also in the same order; so can two batches that hold different parts of one
+  tree. A batch with no transaction of yours is then run once more; in yours it is an error. Feeds that run at once should
+  name the same columns in every row.
 - On a `user_tracking` entity each new row is the caller's, as with `create`: leave `userId` out. A row that is there keeps its user,
   whomever yours names: a job may write anyone's row, a request only what its user may. A part goes under the owner its row
   names, also when it is there already. That must be one the caller can read; any other is the 422 an id that names no row gets.
-- One key twice is `RepeatedKeyError`. A row that exists but isn't yours to change (another user's, or a part of one) is
+- One key twice is `RepeatedKeyError`, which names the entity and the key's columns. A row that exists but isn't yours to change (another user's, or a part of one) is
   `OutOfScopeWriteError`; one of another kind on a family base is `KindMismatchError`. In your own transaction you can
   catch any of them, and an error of Postgres's, and go on: the batch has a savepoint, one row or many.
 - **Run the batches of one transaction one after another**, never in a `Promise.all` or `Promise.allSettled`: one that is refused
@@ -65,6 +76,18 @@ can use. Leave the tenant column out: it is added on a `tenant_scoped` entity. T
   on columns every row fills, or declare the unique under `unique_indexes:` with `nulls_not_distinct: true` when being empty is
   a value. A unique over a `match:` column that can be empty is not one you can name, for the same reason.
 - On a family base, a kind that has a child table is refused: use the child's `upsertByNaturalKey`, which writes both rows.
+
+### A whole file: one call, or a loop
+
+| | publishes | 2,000 rows unchanged / changed |
+|---|---|---|
+| one `upsertMany` (`Metadata`) | nothing | 34 ms / 35 ms |
+| `upsertByNaturalKey` per row, no transaction of yours | each row's events, as it goes | 1.6 s / 1.0–1.1 s |
+| `upsertByNaturalKey` per row, in one `tx` | each row's events, all at the commit | not measured |
+
+Measured on one laptop with `fsync` off and no events, so read them against each other. 20,000 new rows in one `upsertMany`
+took 0.27 s. **A loop without a transaction of its own is the slow way.** For events, or an entity with no `upsertMany`,
+loop inside one transaction, sorted by the key (`events` skill, "An upsert, and an import").
 
 For one row on a business key, any family: `natural_key: true` and `upsertByNaturalKey` (`yaml-reference.md`). It has no
 savepoint, except a family child's: an error of Postgres's ends your transaction, as `create`'s does. To add rows with no

@@ -181,7 +181,7 @@ describe('a joined-table family', () => {
 	});
 
 	it('the base`s natural-key upsert is one call of the shared one', () => {
-		expect(of('notice')).toContain("this.upsertRow(input, { conflictTarget: ['tenantId', 'code'], emptyValuesEqual: true }, tx)");
+		expect(of('notice')).toContain("this.upsertRow(input, { conflictTarget: ['tenantId', 'code'], emptyValuesEqual: true }, tx, { rewrite: via === PAIR_TOUCH });");
 	});
 
 	it('the base names each kind with a table of its own, and sends a create to the child`s create, an upsert to its upsert', () => {

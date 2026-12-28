@@ -565,17 +565,17 @@ _%>
 <%_ } else if (m.kind === 'upsert_through_base') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
 
-  /** Base on its natural key, then this table on `id`, one transaction; records `created` / `updated` under both names in it. */
+  /** Base on its natural key, then this table on `id`, one transaction; what changed is published in it, and nothing when nothing did. */
   async <%= m.name %>(
     <%= _p[0] %>: <%= E %>Create,
     <%= _p[1] %>?: DrizzleTx,
-  ): Promise<{ row: <%= E %>Flat; created: boolean; baseCreated: boolean }> {
+  ): Promise<{ row: <%= E %>Flat; created: boolean; changed: boolean; baseCreated: boolean }> {
 <%- _asks(m) -%>
     return this.writing(<%= _p[1] %>, async (handle) => {
       const result = await this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>, handle);
-      await this.emitUpserted(result.row, result.created, result.baseCreated, handle);
+      await this.emitUpserted(result, handle);
       return result;
-    }, undefined, { again: true });
+    }, ['created', 'updated'], { again: true });
   }
 <%_ } else if (m.kind === 'upsert_own' || m.kind === 'upsert_add') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
@@ -583,18 +583,19 @@ _%>
 <%_ if (m.kind === 'upsert_add') { _%>
   // `natural_key: true` on rows that are only ever added: a row that is there is returned as it is, and records nothing.
 <%_ } else { _%>
-  // RFC-0006 §4.2 — `natural_key: true`: one statement, `INSERT … ON CONFLICT … DO UPDATE`, and its events beside it.
+  // RFC-0006 §4.2 — `natural_key: true`: one statement, `INSERT … ON CONFLICT … DO UPDATE`, and beside it the events of
+  // what it changed: none for a row that was already so.
 <%_ } _%>
   async <%= m.name %>(
     <%= _p[0] %>: globalThis.Partial<<%= E %>><% if (_cf) { %> & { fields?: never }<% } %>,
     <%= _p[1] %>?: DrizzleTx,
-  ): Promise<{ row: <%= E %>; created: boolean }> {
+  ): Promise<{ row: <%= E %>; created: boolean; changed: boolean }> {
 <%- _asks(m) -%>
     return this.writing(<%= _p[1] %>, async (handle) => {
       const result = await this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>, handle);
-      <% if (m.kind === 'upsert_add') { %>if (result.created) <% } %>await this.emitUpserted(result.row, result.created, result.created, handle);
+      await this.emitUpserted(result, handle);
       return result;
-    }, undefined, { again: true });
+    }, ['created', 'updated'], { again: true });
   }
 <%_ } else if (m.kind === 'version_operation') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>

@@ -27,6 +27,7 @@ import {
 	inTransaction,
 	KindRequiresChildError,
 	MatchColumnImmutableError,
+	PAIR_TOUCH,
 	PAIR_WRITE,
 	splitByOwner,
 	type DerivedColumn,
@@ -121,6 +122,7 @@ describe('assertBaseOnlyKind', () => {
 
 	it("passes a child's own pair write (via PAIR_WRITE), and only that", () => {
 		expect(() => assertBaseOnlyKind('communication', 'meeting', paths, PAIR_WRITE)).not.toThrow();
+		expect(() => assertBaseOnlyKind('communication', 'meeting', paths, PAIR_TOUCH)).not.toThrow();
 		expect(() => assertBaseOnlyKind('communication', 'meeting', paths, undefined)).toThrow(KindRequiresChildError);
 	});
 });
@@ -319,7 +321,7 @@ describe('BaseService — a child announces under both names (A11)', () => {
 		protected override baseEntityName = 'communication';
 		protected override baseSliceKeys: ReadonlySet<string> = new Set(['id', 'kind', 'occurredAt']);
 		upserted(row: Meeting, created: boolean) {
-			return this.emitUpserted(row, created, created, undefined);
+			return this.emitUpserted({ row, created, changed: true }, undefined);
 		}
 	}
 
@@ -337,7 +339,7 @@ describe('BaseService — a child announces under both names (A11)', () => {
 		findForWrite: mock(async () => flat),
 		tenantOf: () => undefined,
 		isTenantItself: false,
-		isEncrypted: () => false,
+		isDeleted: () => false, isEncrypted: () => false,
 		transaction: async (fn) => fn({}),
 		...over,
 	});

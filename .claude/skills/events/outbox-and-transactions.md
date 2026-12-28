@@ -14,7 +14,7 @@ This is strictly stronger than `await db.commit(); await bus.publish(...)`. It s
 
 ## The publish-inside-transaction contract
 
-A generated write does this by itself (LAYER-3): the service runs the write and every event about it in one transaction, the caller's when it was passed one. A hand-written operation is a method on the entity's service. It **MUST** pass the handle to every write and every publish:
+A generated write does this by itself (LAYER-3; an upsert only for a row it changed, IMPORT-1): the service runs the write and every event about it in one transaction, the caller's when it was passed one. A hand-written operation is a method on the entity's service. It **MUST** pass the handle to every write and every publish:
 
 ```ts
 async merge(sourceId: string, targetId: string, tx?: DrizzleTx): Promise<Contact> {

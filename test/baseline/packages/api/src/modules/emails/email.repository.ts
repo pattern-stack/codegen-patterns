@@ -11,7 +11,7 @@ import type { DrizzleClient, DrizzleTx } from '@shared/types/drizzle';
 import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/relations';
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
-import { flattenBase, inSavepointAgain, inTransactionAgain, KindImmutableError, KindMismatchError, PAIR_WRITE, splitByOwner, type Flattened } from '@shared/base-classes/inheritance';
+import { flattenBase, inSavepointAgain, inTransactionAgain, KindImmutableError, KindMismatchError, OutOfScopeWriteError, PAIR_TOUCH, PAIR_WRITE, splitByOwner, type Flattened } from '@shared/base-classes/inheritance';
 import type { ChangeById } from '@shared/base-classes/versions';
 import { emails, type Email } from './email.entity';
 import { communications, type Communication } from '../communications/communication.entity';
@@ -398,31 +398,49 @@ export class EmailRepository extends BaseRepository<Email, typeof emails, Relati
    * `created` is THIS table's: whether the email row was inserted. `baseCreated` is the base's. They differ
    * when a base row exists with no child row (an orphan): the upsert repairs it, and that is a created email
    * under an updated communication.
+   *
+   * A row whose values are the ones there is left alone, and `changed` is true when either row was written. The pair's
+   * times are the base's, so a change to this table alone writes the base row too.
    */
   async upsertByNaturalKey(
     input: EmailCreate,
     tx?: DrizzleTx,
-  ): Promise<{ row: EmailFlat; created: boolean; baseCreated: boolean }> {
+  ): Promise<{ row: EmailFlat; created: boolean; changed: boolean; baseCreated: boolean }> {
     const { base, own } = splitByOwner(input, EMAIL_BASE_KEYS);
     this.assertOwnKind(base);
     // A key that is no column is refused here, before any statement.
     const set = this.conflictSet(own, ['id']);
     return inSavepointAgain(this.db, tx, async (txClient) => {
-      const { row: baseRow, created: baseCreated } = await this.baseRepo.upsertByNaturalKey(
-        { ...base, kind: 'email' },
-        txClient,
-        PAIR_WRITE,
-      );
+      const baseInput = { ...base, kind: 'email' as const };
+      const upsertedBase = await this.baseRepo.upsertByNaturalKey(baseInput, txClient, PAIR_WRITE);
+      let baseRow = upsertedBase.row;
       const [written] = await this.runner(txClient)
         .insert(this.table)
         .values(this.childValues({ ...own, id: baseRow.id, tenantId: baseRow.tenantId }))
         .onConflictDoUpdate({
           target: this.col('id'),
           set,
+          setWhere: this.differs(this.comparedColumns(own, ['id'])),
         })
         .returning({ ...getTableColumns(this.table), upsertCreated: sql<boolean>`(xmax = 0)` });
-      const { upsertCreated, ...childRow } = written as globalThis.NonNullable<typeof written>;
-      return { row: this.flat(childRow as Email, baseRow), created: upsertCreated, baseCreated };
+      let childRow: Email;
+      let created = false;
+      if (written === undefined) {
+        // Left alone: it was already so, or it is one the caller can't write.
+        const [there] = await this.runner(txClient)
+          .select()
+          .from(this.table)
+          .where(this.scopeAnd(eq(this.col('id'), baseRow.id)));
+        if (there === undefined) throw new OutOfScopeWriteError('email');
+        childRow = there as Email;
+      } else {
+        const { upsertCreated, ...row } = written;
+        childRow = row as Email;
+        created = upsertCreated;
+        if (!upsertedBase.changed) baseRow = (await this.baseRepo.upsertByNaturalKey(baseInput, txClient, PAIR_TOUCH)).row;
+      }
+      const changed = upsertedBase.changed || written !== undefined;
+      return { row: this.flat(childRow, baseRow), created, changed, baseCreated: upsertedBase.created };
     });
   }
 

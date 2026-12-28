@@ -205,8 +205,9 @@ export class PriceListLineRepository extends BaseRepository<PriceListLine, typeo
    * One statement, `INSERT … ON CONFLICT (priceListVersionId, code) DO UPDATE` (RFC-0006 §4.2): the natural key
    * is the declared `natural_key` index, tenant-prefixed, so one tenant's upsert never touches another's row.
    * `SET` carries the columns the input carries plus `updated_at` — never the key, the kind, the tenant, the natural
-   * key's columns or `created_at`; a key left out is left alone, an explicit `null` clears. A soft-deleted match is
-   * updated and stays deleted. `created` is true when the row was inserted.
+   * key's columns or `created_at`; a key left out is left alone, an explicit `null` clears. A row whose values are the
+   * ones there is left alone, `updated_at` too. A soft-deleted match is updated and stays deleted. `created` is true
+   * when the row was inserted, `changed` when anything was written.
    *
    * It updates only a row `update()` would (charter I3). One out of the caller's scope is `OutOfScopeWriteError`, and
    * nothing is written.
@@ -214,7 +215,7 @@ export class PriceListLineRepository extends BaseRepository<PriceListLine, typeo
   async upsertByNaturalKey(
     input: globalThis.Partial<PriceListLine>,
     tx?: DrizzleTx,
-  ): Promise<{ row: PriceListLine; created: boolean }> {
+  ): Promise<{ row: PriceListLine; created: boolean; changed: boolean }> {
     return this.upsertRow(input, { conflictTarget: ['priceListVersionId', 'code'] }, tx);
   }
 

@@ -70,6 +70,8 @@ export interface IBaseRepository<TEntity> {
   tenantOf(row: TEntity): string | null | undefined;
   /** Whether the rows are the tenants themselves (TEN-2), so that a new one is in no requester's tenant. */
   readonly isTenantItself: boolean;
+  /** Whether the row is soft-deleted: no read finds it, so an upsert that changes it publishes no declared event. */
+  isDeleted(row: TEntity): boolean;
   /** Whether a key of a row is an encrypted column, which no event carries. */
   isEncrypted(key: string): boolean;
   /** Runs `fn` in a transaction the repository opens, with its handle. */
@@ -446,8 +448,9 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
 
   /**
    * Run a write: in the caller's transaction when it passed one; in one this opens when there is an event to record
-   * beside it; else with none. `write` names the write a typed event could be declared for; an upsert has none. A `null`
-   * `tx` is none, as it is to the repositories and the buses.
+   * beside it; else with none. `write` names the write a typed event could be declared for, and `fn` that may record one
+   * of several (an upsert: `['created', 'updated']`) names them all. A `null` `tx` is none, as it is to the repositories
+   * and the buses.
    *
    * `again` says `fn` holds repository writes and this service's events only, so the transaction opened here may run a
    * second time when Postgres gives it up (RETRY-1). The generated writes say it; leave it out for anything that sends or
@@ -457,11 +460,12 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
   protected writing<T, TTx = unknown>(
     tx: TTx | null | undefined,
     fn: (handle: TTx | undefined) => Promise<T>,
-    write?: WriteEvent,
+    write?: WriteEvent | readonly WriteEvent[],
     { again = false }: { again?: boolean } = {},
   ): Promise<T> {
     if (tx) return onceMore(tx, () => fn(tx));
-    const records = this.recordsLifecycle() || (write !== undefined && this.typedWriteEvents[write] !== undefined);
+    const declared = (write === undefined ? [] : [write].flat()).some((one) => this.typedWriteEvents[one] !== undefined);
+    const records = this.recordsLifecycle() || declared;
     if (!records) return fn(undefined);
     const run = () => this.repository.transaction((handle) => fn(handle as TTx));
     return again && this.recordsAsTheBaseDoes() ? onceMore(undefined, run) : run();
@@ -479,12 +483,22 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
 
   /**
    * Record everything a write publishes, on its transaction: the lifecycle events, then the typed one. `before` is the
-   * row an update changed. An error here fails the write.
+   * row an update changed. An error here fails the write. `baseWrite` is what happened to a joined-table child's base
+   * row, where that isn't what happened to the child (an upsert).
    */
-  protected recordWrite(write: WriteEvent, row: TEntity, before: TEntity | undefined, tx: unknown): Promise<void> {
+  protected recordWrite(
+    write: WriteEvent,
+    row: TEntity,
+    before: TEntity | undefined,
+    tx: unknown,
+    baseWrite: WriteEvent = write,
+    /** `false`: the lifecycle events only, not the one `emits:` declares. */
+    declared = true,
+  ): Promise<void> {
     const requester = tryGetRequester();
     return this.inTenantOf(row, async () => {
-      await this.recordLifecycle(write, write, row, before, tx);
+      await this.recordLifecycle(write, baseWrite, row, before, tx);
+      if (!declared) return;
       await this.typedWriteEvents[write]?.(
         row,
         {
@@ -498,17 +512,22 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
   }
 
   /**
-   * Record the lifecycle event of an `upsertByNaturalKey`: 'created' or 'updated'
-   * from the repository's `created` flag, under both names for a joined-table
-   * child (RFC-0006 §4.2). The child's name follows the child row's `created`, the
-   * base's follows the base row's (`baseCreated`): repairing an orphan base row is a
-   * created child under an updated base. No per-field CHANGE events: an upsert
-   * reads no row before it writes.
+   * Record what an `upsertByNaturalKey` publishes, from the repository's result: what a create publishes when it inserted
+   * the row and what an update does when it changed it (the lifecycle event, then the one `emits:` declares), and nothing
+   * when it left the row alone. For a joined-table child the lifecycle event goes under both names (RFC-0006 §4.2): the
+   * child's follows the child row's `created`, the base's the base row's (`baseCreated`), so repairing an orphan base row
+   * is a created child under an updated base. No per-field CHANGE events: an upsert reads no row before it writes.
+   *
+   * An upsert also changes a soft-deleted row, which stays deleted. That records the lifecycle event and not the declared
+   * one: a job it starts would find no row, and an `update()` of such a row finds none either.
    */
-  protected emitUpserted(row: TEntity, created: boolean, baseCreated: boolean, tx: unknown): Promise<void> {
-    return this.inTenantOf(row, () =>
-      this.recordLifecycle(created ? 'created' : 'updated', baseCreated ? 'created' : 'updated', row, undefined, tx),
-    );
+  protected emitUpserted(
+    result: { row: TEntity; created: boolean; changed: boolean; baseCreated?: boolean },
+    tx: unknown,
+  ): Promise<void> {
+    const { row, created, changed, baseCreated = created } = result;
+    if (!changed) return Promise.resolve();
+    return this.recordWrite(created ? 'created' : 'updated', row, undefined, tx, baseCreated ? 'created' : 'updated', !this.repository.isDeleted(row));
   }
 
   /**

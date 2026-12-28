@@ -110,7 +110,7 @@ locked until that ends, so roll it back.
 
 **`insert_only`.** An update or a delete of such an entity is a 409 before anything is read: the same for a row that isn't there, one
 the caller can't see and an owner they can't read, with events and without. One method holds the rule (`refuseInsertOnly`).
-An upsert that finds its row records no event, since nothing changed.
+An upsert that finds its row records no event, since nothing changed (every entity: IMPORT-1).
 
 ## The one path (`runtime/base-classes/base-service.ts`)
 
@@ -129,11 +129,11 @@ async update(id, input, tx?) {
 
 | Member | What it does |
 |---|---|
-| `writing(tx, fn, write?)` | Decides the transaction (next section) and runs `fn` with its handle. |
+| `writing(tx, fn, write?)` | `write` is one write, or all `fn` may record (an upsert: both). Decides the transaction (next section) and runs `fn` with its handle. |
 | `recordWrite(write, row, before, tx)` | Publishes the lifecycle and field-change events in one `publishMany(events, tx)`, then the typed event with the same `tx`. Awaited; an error fails the write. The order is today's. |
 | `typedWriteEvents` | The generated table of typed events (below). Empty in the base. |
 | `eventEntityId(row)` | The id an event carries: `row.id`. A junction overrides it (below). |
-| `emitUpserted(row, created, baseCreated, tx)` | An upsert's lifecycle events, awaited, on `tx`. |
+| `emitUpserted(result, tx)` | An upsert's events, from the repository's result: a create's or an update's, none when `changed` is false. Awaited, on `tx`. |
 
 **Every write takes `tx` last, and publishes on it**: `create`, `update`, `delete`, the upserts, a junction's `attach`, `detach`
 and `setPrimary`, and a parent's fan-out onto those. So a use case of two service calls opens one transaction, passes its handle
@@ -301,6 +301,9 @@ A row is printed for every write event `emits:` names, whatever `generate:` says
 has the three write bodies too, for its own hand-written methods to call, so its rows are printed and each write publishes.
 
 An upsert records lifecycle events only, and `upsertMany` and the custom-field writes record none, all as before.
+
+**Changed 28 Dec 2026 (IMPORT-1).** An upsert by natural key now publishes the typed event too, `_created` or `_updated`, and
+neither event when no value changed (`docs/specs/IMPORT-1.md`). `upsertMany` and the custom-field writes still record none.
 
 ## Events under `events.multi_tenant: true`
 
@@ -683,7 +686,7 @@ deprecated) and `errors.ts` (it said the Nest target keeps Nest's exceptions).
 | One miss rule, for `DELETE` too | `DELETE` of a missing row stays 200 | One line in the base, and the event for a row that never was comes back with it |
 | No transaction when there is nothing to record | Always open one: simpler, two more round trips on every write | One condition in `writing` |
 | `findForWrite` locks the row | No lock: a concurrent change can be reported as this one's | One line |
-| Upserts publish no typed event | Publish `_created` or `_updated` from the upsert's result. More consistent, but it would start jobs from bulk upserts that start none today | A few lines in `emitUpserted` |
+| Upserts publish no typed event (changed by IMPORT-1) | Publish `_created` or `_updated` from the upsert's result. More consistent, but it would start jobs from bulk upserts that start none today | A few lines in `emitUpserted` |
 | `created_by` with nobody signed in is `SYSTEM_ACTOR_ID` when the field is required | Refuse the write | One line |
 
 ## Left

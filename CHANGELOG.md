@@ -4,6 +4,39 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### An import records what it changed, and only that (IMPORT-1)
+
+Spec: `docs/specs/IMPORT-1.md`; the author's view is "`natural_key: true`" in `consumer-skills/entities/yaml-reference.md`.
+
+#### Changed
+
+- **`upsertByNaturalKey` publishes the declared event**, `_created` or `_updated`. Before, it recorded lifecycle events only.
+  An import of 2,000 new rows now starts 2,000 runs of a job on `_created`; the same file again starts none.
+  A soft-deleted row that changes records its lifecycle event only.
+- **A row whose values are the same is left alone**: no new `updated_at`, no row version, no event. The result is
+  `{ row, created, changed }` (a child's also has `baseCreated`). `upsertMany` leaves such rows alone too, and still
+  records nothing.
+- **A child upsert that changes only the child's table now moves `updated_at`,** which is the base's.
+- **`upsertMany` takes a batch of any size** (before, too many values for one statement failed), and writes it in one
+  order of its own (a row after the rows of the batch it names), so that two batches of the same rows, naming the same
+  columns, don't deadlock whatever order they came in.
+- **A unique value can't move from one row to another inside one batch** (a "main" flag, a rank): it may be a 23505. Make
+  two calls in one transaction, the row that gives it up first.
+- **Two batches that name one row with different columns can now deadlock, also in the same order.** A batch of its own is
+  run once more; in your transaction it is an error.
+
+#### Upgrading
+
+Generate again, then:
+
+- **Take out a publish of your own beside an upsert**, or the event is recorded twice.
+- **A repository of your own behind a `BaseService`** (a test's stand-in) needs `isDeleted(row)`.
+- **A hand-written `emitUpserted(row, created, baseCreated, tx)` no longer compiles:** call
+  `emitUpserted(result, tx)` with what the repository returned, and give its `writing` `['created', 'updated']`.
+- **A job or a check that waited for an event, or a new `updated_at`, on every import run** gets neither for an unchanged row.
+- A loop of `upsertByNaturalKey` with no transaction of its own is slower than before: each call opens one. Pass one `tx`,
+  or use `upsertMany` where no event is wanted.
+
 ### A synced record is one transaction (SYNC-TX-1)
 
 Spec: `docs/specs/SYNC-TX-1.md`. In a sync, a record's row, its change event and its log row are written together or not

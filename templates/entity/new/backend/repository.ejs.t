@@ -88,7 +88,7 @@ const _uniqueKeys = _batchUpsert && !insertOnly ? uniqueKeys : [];
 // Every drizzle-orm name this file imports, in ONE set printed as ONE import (a second import of a name is TS2300).
 const _orm = [...new Set([
   'eq', 'inArray',
-  ...(hasMultiFieldQuery || _base ? ['and'] : []),
+  ...(hasMultiFieldQuery || _base || (_childUpsert && scopeHasUserAxis) ? ['and'] : []),
   ...(_needsOrderFns ? ['desc', 'asc'] : []),
   ...(_base ? ['notExists', 'or'] : []),
   ...(_base || _childUpsert ? ['sql'] : []),
@@ -97,11 +97,12 @@ const _orm = [...new Set([
 // The runtime helpers the write half calls, merged with the read half's into ONE import.
 const _inhValues = [...new Set([
   ...(_pairWrite ? ['flattenBase', 'inSavepointAgain', 'inTransactionAgain', 'KindImmutableError', 'KindMismatchError', 'PAIR_WRITE', 'splitByOwner'] : []),
-  ...(_childUpsert ? ['inSavepointAgain', 'PAIR_WRITE'] : []),
+  ...(_childUpsert ? ['inSavepointAgain', 'OutOfScopeWriteError', 'PAIR_TOUCH', 'PAIR_WRITE'] : []),
   ...(_createGuard ? ['assertBaseOnlyKind'] : []),
+  // `upsertByNaturalKey` asks whether a child wants the base row written whatever.
+  ...(_createGuard && _upsert ? ['PAIR_TOUCH'] : []),
   ...(_base ? ['asKind', 'flattenBase'] : []),
   ...(_baseWrites ? ['KindImmutableError'] : []),
-  ...(_childUpsert && scopeHasUserAxis ? ['OutOfScopeWriteError'] : []),
   ...(_derived ? ['fillDerivedColumns'] : []),
   // UNIQUE-1: a `unique: true` finder reads two rows and refuses the second.
   ...(_methods.some((m) => (m.kind === 'finder' || m.kind === 'finder_projection') && m.unique) ? ['atMostOne'] : []),
@@ -1166,6 +1167,9 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
    * `created` is THIS table's: whether the <%= entityName %> row was inserted. `baseCreated` is the base's. They differ
    * when a base row exists with no child row (an orphan): the upsert repairs it, and that is a created <%= entityName %>
    * under an updated <%= _child.baseName %>.
+   *
+   * A row whose values are the ones there is left alone, and `changed` is true when either row was written. The pair's
+   * times are the base's, so a change to this table alone writes the base row too.
 <%_ if (scopeHasUserAxis) { _%>
    *
    * The conflict carries what `update` carries, so a caller never takes a <%= entityName %> it can't write: that throws
@@ -1175,7 +1179,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
   async <%= m.name %>(
     <%= _p[0] %>: <%= E %>Create,
     <%= _p[1] %>?: DrizzleTx,
-  ): Promise<{ row: <%= E %>Flat; created: boolean; baseCreated: boolean }> {
+  ): Promise<{ row: <%= E %>Flat; created: boolean; changed: boolean; baseCreated: boolean }> {
     const { base, own } = splitByOwner(<%= _p[0] %>, <%= _C('BASE_KEYS') %>);
     this.assertOwnKind(base);
 <%_ if (!references) { _%>
@@ -1184,11 +1188,9 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     // A key that is no column is refused here, before any statement.
     const set = this.conflictSet(own, ['id']);
     return inSavepointAgain(this.db, <%= _p[1] %>, async (txClient) => {
-      const { row: baseRow, created: baseCreated } = await this.baseRepo.upsertByNaturalKey(
-        { ...base, <%= _child.discriminatorProp %>: '<%= _child.as %>' },
-        txClient,
-        PAIR_WRITE,
-      );
+      const baseInput = { ...base, <%= _child.discriminatorProp %>: '<%= _child.as %>' as const };
+      const upsertedBase = await this.baseRepo.upsertByNaturalKey(baseInput, txClient, PAIR_WRITE);
+      let baseRow = upsertedBase.row;
 <%_ if (references) { _%>
       // After the base row, whose id says which row of this table the upsert writes; a refusal takes both back.
       await this.assertFollowedReadable(own, txClient, { lifecycle: false, current: this.scopeAnd(eq(this.col('id'), baseRow.id)) });
@@ -1200,15 +1202,30 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
           target: this.col('id'),
           set,
 <%_ if (scopeHasUserAxis) { _%>
-          setWhere: this.scopeAnd(),
+          setWhere: and(this.scopeAnd(), this.differs(this.comparedColumns(own, ['id']))),
+<%_ } else { _%>
+          setWhere: this.differs(this.comparedColumns(own, ['id'])),
 <%_ } _%>
         })
         .returning({ ...getTableColumns(this.table), upsertCreated: sql<boolean>`(xmax = 0)` });
-<%_ if (scopeHasUserAxis) { _%>
-      if (written === undefined) throw new OutOfScopeWriteError('<%= entityName %>');
-<%_ } _%>
-      const { upsertCreated, ...childRow } = written as globalThis.NonNullable<typeof written>;
-      return { row: this.flat(childRow as <%= E %>, baseRow), created: upsertCreated, baseCreated };
+      let childRow: <%= E %>;
+      let created = false;
+      if (written === undefined) {
+        // Left alone: it was already so, or it is one the caller can't write.
+        const [there] = await this.runner(txClient)
+          .select()
+          .from(this.table)
+          .where(this.scopeAnd(eq(this.col('id'), baseRow.id)));
+        if (there === undefined) throw new OutOfScopeWriteError('<%= entityName %>');
+        childRow = there as <%= E %>;
+      } else {
+        const { upsertCreated, ...row } = written;
+        childRow = row as <%= E %>;
+        created = upsertCreated;
+        if (!upsertedBase.changed) baseRow = (await this.baseRepo.upsertByNaturalKey(baseInput, txClient, PAIR_TOUCH)).row;
+      }
+      const changed = upsertedBase.changed || written !== undefined;
+      return { row: this.flat(childRow, baseRow), created, changed, baseCreated: upsertedBase.created };
     });
   }
 <%_ } else if (m.kind === 'upsert_own') { _%>
@@ -1219,11 +1236,13 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
    * is the declared `natural_key` index, tenant-prefixed, so one tenant's upsert never touches another's row.
 <%_ if (insertOnly) { _%>
    * Rows are only ever added (`insert_only`): a row that is there is returned as it is, whatever the input says of it.
-   * `created` is true when the row was inserted. One out of the caller's scope is `OutOfScopeWriteError`, with nothing of it.
+   * `created` is true when the row was inserted, and only then is `changed`. One out of the caller's scope is
+   * `OutOfScopeWriteError`, with nothing of it.
 <%_ } else { _%>
    * `SET` carries the columns the input carries plus `updated_at` — never the key, the kind, the tenant, the natural
-   * key's columns or `created_at`; a key left out is left alone, an explicit `null` clears. A soft-deleted match is
-   * updated and stays deleted. `created` is true when the row was inserted.
+   * key's columns or `created_at`; a key left out is left alone, an explicit `null` clears. A row whose values are the
+   * ones there is left alone, `updated_at` too. A soft-deleted match is updated and stays deleted. `created` is true
+   * when the row was inserted, `changed` when anything was written.
    *
    * It updates only a row `update()` would (charter I3). One out of the caller's scope is `OutOfScopeWriteError`, and
    * nothing is written.
@@ -1238,14 +1257,18 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <%_ if (_createGuard) { _%>
     <%= _p[2] %>?: PairWrite,
 <%_ } _%>
-  ): Promise<{ row: <%= E %>; created: boolean }> {
+  ): Promise<{ row: <%= E %>; created: boolean; changed: boolean }> {
 <%_ if (_createGuard) { _%>
     assertBaseOnlyKind('<%= entityName %>', this.insertedKind(<%= _p[0] %>), <%= _C('CHILD_UPSERT_PATH') %>, <%= _p[2] %>);
 <%_ } _%>
 <%_ if (_cf) { _%>
     refuseCustomFields(<%= _p[0] %>, '<%= m.name %>');
 <%_ } _%>
+<%_ if (_createGuard) { _%>
+    return this.upsertRow(<%= _p[0] %>, <%- _key(naturalKey) %>, <%= _p[1] %>, { rewrite: <%= _p[2] %> === PAIR_TOUCH });
+<%_ } else { _%>
     return this.upsertRow(<%= _p[0] %>, <%- _key(naturalKey) %>, <%= _p[1] %>);
+<%_ } _%>
   }
 <%_ } else if (m.kind === 'version_operation') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>

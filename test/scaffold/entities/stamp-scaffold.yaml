@@ -1,0 +1,21 @@
+# IMPORT-1: a user-tracked family base with a natural key, so its child's upsert carries the user axis in its own condition.
+entity:
+  name: stamp
+  plural: stamps
+
+discriminator: kind
+
+behaviors: [user_tracking]
+
+fields:
+  kind:
+    type: enum
+    choices: [ink]
+    required: true
+  code:
+    type: string
+    required: true
+    max_length: 64
+
+unique_indexes:
+  - { fields: [code], natural_key: true, user: false }

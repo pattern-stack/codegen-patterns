@@ -12,7 +12,7 @@ import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/
 import { CASCADES, SCOPES } from '../../generated/relations';
 import { ActivityEntityRepository } from '@shared/base-classes/activity-entity-repository';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
-import { asKind, assertBaseOnlyKind, flattenBase, KindImmutableError, type Flattened, type PairWrite } from '@shared/base-classes/inheritance';
+import { asKind, assertBaseOnlyKind, flattenBase, KindImmutableError, PAIR_TOUCH, type Flattened, type PairWrite } from '@shared/base-classes/inheritance';
 import { communications, type Communication } from './communication.entity';
 // SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
 import type { CommunicationShapes, CommunicationResultOfRead } from './communication.shapes';
@@ -383,8 +383,9 @@ export class CommunicationRepository extends ActivityEntityRepository<Communicat
    * One statement, `INSERT … ON CONFLICT (tenantId, source, externalId) DO UPDATE` (RFC-0006 §4.2): the natural key
    * is the declared `natural_key` index, tenant-prefixed, so one tenant's upsert never touches another's row.
    * `SET` carries the columns the input carries plus `updated_at` — never the key, the kind, the tenant, the natural
-   * key's columns or `created_at`; a key left out is left alone, an explicit `null` clears. A soft-deleted match is
-   * updated and stays deleted. `created` is true when the row was inserted.
+   * key's columns or `created_at`; a key left out is left alone, an explicit `null` clears. A row whose values are the
+   * ones there is left alone, `updated_at` too. A soft-deleted match is updated and stays deleted. `created` is true
+   * when the row was inserted, `changed` when anything was written.
    *
    * It updates only a row `update()` would (charter I3). One out of the caller's scope is `OutOfScopeWriteError`, and
    * nothing is written.
@@ -394,9 +395,9 @@ export class CommunicationRepository extends ActivityEntityRepository<Communicat
     input: globalThis.Partial<Communication>,
     tx?: DrizzleTx,
     via?: PairWrite,
-  ): Promise<{ row: Communication; created: boolean }> {
+  ): Promise<{ row: Communication; created: boolean; changed: boolean }> {
     assertBaseOnlyKind('communication', this.insertedKind(input), COMMUNICATION_CHILD_UPSERT_PATH, via);
-    return this.upsertRow(input, { conflictTarget: ['tenantId', 'source', 'externalId'], emptyValuesEqual: true }, tx);
+    return this.upsertRow(input, { conflictTarget: ['tenantId', 'source', 'externalId'], emptyValuesEqual: true }, tx, { rewrite: via === PAIR_TOUCH });
   }
 
   // Inherited from ActivityEntityRepository:
