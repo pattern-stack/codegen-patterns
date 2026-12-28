@@ -23,17 +23,21 @@
  * seeded one with no tenant is open to a named tenant only with the option off.
  * Nothing here throws on a missing `tenantId`.
  *
+ * A claim (a run's start) of another tenant's subscription throws `SubscriptionNotFoundError`. One nobody seeded is not
+ * refused: nothing here says whether it is there.
+ *
  * Not shipped in the upstream consumer; this is a subsystem-first addition for the
  * test surface. Consumed by:
  *   - SYNC-5 unit tests (`ExecuteIntegrationUseCase` against synthetic sources)
  *   - SYNC-6 module tests (`IntegrationModule.forRoot({ backend: 'memory' })`)
  */
 import type {
+  CursorClaim,
   CursorSnapshot,
   ICursorStore,
 } from './integration-cursor-store.protocol';
 import type { MemoryIntegrationSubscription } from './integration-run-recorder.memory-backend';
-import { SubscriptionNotSavedError } from './integration-errors';
+import { SubscriptionNotFoundError, SubscriptionNotSavedError } from './integration-errors';
 
 export class MemoryCursorStore implements ICursorStore {
   /**
@@ -74,8 +78,12 @@ export class MemoryCursorStore implements ICursorStore {
   async get(
     subscriptionId: string,
     tenantId?: string | null,
+    claim?: CursorClaim,
   ): Promise<unknown | null> {
-    if (this.isAnothers(subscriptionId, tenantId)) return null;
+    if (this.isAnothers(subscriptionId, tenantId)) {
+      if (claim) throw new SubscriptionNotFoundError(subscriptionId, tenantId);
+      return null;
+    }
     // `Map.get` returns `undefined` for missing keys; the port contract
     // returns `null`. Normalize here so callers can `=== null`-check.
     const value = this.cursors.get(subscriptionId);

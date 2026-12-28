@@ -6,6 +6,7 @@ import {
   errorTypeOf,
   GateClosedError,
   JobDefinitionError,
+  saysProcessStopping,
   throttleOf,
 } from '../model/errors.ts';
 import type { Run } from '../model/run.ts';
@@ -180,7 +181,7 @@ export async function runPlainStep(
       return { kind: 'completed', output };
     } catch (err) {
       await settled();
-      if (signal.aborted) return { kind: 'aborted' };
+      if (signal.aborted && !saysProcessStopping(err)) return { kind: 'aborted' };
       const parked = parkedOf(calls, attempt);
       if (parked) return parked;
       if (err instanceof CallLeftError) return { kind: 'left' };
@@ -203,7 +204,7 @@ type AttemptEventBase = ReturnType<typeof eventBase> & {
 };
 
 /**
- * A failed attempt: an abort or a closed gate leaves the step; a retryable error waits out its backoff
+ * A failed attempt: an abort, a process that says it is stopping (the attempt given back) or a closed gate leaves the step; a retryable error waits out its backoff
  * (`step.retried`) and the step runs again; anything else fails it (`step.failed`).
  */
 async function afterFailure(
@@ -216,6 +217,12 @@ async function afterFailure(
   const { store, clock, events, signal } = deps;
   const retry = entry.erased.retry ?? DEFAULT_RETRY;
   const { attempt } = base;
+  // Ahead of the abort: the attempt did no harm, so another process has it again, a step with one attempt too.
+  if (saysProcessStopping(err)) {
+    deps.onProcessStopping?.();
+    await store.returnAttempt(run.id, entry.name, { attempts: attempt });
+    return { kind: 'aborted' };
+  }
   if (signal.aborted) return { kind: 'aborted' };
   if (err instanceof GateClosedError)
     return { kind: 'gateClosed', gate: err.gate, attempt };

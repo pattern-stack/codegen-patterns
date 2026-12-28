@@ -89,6 +89,10 @@ const CENSUS: Readonly<Record<string, Acts | TouchesNoEntity>> = {
     starts: 'PgNotifyListener',
     because: 'forgets a cached membership; the lookup that fills it is a caller\'s',
   },
+  'runtime/subsystems/integration/run-lease.ts': {
+    starts: 'setTimeout',
+    because: "renews a run's lease, a row of the run log",
+  },
   'runtime/subsystems/bridge/bridge-outbox-drain-hook.ts': {
     starts: 'onApplicationBootstrap',
     because: 'checks that every trigger names a registered job',

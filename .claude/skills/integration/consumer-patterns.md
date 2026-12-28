@@ -197,7 +197,7 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
   filter "show me all opportunities integrated from Salesforce vs.
   HubSpot."
 - Re-entry tolerance — an idempotent `upsert`, so a webhook retry or a
-  polling overlap is safe. The generated repository's
+  run that reads records again is safe. The generated repository's
   `integrationUpsertOne` is: `ON CONFLICT` on the row's identity,
   `(provider, external_id)`, in the caller's tenant (IDENT-1). A write
   with no external id is refused.

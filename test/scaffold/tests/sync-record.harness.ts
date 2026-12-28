@@ -11,6 +11,7 @@ import { Pool } from 'pg';
 
 import { IntegrationRunner } from '@shared/subsystems/integration/integration-runner';
 import { DeepEqualDiffer } from '@shared/subsystems/integration/deep-equal.differ';
+import { RunsInHand } from '@shared/subsystems/integration/runs-in-hand';
 import { PostgresCursorStore } from '@shared/subsystems/integration/integration-cursor-store.drizzle-backend';
 import { DrizzleIntegrationRunRecorder } from '@shared/subsystems/integration/integration-run-recorder.drizzle-backend';
 import { DrizzleEventBus } from '@shared/subsystems/events/event-bus.drizzle-backend';
@@ -53,8 +54,14 @@ export const KINDS = Object.keys(TARGETS) as Kind[];
 export const targetOf = (kind: Kind): TicketChange[] => [change('t-0', 1), TARGETS[kind], change('t-2', 3)];
 
 /** A client of its own, for a test that needs a pool of a known size. A connection it cannot get in time is an error. */
-export function database(max: number) {
-  const pool = new Pool({ connectionString: scaffoldDatabaseUrl(), max, connectionTimeoutMillis: 3000 });
+export function database(max: number, isolation?: string) {
+  const pool = new Pool({
+    connectionString: scaffoldDatabaseUrl(),
+    max,
+    connectionTimeoutMillis: 3000,
+    // the default of this client's sessions, as a database's own may be
+    ...(isolation ? { options: `-c default_transaction_isolation=${isolation.replace(' ', '\\ ')}` } : {}),
+  });
   return { db: scopedClient(drizzle({ client: pool, relations }), SCOPES), close: () => pool.end() };
 }
 
@@ -71,13 +78,18 @@ export interface Options {
   readonly db?: any;
   /** The source throws after this many changes. */
   readonly breakAfter?: number;
+  /** Awaited before the source gives its `n`th change (from 0) of the run. */
+  readonly before?: (n: number) => Promise<void>;
+  readonly tenantId?: string | null;
+  readonly multiTenant?: boolean;
+  readonly silentSourceMinutes?: number;
   /** Wraps or replaces the parts before the runner reads them. */
   readonly arm?: (parts: Parts) => void;
 }
 
 export type Parts = ReturnType<typeof partsOn>;
 
-function partsOn(db: any) {
+function partsOn(db: any, multiTenant: boolean) {
   const access = testAccess();
   // What the app's typed bus does for an event: one row in the outbox, on the publisher's transaction.
   // The typed bus stamps the routing metadata `domain_events` checks for.
@@ -91,10 +103,11 @@ function partsOn(db: any) {
   };
   return {
     access,
-    cursors: new PostgresCursorStore(db),
+    cursors: new PostgresCursorStore(db, multiTenant),
     differ: new DeepEqualDiffer<any>(),
+    runs: new RunsInHand(),
     sink: new TicketSink(new TicketRepository(db), PROVIDER) as any,
-    recorder: new DrizzleIntegrationRunRecorder(db) as any,
+    recorder: new DrizzleIntegrationRunRecorder(db, multiTenant) as any,
     emitter: new TicketChangeEmitter(publisher as any) as any,
   };
 }
@@ -115,15 +128,18 @@ export function dossierSink(db: any) {
 
 /** One runner; `run` imports the changes a source gives past the subscription's cursor. */
 export function runnerOf(changes: TicketChange[], options: Options = {}) {
-  const parts = partsOn(options.db ?? getTestDb());
+  const parts = partsOn(options.db ?? getTestDb(), options.multiTenant ?? false);
   options.arm?.(parts);
   const runner = new IntegrationRunner<any>({
     ...parts,
+    multiTenant: options.multiTenant,
+    silentSourceMinutes: options.silentSourceMinutes,
     source: {
       label: 'tickets',
       async *listChanges(_subscription: unknown, cursor: any) {
         let given = 0;
         for (const next of changes.filter((c) => c.cursor.at > (cursor?.at ?? -1))) {
+          await options.before?.(given);
           if (given++ === options.breakAfter) throw new Error('session expired');
           yield next as any;
         }
@@ -137,9 +153,24 @@ export function runnerOf(changes: TicketChange[], options: Options = {}) {
       provider: PROVIDER,
       direction: 'inbound',
       action: 'poll',
-      tenantId: null,
+      tenantId: options.tenantId === undefined ? null : options.tenantId,
     });
 }
+
+/** A point a run waits at: `at()` in the run, `reached` once it is there, `open()` to let it go on. */
+export function gate() {
+  let open!: () => void;
+  let arrive!: () => void;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  const reached = new Promise<void>((resolve) => (arrive = resolve));
+  return { reached, open, at: () => (arrive(), opened) };
+}
+
+export const runs = (id: string) =>
+  rows(`SELECT id, status, error, cursor_after, lease_until FROM integration_runs WHERE subscription_id = '${id}' ORDER BY started_at`);
+/** As if the dead run's lease had run out: the next start takes over at once (SYNC-LOCK-1). */
+export const endLeases = () => rows(`UPDATE integration_runs SET lease_until = clock_timestamp() WHERE status = 'running'`);
+export const cursorOf = async (id: string) => (await rows(`SELECT cursor FROM integration_subscriptions WHERE id = '${id}'`))[0].cursor;
 
 export const sync = (id: string, changes: TicketChange[], options: Options = {}) => runnerOf(changes, options)(id);
 

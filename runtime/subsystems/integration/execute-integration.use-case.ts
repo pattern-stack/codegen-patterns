@@ -20,10 +20,12 @@ import {
   INTEGRATION_FIELD_DIFFER,
   INTEGRATION_MULTI_TENANT,
   INTEGRATION_RUN_RECORDER,
+  INTEGRATION_RUNS_IN_HAND,
+  INTEGRATION_SILENT_SOURCE_MINUTES,
   INTEGRATION_SINK,
 } from './integration.tokens';
 import { IntegrationRunner } from './integration-runner';
-
+import type { RunsInHand } from './runs-in-hand';
 
 @Injectable()
 export class ExecuteIntegrationUseCase<T extends Record<string, unknown>> extends IntegrationRunner<T> {
@@ -34,6 +36,7 @@ export class ExecuteIntegrationUseCase<T extends Record<string, unknown>> extend
     @Inject(INTEGRATION_SINK) sink: IIntegrationSink<T>,
     @Inject(INTEGRATION_RUN_RECORDER) recorder: IIntegrationRunRecorder,
     @Inject(ACCESS) access: GrantResolver,
+    @Inject(INTEGRATION_RUNS_IN_HAND) runs: RunsInHand,
     @Optional()
     @Inject(INTEGRATION_MULTI_TENANT)
     multiTenant: boolean = false,
@@ -41,7 +44,10 @@ export class ExecuteIntegrationUseCase<T extends Record<string, unknown>> extend
     @Optional()
     @Inject(INTEGRATION_CHANGE_EMITTER)
     emitter: IIntegrationChangeEmitter | null = null,
+    @Optional()
+    @Inject(INTEGRATION_SILENT_SOURCE_MINUTES)
+    silentSourceMinutes?: number,
   ) {
-    super({ access, source, cursors, differ, sink, recorder, multiTenant, emitter });
+    super({ access, source, cursors, differ, sink, recorder, runs, multiTenant, emitter, silentSourceMinutes });
   }
 }

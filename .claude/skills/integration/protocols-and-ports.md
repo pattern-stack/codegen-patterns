@@ -202,7 +202,7 @@ and don't call a provider's API inside the writes. The subsystem never reaches a
 log and the actual local row.
 
 **Re-entry tolerance is the sink's job.** If the orchestrator sees the
-same record twice in a window (a webhook retry, a polling overlap),
+same record twice in a window (a webhook retry, or records read again),
 the sink's upsert must be idempotent. The generated repository's
 `integrationUpsertOne` is: `ON CONFLICT` on the row's identity,
 `(provider, external_id)`, in the caller's tenant (IDENT-1). A write with
@@ -214,8 +214,8 @@ Subscription-addressed cursor storage.
 
 ```ts
 interface ICursorStore {
-  get(subscriptionId: string, tenantId?: string | null): Promise<unknown | null>;
-  put(subscriptionId: string, cursor: unknown, tenantId?: string | null): Promise<void>;
+  get(subscriptionId: string, tenantId?: string | null, claim?: CursorClaim): Promise<unknown | null>; // claim: lock the row in claim.tx
+  put(subscriptionId: string, cursor: unknown, tenantId?: string | null, tx?: DrizzleTx): Promise<void>;
 }
 ```
 
@@ -269,10 +269,12 @@ calls `differ.diff(existing, incoming, sink.compares)` once per record.
 
 ```ts
 interface IIntegrationRunRecorder {
-  startRun(input: StartRunInput): Promise<{ id: string }>;
+  startRun(input: StartRunInput, readCursor: ReadCursor): Promise<{ id: string; cursorBefore: unknown | null }>; // claims
+  renewRun(runId: string): Promise<boolean>;
+  transaction<R>(work: (tx?: DrizzleTx) => Promise<R>): Promise<R>;
   recordItem(input: RecordItemInput, tx?: DrizzleTx): Promise<void>;
   transaction<R>(work: (tx?: DrizzleTx) => Promise<R>): Promise<R>;  // once; memory: work(undefined)
-  completeRun(runId: string, input: CompleteRunInput): Promise<void>;
+  completeRun(runId: string, input: CompleteRunInput, saveCursor?: SaveCursor): Promise<void>;
 }
 ```
 

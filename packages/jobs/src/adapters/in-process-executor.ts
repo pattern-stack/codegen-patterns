@@ -137,6 +137,8 @@ export class InProcessExecutor implements Executor {
   >();
   private running = false;
   private stopping = false;
+  /** A job's code said this process is stopping: nothing more is claimed or advanced, so another process has it. */
+  private halted = false;
   private loop: Promise<void> | null = null;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private wakeUp: (() => void) | null = null;
@@ -203,6 +205,15 @@ export class InProcessExecutor implements Executor {
     this.wakeUp?.();
   }
 
+  /** Whether a job's code said this process is stopping (`saysProcessStopping`). `start` clears it. */
+  get processStopping(): boolean {
+    return this.halted;
+  }
+
+  private halt = (): void => {
+    this.halted = true;
+  };
+
   /** The first error the loop or an advance hit, if any; a run's own failures are in the store. */
   get error(): unknown {
     return this.failure;
@@ -230,7 +241,7 @@ export class InProcessExecutor implements Executor {
 
   /** Advances a run, one advance at a time per run; a change while one runs queues one more. */
   private kick(runId: string): void {
-    if (this.killer.signal.aborted) return;
+    if (this.killer.signal.aborted || this.halted) return;
     const current = this.advancing.get(runId);
     if (current) {
       current.again = true;
@@ -249,6 +260,7 @@ export class InProcessExecutor implements Executor {
       onChange: () => this.notify(),
       submit: (id) => this.submit(id),
       versionGone: (run) => this.drain.gone(run),
+      onProcessStopping: this.halt,
     };
     entry.done = (async () => {
       // Across processes, one advancer per run: another executor holding the run's lease advances it now, and this
@@ -259,7 +271,7 @@ export class InProcessExecutor implements Executor {
         do {
           entry.again = false;
           await inScope(this.around, target, () => advanceRun(deps, runId));
-        } while (entry.again && !this.killer.signal.aborted);
+        } while (entry.again && !this.killer.signal.aborted && !this.halted);
       } finally {
         await this.dropLease(runId);
       }
@@ -330,6 +342,7 @@ export class InProcessExecutor implements Executor {
   async start(): Promise<void> {
     if (this.running) return;
     this.running = true;
+    this.halted = false;
     this.heartbeat = setInterval(
       () => void this.beat(),
       Math.max(10, Math.floor(this.claimTtlMs / 3)),
@@ -384,6 +397,7 @@ export class InProcessExecutor implements Executor {
 
   /** One poll: expired claims, the open sweep (every `openSweepEvery`), due waits, claims. Returns the idle wait. */
   private async poll(): Promise<number | null> {
+    if (this.halted) return null;
     await this.store.sweepExpired();
     if (this.polls++ % this.openSweepEvery === 0) await this.sweepOpen();
     await this.wakeDue();
@@ -495,6 +509,7 @@ export class InProcessExecutor implements Executor {
       signal,
       limiters: this.limiters,
       stops: this.stops,
+      onProcessStopping: this.halt,
     };
     const done = (async () => {
       try {
@@ -682,7 +697,8 @@ export async function runToCompletion<I, O>(
         throw executor.error;
       }
       const { status } = progress.run;
-      if (TERMINAL_RUN.includes(status) || status === 'paused') break;
+      // A job's code said this process is stopping: the run is left for another.
+      if (TERMINAL_RUN.includes(status) || status === 'paused' || executor.processStopping) break;
       const waiting = progress.steps.find(
         (s) => s.status === 'waiting' && s.wait?.kind === 'signal',
       );

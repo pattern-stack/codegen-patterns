@@ -20,7 +20,7 @@ import { describe, it, expect, beforeEach } from 'bun:test';
 import { drizzle } from 'drizzle-orm/pg-proxy';
 import type { DrizzleClient } from '../../../../runtime/types/drizzle';
 import { PostgresCursorStore } from '../../../../runtime/subsystems/integration/integration-cursor-store.drizzle-backend';
-import { MissingTenantIdError, SubscriptionNotSavedError } from '../../../../runtime/subsystems/integration/integration-errors';
+import { MissingTenantIdError, SubscriptionNotFoundError, SubscriptionNotSavedError } from '../../../../runtime/subsystems/integration/integration-errors';
 
 interface Captured {
   sql: string;
@@ -317,5 +317,45 @@ describe('PostgresCursorStore — rows with no tenant', () => {
     await store.put('sub-1', { at: 1 }, null);
     await store.listAll(null);
     expect(captures.map((c) => whereOf(c).includes('"tenant_id" is null'))).toEqual([true, true, true]);
+  });
+});
+
+describe('PostgresCursorStore — in a transaction (SYNC-LOCK-1)', () => {
+  it('get with a claim locks the row on the transaction and reads it', async () => {
+    const pool = makeCapturingDb({ rows: [] });
+    const tx = makeCapturingDb({ rows: [[{ at: 1 }]] as unknown as unknown[] });
+    const store = new PostgresCursorStore(pool.db);
+
+    expect(await store.get('sub-1', null, { tx: tx.db as never })).toEqual({ at: 1 });
+    expect(pool.captures).toHaveLength(0);
+    expect(tx.captures[0]!.sql).toContain('for no key update');
+    expect(tx.captures[0]!.sql).toContain('"tenant_id" is null');
+  });
+
+  it('get without a claim takes no lock', async () => {
+    const pool = makeCapturingDb({ rows: [] });
+    await new PostgresCursorStore(pool.db).get('sub-1');
+    expect(pool.captures[0]!.sql).not.toContain('for ');
+  });
+
+  it('a claim of a subscription that is not there for the tenant is refused', async () => {
+    const tx = makeCapturingDb({ rows: [] });
+    const store = new PostgresCursorStore(tx.db, true);
+    await expect(store.get('sub-1', 'acme', { tx: tx.db as never })).rejects.toBeInstanceOf(SubscriptionNotFoundError);
+  });
+
+  it('put asks its second question on the transaction too', async () => {
+    const pool = makeCapturingDb({ rows: [] });
+    const captures: Captured[] = [];
+    // A save that changes no row, then the question why.
+    const tx = drizzle(async (sql, params, method) => {
+      captures.push({ sql, params, method });
+      return { rows: [] };
+    }) as unknown as DrizzleClient;
+    const store = new PostgresCursorStore(pool.db);
+
+    await expect(store.put('sub-1', { at: 1 }, 'acme', tx as never)).rejects.toBeInstanceOf(SubscriptionNotSavedError);
+    expect(captures.map((c) => c.sql.split(' ')[0])).toEqual(['update', 'select']);
+    expect(pool.captures).toHaveLength(0);
   });
 });

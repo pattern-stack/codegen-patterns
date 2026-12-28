@@ -27,8 +27,6 @@ export interface StartRunInput {
   readonly subscriptionId: string;
   readonly direction: 'inbound' | 'outbound';
   readonly action: 'poll' | 'cdc' | 'webhook' | 'manual' | 'writeback';
-  /** Cursor snapshot at run start, or `null` if this is the first run. */
-  readonly cursorBefore: unknown | null;
   /**
    * Tenant id when `INTEGRATION_MULTI_TENANT` is enabled. The recorder's own
    * boundary rule (SYNC-6) enforces non-null when the flag is on;
@@ -65,6 +63,15 @@ export interface CompleteRunInput {
   readonly error?: string | null;
 }
 
+/**
+ * Reads the subscription's cursor inside the start of a run, on its transaction: `cursors.get(id, tenant, { tx })`,
+ * which locks the row, so that no other run starts or ends until this start has.
+ */
+export type ReadCursor = (tx?: DrizzleTx) => Promise<unknown | null>;
+
+/** Saves the subscription's cursor inside the end of a run, on its transaction: `cursors.put(id, cursor, tenant, tx)`. */
+export type SaveCursor = (tx?: DrizzleTx) => Promise<void>;
+
 // ============================================================================
 // Read projection — `listRecent`
 // ============================================================================
@@ -100,11 +107,19 @@ export interface IntegrationRunSummary {
 // ============================================================================
 
 export interface IIntegrationRunRecorder {
-  /** Opens a new `integration_runs` row in `status = 'running'`. Returns the run id. */
-  startRun(input: StartRunInput): Promise<{ id: string }>;
+  /**
+   * Claims the subscription and opens its `integration_runs` row in `status = 'running'`, with a lease (SYNC-LOCK-1).
+   * In one transaction: `readCursor`; the subscription's runs whose lease has ended are closed as `failed`; another
+   * still running throws `IntegrationAlreadyRunningError`, and so does a lock that can't be had in time.
+   */
+  startRun(input: StartRunInput, readCursor: ReadCursor): Promise<{ id: string; cursorBefore: unknown | null }>;
+
+  /** Renews the lease of a run that is still `running`. `false`: it was closed. */
+  renewRun(runId: string): Promise<boolean>;
 
   /**
-   * Appends one `integration_run_items` row, on `tx` when given one. Throws if `changedFields` is malformed.
+   * Appends one `integration_run_items` row, on `tx` when given one. Throws if `changedFields` is malformed, and
+   * `IntegrationRunLostError` if the run is closed: the row is added only while it is `running`.
    */
   recordItem(input: RecordItemInput, tx?: DrizzleTx): Promise<void>;
 
@@ -116,11 +131,13 @@ export interface IIntegrationRunRecorder {
   transaction<R>(work: (tx?: DrizzleTx) => Promise<R>): Promise<R>;
 
   /**
-   * Finalizes the run. Must be called from a `finally` block so an in-flight
-   * run never gets stuck in `'running'` state; the orchestrator passes
-   * `'failed'` when the iteration body threw.
+   * Finalizes a run that is still `running`; a closed one throws `IntegrationRunLostError`. `saveCursor` runs in the
+   * same transaction, before the close (SYNC-LOCK-1): both are there or neither, so a lost run never moves the cursor.
+   * It saves the subscription's row, which locks it, as the start does first. The orchestrator closes every run that
+   * keeps its lease, `'failed'` when the source threw or the app is stopping; one whose process died is closed by the
+   * next start of the subscription.
    */
-  completeRun(runId: string, input: CompleteRunInput): Promise<void>;
+  completeRun(runId: string, input: CompleteRunInput, saveCursor?: SaveCursor): Promise<void>;
 
   /**
    * Recent `integration_runs` rows ordered by `started_at DESC`, capped at `limit`.

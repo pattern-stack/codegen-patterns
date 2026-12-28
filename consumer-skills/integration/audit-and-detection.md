@@ -30,13 +30,13 @@ cursor store reads/writes it.
 | `enabled` | bool, default true | Scheduling filter |
 | `config` | jsonb, default `{}` | Per-subscription config (`batchSize`, `highWatermark`, …) |
 | `cursor` | jsonb NULL | Opaque; written by the cursor store; NULL until first successful run |
-| `last_sync_at` | ts NULL | Stamped alongside `cursor` |
+| `last_integration_at` | ts NULL | Stamped alongside `cursor` |
 | `tenant_id` | text NULL | Always there; `NULL` is a row with no tenant |
 | `created_at` / `updated_at` | ts | |
 
 Indexes: a unique `(connection_id, adapter, domain, external_ref)` tuple
 (Postgres treats NULL `external_ref` as distinct — that's a consumer modeling
-concern), and an `(enabled, last_sync_at)` scheduling index.
+concern), and an `(enabled, last_integration_at)` scheduling index.
 
 ### `integration_runs`
 
@@ -48,7 +48,8 @@ One row per `ExecuteIntegrationUseCase.execute()` invocation.
 | `subscription_id` | uuid FK → `integration_subscriptions.id` (cascade) | |
 | `direction` | enum `inbound \| outbound` | Almost always `inbound`; `outbound` reserved for writeback |
 | `action` | enum `poll \| cdc \| webhook \| manual \| writeback` | Provenance for self-identification |
-| `status` | enum `running \| success \| no_changes \| failed` | `running` is in-flight only |
+| `status` | enum `running \| success \| no_changes \| failed` | `running`: a run holds it, or one died and no start has closed it yet |
+| `lease_until` | ts NULL | While `running`: until when the run holds the subscription (see "One run at a time") |
 | `records_found` / `records_processed` | int, default 0 | |
 | `cursor_before` / `cursor_after` | jsonb NULL | Opaque cursor snapshots |
 | `duration_ms` | int NULL | Stamped at completion |
@@ -131,25 +132,33 @@ WHERE sri.created_at > now() - interval '1 day'
 ORDER BY sri.created_at DESC;
 ```
 
-**"Which subscriptions are stale?"** (uses the `(enabled, last_sync_at)` index)
+**"Which subscriptions are stale?"** (uses the `(enabled, last_integration_at)` index)
 
 ```sql
-SELECT id, adapter, domain, external_ref, last_sync_at
+SELECT id, adapter, domain, external_ref, last_integration_at
 FROM integration_subscriptions
 WHERE enabled = true
-  AND (last_sync_at IS NULL OR last_sync_at < now() - interval '1 hour')
-ORDER BY last_sync_at ASC NULLS FIRST;
+  AND (last_integration_at IS NULL OR last_integration_at < now() - interval '1 hour')
+ORDER BY last_integration_at ASC NULLS FIRST;
 ```
 
-**"Any runs stuck in-flight?"** (uses the `(status, started_at)` index — should
-return zero rows under normal operation; non-zero means the process died
-mid-run without reaching the completion path)
+**"Which runs has nobody got?"** A `running` row whose lease has ended: the process died, or the source went silent.
+The next start of the subscription closes it. One that stays belongs to a subscription nobody starts.
 
 ```sql
-SELECT sr.id, sr.subscription_id, sr.started_at, sr.action
-FROM integration_runs sr
-WHERE sr.status = 'running'
-  AND sr.started_at < now() - interval '10 minutes';
+SELECT id, subscription_id, started_at, action
+FROM integration_runs
+WHERE status = 'running'
+  AND (lease_until IS NULL OR lease_until < clock_timestamp());
+```
+
+**"Which runs get nowhere?"** Running for more than an hour: somebody holds it, and every other start is refused.
+
+```sql
+SELECT id, subscription_id, started_at, action, lease_until
+FROM integration_runs
+WHERE status = 'running'
+  AND started_at < now() - interval '1 hour';
 ```
 
 **"When did opportunity X first become Closed Won?"**
@@ -182,6 +191,36 @@ ORDER BY sri.created_at DESC;
 
 When `multi_tenant: true`, add `AND tenant_id = $1` to any of these.
 
+## One run at a time
+
+A subscription has one run at a time, in any number of processes. A run holds a lease on its own row (`lease_until`, 30
+seconds by Postgres's clock) and renews it every 10.
+
+- **A second start is refused at once:** `IntegrationAlreadyRunningError`, a 409 with the code
+  `integration_already_running`, naming the run. It writes nothing, and it doesn't wait for the other run. A schedule or
+  a job that polls takes it as "nothing to do" once. When it comes each time, look at "Which runs get nowhere?" above.
+  Two webhook deliveries at the same moment are enough for it (`change-sources-and-sinks.md`, "Triggering a run").
+- **A start that can't get its lock within 2 seconds** throws `IntegrationSubscriptionLockedError` (409,
+  `integration_subscription_locked`) and logs a warning. There may be no run at all: a transaction left open on the
+  subscription's row, a migration that locks the run log, or a dead run's record still in its transaction. It is not
+  "nothing to do": let it fail.
+- **A process that is killed** frees the subscription within 30 seconds. The next start closes the old row, `failed`,
+  "its lease ended". Nothing else closes it. A process that is paused, or whose host is lost, in the middle of a record
+  holds it until Postgres ends that transaction.
+- **A source that gives nothing for 15 minutes** loses its place: the run stops renewing, and the next start takes over.
+  For a source that may be silent longer, set `integration.silent_source_minutes` in `codegen.config.yaml` (a whole
+  number, 1 or more).
+- **A run that was closed by another start writes nothing more.** Its `execute` throws `IntegrationRunLostError` (409,
+  `integration_run_lost`) and doesn't move the cursor.
+- **Stopping the app** ends each run after the record in hand. Its row is closed `failed`, "stopped: the app is
+  stopping", with its cursor, and the next run can start at once. Then `execute` throws `AppIsStoppingError` (409,
+  `app_is_stopping`, with `runId`), as it does for a start from then on. A job's step that lets it through doesn't fail:
+  the jobs engine leaves the job for another process, and no attempt is spent. A run waiting for its source ends when
+  the source answers. A process that leaves first is like a killed one.
+- **A subscription that isn't there, or isn't the tenant's,** is refused with `SubscriptionNotFoundError` (404,
+  `integration_subscription_not_found`). No run row is opened. (The memory cursor store can't tell, and lets it run.)
+- The memory recorder refuses a second run in the same process and has no lease: a test that opens a run has to end it.
+
 ## A record is all there or not at all
 
 A record's row, its change event and its `integration_run_items` row are written in one transaction: all three are
@@ -199,7 +238,8 @@ there, or none. The order is the sink's write, the event, the log row.
 **Three places where it isn't all or nothing**
 
 - A sink you wrote whose method takes no `tx` (see `change-sources-and-sinks.md`): its row can stay without its event,
-  when the event or the log row fails twice. The run's error then says so.
+  when the event or the log row fails twice. The run's error then says so. The same row stays, with no log row and no
+  event, when the run loses its lease during that one call, and it may be older than what the run that took over wrote.
 - The `redis` event bus: the event is sent before the commit and can't be taken back. It can go out twice (a record
   tried again), or go out for a row that was rolled back. A subscriber can hear of a row before it is committed, and
   not find it yet. With the `drizzle` bus the event is in the outbox if and only if the row is there.
@@ -236,8 +276,11 @@ on: a source whose cursor is exact, such as a page token, has to give each recor
 execute(input)
   ├─ assertTenantId(input.tenantId)             ← throws BEFORE startRun when multiTenant
   ├─ everything below runs as `system`, in the run's tenant
-  ├─ cursorBefore = cursors.get(subId, tenantId)
-  ├─ runId = recorder.startRun({ subId, direction, action, cursorBefore, tenantId })
+  ├─ recorder.startRun({ subId, direction, action, tenantId }, readCursor)   ← one transaction
+  │    lock the subscription's row (none for this tenant: refused, 404)
+  │    close its running rows whose lease has ended; one still running: refused, 409
+  │    cursorBefore = cursors.get(subId, tenantId, { tx })
+  │    open the run row, with a lease the runner renews until the run ends
   │
   ├─ for await (change of source.listChanges(sub, cursorBefore)):
   │    recordsFound++
@@ -256,8 +299,8 @@ execute(input)
   │           a refusal (an error about who is asking) stops the run before this record
   │    settle the record's cursor
   │
-  ├─ if any record was processed: cursors.put(subId, <position>, tenantId)
-  └─ recorder.completeRun(runId, { status, counts, cursorAfter, durationMs, error })   ← finally
+  └─ recorder.completeRun(runId, { status, counts, cursorAfter, durationMs, error }, saveCursor)
+       one transaction: cursors.put(subId, <position>, tenantId, tx) when a record was processed, then the close
 ```
 
 ### Failure semantics worth memorizing
@@ -292,9 +335,9 @@ execute(input)
    **Source throws before any yield** (connect timeout) → cursor is not advanced;
    `cursors.put` is skipped; the run completes with `cursorAfter: cursorBefore`.
 
-5. **`completeRun` is in a `finally` block.** The run always terminates — no
-   stuck `status='running'` rows. Operator cleanup queries can rely on
-   `completed_at IS NULL`.
+5. **A run that keeps its lease is closed by itself.** One whose process died, or
+   whose close failed, stays `running` until the next start of the subscription
+   closes it (see "One run at a time").
 
 6. **A record's own failure does not fail the run.** A run with 9 successes + 1
    such failure is `status='success'` with `recordsProcessed: 9, recordsFailed: 1,
@@ -302,7 +345,8 @@ execute(input)
    is refused (decision 3), or when it stops before a record (above).
 
 7. **`cursors.put` failure promotes a successful run to `failed`** with
-   `error: 'cursor put failed: ...'`. A successful run-log but no cursor advance
+   `error: 'cursor put failed: ...'`: the save rolls the close back with it, and
+   the run is then closed on its own. A successful run-log but no cursor advance
    is a worse footgun than a failed-run marker — the next run would re-process
    everything — so the orchestrator surfaces the cursor problem loudly.
 
@@ -317,7 +361,8 @@ execute(input)
   ends `failed` is returned, not thrown: a job that runs a sync has to throw when
   `status` is `failed`, or its step counts as done.
 - **Does not resolve subscriptions** — `input.subscription` is passed in by the
-  caller; subscription lookup / enabled-checks are your concern.
+  caller; subscription lookup / enabled-checks are your concern. It only refuses
+  one with no row for the run's tenant.
 
 ## Diffing: the default `DeepEqualDiffer`
 

@@ -107,11 +107,11 @@ describe('buildSubsystemBarrel', () => {
 			},
 			subsystemsRel,
 		);
-		expect(out.emitted).toEqual(['events', 'jobs', 'bridge', 'integration']);
-		// Module-call order matters at runtime (events provides IEventBus before
-		// bridge subscribes; jobs orchestrator before integration invokes ExecuteIntegrationUseCase
+		expect(out.emitted).toEqual(['integration', 'events', 'jobs', 'bridge']);
+		// Module-call order matters at runtime: Nest's shutdown hooks run in it, so integration asks its runs to stop
+		// before the event bus waits for its subscriber (SYNC-LOCK-1); events before bridge subscribes
 		// via a job).
-		const callIndices = ['EventsModule', 'JobsEngineModule', 'BridgeModule', 'IntegrationModule'].map(
+		const callIndices = ['IntegrationModule', 'EventsModule', 'JobsEngineModule', 'BridgeModule'].map(
 			(m) => out.content.indexOf(`${m}.forRoot`),
 		);
 		expect(callIndices.every((i) => i >= 0)).toBe(true);
@@ -142,6 +142,17 @@ describe('buildSubsystemBarrel', () => {
 		);
 		expect(out.content).toContain(
 			"IntegrationModule.forRoot({ backend: 'drizzle', multiTenant: true }),",
+		);
+	});
+
+	test('integration `silent_source_minutes` threads into IntegrationModule.forRoot (SYNC-LOCK-1)', () => {
+		const out = buildSubsystemBarrel(
+			[inst('integration')],
+			{ integration: { backend: 'drizzle', silent_source_minutes: 45 } },
+			subsystemsRel,
+		);
+		expect(out.content).toContain(
+			"IntegrationModule.forRoot({ backend: 'drizzle', multiTenant: false, silentSourceMinutes: 45 }),",
 		);
 	});
 
@@ -283,7 +294,7 @@ describe('buildSubsystemBarrel — package mode (ADR-037)', () => {
 			subsystemsRel,
 			'package',
 		);
-		expect(out.emitted).toEqual(['events', 'jobs', 'bridge', 'integration']);
+		expect(out.emitted).toEqual(['integration', 'events', 'jobs', 'bridge']);
 
 		// EventsModule comes off the single top-level barrel.
 		expect(out.content).toContain(
@@ -485,7 +496,7 @@ describe('buildSubsystemBarrel — package mode (ADR-037)', () => {
 			},
 			subsystemsRel,
 		);
-		expect(out.emitted).toEqual(['events', 'jobs', 'bridge', 'integration', 'observability']);
+		expect(out.emitted).toEqual(['integration', 'events', 'jobs', 'bridge', 'observability']);
 		const idx = (frag: string) => out.content.indexOf(frag);
 		// ObservabilityModule.forRoot must appear after every composed sibling's forRoot.
 		const obs = idx('ObservabilityModule.forRoot');

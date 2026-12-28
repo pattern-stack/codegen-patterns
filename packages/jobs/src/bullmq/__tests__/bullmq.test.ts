@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { JobsOptions } from 'bullmq';
+import { z } from 'zod';
 import { localLimiters } from '../../adapters/local-limiter.ts';
 import { MemoryJobStore } from '../../adapters/memory-store.ts';
+import { defineJob } from '../../define/define-job.ts';
+import { mapStep } from '../../define/map-step.ts';
 import { createRegistry } from '../../define/registry.ts';
 import { readRunOutput } from '../../engine/context.ts';
 import { startRun } from '../../engine/start-run.ts';
@@ -115,6 +118,49 @@ describe('BullmqExecutor', () => {
     // One scope entry per advance and per chunk job the queue ran, each for this run.
     expect(entered).toHaveLength(outcomes.filter((o) => o !== 'skipped').length);
     expect(new Set(entered)).toEqual(new Set([`tenant-bullmq/${toy.job.key}/${run.id}`]));
+  });
+
+  test('a batch that says its process is stopping: the chunk goes back unspent, and this executor takes no more jobs', async () => {
+    const clock = fakeClock();
+    const store = new MemoryJobStore({ now: clock.now });
+    let stopping = true;
+    const job = defineJob({
+      key: 'bullmq.stopping',
+      input: z.object({ n: z.number() }),
+      output: z.unknown(),
+      steps: (s) =>
+        s.add(
+          'items',
+          mapStep({
+            items: () => ['a'],
+            key: (r) => `k:${r}`,
+            run: async (batch) => {
+              if (stopping) throw Object.assign(new Error('the app is stopping'), { processStopping: true });
+              return batch.map(() => ({ ok: true }));
+            },
+            batch: { max: 10 },
+            limiter: 'toy',
+          }),
+        ),
+    });
+    const registry = createRegistry([job]);
+    const q = fakeQueue();
+    const make = (owner: string) =>
+      new BullmqExecutor(q.queue, store, registry, { clock: clock, limiters: localLimiters({ toy: { inFlight: 1 } }), owner, warn: () => {} });
+    const a = make('a');
+    await a.start();
+    const { run } = await startRun({ registry, store }, request(job.key, 1));
+    await a.submit(run.id);
+    const outcomes = await q.pump(a);
+    expect(outcomes).toEqual(['advanced', 'yielded', 'skipped']);
+    expect((await store.chunks(run.id))[0]).toMatchObject({ status: 'pending', attempts: 0 });
+
+    stopping = false;
+    const b = make('b');
+    await b.start();
+    await b.sweep();
+    await q.pump(b);
+    expect((await store.getRun(run.id)).status).toBe('completed');
   });
 
   test('a submit queues one deduplicated advance, run once and kept nowhere', async () => {

@@ -114,6 +114,7 @@ export type Op =
       kind: StepKind;
       at: string;
     }
+  | { op: 'step-return'; runId: string; name: string; at: string }
   | {
       op: 'step-record';
       runId: string;
@@ -665,6 +666,12 @@ export class MemoryJobStore implements JobStore {
       at: this.now().toISOString(),
     });
     return this.stepView(runId, this.stepRecord(runId, step.name));
+  }
+
+  async returnAttempt(runId: string, name: string, expect: { attempts: number }): Promise<void> {
+    const { state } = this.stepRecord(runId, name);
+    if (state.status !== 'running' || state.attempts !== expect.attempts) return;
+    this.commit({ op: 'step-return', runId, name, at: this.now().toISOString() });
   }
 
   async recordStep(
@@ -1373,6 +1380,9 @@ export class MemoryJobStore implements JobStore {
       case 'step-start':
         this.applyStepStart(op);
         break;
+      case 'step-return':
+        this.applyStepReturn(op);
+        break;
       case 'step-record':
         this.applyStepRecord(op);
         break;
@@ -1729,6 +1739,10 @@ export class MemoryJobStore implements JobStore {
     record.state.speculation = op.speculation;
     record.state.completedAt = new Date(op.at);
     record.output = structuredClone(op.output);
+  }
+
+  private applyStepReturn(op: OpOf<'step-return'>): void {
+    this.stepRecord(op.runId, op.name).state.attempts--;
   }
 
   private applyStepFail(op: OpOf<'step-fail'>): void {

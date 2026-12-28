@@ -375,7 +375,7 @@ describe('the integration system in the composition (S-3)', () => {
 		const get = plan(FIXTURES, JUNCTIONS, EVENTS, INTEGRATION);
 		const system = get('/generated/integration-system.ts');
 		expect(system).toContain(
-			"import { DeepEqualDiffer, type IntegrationSubstrate } from '@shared/subsystems/integration/core';",
+			"import { DeepEqualDiffer, RunsInHand, type IntegrationSubstrate } from '@shared/subsystems/integration/core';",
 		);
 		expect(system).toContain("import { PostgresCursorStore } from '@shared/subsystems/integration/integration-cursor-store.drizzle-backend';");
 		expect(system).toContain("uses: ['access', 'database'],");
@@ -400,6 +400,18 @@ describe('the integration system in the composition (S-3)', () => {
 		expect(system).toContain('differ: new DeepEqualDiffer<object>(),');
 		expect(system).toContain('multiTenant: true,');
 		expect(system).not.toContain('drizzle-backend');
+	});
+
+	it('`integration.silent_source_minutes` reaches the runner\'s parts, and nothing is written without it (SYNC-LOCK-1)', () => {
+		const system = plan(FIXTURES, JUNCTIONS, EVENTS, { ...INTEGRATION, silentSourceMinutes: 45 })('/generated/integration-system.ts');
+		expect(system).toContain('    silentSourceMinutes: 45,\n  }),');
+		expect(plan(FIXTURES, JUNCTIONS, EVENTS, INTEGRATION)('/generated/integration-system.ts')).not.toContain('silentSourceMinutes');
+	});
+
+	it('holds the runs in hand, and its stop ends them (SYNC-LOCK-1)', () => {
+		const system = plan(FIXTURES, JUNCTIONS, EVENTS, INTEGRATION)('/generated/integration-system.ts');
+		expect(system).toContain('    runs: new RunsInHand(),');
+		expect(system).toContain('  stop: ({ runs }) => runs.stop(),');
 	});
 
 	it('writes no integration system when the subsystem is not installed', () => {

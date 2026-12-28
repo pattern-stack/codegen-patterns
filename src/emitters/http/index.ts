@@ -30,6 +30,8 @@ export interface HttpAppInput {
 	sync: HttpAppSync | null;
 	/** The routes that connect an outside account (AUTH-2). Null: the app connects no provider. */
 	connect: HttpAppConnect | null;
+	/** Whether the composition has the `integration` system, whose runs `stopping` asks to end (SYNC-LOCK-1). */
+	integration: boolean;
 }
 
 export interface HttpAppConnect {
@@ -183,7 +185,7 @@ ${requester.option}  /**
   listenOn: string;
   /**
    * Abort it when the app stops, before the server is closed: a live feed's request, which is held open, is then answered at once
-   * and its client asks again. Without it such a request is waited for.
+   * and its client asks again. Without it such a request is waited for.${input.integration ? "\n   * An integration run a request holds open (a webhook, \"sync now\") ends before its next record; one is closed only here\n   * before the server has waited for the request (SYNC-LOCK-1)." : ''}
    */
   stopping?: AbortSignal;
   /** Overrides of \`openapi:\` (codegen.config.yaml, emitted as \`openapiConfig\`): the document is served when enabled. */
@@ -191,7 +193,7 @@ ${requester.option}  /**
 }
 
 export function createApp(app: App, options: CreateAppOptions): Hono {
-${requester.check}  // Express's router (under Nest) ignores a trailing slash; Hono's must be told (case still matters: a known difference).
+${requester.check}${input.integration ? "  // SYNC-LOCK-1: a run a request holds open is asked to end here, because the server waits for its requests before\n  // \\`app.stop()\\`.\n  options.stopping?.addEventListener('abort', () => app.system('integration').runs.ask(), { once: true });\n" : ''}  // Express's router (under Nest) ignores a trailing slash; Hono's must be told (case still matters: a known difference).
   const http = new Hono({ strict: false });
   // Whatever answers before a body has arrived whole closes the connection, so nobody's next request waits behind it.
   useCloseOnUnreadBody(http);

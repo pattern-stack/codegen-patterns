@@ -39,7 +39,8 @@ One row per invocation of `ExecuteIntegrationUseCase.execute()`.
 | `subscription_id` | uuid FK → `integration_subscriptions.id` (cascade) |  |
 | `direction` | enum `inbound \| outbound` | Almost always `inbound`; `outbound` reserved for writeback |
 | `action` | enum `poll \| cdc \| webhook \| manual \| writeback` | Provenance for self-identification |
-| `status` | enum `running \| success \| no_changes \| failed` | `running` is in-flight only |
+| `status` | enum `running \| success \| no_changes \| failed` | `running`: a run holds it, or one died and no start has closed it yet |
+| `lease_until` | timestamptz NULL | Until when the run holds its subscription (SYNC-LOCK-1) |
 | `records_found` / `records_processed` | int, default 0 |  |
 | `cursor_before` / `cursor_after` | jsonb NULL | Opaque cursor snapshots |
 | `duration_ms` | int NULL | Stamped at `completeRun` |
@@ -154,17 +155,25 @@ Uses `idx_integration_subscriptions_enabled_last_integration`.
 
 ### "Any runs stuck in-flight?"
 
+Two queries. Nobody holds it (its process died, or its source went silent; the next start closes it):
+
 ```sql
-SELECT sr.id, sr.subscription_id, sr.started_at, sr.action
-FROM integration_runs sr
-WHERE sr.status = 'running'
-  AND sr.started_at < now() - interval '10 minutes';
+SELECT id, subscription_id, started_at, action
+FROM integration_runs
+WHERE status = 'running'
+  AND (lease_until IS NULL OR lease_until < clock_timestamp());
 ```
 
-Uses `idx_integration_runs_status_started_at`. Should return zero rows under
-normal operation — `completeRun` runs in a finally block. Non-zero
-counts indicate the process died mid-run (SIGKILL, OOM) without
-reaching the finally clause.
+Somebody holds it and it gets nowhere:
+
+```sql
+SELECT id, subscription_id, started_at, action
+FROM integration_runs
+WHERE status = 'running'
+  AND started_at < now() - interval '1 hour';
+```
+
+Both use `idx_integration_runs_status_started_at`.
 
 ### "Per-record history: every integration that touched this opportunity"
 

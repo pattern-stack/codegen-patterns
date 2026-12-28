@@ -54,6 +54,8 @@ d('a sync killed in the middle (SYNC-TX-1)', () => {
         // Killed where it says, not ended some other way.
         expect({ signal: child.signalCode, err: child.signalCode === 'SIGKILL' ? '' : await new Response(child.stderr).text() }).toEqual({ signal: 'SIGKILL', err: '' });
 
+        // The dead run holds its subscription until its lease ends; `sync-lock-processes.test.ts` waits one out.
+        await h.endLeases();
         const next = await h.sync(id, h.targetOf(kind));
         expect(next).toMatchObject({ status: 'success', recordsFound: 3, recordsFailed: 0 });
         const tickets = await h.tickets();

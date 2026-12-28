@@ -32,6 +32,8 @@ export interface JobEngineRuntime {
   /** Registers an in-flight chunk's controller; the returned function unregisters it. */
   track(controller: AbortController): () => void;
   stoppingWithoutDrain(): boolean;
+  /** A job's code said this process is stopping: the executor accepts no more jobs. */
+  processStopping(): void;
   /** An error off the job's own path (a heartbeat, a background dispatch): logged, never thrown. */
   report(err: unknown): void;
 }

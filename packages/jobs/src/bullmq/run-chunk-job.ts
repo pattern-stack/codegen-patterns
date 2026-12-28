@@ -55,6 +55,7 @@ export async function runChunkJob(
         signal: controller.signal,
         limiters: rt.limiters,
         stops: rt.stops,
+        onProcessStopping: rt.processStopping,
       },
       claim,
     ),

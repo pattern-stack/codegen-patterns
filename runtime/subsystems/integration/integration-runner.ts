@@ -12,7 +12,10 @@
  *
  * Flow per run:
  *
- *   1. `recorder.startRun(...)` — opens a `integration_runs` row in 'running'.
+ *   1. `recorder.startRun(...)` — claims the subscription and opens an `integration_runs` row in 'running' with a
+ *      lease, and reads the cursor, all in one transaction (SYNC-LOCK-1). A second run of the subscription is refused
+ *      (`IntegrationAlreadyRunningError`). The lease is renewed while the run goes on; a run that loses it writes
+ *      nothing more and throws `IntegrationRunLostError`.
  *   2. for each change yielded by `source.listChanges(subscription, cursorBefore)`:
  *        a. the existing row is read and compared. An unchanged record opens no transaction: one noop audit row.
  *        b. otherwise one transaction (SYNC-TX-1), in this order: the sink's write, the change event, the audit row.
@@ -21,14 +24,19 @@
  *           before that record, which gets no audit row. A record's own error is rolled back, logged `failed` on its
  *           own, and does NOT abort the run. An error about who is asking (`saysNonRetryable`) stops the run at once.
  *        d. settle the item's cursor (`RunCursor`).
- *   3. `cursors.put(subscription.id, …)` when at least one item was processed.
+ *   3. `recorder.completeRun(...)` closes the run and, when at least one item was processed, saves the cursor
+ *      (`cursors.put`) in the same transaction, so a run that lost its lease never moves it (SYNC-LOCK-1).
  *      The cursor never passes an item the run had no right to skip
  *      (CURSOR-1): it stops before the record the run stopped at, and when every item
  *      failed it stays where it was. An item that failed beside others that
  *      were processed is passed over, and counted (`recordsPassedOver`). When
  *      the source iterator throws (auth expiry, network error), it stops before
  *      the last time settled, which an unread item may share (SYNC-TX-1).
- *   4. `finally { recorder.completeRun(...) }` — always terminates the run.
+ *   4. Every run that keeps its lease is closed.
+ *
+ * `app.stop()` (SYNC-LOCK-1, `RunsInHand`): the record in hand finishes, and the run ends before the next one, `failed`,
+ * "stopped: the app is stopping", with the cursor a broken source gets. From then on `execute` refuses a new run
+ * (`AppIsStoppingError`).
  *
  * Loopback suppression — when a consumer's writes echo back on the next
  * inbound poll/CDC/webhook — is composed into the source's middleware
@@ -64,17 +72,22 @@ import type { ICursorStore } from './integration-cursor-store.protocol';
 import type { Comparison, IFieldDiffer, FieldDiff } from './integration-field-diff.protocol';
 import { COMPARISONS } from './deep-equal.differ';
 import type { IIntegrationSink } from './integration-sink.protocol';
-import type { IIntegrationRunRecorder } from './integration-run-recorder.protocol';
+import type { CompleteRunInput, IIntegrationRunRecorder } from './integration-run-recorder.protocol';
 import type {
   IIntegrationChangeEmitter,
   IntegrationChangeAction,
 } from './integration-change-emitter.protocol';
-import { SinkComparesError, assertTenantId } from './integration-errors';
+import { AppIsStoppingError, IntegrationRunLostError, SinkComparesError, assertTenantId } from './integration-errors';
+import { RunLease, SILENT_SOURCE_MINUTES } from './run-lease';
 import { RunCursor, type RunPosition } from './run-cursor';
+import type { RunsInHand } from './runs-in-hand';
 import { crashLine } from '../../database-steps';
 
 /** What a row's `error` column, the run's and a log line keep of an error. */
 const ERROR_MAX_LENGTH = 2000;
+
+/** What the row of a run that `app.stop()` ended says. */
+const STOPPED_BY_THE_APP = 'stopped: the app is stopping';
 
 /** Postgres's words and code, without the value it refused and without the statement (SYNC-TX-1). */
 const reasonOf = (err: unknown): string => storableText(failureReason(err, { named: false }), ERROR_MAX_LENGTH);
@@ -213,8 +226,15 @@ export interface IntegrationRunnerParts<T> {
   readonly differ: IFieldDiffer<T>;
   readonly sink: IIntegrationSink<T>;
   readonly recorder: IIntegrationRunRecorder;
+  /** The app's runs in hand, which stopping it ends. */
+  readonly runs: RunsInHand;
   /** Defaults to false. */
   readonly multiTenant?: boolean;
+  /**
+   * A run whose source has given nothing for this long stops renewing its lease, and the next start of its subscription
+   * takes over (`integration.silent_source_minutes`). Defaults to 15.
+   */
+  readonly silentSourceMinutes?: number;
   /**
    * EMIT-CHANGES seam — optional post-upsert domain-event emitter, given only for an entity that opts into
    * `integration.sink.emit_changes: true`. None (the default) ⇒ no events published.
@@ -224,11 +244,13 @@ export interface IntegrationRunnerParts<T> {
 
 /**
  * The substrate every run shares (S-3): the parts the `integration` system holds (the access step, the cursor store, the
- * run recorder, the default differ, the multi-tenant flag). A runner adds its source and sink:
+ * run recorder, the runs in hand, the default differ, the multi-tenant flag, the silence a source may keep). A runner adds
+ * its source and sink:
  * `new IntegrationRunner({ ...substrate, source, sink })`.
  */
-export type IntegrationSubstrate = Pick<IntegrationRunnerParts<object>, 'access' | 'cursors' | 'recorder' | 'differ'> & {
+export type IntegrationSubstrate = Pick<IntegrationRunnerParts<object>, 'access' | 'cursors' | 'recorder' | 'differ' | 'runs'> & {
   readonly multiTenant: boolean;
+  readonly silentSourceMinutes?: number;
 };
 
 export class IntegrationRunner<T> {
@@ -239,7 +261,9 @@ export class IntegrationRunner<T> {
   private readonly differ: IFieldDiffer<T>;
   private readonly sink: IIntegrationSink<T>;
   private readonly recorder: IIntegrationRunRecorder;
+  private readonly runs: RunsInHand;
   private readonly multiTenant: boolean;
+  private readonly silentSourceMinutes: number;
   private readonly emitter: IIntegrationChangeEmitter | null;
   private readonly takesTx: Readonly<Record<keyof typeof SINK_WRITES, boolean>>;
 
@@ -251,7 +275,9 @@ export class IntegrationRunner<T> {
     this.sink = parts.sink;
     assertCompares(this.sink);
     this.recorder = parts.recorder;
+    this.runs = parts.runs;
     this.multiTenant = parts.multiTenant ?? false;
+    this.silentSourceMinutes = parts.silentSourceMinutes ?? SILENT_SOURCE_MINUTES;
     this.emitter = parts.emitter ?? null;
     this.takesTx = {
       upsertByExternalId: this.readTakesTx('upsertByExternalId'),
@@ -316,21 +342,45 @@ export class IntegrationRunner<T> {
       multiTenant: this.multiTenant,
       operation: 'execute',
     });
-    return this.access.runAs(actor, () => this.run({ ...input, tenantId }));
+    return this.runs.hold(input.subscription.id, () => this.access.runAs(actor, () => this.run({ ...input, tenantId })));
   }
 
   private async run(input: ExecuteIntegrationInput<T>): Promise<ExecuteIntegrationResult> {
-    const source = input.sourceOverride ?? this.source;
     const startedAt = Date.now();
-    const cursorBefore = await this.cursors.get(input.subscription.id, input.tenantId);
-
-    const { id: runId } = await this.recorder.startRun({
-      subscriptionId: input.subscription.id,
-      direction: input.direction,
-      action: input.action,
-      cursorBefore,
-      tenantId: input.tenantId,
+    const subscriptionId = input.subscription.id;
+    // The claim (SYNC-LOCK-1). The cursor is read inside it: read before, a run that ends in between would be read again.
+    const { id: runId, cursorBefore } = await this.recorder.startRun(
+      { subscriptionId, direction: input.direction, action: input.action, tenantId: input.tenantId },
+      (tx) => this.cursors.get(subscriptionId, input.tenantId, { tx }),
+    );
+    const lease = new RunLease({
+      renew: () => this.recorder.renewRun(runId),
+      silentSourceMinutes: this.silentSourceMinutes,
+      onFailure: (err) =>
+        this.logger.warn(`integration run ${runId} could not renew its lease: subscription=${subscriptionId}: ${reasonOf(err)}`),
+      onSilent: () =>
+        this.logger.error(
+          `integration run ${runId} stops renewing its lease: its source has given nothing for ${this.silentSourceMinutes} minutes: subscription=${subscriptionId}. ` +
+            'The next run of the subscription takes over.',
+        ),
     });
+    try {
+      return await this.held(input, { runId, cursorBefore, startedAt, lease });
+    } catch (err) {
+      if (err instanceof IntegrationRunLostError) this.logger.error(`${err.message}: subscription=${subscriptionId}`);
+      throw err;
+    } finally {
+      lease.stop();
+    }
+  }
+
+  /** The run once its subscription is claimed. `IntegrationRunLostError` leaves it, and then nothing more is written. */
+  private async held(
+    input: ExecuteIntegrationInput<T>,
+    run: { readonly runId: string; readonly cursorBefore: unknown | null; readonly startedAt: number; readonly lease: RunLease },
+  ): Promise<ExecuteIntegrationResult> {
+    const { runId, cursorBefore, startedAt, lease } = run;
+    const source = input.sourceOverride ?? this.source;
 
     let recordsFound = 0;
     let recordsProcessed = 0;
@@ -339,14 +389,25 @@ export class IntegrationRunner<T> {
     /** The change the run stopped at: the cursor stays before it. */
     let stoppedAt: Change<T> | null = null;
     let runError: string | null = null;
-    /** The source (or the log) threw: the run does not know what comes next. */
+    /** The source (or the log) threw, or the app is stopping: the run does not know what comes next. */
     let broken = false;
+    /** `app.stop()` ended the run before the source did. */
+    let halted = false;
     let status: 'success' | 'no_changes' | 'failed' = 'no_changes';
 
     try {
       let previous: string | null = null;
       const told = new Set<string>();
-      for await (const change of source.listChanges(input.subscription, cursorBefore)) {
+      // Asked between the claim and here: the source isn't asked at all.
+      halted = this.runs.asked;
+      for await (const change of halted ? [] : source.listChanges(input.subscription, cursorBefore)) {
+        lease.heard();
+        if (lease.lost) throw new IntegrationRunLostError(runId);
+        // Asked while the run waited for its source: this record is left for the next run.
+        if (this.runs.asked) {
+          halted = true;
+          break;
+        }
         recordsFound++;
         if (change.operation !== 'deleted') this.tellUnnamed(input, change.record, told);
 
@@ -387,6 +448,7 @@ export class IntegrationRunner<T> {
               tenantId: input.tenantId,
             });
           } catch (err) {
+            if (err instanceof IntegrationRunLostError) throw err;
             throw new LogRowError(loggedAs, err);
           }
           if (saysNonRetryable(failure.error)) {
@@ -396,9 +458,19 @@ export class IntegrationRunner<T> {
           }
         }
         cursor.settle(change.cursor, outcome);
+        // Asked during the record: the source isn't asked for another one.
+        if (this.runs.asked) {
+          halted = true;
+          break;
+        }
       }
 
-      if (stoppedAt !== null) {
+      if (halted) {
+        status = 'failed';
+        broken = true;
+        runError = STOPPED_BY_THE_APP;
+        this.logger.warn(`integration run ${runId} ${STOPPED_BY_THE_APP}: subscription=${input.subscription.id}`);
+      } else if (stoppedAt !== null) {
         status = 'failed';
       } else if (recordsFailed > 0 && recordsProcessed === 0 && recordsFound > 0) {
         // Every record we saw failed — call the run a failure, not a
@@ -412,6 +484,7 @@ export class IntegrationRunner<T> {
         status = 'success';
       }
     } catch (err) {
+      if (err instanceof IntegrationRunLostError) throw err;
       // The source iterator (or the log) threw. A record that was never read may share the last time settled, so the
       // run saves the position before that time (below), and the next one reads those records again.
       status = 'failed';
@@ -421,13 +494,30 @@ export class IntegrationRunner<T> {
       this.logger.error(crashLine(`integration ${what} failed: subscription=${input.subscription.id}`, err));
     }
 
-    // Persist the cursor only when the run processed something and the position moved: with nothing processed, the next
+    // The cursor is saved only when the run processed something and the position moved: with nothing processed, the next
     // run reads every item again.
     const reached = stoppedAt !== null ? cursor.before(stoppedAt.cursor) : broken ? cursor.beforeLatest : cursor.position;
     let saved: RunPosition = { cursor: cursorBefore, passedOver: 0 };
-    if (recordsProcessed > 0 && reached.cursor !== cursorBefore) {
+    let durationMs = 0;
+    const closing = (cursorAfter: unknown): CompleteRunInput => {
+      durationMs = Date.now() - startedAt;
+      return { status, recordsFound, recordsProcessed, cursorAfter, durationMs, error: runError };
+    };
+
+    if (recordsProcessed === 0 || reached.cursor === cursorBefore) {
+      await this.recorder.completeRun(runId, closing(cursorBefore));
+    } else {
+      // The close and the cursor in one transaction (SYNC-LOCK-1): a run that lost its lease moves neither.
+      const failed: { save?: unknown } = {};
       try {
-        await this.cursors.put(input.subscription.id, reached.cursor, input.tenantId);
+        await this.recorder.completeRun(runId, closing(reached.cursor), async (tx) => {
+          try {
+            await this.cursors.put(input.subscription.id, reached.cursor, input.tenantId, tx);
+          } catch (err) {
+            failed.save = err;
+            throw err;
+          }
+        });
         saved = reached;
         if (saved.passedOver > 0) {
           this.logger.warn(
@@ -436,25 +526,21 @@ export class IntegrationRunner<T> {
           );
         }
       } catch (err) {
-        const message = reasonOf(err);
-        this.logger.error(crashLine(`cursor put failed: subscription=${input.subscription.id}`, err));
+        if (failed.save === undefined) throw err;
+        const message = reasonOf(failed.save);
+        this.logger.error(crashLine(`cursor put failed: subscription=${input.subscription.id}`, failed.save));
         if (status !== 'failed') {
           status = 'failed';
           runError = `cursor put failed: ${message}`;
         }
+        // The save rolled the close back with it, so the run is closed on its own.
+        await this.recorder.completeRun(runId, closing(cursorBefore));
       }
     }
 
-    const durationMs = Date.now() - startedAt;
-
-    await this.recorder.completeRun(runId, {
-      status,
-      recordsFound,
-      recordsProcessed,
-      cursorAfter: saved.cursor,
-      durationMs,
-      error: runError,
-    });
+    // The run is closed and its cursor saved. Its caller learns of the stop as it would of a refused start, so that a
+    // job, a request and a webhook all take it as "again, elsewhere" and not as a sync that failed.
+    if (halted) throw new AppIsStoppingError(input.subscription.id, runId);
 
     return {
       runId,
@@ -485,6 +571,8 @@ export class IntegrationRunner<T> {
         await this.processChange(runId, input, change, at, kept);
         return null;
       } catch (error) {
+        // Not the record's doing and not a passing one: the run is over.
+        if (error instanceof IntegrationRunLostError) throw error;
         // Postgres answering a commit with a code has rolled it back.
         if (at.committing && sqlStateOf(error) === null) delete kept.written;
         const rowWithoutEvent = this.emitter !== null && kept.written !== undefined && kept.written.event !== null;
@@ -574,7 +662,12 @@ export class IntegrationRunner<T> {
     kept: Kept,
     write: RowWrite,
   ): Promise<void> {
-    const before = write.takesTx ? null : (kept.written = await write.row());
+    let before: Written | null = null;
+    if (!write.takesTx) {
+      // This write is committed before the guard in the log row, so the run asks first whether it is still open.
+      if (!(await this.recorder.renewRun(runId))) throw new IntegrationRunLostError(runId);
+      before = kept.written = await write.row();
+    }
     at.from = 'transaction';
     await this.recorder.transaction(async (tx) => {
       at.from = 'work';

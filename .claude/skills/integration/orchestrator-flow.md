@@ -11,8 +11,8 @@ execute(input)
   ├─ assertTenantId(input.tenantId, …)        ← throws BEFORE startRun when multiTenant
   ├─ tenantOfStart(input.tenantId, …)         ← with nobody signed in, throws unless the input names the tenant
   ├─ everything below is inside access.runAs(systemActor(tenant), …) (ACCESS-2b-1)
-  ├─ cursorBefore = cursors.get(subId, tenantId)
-  ├─ runId = recorder.startRun({subId, direction, action, cursorBefore, tenantId})
+  ├─ recorder.startRun({subId, direction, action, tenantId}, readCursor)   ← claims: one run at a time (SYNC-LOCK-1)
+  │    cursorBefore = cursors.get(subId, tenantId, {tx}), inside the claim
   │
   ├─ for await (change of source.listChanges(sub, cursorBefore)):
   │    recordsFound++
@@ -36,8 +36,8 @@ execute(input)
   │      if the error is about who is asking: stop the run before this record
   │    settle the record's cursor
   │
-  ├─ if any record was processed: cursors.put(subId, <position>, tenantId)
-  └─ recorder.completeRun(runId, { status, counts, cursorAfter, durationMs, error })
+  └─ recorder.completeRun(runId, { status, counts, cursorAfter, durationMs, error }, saveCursor)
+       one transaction: cursors.put(..., tx) when a record was processed, then the close
 ```
 
 ## Five design decisions worth memorizing
@@ -77,7 +77,7 @@ run until another one is processed beside it (CURSOR-1).
 
 If `source.listChanges(...)` throws mid-iteration (auth expiry, network error, upstream rate-limit), the orchestrator
 catches, marks the run `status='failed'`, saves the position before the last settled time (`RunCursor.beforeLatest`: a
-record not yet read may share it), and runs `completeRun` in the finally clause.
+record not yet read may share it), and closes the run with `completeRun`.
 
 > **Atomic-cursor caveat (RFC-0003 R2).** Saving a record's cursor
 > mid-walk is correct *only* for divisible cursors. For atomic opaque
@@ -94,12 +94,13 @@ Source throws BEFORE any yield (e.g. connect timeout) → cursor is not
 advanced; `cursors.put()` is skipped;
 `completeRun` runs with `cursorAfter: cursorBefore`.
 
-### 5. `completeRun` is in a finally block
+### 5. A run holds a lease, and only an open run writes (SYNC-LOCK-1)
 
-A thrown `startRun` / sink call / whatever still reaches
-`completeRun`. The run always terminates — no in-flight rows stuck in
-`status='running'`. Operator cleanup queries work against `completed_at
-IS NULL` filters.
+`startRun` locks the subscription's row, closes its `running` rows whose lease has ended, refuses when one is left
+(`IntegrationAlreadyRunningError`; `IntegrationSubscriptionLockedError` when the lock isn't had in 2 seconds), reads the cursor and opens the row. `RunLease` renews `lease_until`. The log row is
+inserted only while the run is open, and `completeRun` closes only an open run, so a run that was closed throws
+`IntegrationRunLostError` and moves nothing. Nothing is in a `finally`: a run whose process died stays `running` until
+the next start of the subscription closes it. `RunsInHand` ends runs when the app stops: each is closed and then thrown as `AppIsStoppingError`, whose `processStopping` makes the jobs engine leave the job for another process. The claim, a record and the end are `read committed`. See `docs/specs/SYNC-LOCK-1.md`.
 
 ## One record, one transaction (SYNC-TX-1)
 

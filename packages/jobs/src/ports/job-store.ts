@@ -99,6 +99,11 @@ export interface JobStore {
     step: { name: string; index: number; kind: StepKind },
     expect: { attempts: number },
   ): Promise<StepState | null>;
+  /**
+   * Gives back the attempt `startStep` spent, as a CAS: only while the step is `running` at `expect.attempts`. For an
+   * attempt given up because its process is stopping.
+   */
+  returnAttempt(runId: string, name: string, expect: { attempts: number }): Promise<void>;
   /** Completes a step (or skips it): its small output (only on a store that keeps values), or a map step's speculation. */
   recordStep(
     runId: string,

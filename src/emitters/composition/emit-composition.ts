@@ -346,6 +346,8 @@ export const EVENTS_SYSTEM_FILE = 'events-system.ts';
 export interface CompositionIntegrationInput {
 	backend: 'drizzle' | 'memory';
 	multiTenant: boolean;
+	/** `integration.silent_source_minutes`, when it is written. */
+	silentSourceMinutes?: number;
 	/** The Nest-free integration entry (`subsystemCoreImport(mode, 'integration')`). */
 	coreImport: string;
 	/** A runtime file's import specifier in this project (`runtimeImport(mode, relpath)`), for the backend's files. */
@@ -875,6 +877,7 @@ export function commandNamed(name: string): AppCommand | undefined {
 		files.push({
 			path: httpFile,
 			content: HTTP_RENDERERS[input.http.name].appFile({
+				integration: Boolean(input.integration),
 				banner: input.banner,
 				entities: routed,
 				runtimeImport: input.http.runtimeImport,
@@ -1580,14 +1583,17 @@ const INTEGRATION_BACKENDS: Readonly<
 function integrationSystemContent(integration: CompositionIntegrationInput, banner: string): string {
 	const row = INTEGRATION_BACKENDS[integration.backend];
 	const byPath = new Set(row.byPath.map((b) => b.name));
-	const fromCore = ['DeepEqualDiffer', ...[row.cursorClass, row.recorderClass].filter((c) => !byPath.has(c)), 'type IntegrationSubstrate'];
+	const fromCore = ['DeepEqualDiffer', 'RunsInHand', ...[row.cursorClass, row.recorderClass].filter((c) => !byPath.has(c)), 'type IntegrationSubstrate'];
 	const uses = ['access', ...(row.usesDatabase ? [DATABASE_SYSTEM] : [])];
 	const args = row.usesDatabase ? `database.db, ${integration.multiTenant}` : `${integration.multiTenant}`;
 	return `${banner}
 /**
  * The \`integration\` system (S-3): the substrate every integration run shares, as a \`@pattern-stack/wiring\` system —
  * the access step (a run works as \`system\`), the cursor store, the run recorder (the \`integration_runs\` audit log),
- * the default differ and the multi-tenant flag, from codegen.config.yaml's \`integration:\` block. An \`IntegrationRunner\` takes them with its change source and sink:
+ * the runs in hand, the default differ, the multi-tenant flag and the silence a source may keep, from codegen.config.yaml's
+ * \`integration:\` block. Its \`stop\` ends the runs in hand: each finishes its record and closes (SYNC-LOCK-1). It stops
+ * before \`jobs\`, which would otherwise wait for a step whose run nobody had told to stop. An \`IntegrationRunner\` takes
+ * them with its change source and sink:
  * \`new IntegrationRunner({ ...integration, source, sink })\`.
  */
 import { ${fromCore.join(', ')} } from '${integration.coreImport}';
@@ -1603,9 +1609,11 @@ export const integrationSystem = defineSystem({
     access,
     cursors: new ${row.cursorClass}(${args}),
     recorder: new ${row.recorderClass}(${args}),
+    runs: new RunsInHand(),
     differ: new DeepEqualDiffer<object>(),
-    multiTenant: ${integration.multiTenant},
+    multiTenant: ${integration.multiTenant},${integration.silentSourceMinutes === undefined ? '' : `\n    silentSourceMinutes: ${integration.silentSourceMinutes},`}
   }),
+  stop: ({ runs }) => runs.stop(),
 });
 `;
 }
@@ -1849,7 +1857,10 @@ function jobDepsModuleFile(
 	if (factories.length === 0) return null;
 	const named = [...new Set(factories.flatMap((f) => f.deps.map((d) => d.part!)))].sort();
 	const dependsOn = named.filter((p) => modules.has(p));
-	const uses = ['jobs', ...named.filter((p) => systems.has(p) && p !== 'jobs')];
+	// SYNC-LOCK-1: this module stops the jobs engine before any system stops, so it asks the integration runs to end first.
+	// Without that the engine would wait for a step whose run nobody had told to stop.
+	const syncs = input.integration !== null && input.integration !== undefined;
+	const uses = [...new Set(['jobs', ...(syncs ? ['integration'] : []), ...named.filter((p) => systems.has(p))])];
 	const file = path.join(input.generatedDir, JOB_DEPS_FILE);
 	const byFile = new Map<string, string[]>();
 	for (const f of factories) byFile.set(f.file, [...(byFile.get(f.file) ?? []), f.exportName]);
@@ -1857,15 +1868,15 @@ function jobDepsModuleFile(
 /**
  * The \`jobDeps\` module (J-1): hands each job factory the composition parts its dependencies name, typed by the
  * factory, so a wrong part does not compile. Composed last, it is stopped first, and its \`stop\` stops the jobs
- * engine, so no step keeps running against a module that has already stopped.
+ * engine, so no step keeps running against a module that has already stopped.${syncs ? ' Before that it asks the integration\n * runs in hand to end before their next record (SYNC-LOCK-1), so that the engine doesn\'t wait for a step that syncs.' : ''}
  */
 import { defineModule } from '${relativeImport(file, parts.registryFile)}';
-import type { JobsApi } from './${JOBS_SYSTEM_FILE.replace(/\.ts$/, '')}';
+${syncs ? `import type { IntegrationApi } from './${INTEGRATION_SYSTEM_FILE.replace(/\.ts$/, '')}';\n` : ''}import type { JobsApi } from './${JOBS_SYSTEM_FILE.replace(/\.ts$/, '')}';
 ${[...byFile.entries()].map(([from, names]) => `import { ${names.join(', ')} } from '${relativeImport(file, from)}';`).join('\n')}
 
 export interface JobDepsModule {
   /** The jobs engine, which this module's \`stop\` stops. */
-  readonly jobs: JobsApi;
+  readonly jobs: JobsApi;${syncs ? "\n  /** The integration runs in hand, which its \`stop\` asks to end first. */\n  readonly runs: IntegrationApi['runs'];" : ''}
 }
 
 export const jobDepsModule = defineModule({
@@ -1875,9 +1886,9 @@ export const jobDepsModule = defineModule({
   uses: [${uses.map((u) => `'${u}'`).join(', ')}],
   create: (deps): JobDepsModule => {
 ${factories.map((f) => `    deps.jobs.provide(${f.exportName}, { ${f.deps.map((d) => `${d.name}: deps.${d.part}`).join(', ')} });`).join('\n')}
-    return { jobs: deps.jobs };
+    return { jobs: deps.jobs${syncs ? ', runs: deps.integration.runs' : ''} };
   },
-  stop: ({ jobs }) => jobs.stop(),
+  stop: ${syncs ? '({ jobs, runs }) => {\n    runs.ask();\n    return jobs.stop();\n  }' : '({ jobs }) => jobs.stop()'},
 });
 `;
 	return { file, content };

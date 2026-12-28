@@ -93,7 +93,10 @@ class FakeRunRecorder implements IIntegrationRunRecorder {
   calls: CallRecord[] = [];
   summaries: IntegrationRunSummary[] = [];
 
-  startRun(): Promise<{ id: string }> {
+  renewRun(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+  startRun(): Promise<{ id: string; cursorBefore: null }> {
     throw new Error('not used');
   }
   transaction<R>(work: () => Promise<R>): Promise<R> {

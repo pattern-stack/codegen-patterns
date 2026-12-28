@@ -762,6 +762,11 @@
         },
         "multi_tenant": {
           "type": "boolean"
+        },
+        "silent_source_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
         }
       },
       "additionalProperties": false

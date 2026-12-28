@@ -268,3 +268,15 @@ describe('MemoryCursorStore', () => {
     });
   });
 });
+
+describe('MemoryCursorStore — a claim (SYNC-LOCK-1)', () => {
+  const seeded = { connectionId: 'c', adapter: 'a', domain: 'd', externalRef: null, updatedAt: new Date(0), tenantId: 'acme' };
+
+  it("refuses another tenant's subscription, and not one nobody seeded", async () => {
+    const store = new MemoryCursorStore();
+    store.subscriptions.set('sub-1', seeded);
+    await expect(store.get('sub-1', 'other', {})).rejects.toThrow("there is no integration subscription 'sub-1' for tenant 'other'");
+    expect(await store.get('sub-1', 'acme', {})).toBeNull();
+    expect(await store.get('unseeded', 'other', {})).toBeNull();
+  });
+});

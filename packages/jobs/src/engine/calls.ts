@@ -21,6 +21,7 @@ import {
   DEFAULT_THROTTLE_MS,
   ModelCallLimitError,
   ReplayDivergedError,
+  saysProcessStopping,
   throttleOf,
   ToolDeniedError,
 } from '../model/errors.ts';
@@ -142,7 +143,7 @@ export function createCallScope(
         // What a failed try paid (a provider that charged and then failed, `withSpend`) lands on the run now.
         const spent = spendOfError(err);
         if (spent) await store.failCall(run.id, step, { callId, release: false, spend: spent });
-        if (signal.aborted) throw err;
+        if (signal.aborted || saysProcessStopping(err)) throw err;
         if (throttle) {
           if (!permit) await clock.sleep(throttle.retryAfterMs ?? DEFAULT_THROTTLE_MS, signal);
           continue;

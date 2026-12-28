@@ -9,6 +9,8 @@
  *   reminder; `wait` records each attempt, holds until a release file exists, and reads the reminders back. A process
  *   killed inside `wait` leaves the run open, and the next process resumes it from `wait` (so `first` ran once, `wait`
  *   twice), in the run's tenant.
+ * - `smokeSync`, at the end: a step that runs an integration, for the check that `app.stop()` ends a run inside a job
+ *   and leaves the job for another process. It has one attempt, so a stop that spent it would fail the job.
  *
  * A step runs as the app itself, with what the role `system` is granted (ACCESS-2b-1), and every service method asks
  * (ACCESS-2c-2). `invoiceFollowUp` touches the tables through the repositories first, which ask nobody: a scope that sets no
@@ -116,4 +118,20 @@ export const smokeSlow = jobFactory({
             }),
           ),
     }),
+});
+
+/** `smokeSync`: a step that syncs, for the stop check (`sync-check.ts stop`), which hands it the run to make. */
+export const smokeSync = defineJob({
+  key: 'smoke.sync',
+  input: z.object({}),
+  output: z.object({ status: z.string() }),
+  limits: LIMITS,
+  steps: (s) =>
+    s.add(
+      'sync',
+      step({
+        retry: { initialIntervalMs: 100, backoffCoefficient: 1, maximumAttempts: 1 },
+        run: async () => ({ status: await (globalThis as unknown as { smokeSyncRun: () => Promise<string> }).smokeSyncRun() }),
+      }),
+    ),
 });

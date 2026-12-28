@@ -112,6 +112,11 @@ export const integrationRuns = pgTable(
     startedAt: timestamp('started_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /**
+     * Until when a `running` run holds its subscription (SYNC-LOCK-1), by Postgres's clock; renewed while it runs.
+     * One that has ended, or null, lets the next start close the run.
+     */
+    leaseUntil: timestamp('lease_until', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
     tenantId: text('tenant_id'),                // always emitted — the runtime integration code (cursor store + run recorder) references tenant_id unconditionally; INTEGRATION_MULTI_TENANT gates enforcement, not the column's existence (mirrors jobs)
   },

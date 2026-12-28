@@ -115,6 +115,12 @@ export class AppModule {}
    record fails the cursor stays. A job that runs a sync throws when `status` is
    `failed`. See `audit-and-detection.md`.
 
+   **A subscription has one run at a time.** A second start throws
+   `integration_already_running` (409): a poll takes it as nothing to do. A
+   webhook handler starts a job with the delivery and lets the job sync it: two
+   deliveries together are enough for a 409. A source silent for 15 minutes loses its place
+   (`integration.silent_source_minutes`).
+
 7. **Event emission is an opt-in seam; scheduling/retry/subscription-resolution
    stay consumer concerns.** Declare `integration.sink.emit_changes: true` on an
    entity and codegen generates `<entity>_created` / `<entity>_edited` /

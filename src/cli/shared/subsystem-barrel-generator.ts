@@ -268,12 +268,14 @@ const COMPOSERS: Partial<Record<SubsystemName, Composer>> = {
 	integration: ({ moduleImport, cfg }) => {
 		const backend = (cfg?.backend as string | undefined) ?? 'drizzle';
 		const multiTenant = Boolean(cfg?.multi_tenant);
+		// SYNC-LOCK-1: written only when the config sets it; the runtime's default is 15.
+		const silentSourceMinutes = cfg?.silent_source_minutes as number | undefined;
 		return {
 			imports: [
 				`import { IntegrationModule } from '${moduleImport('integration', 'integration.module')}';`,
 			],
 			calls: [
-				`\tIntegrationModule.forRoot(${quoteOpts({ backend, multiTenant })}),`,
+				`\tIntegrationModule.forRoot(${quoteOpts({ backend, multiTenant, silentSourceMinutes })}),`,
 			],
 		};
 	},
@@ -368,11 +370,15 @@ function makeModuleImport(
 // must register AFTER them in `SUBSYSTEM_MODULES` (matches the consumer-wiring
 // order documented on `ObservabilityModule`). It owns no durable state / no
 // generated registry, so there is no schema-barrel or stub-guard concern.
+//
+// `integration` is FIRST (SYNC-LOCK-1): Nest runs `onModuleDestroy` in import order, one module after another, and its
+// hook asks the sync runs in hand to stop. The event bus's stop waits for the event in hand, and a subscriber of that
+// event may be a sync: asked afterwards, the bus would wait for the whole run.
 const COMPOSABLE_ORDER: SubsystemName[] = [
+	'integration',
 	'events',
 	'jobs',
 	'bridge',
-	'integration',
 	'observability',
 ];
 

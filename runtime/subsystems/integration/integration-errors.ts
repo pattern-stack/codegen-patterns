@@ -6,6 +6,7 @@
  *
  * Mirrors the shape of `events-errors.ts` and `jobs-errors.ts`.
  */
+import { ConflictError, NotFoundError } from '../../errors';
 
 /**
  * Thrown by the Drizzle cursor-store / run-recorder backends AND by the
@@ -61,6 +62,77 @@ export class SinkComparesError extends Error {
         ? `${sink} has no \`compares\`, so a sync can't tell what it writes. ${COMPARES_LINE}`
         : `${sink}.compares.${key} is '${String(word)}', which is no comparison. ${COMPARES_LINE}`,
     );
+  }
+}
+
+/**
+ * A second run of a subscription while one holds its lease (SYNC-LOCK-1): refused at its start, with no run row. `run`
+ * is the one that holds it.
+ */
+export class IntegrationAlreadyRunningError extends ConflictError {
+  constructor(subscriptionId: string, run: { readonly id: string; readonly startedAt: Date }) {
+    super(
+      `integration subscription '${subscriptionId}' is already being synced: run '${run.id}', started ${run.startedAt.toISOString()}`,
+      { code: 'integration_already_running', details: { runId: run.id, startedAt: run.startedAt.toISOString() } },
+    );
+  }
+}
+
+/**
+ * A start that could not get the subscription's lock within its time (SYNC-LOCK-1): no run was read, so there may be
+ * none. Something holds the subscription's row or the run log (a transaction left open, a migration, a dead run's
+ * record). Not "already running": a poll must not take it as nothing to do.
+ */
+export class IntegrationSubscriptionLockedError extends ConflictError {
+  constructor(subscriptionId: string) {
+    super(
+      `integration subscription '${subscriptionId}' was not synced: its start could not get a lock in time, so something holds its row or the run log`,
+      { code: 'integration_subscription_locked' },
+    );
+  }
+}
+
+/**
+ * A run whose lease ended, and which another start then closed (SYNC-LOCK-1). It writes nothing more. Not a record's
+ * error, and the runner doesn't try the record again.
+ */
+export class IntegrationRunLostError extends ConflictError {
+  constructor(runId: string) {
+    super(`integration run '${runId}' lost its lease and was closed, so it writes nothing more`, {
+      code: 'integration_run_lost',
+    });
+  }
+}
+
+/**
+ * The app is stopping (SYNC-LOCK-1): a start is refused, so no one is left to end its run, and a run the stop ended is
+ * closed and then thrown as this, with its id. `processStopping` tells `@pattern-stack/jobs` to leave the job for
+ * another process: nothing fails and no attempt is spent.
+ */
+export class AppIsStoppingError extends ConflictError {
+  readonly processStopping = true;
+
+  constructor(subscriptionId: string, runId?: string) {
+    const what =
+      runId === undefined
+        ? `was not synced`
+        : `was not synced to the end: its run '${runId}' was closed, and the next one reads the rest`;
+    super(`integration subscription '${subscriptionId}' ${what}: the app is stopping`, {
+      code: 'app_is_stopping',
+      ...(runId === undefined ? {} : { details: { runId } }),
+    });
+  }
+}
+
+/**
+ * A run of a subscription that isn't there for the tenant: refused at its start, with no run row (SYNC-LOCK-1).
+ */
+export class SubscriptionNotFoundError extends NotFoundError {
+  constructor(subscriptionId: string, tenantId: string | null | undefined) {
+    const whose = tenantId === undefined ? '' : tenantId === null ? ' among the rows with no tenant' : ` for tenant '${tenantId}'`;
+    super(`there is no integration subscription '${subscriptionId}'${whose}`, {
+      code: 'integration_subscription_not_found',
+    });
   }
 }
 
