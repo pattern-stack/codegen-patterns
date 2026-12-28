@@ -135,7 +135,7 @@ function fullAfter(size: number): FileStore {
     read: async () => null,
     head: async () => null,
     delete: async () => {},
-    list: async () => ({ files: [], next: null }),
+    list: async () => ({ files: [], next: null, passedOver: { count: 0, names: [] } }),
   });
 }
 
