@@ -120,7 +120,7 @@ const CENSUS: Readonly<Record<string, Acts | TouchesNoEntity>> = {
   'src/cli/shared/init-scaffold.ts': { starts: 'SIGINT, SIGTERM', because: 'stops the process' },
   'src/emitters/frontend/emit-custom-fields.ts': { starts: 'setTimeout', because: "runs in the browser: spreads the pages that open a feed anew after the workspace's fields changed" },
   'src/cli/shared/project-database.ts': { starts: 'error', because: "keeps a cut connection from ending the command, which a person runs" },
-  'src/emitters/frontend/emit-live.ts': { starts: 'setTimeout, setTimeout, setTimeout, setTimeout, setTimeout', because: 'runs in the browser: a feed waits before it asks once more, for a sign-in or for its turn, and says so and asks anew when a question has no answer; a live list pauses between two requests' },
+  'src/emitters/frontend/emit-live.ts': { starts: 'setTimeout, setTimeout, setTimeout, setTimeout, setTimeout, setTimeout', because: 'runs in the browser: a feed waits before it asks once more, for a sign-in, for its turn or for the network, and says so and asks anew when a question has no answer; a live list pauses between two requests' },
   'src/emitters/frontend/emit-session-holders.ts': {
     starts: 'subscribe, subscribe',
     because: "runs in the browser: looks through a REST collection's rows as the page's requests are answered, and keeps the list of a query client's writes, to reset them when the session changes",
