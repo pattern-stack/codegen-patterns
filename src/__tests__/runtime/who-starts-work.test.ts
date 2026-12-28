@@ -150,7 +150,7 @@ const ANSWERS = /@(Controller)\b|\b(?:app|adapter|http|httpAdapter\??)\.(use)(?=
 const REQUESTS: Readonly<Record<string, Acts | { answers: string; because: string }>> = {
   'runtime/nest-access.module.ts': { starts: 'use', sets: 'enterAsSignedIn(request, requester, next)' },
   'src/emitters/http/index.ts': { starts: 'use', sets: "whoIsAsking(app.system('requester'), app.system('access'))" },
-  'runtime/http/hono.ts': { answers: 'use, use', because: 'refuses by address and caps the body: both only turn away, and `createApp` mounts them' },
+  'runtime/http/hono.ts': { answers: 'use, use, use', because: 'closes the connection of an unread body, refuses by address and caps the body: they only turn away or add a header, and `createApp` mounts them' },
   'runtime/sync/nest.ts': { answers: 'Controller, use', because: 'comes after the boundary; its middleware leaves a body unread, and the gateway asks its token' },
   // What its two routes do is `closeConnect`'s, which saves the account as whoever started the connect (AUTH-2).
   'runtime/subsystems/auth/controllers/auth.controller.ts': { starts: 'Controller', sets: 'ports.access.runAs(storeAs', in: 'runtime/subsystems/auth/runtime/connect-account.ts' },
