@@ -12,7 +12,7 @@ import { TABLE_NAME_IS_NOT_A_KEY, TABLE_NAME_PATTERN, TABLE_PREFIX_PATTERN } fro
 import { exposure } from "../derived/api/exposure.js";
 import { EXPOSE_BESIDE_API_FALSE, EXPOSE_BESIDE_COMMANDS_FALSE, ExposeSchema, WAYS_IN_NAMES } from "./expose.js";
 import { INTEGRATION_ELECTRIC_IS_SYNC, SyncDeclarationSchema } from "./sync.js";
-import { reservedGlobalFor, reservedNameMessage } from "./reserved-entity-names.js";
+import { importedTypeProblem, importedValueProblem, reservedGlobalFor, reservedNameMessage } from "./reserved-entity-names.js";
 import { doubledColumnIssues } from "./doubled-columns.js";
 import { roleForeignKey } from "../roles/derive.js";
 import {
@@ -844,8 +844,17 @@ const EntityConfigSchema = z
             message: reservedNameMessage(name, reserved),
           });
         }
+        const taken = importedTypeProblem(name);
+        if (taken) ctx.addIssue({ code: "custom", message: taken });
       }).describe("Entity name in snake_case (e.g., 'opportunity')"),
-    plural: z.string().regex(/^[a-z][a-z0-9_]*$/, "Plural must be lowercase").describe("Plural form in snake_case (e.g., 'opportunities')"),
+    plural: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]*$/, "Plural must be lowercase")
+      .superRefine((plural, ctx) => {
+        const taken = importedValueProblem(plural);
+        if (taken) ctx.addIssue({ code: "custom", message: taken });
+      })
+      .describe("Plural form in snake_case (e.g., 'opportunities')"),
     // What it is (`./description.ts`).
     description: DescriptionSchema.optional().describe("What this entity is, in a sentence or two. Printed in the API docs and told to MCP clients"),
     // The SQL table name (TABLE-0) — `src/config/table-naming.ts`

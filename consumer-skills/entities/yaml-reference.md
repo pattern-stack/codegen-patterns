@@ -44,8 +44,11 @@ The export, `db.query` key, folder, classes and REST route stay on `plural`. `ta
 **Reserved names.** `promise`, `array` and `date` are rejected: the generated type
 would shadow the `Promise`, `Array` or `Date` global, which generated code uses in nearly every signature. No other
 name shadows a TS global: `record`, `item`, `map` and `error` work, and no plural collides with a generated local
-(`items`, `options`, `conditions`). A name equal to a symbol the templates import (`page`, `post`, `patch`, `query`,
-`body`, `param`) still gives a duplicate-identifier error (#833). (#813)
+(`items`, `options`, `conditions`). (#813)
+A name that a generated file imports is fine where an entity is likely to have it: `post`, `patch`, `query`, `body`, `page`, `base`, `client`, and every word of
+JavaScript (`case`, `package`, `import`). The rare rest is refused, by name and with what to rename: a class such as
+`RowFilter`, `ListOptions` or `Optional` (`entity.name: row_filter`), and a table exported as `text`, `date`, `index` or `sql`
+(`plural: text`). With a generated frontend so are `live`, `index`, `field_type` and `field_meta`. (#833)
 With a generated frontend, two entities can't lead to one name there: `task` has `useTaskList`, `useCreateTask` and the type `TaskSummary`, so there is no `task_list`, `create_task` or
 `task_summary` beside it (`checklist` is fine). `entity validate` names both.
 

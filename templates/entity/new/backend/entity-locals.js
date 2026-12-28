@@ -1910,9 +1910,19 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // FAMILY_MAP is gone (PATTERN-5); `patternConfigClasses` is the structural
   // equivalent — repository + service class names + import paths + inherited
   // method comment lists, sourced directly from the pattern registry.
+  // A base class the entity's own class has the name of (an entity `base` beside `BaseRepository`) is imported as
+  // `Runtime<Name>`: `…BaseClass` is what the file calls it, `…BaseSpecifier` what it imports.
+  const inherited = (name) =>
+    [entityNamePascal, `${entityNamePascal}Repository`, `${entityNamePascal}Service`].includes(name)
+      ? { local: `Runtime${name}`, specifier: `${name} as Runtime${name}` }
+      : { local: name, specifier: name };
+  const repositoryBase = inherited(patternBase.repositoryBaseClass);
+  const serviceBase = inherited(patternBase.serviceBaseClass);
   const patternConfigClasses = {
-    repositoryBaseClass: patternBase.repositoryBaseClass,
-    serviceBaseClass: patternBase.serviceBaseClass,
+    repositoryBaseClass: repositoryBase.local,
+    repositoryBaseSpecifier: repositoryBase.specifier,
+    serviceBaseClass: serviceBase.local,
+    serviceBaseSpecifier: serviceBase.specifier,
     repositoryBaseImport: rewriteSharedImport(runtimeMode, patternBase.repositoryBaseImport),
     serviceBaseImport: rewriteSharedImport(runtimeMode, patternBase.serviceBaseImport),
     repositoryInheritedMethods: patternBase.repositoryInheritedMethods,
@@ -3706,6 +3716,11 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     // Class names
     classNames,
     openApiSchemas,
+
+    // A controller imports `@nestjs/common`'s names beside the entity's own class. Where the two are one (an entity
+    // `post` beside `@Post`), Nest's is imported as `Http<Name>`: `nestImport` in the import, `nestName` at each use.
+    nestName: (name) => (name === classNames.entity ? `Http${name}` : name),
+    nestImport: (name) => (name === classNames.entity ? `${name} as Http${name}` : name),
 
     // Field data
     processedFields: nonFkFields,

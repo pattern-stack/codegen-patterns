@@ -40,7 +40,7 @@ import { WithAnalytics } from '<%= withAnalyticsImport %>';
 <% if (!patternStackWiring) { -%>
 import { EVENT_BUS } from '<%= drizzleTokenImport %>';
 <% } -%>
-import { <%= serviceBaseClass %> } from '<%= serviceBaseImport %>';
+import { <%= serviceBaseSpecifier %> } from '<%= serviceBaseImport %>';
 <%_ const _baseTypes = [...(patternStackWiring ? ['ServiceEventBus'] : []), ...(_publishes.length > 0 ? ['TypedWriteEvents'] : []), ...(appServiceBase ? ['KeepsProtected'] : [])]; _%>
 <% if (_baseTypes.length > 0) { -%>
 import type { <%= _baseTypes.join(', ') %> } from '<%= baseServiceImport %>';

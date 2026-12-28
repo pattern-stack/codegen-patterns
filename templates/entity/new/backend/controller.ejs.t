@@ -35,8 +35,9 @@ const _decorator = (r) => {
   const sub = r.path === _prefix ? '' : r.path.slice(_prefix.length + 1);
   // The status is the command's (`SUCCESS_STATUS`); Nest sends 201 for a POST and 200 for any other verb by itself.
   const { success } = apiSurface.commands.find((c) => c.useCase === r.useCase).http;
-  const status = success === (r.verb === 'POST' ? 201 : 200) ? '' : `\n  @HttpCode(${success})`;
-  return `${sub ? `@${verb}('${sub}')` : `@${verb}()`}${status}`;
+  const status = success === (r.verb === 'POST' ? 201 : 200) ? '' : `\n  @${nestName('HttpCode')}(${success})`;
+  const decorator = nestName(verb);
+  return `${sub ? `@${decorator}('${sub}')` : `@${decorator}()`}${status}`;
 };
 const _typedInclude = apiSurface.repository.typedInclude;
 const _includeRoutes = apiSurface.http.includeRoutes;
@@ -51,7 +52,7 @@ const _wholeRows = _body || _listWithFields || isInheritanceChild;
 const _publicName = `public${classNames.entity}`;
 _%>
 <% if (_list) { -%>
-import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_changes) { %>, Patch, Delete<% } %><% if (_body) { %>, Body<% } %><% if (_changes) { %>, HttpCode<% } %>, Param, ParseUUIDPipe, Query<% if (_customFields) { %>, Res<% } %>, UseGuards } from '@nestjs/common';
+import { <%= nestImport('BadRequestException') %>, <%= nestImport('Controller') %>, <%= nestImport('Get') %><% if (_create) { %>, <%= nestImport('Post') %><% } %><% if (_changes) { %>, <%= nestImport('Patch') %>, <%= nestImport('Delete') %><% } %><% if (_body) { %>, <%= nestImport('Body') %><% } %><% if (_changes) { %>, <%= nestImport('HttpCode') %><% } %>, <%= nestImport('Param') %>, <%= nestImport('ParseUUIDPipe') %>, <%= nestImport('Query') %><% if (_customFields) { %>, <%= nestImport('Res') %><% } %>, <%= nestImport('UseGuards') %> } from '@nestjs/common';
 import { ApiBearerAuth, <% if (_body) { %>ApiBody, <% } %>ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 <% if (_body) { -%>
 import { JsonBodyGuard } from '<%= jsonBodyGuardImport %>';
@@ -129,8 +130,8 @@ import { <%= apiSurface.http.includesConst %> } from '<%= apiIncludesImport %>';
 // registry.
 @ApiBearerAuth()
 @ApiTags('<%= apiSurface.http.tag %>')
-@UseGuards(SignedInGuard)
-@Controller('<%= _prefix.slice(1) %>')
+@<%= nestName('UseGuards') %>(SignedInGuard)
+@<%= nestName('Controller') %>('<%= _prefix.slice(1) %>')
 export class <%= _list.controller %> {
   constructor(
     // All routes go through use cases (ADR-003 — no controller → service shortcuts)
@@ -169,7 +170,7 @@ export class <%= _list.controller %> {
       return resolveAllowedInclude(raw, allow);
     } catch (err: unknown) {
       if (err instanceof IncludeNotAllowedError) {
-        throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: err.code, path: err.path, message: err.message });
+        throw new <%= nestName('BadRequestException') %>({ statusCode: 400, error: 'Bad Request', code: err.code, path: err.path, message: err.message });
       }
       throw err;
     }
@@ -178,7 +179,7 @@ export class <%= _list.controller %> {
 <%- _docs('list') %>
   <%- _decorator(_list) %>
   async <%= _list.handler %>(
-    @Query(new ZodValidationPipe(<%= classNames.listQuerySchema %>)) query: <%= classNames.listQueryDto %>,
+    @<%= nestName('Query') %>(new ZodValidationPipe(<%= classNames.listQuerySchema %>)) query: <%= classNames.listQueryDto %>,
   ): Promise<RuntimePage<<%= classNames.entity %><%= isInheritanceChild ? 'ApiResult' : 'ApiSummary' %>>> {
 <% if (isInheritanceChild && answers.picks) { -%>
     const included = this.resolveInclude(query.include, <%- _allow(_list) %>);
@@ -200,7 +201,7 @@ export class <%= _list.controller %> {
   <%- _decorator(_listWithFields) %>
   async <%= _listWithFields.handler %>(
     // It takes no key, paging included: a page asked for and not given would look like one.
-    @Query(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
+    @<%= nestName('Query') %>(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
   ): Promise<Array<<%- answers.type(classNames.entity) %> & { fields: globalThis.Record<string, unknown> }>> {
     return <%- answers.row('this.listWithFieldsUseCase.execute()') %>;
   }
@@ -209,8 +210,8 @@ export class <%= _list.controller %> {
 <%- _docs('custom_fields') %>
   <%- _decorator(_customFields) %>
   async <%= _customFields.handler %>(
-    @Query(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
-    @Res({ passthrough: true }) response: { setHeader(name: string, value: string): unknown },
+    @<%= nestName('Query') %>(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
+    @<%= nestName('Res') %>({ passthrough: true }) response: { setHeader(name: string, value: string): unknown },
   ): Promise<RuntimeCustomFieldDescription[]> {
     const fields = await this.customFieldsUseCase.execute();
     // A page tells by it whether a live feed's rows are of these fields. A list the app has copied or filtered has none.
@@ -223,8 +224,8 @@ export class <%= _list.controller %> {
 <%- _docs('find_by_id') %>
   <%- _decorator(_findById) %>
   async <%= _findById.handler %>(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Query(new ZodValidationPipe(includeQuerySchema)) { include }: RuntimeIncludeQuery,
+    @<%= nestName('Param') %>('id', <%= nestName('ParseUUIDPipe') %>) id: string,
+    @<%= nestName('Query') %>(new ZodValidationPipe(includeQuerySchema)) { include }: RuntimeIncludeQuery,
   ): Promise<<%= classNames.entity %>ApiResult> {
     // The service's API read throws not-found on a missing row (LAYER-2).
 <% if (isInheritanceChild && answers.picks) { -%>
@@ -247,8 +248,8 @@ export class <%= _list.controller %> {
 <%- _docs('find_by_id_with_fields') %>
   <%- _decorator(_findByIdWithFields) %>
   async <%= _findByIdWithFields.handler %>(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Query(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
+    @<%= nestName('Param') %>('id', <%= nestName('ParseUUIDPipe') %>) id: string,
+    @<%= nestName('Query') %>(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
   ): Promise<<%- answers.type(classNames.entity) %> & { fields: globalThis.Record<string, unknown> }> {
     // The service throws not-found on a missing row (LAYER-2).
     return <%- answers.row('this.findByIdWithFieldsUseCase.execute(id)') %>;
@@ -261,9 +262,9 @@ export class <%= _list.controller %> {
 <%_ if (_create) { _%>
 <%- _docs('create') %>
   <%- _decorator(_create) %>
-  @UseGuards(JsonBodyGuard)
+  @<%= nestName('UseGuards') %>(JsonBodyGuard)
   async <%= _create.handler %>(
-    @Body(new ZodValidationPipe(<%= classNames.createSchema %>)) dto: <%= classNames.createDto %>,
+    @<%= nestName('Body') %>(new ZodValidationPipe(<%= classNames.createSchema %>)) dto: <%= classNames.createDto %>,
   ): Promise<<%- _C %>> {
     return <%- createAnswers.row('this.createUseCase.execute(dto)') %>;
   }
@@ -271,10 +272,10 @@ export class <%= _list.controller %> {
 <%_ if (_changes) { _%>
 <%- _docs('update') %>
   <%- _decorator(_update) %>
-  @UseGuards(JsonBodyGuard)
+  @<%= nestName('UseGuards') %>(JsonBodyGuard)
   async <%= _update.handler %>(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body(new ZodValidationPipe(<%= classNames.updateSchema %>)) dto: <%= classNames.updateDto %>,
+    @<%= nestName('Param') %>('id', <%= nestName('ParseUUIDPipe') %>) id: string,
+    @<%= nestName('Body') %>(new ZodValidationPipe(<%= classNames.updateSchema %>)) dto: <%= classNames.updateDto %>,
   ): Promise<<%- _W %>> {
     // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
     return <%- answers.row('this.updateUseCase.execute(id, dto)') %>;
@@ -283,7 +284,7 @@ export class <%= _list.controller %> {
 <%- _docs('delete') %>
   <%- _decorator(_delete) %>
   async <%= _delete.handler %>(
-    @Param('id', ParseUUIDPipe) id: string,
+    @<%= nestName('Param') %>('id', <%= nestName('ParseUUIDPipe') %>) id: string,
   ): Promise<void> {
     return this.deleteUseCase.execute(id);
   }

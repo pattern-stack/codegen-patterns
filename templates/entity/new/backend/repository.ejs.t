@@ -154,7 +154,7 @@ import { <%= _manifestMaps.join(', ') %> } from '<%= relationsImport %>';
 <%_ if (composedBaseClass) { _%>
 import { <%= composedBaseClass %> } from '<%= composedBaseImport %>';
 <%_ } else { _%>
-import { <%= repositoryBaseClass %> } from '<%= repositoryBaseImport %>';
+import { <%= repositoryBaseSpecifier %> } from '<%= repositoryBaseImport %>';
 <%_ capabilityMixins.forEach((cap) => { _%>
 import { <%= cap.mixin %> } from '<%= cap.importPath %>';
 <%_ }) _%>

@@ -60,6 +60,20 @@ describe('an entity called like a file of codegen’s own', () => {
 		}
 	});
 
+	it('is refused by name where its file imports what it would declare', () => {
+		expect(emitted('live')).toEqual(refusal("'live' would give `liveCollection`, a name of codegen's own that its files import"));
+		expect(emitted('field_type')).toEqual(refusal("'field_type' would give `FieldType`, a name of codegen's own that its files import"));
+		// What a file only hands on it doesn't declare.
+		const family = new BuiltTree();
+		family.add('out/graph/email.ts', "import type { EmailWithBase } from '../api/email';\nexport type { EmailWithBase };\n");
+		expect(family.problems()).toEqual([]);
+		// The one to rename is the entity that gives the name, also where another's file takes it.
+		const tree = new BuiltTree();
+		tree.add('out/rows/field-type.ts', 'export type FieldType = {};\n');
+		tree.add('out/fields/task.ts', "import type { FieldMeta, FieldType } from './field-meta';\nimport type { FieldType } from '../rows/field-type';\n");
+		expect(tree.problems()).toEqual(["'field_type' would give `FieldType`, a name of codegen's own that its files import"]);
+	});
+
 	it('is refused by name where it would be written over it', () => {
 		expect(emitted('index')).toEqual(refusal("'index' would be written over codegen's own `api/index.ts`, `collections/index.ts`, `entities/index.ts`, `fields/index.ts`"));
 		expect(emitted('field_meta')).toEqual(refusal("'field_meta' would be written over codegen's own `fields/field-meta.ts`"));

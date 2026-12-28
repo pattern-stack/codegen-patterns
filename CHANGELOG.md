@@ -274,6 +274,14 @@ or two tabs of one person. The page was empty until Electric gave up on it, and 
   An answer that has begun is never cut, so a big table may take as long as it needs.
 - Generate again; with a vendored runtime, `codegen project update` first.
 
+### An entity may be called `post`, `query`, `base`, `case` or `db`, and a name that can't work is refused (#833)
+
+Such an entity generated without a word and didn't compile: its controller took `Post` from Nest beside its own class, and under pattern-stack a `module.ts` held it as `const case`. Codegen's side of each has another name there now.
+What the generated files give is called as before, and nothing changes for any other entity.
+
+The rare rest is refused by `entity validate` and `entity new`, with what to rename: a class that a generated file imports (`row_filter`, `list_options`, `optional`), a table exported as `text`, `date`, `index` or `sql`, the entity `t`, and with
+`generate.frontend` also `live`, `field_type`, `field_importance`, `b_tree_index` and `use_list_options`.
+
 ### Two entities that lead to one name in the browser are refused, and an entity may be called `client`
 
 With `generate.frontend`, `task` and `task_list` both gave `useTaskList` (`create_task`, `task_summary` and others clash in the same way): everything was generated without a word, and the tree didn't compile. `entity new` and
