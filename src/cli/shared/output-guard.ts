@@ -75,7 +75,7 @@ function writeRecord(file: string, record: ReadonlyMap<string, string>): void {
 }
 
 /** The files hygen's templates would write: each target rendered with `--dry`, which logs a path and writes nothing. */
-function renderedFiles(renders: PlannedOutput['renders']): { files: string[] } | { failed: HygenResult } {
+export function renderedFiles(renders: PlannedOutput['renders']): { files: string[] } | { failed: HygenResult } {
 	const files: string[] = [];
 	for (const render of renders) {
 		const result = invokeHygen({ ...render, args: [...(render.args ?? []), '--dry'], inherit: false });

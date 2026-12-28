@@ -134,6 +134,13 @@ export function uncommittedFiles(
 	return [...found].sort();
 }
 
+/** Whether git's index has any of `files` (real paths under `root`, all in one repository). */
+export function inIndex(root: string, files: readonly string[]): boolean {
+	const repository = holder(root, files[0]!);
+	const specs = files.map((file) => path.relative(repository, file));
+	return git(repository, ['--literal-pathspecs', 'ls-files', '--', ...specs]) !== '';
+}
+
 /** What is uncommitted at or under `paths`. An empty `paths` is clean. */
 export function checkGitSafety(paths: string[], cwd: string = process.cwd()): GitSafetyResult {
 	try {

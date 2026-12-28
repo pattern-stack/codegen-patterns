@@ -166,6 +166,24 @@ hand-written code to the rules, except where a line says it can't be done yet.
   module tree + barrels are codegen-owned.
 - **Validate before generating** when unsure: `codegen entity validate --strict`.
 
+## Taking an entity out
+
+1. Delete its YAML, and the YAML of every junction that names it.
+2. Take out what else names it: a `belongs_to` or field `foreign_key:` in another entity, its `has_many` / `has_one`, and
+   the grants in `access:`.
+3. Run `codegen entity new --all`. It deletes nothing. It names the folders of generated files that no definition writes
+   any more, with your own files in them.
+4. Look at each. Move your files out, then run the command it prints.
+5. Type check.
+6. Make the migration that drops the table.
+
+For a changed `plural:` or `context:` do the same: the run names the old folder. If a junction names the entity, run
+`codegen junction new --all` next, since the junction's files import the old folder.
+
+With the generated frontend, the entity's files there stay and are not named: delete them yourself. `entity new --all`
+stops with "No entity YAML files found" when you deleted the last entity, so delete its module folder, its files under
+`generated/` and the frontend yourself.
+
 ## Do not
 
 - **Do not hand-edit generated module files.** Override by composing in your own

@@ -45,6 +45,46 @@ The first ten files are named; `--json` lists all of them in `files`.
 
 `git-check-planned-files.test.ts` holds the list to what a run really writes, under Nest and pattern-stack wiring.
 
+## What `entity new --all` names and leaves
+
+The generated files no definition writes any more (`src/cli/shared/leftover-files.ts`). Codegen deletes, moves and
+changes none of them: from the disk alone a leftover can't be told from a copy, or from another app's module. The author
+looks and deletes.
+
+They are looked for after everything is written, only on `--all`, and only when nothing failed or was refused. A dry run
+uses the same finder before writing. A file is named when all of these hold:
+
+1. It is under the modules folder, and its first line is the banner naming a YAML of the entities or junctions folder
+   (`generatedBannerSource`, `templates/_shared/generated-banner.mjs`, the one reader of the banner).
+2. That YAML is gone, or the file is not in the folder the YAML's files go to.
+3. A run over the set as it is now would not write it (a dry render of the folder's definition).
+
+The warning says what the leftovers do to the type check: the app won't compile until they are gone; it may not,
+when only the folder moved (a changed `context:`: the old copy compiles while nothing else in the definition changes) or
+in a folder a definition still writes to; on a storage-only target it still compiles.
+
+A modules folder outside the project's own (by real path) is not looked at, since another app may write there. Nor is one
+where a folder below the project's, down to the modules folder, has a `codegen.config.yaml` of its own: it is in another
+app.
+
+Files are listed by module folder and YAML, with the folder the definition writes to now when it is still there, and the
+files without a banner of ours beside them (a link as itself, a `node_modules` as the one folder). The command printed is `git rm -r <folder>`. In a folder that holds, or lies
+in, one a definition writes to, it is `git rm <files>`. When git's index has none of the folder's files, or there is no
+repository, it is `rm`. When git can't say, there is no command. `--json` has `leftovers`: `from`, `folder`, `files`,
+`own`, `writesTo?`, from the project's folder. It is absent from a run that doesn't look, and from one that
+could not: the reason is then in `warnings`. The exit code doesn't change.
+
+Limits:
+
+- A stale file in a folder its definition still writes to (a query taken away) is not named.
+- `paths.entities` changed and a definition deleted in one step: the banner names a YAML outside the folder, so the files
+  are not named.
+- `entity new --all` with no entity left stops before it gets here.
+- The frontend tree is not looked at.
+- An `entity.name` changed in the same YAML with the same `plural:`: the old files are in the folder the YAML writes to
+  and name it, so they are not named, and the app doesn't compile.
+- A `modules_dir` with brackets: `git rm` reads them in the printed path as a pattern.
+
 ## git
 
 `git status --porcelain -z --untracked-files=all` with literal pathspecs. A repository inside the app (a submodule, a

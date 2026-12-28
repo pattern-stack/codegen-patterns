@@ -7,6 +7,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { findLeftovers, leftoversJson, printLeftovers, type Found } from '../shared/leftover-files.js';
 import { Command, Option } from 'clipanion';
 import type { CommandClass } from 'clipanion';
 
@@ -176,6 +177,21 @@ async function hints(ctx: Context): Promise<Hint[]> {
 	return baseHints;
 }
 
+/**
+ * What a whole run leaves behind. Looking changes nothing and fails nothing, so a look that can't be made is only said,
+ * and added to the run's `warnings`.
+ */
+function lookForLeftovers(ctx: Context, warnings: string[], elsewhere: readonly string[] = []): Found[] | null {
+	try {
+		return findLeftovers(ctx, elsewhere);
+	} catch (err: unknown) {
+		const warning = `Could not look for files a removed entity left behind: ${err instanceof Error ? err.message : String(err)}`;
+		warnings.push(warning);
+		printWarning(warning);
+		return null;
+	}
+}
+
 // ---------------------------------------------------------------------------
 // EntityNewCommand
 // ---------------------------------------------------------------------------
@@ -295,6 +311,9 @@ export class EntityNewCommand extends Command {
 		if (this.dryRun) {
 			// The pre-flight's own plan: it ran every step, so there is nothing to run again.
 			const report = wholeSetReport(ctx, 'planned', plan);
+			// What the run's other steps remove is still there now, and is theirs to name.
+			const leftovers =
+				this.all && invalid.length === 0 ? lookForLeftovers(ctx, warnings, (report.json().removed as string[] | undefined) ?? []) : null;
 			if (isJsonMode()) {
 				printJson({
 					command: 'entity new',
@@ -303,6 +322,7 @@ export class EntityNewCommand extends Command {
 					totals: { planned: validated.length, invalid: invalid.length },
 					invalid: invalid.map(rejectionEntry),
 					...report.json(),
+					...(leftovers ? { leftovers: leftoversJson(leftovers) } : {}),
 					...shared(),
 				});
 			} else {
@@ -311,6 +331,7 @@ export class EntityNewCommand extends Command {
 					console.log(`  ${theme.muted(icons.arrow)} ${v.name}  ${theme.muted(v.file)}`);
 				}
 				report.text();
+				if (leftovers) printLeftovers(ctx, leftovers, { dryRun: true });
 			}
 			// A dry run predicts the real run's exit code: a rejected entity fails both, whatever `--continue-on-error` says.
 			return invalid.length > 0 ? 1 : 0;
@@ -331,6 +352,8 @@ export class EntityNewCommand extends Command {
 
 		for (const warning of results.results.barrels.warnings) printWarning(warning);
 		const report = wholeSetReport(ctx, 'done', results);
+		// Looked for once everything is written, and only after a whole run that did all of it.
+		const leftovers = this.all && failed.length === 0 ? lookForLeftovers(ctx, warnings) : null;
 		if (isJsonMode()) {
 			printJson({
 				command: 'entity new',
@@ -338,6 +361,7 @@ export class EntityNewCommand extends Command {
 				succeeded,
 				failed,
 				...report.json(),
+				...(leftovers ? { leftovers: leftoversJson(leftovers) } : {}),
 				...shared(results.results.barrels.warnings),
 			});
 		} else {
@@ -347,6 +371,7 @@ export class EntityNewCommand extends Command {
 			const last = `${total} entities · ${succeeded.length} succeeded${failed.length === 0 ? '' : ` · ${failed.length} failed`}`;
 			if (failed.length === 0 && open === 0) printSuccess(last);
 			else printWarning(open === 0 ? last : `${last} · ${open} open to every tenant, and nothing says that is meant`);
+			if (leftovers) printLeftovers(ctx, leftovers);
 		}
 		return failed.length === 0 ? 0 : 1;
 	}
