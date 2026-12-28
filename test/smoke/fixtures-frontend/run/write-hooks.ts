@@ -63,7 +63,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 	const body = init?.body ? (JSON.parse(String(init.body)) as Partial<Row>) : {};
 	const id = url.pathname.split('/')[3] ?? '';
 	sent.push(`${method} ${url.pathname}`);
-	if (body.name === 'refused' || id === 'kept') return Response.json({ message: 'no' }, { status: 422, statusText: 'Unprocessable Entity' });
+	if (body.name === 'refused' || id === 'kept') return Response.json({ statusCode: 422, error: 'Unprocessable Entity', code: 'not_this_one', message: 'this one is refused' }, { status: 422, statusText: 'Unprocessable Entity' });
 	if (method === 'DELETE') {
 		change('delete', { id, name: rows.get(id)?.name ?? '' });
 		deletes += 1;
@@ -80,6 +80,7 @@ const { createRoot } = await import('react-dom/client');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { useLiveQuery } = await import('@tanstack/react-db');
 (await import('../apps/frontend/src/generated/session')).setSession('ada');
+const { RequestProblem } = await import('../apps/frontend/src/generated/index');
 const { accountCollection } = await import('../apps/frontend/src/generated/collections/account');
 const { useAccountList, useCreateAccount, useDeleteAccount, useUpdateAccount } = await import('../apps/frontend/src/generated/entities/account');
 
@@ -107,8 +108,10 @@ async function shows(expected: string): Promise<void> {
 }
 async function refuses(what: 'create' | 'update' | 'remove', write: () => Promise<unknown>): Promise<void> {
 	const error = await write().then(() => null, (e: Error) => e);
-	if (!error?.message.includes('422')) throw new Error(`a refused ${what} should reject with the server's 422, and gave ${String(error)}`);
-	if (!(await until(() => hooks![what].isError))) throw new Error(`the hook should say isError after a refused ${what}`);
+	const said = (problem: unknown): string => (problem instanceof RequestProblem ? `${problem.status} ${problem.code} ${problem.message}` : String(problem));
+	const expected = '422 not_this_one this one is refused';
+	if (said(error) !== expected) throw new Error(`a refused ${what} should reject with the server's own words, and gave ${said(error)}`);
+	if (!(await until(() => said(hooks![what].error) === expected))) throw new Error(`the hook's error should say why after a refused ${what}, and says ${said(hooks![what].error)}`);
 }
 
 await shows('1:one');

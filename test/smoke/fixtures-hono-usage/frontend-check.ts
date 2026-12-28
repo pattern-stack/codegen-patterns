@@ -135,8 +135,8 @@ try {
   // Another workspace's rows don't come.
   asBen();
   same((await taskApi.list()).items, [], "south's list has none of north's rows");
-  const theirs = await taskApi.get(made.id).then(() => 'answered', (err: Error) => err.message);
-  assert(theirs.includes('404'), `north's task is not there for south: ${theirs}`);
+  const theirs = await taskApi.get(made.id).then(() => 'answered', (err: { status: number; message: string }) => `${err.status} ${err.message}`);
+  same(theirs, `404 Task ${made.id} not found`, "north's task is not there for south, in the server's own words");
   // No workspace: the request names none, and the server decides.
   session.workspaceId = null;
   const nowhere = await taskApi.list().then(() => 'answered', (err: Error) => err.message);

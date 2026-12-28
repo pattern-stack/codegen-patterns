@@ -12,6 +12,7 @@ import { buildServerFile } from '../../../emitters/frontend/emit-server';
 import { buildSessionFile } from '../../../emitters/frontend/emit-session';
 import { SUCCESS_STATUS } from '../../../../runtime/commands';
 import { answer } from '../../../../runtime/http/hono';
+import { validationErrorBody } from '../../../../runtime/validation-error';
 import {
 	buildApiIndexFile,
 	buildClientFile,
@@ -45,15 +46,36 @@ describe('emit-api — client.ts', () => {
 		expect(out).not.toMatch(/Authorization|BASE_URL|inWorkspace/);
 	});
 
-	it('throws with METHOD path → status on non-ok, returns undefined for an answer with no body', () => {
+	it('returns undefined for an answer with no body', () => {
 		const out = buildClientFile(ctx([]));
-		expect(out).toContain(
-			'throw Object.assign(new Error(`${method} ${path} → ${res.status} ${res.statusText}`), { status: res.status });',
-		);
 		// A delete answers with no body, whatever its status: `res.json()` on it throws after the row is gone.
 		expect(out).toContain("if (text === '') return undefined as T;");
 		expect(out).toContain('reviveDates(answer, dates);');
 		expect(out).not.toContain('res.json()');
+	});
+
+	it('a refusal says why: each issue with its place, else the sentence of the refusal, else what was asked and the status', async () => {
+		const refuses = async (body: string, status = 400) => {
+			const code = new Bun.Transpiler({ loader: 'ts' }).transformSync(`${buildSessionFile()}${buildServerFile(ctx([], { apiUrl: 'http://app', authFunction: null }))}${buildClientFile(ctx([]))}`.replace(/^import .*$/gm, ''));
+			const { request, RequestProblem } = new Function('fetch', `${code.replace(/^export /gm, '').replace(/^\{[^}]*\};?$/gm, '')}\nreturn { request, RequestProblem };`)(
+				async () => new Response(body, { status, statusText: 'Bad Request' }),
+			) as { request(method: string, path: string, body: unknown): Promise<unknown>; RequestProblem: new () => Error };
+			const problem = await request('POST', '/receipts', {}).then(() => null, (error: unknown) => error);
+			expect(problem).toBeInstanceOf(RequestProblem);
+			const { name, message, request: asked, status: got, code: own, fields, issues } = problem as Error & Record<'request' | 'status' | 'code' | 'fields' | 'issues', unknown>;
+			expect([name, asked, got]).toEqual(['RequestProblem', 'POST /receipts', status]);
+			return { message, code: own, fields, issues };
+		};
+		const issues = [
+			{ path: 'lines.0.amount', code: 'custom', message: 'expected a number, as 12.50' },
+			{ path: '', code: 'unrecognized_keys', message: "Unknown 'nope'." },
+		];
+		expect(await refuses(JSON.stringify(validationErrorBody(issues.map((issue) => ({ ...issue, path: issue.path === '' ? [] : issue.path.split('.') })))))).toEqual({ message: "lines.0.amount: expected a number, as 12.50; Unknown 'nope'.", code: null, fields: [], issues });
+		const taken = { statusCode: 409, error: 'Conflict', code: 'unique_violation', fields: 'title,listId', constraint: 'x', message: 'title, listId: taken' };
+		expect(await refuses(JSON.stringify(taken), 409)).toEqual({ message: 'title, listId: taken', code: 'unique_violation', fields: ['title', 'listId'], issues: [] });
+		for (const body of ['<h1>502</h1>', '', 'null', '"no"', '[]', '{"message":["a"],"issues":"b","fields":["c"]}']) {
+			expect(await refuses(body)).toEqual({ message: 'POST /receipts → 400 Bad Request', code: null, fields: [], issues: [] });
+		}
 	});
 
 	it("a delete resolves: the status the route sends has no body to parse (HTTP-1)", async () => {

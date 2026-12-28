@@ -20,10 +20,10 @@ import { flatChild, entityRoutes, hasCustomFields, withBanner, writeFile, writeI
 const SOURCE_DESC_SET = 'the entity set';
 
 /**
- * The types `api/client.ts` exports, the last two only where an entity has custom fields. A row type of the same name is an
+ * The types `api/client.ts` exports (one is a class), the last two only where an entity has custom fields. A row type of the same name is an
  * entity's, which the root barrel lets win.
  */
-export const CLIENT_TYPES = ['DatePaths', 'InputOf', 'ListQuery', 'Page', 'CustomFields', 'CustomFieldsInput'] as const;
+export const CLIENT_TYPES = ['DatePaths', 'InputOf', 'ListQuery', 'Page', 'RequestIssue', 'RequestProblem', 'CustomFields', 'CustomFieldsInput'] as const;
 type ClientType = (typeof CLIENT_TYPES)[number];
 
 /** A tenant's own fields: which keys there are is in its database, so a type says only what kinds of value there can be. */
@@ -138,9 +138,52 @@ function columnsOf(body: unknown, lists: readonly string[] = []): unknown {
 \treturn Object.fromEntries(own.map(([key, value]) => [key, lists.includes(key) && Array.isArray(value) ? value.map((row) => columnsOf(row)) : value]));
 }
 
+/** One thing that is wrong with what was sent: where, as \`lines.0.amount\` (empty for the whole of it), and what. */
+export interface RequestIssue {
+\tpath: string;
+\tcode: string;
+\tmessage: string;
+}
+
+/**
+ * A request that the server refused or failed at. It is an Error, so a hook's \`error\` is one: \`error instanceof RequestProblem\`.
+ *
+ * \`message\` is what the server said, in words for a page: each issue with its place, or the refusal's own sentence.
+ */
+export class RequestProblem extends globalThis.Error {
+\toverride readonly name = 'RequestProblem';
+\t/** What was asked, as \`POST /tasks\`. */
+\treadonly request: string;
+\treadonly status: number;
+\t/** The server's own code, as \`unique_violation\`; null when it gave none. */
+\treadonly code: string | null;
+\t/** The fields the refusal is about, as the server names them; empty when it names none. */
+\treadonly fields: readonly string[];
+\t/** What is wrong with what was sent, one by one; empty for any other refusal. */
+\treadonly issues: readonly RequestIssue[];
+
+\tconstructor(request: string, status: number, statusText: string, said: unknown) {
+\t\tconst { message, code, fields, issues } = (typeof said === 'object' && said !== null ? said : {}) as globalThis.Record<string, unknown>;
+\t\tconst found = Array.isArray(issues) ? (issues as RequestIssue[]) : [];
+\t\tconst each = found.map((issue) => (issue.path ? \`\${issue.path}: \${issue.message}\` : issue.message)).join('; ');
+\t\tsuper(each || (typeof message === 'string' && message) || \`\${request} → \${status} \${statusText}\`.trim());
+\t\tthis.request = request;
+\t\tthis.status = status;
+\t\tthis.code = typeof code === 'string' ? code : null;
+\t\tthis.fields = typeof fields === 'string' ? fields.split(',').map((field) => field.trim()) : [];
+\t\tthis.issues = found;
+\t}
+}
+
+/** The problem an answer that isn't a 2xx is. A proxy's may be no JSON. */
+export async function problemOf(request: string, answer: globalThis.Response): Promise<RequestProblem> {
+\tconst said: unknown = await answer.text().then(globalThis.JSON.parse).catch(() => null);
+\treturn new RequestProblem(request, answer.status, answer.statusText, said);
+}
+
 /**
  * Base REST transport for \`api\` sync-mode collections and entity api clients.
- * Throws on non-2xx; returns parsed JSON with the dates at \`dates\` read, or \`undefined\` when the answer has no body,
+ * Throws a \`RequestProblem\` on non-2xx; returns parsed JSON with the dates at \`dates\` read, or \`undefined\` when the answer has no body,
  * as a delete's. Once the session has changed, whatever comes of it ends in \`SessionOver\`.
  */
 export function request<T>(
@@ -163,9 +206,7 @@ async function send<T>(method: string, path: string, body: unknown, dates: DateP
 \t\tbody: body === undefined ? undefined : JSON.stringify(columnsOf(body, lists)),
 \t});
 
-\tif (!res.ok) {
-\t\tthrow Object.assign(new Error(\`\${method} \${path} → \${res.status} \${res.statusText}\`), { status: res.status });
-\t}
+\tif (!res.ok) throw await problemOf(\`\${method} \${path}\`, res);
 
 \tconst text = await res.text();
 \tif (text === '') return undefined as T;
