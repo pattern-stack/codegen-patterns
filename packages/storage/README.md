@@ -249,7 +249,7 @@ GET and HEAD; one range (`206`, `416`), with `If-Range`; `304` for `If-None-Matc
 | `pagesMayLoadFrom` | The hosts such a page may load from. |
 | `cacheControl` | `private, no-cache` when absent: only the reader's own browser keeps it, and asks each time. A part also gets `no-transform`, so that nothing on the way packs it. |
 | `stalledAfter` | Milliseconds without taking anything after which the file is closed; 5 minutes. A player that was paused for longer asks for the rest by itself. |
-| `onError` | Hears every error of the store, for the app's log, also one in the middle of a file. |
+| `onError` | Hears every error of the store, for the app's log, also one in the middle of a file. A reader who leaves is none. |
 
 **What the browser shows:** the usual pictures, sound, video, plain text and PDF. Everything else is saved. A browser's own PDF viewer
 keeps a PDF's scripts away from the address it came from (known, not tested here); an app that draws PDFs itself, with pdf.js, is not covered by that.
@@ -263,21 +263,44 @@ A page of HTML or SVG shown at the app's address could do there all that its rea
 - **`'with-the-rights-of-this-address'`**: like a page of the app. Only for an address that has nothing else on it: no app, no cookies, no API.
 
 `bun run test:browser` tries it out in Chrome and in macOS's WebKit. In the sandbox a page **can't** read the app's cookies, storage
-or answers, reach the page around it, take the window elsewhere, send a form, or ask anything of the app or of a host that isn't in
-`pagesMayLoadFrom`, whether by `fetch`, a beacon, a socket, a picture, a frame, a worker or a window it opens.
+or answers, reach the page around it, take the window elsewhere, send a form, or write to the app or to a host that isn't in
+`pagesMayLoadFrom`, whether by `fetch`, a beacon, a socket, a picture, a frame, a worker of any kind or a window it opens.
 
-It **can** open an address, or go there itself: a GET, with the reader's cookies, whose answer it can't read. No header stops that. So:
+What no header stops:
+
+- **It can open an address, or go there itself:** a GET, with the reader's cookies, whose answer it can't read.
+- **It can send what it holds to any host by WebRTC,** unseen, in both browsers. That is no request of the web: the reader's cookies don't go along.
+- **In WebKit, a script from a host in `pagesMayLoadFrom` can ask for any address,** the app's too: a GET, unseen, with the reader's
+  cookies (from an audio worklet). So name only hosts where strangers can't put scripts, and no CDN that carries whatever anybody publishes.
+
+So:
 
 - **A GET must change nothing** in the app.
 - **What changes something refuses a request with `Sec-Fetch-Site: cross-site`,** and, when that header is missing, any `Origin` that isn't
   the app's own. `SameSite` cookies don't do it alone: WebKit sends even `Strict` ones along from a page in a frame. Over plain http on a
   private network browsers leave that header out (by the standard; not tested here).
-- **A page can carry off what it holds,** in the address it goes to. And it can look like anything, a sign-in form of the app too.
+- **A page can carry off what it holds,** and what the reader types into it. And it can look like anything, a sign-in form of the app too.
 - **Never name the app's own address in `pagesMayLoadFrom`:** that gives the page the way to write to it back.
-- **Nothing may replace the policy.** A middleware that sets `Content-Security-Policy` on every answer after the route takes the sandbox away.
+- **Nothing may replace the policy,** or the sandbox is gone and the page runs as one of the app. `sendFile` can't notice it.
 
-What ordinary pages miss in it: `localStorage`, cookies and IndexedDB (they throw), files beside them at the app's address, frames of
-other sites, and **everything from a CDN whose host isn't named**: libraries, fonts, pictures. A page with all it needs in it just works.
+**On Hono, a middleware that sets `Content-Security-Policy` can take the sandbox away from either side of the route:**
+
+- *After* `next()` it writes over the policy of the file. Hono's own `secureHeaders({ contentSecurityPolicy })` does this.
+- *Before* `next()` too, once anything has touched `c.res`, as `cors()` does: Hono then puts those headers over the ones of the route.
+
+So set the app's policy after the route, and only where there is none; and leave `contentSecurityPolicy` out of `secureHeaders`:
+
+```ts
+app.use(async (c, next) => {
+  await next();
+  if (!c.res.headers.has('content-security-policy')) c.header('content-security-policy', "default-src 'self'");
+});
+```
+
+What ordinary pages miss in the sandbox: `localStorage`, cookies and IndexedDB (they throw), files beside them at the app's address, frames of
+other sites, **everything from a CDN whose host isn't named** (libraries, fonts, pictures), and **scripts and workers from a `data:` address**:
+`<script src="data:…">` doesn't run, and some tools that make one file of a report write that. Scripts in the page itself or from
+`blob:` do, and pictures, fonts, sound and styles may be `data:`. So a page with all it needs in it works, but for such scripts.
 
 ### Taking
 
@@ -285,6 +308,9 @@ other sites, and **everything from a CDN whose host isn't named**: libraries, fo
 - **`allowedTypes`** (`image/png`, `audio/*`) compares what the sender *says*. That is a claim: nobody looks into the file. `image/*` takes SVG too.
 - **Whole or not at all:** when the sender leaves, stalls (`stalledAfter`), or sends another number of bytes than it said, nothing is kept.
 - **A taken key is refused** with a 409, as `put` refuses it. `overwrite: true` writes over the file, for a key that has to stay the same.
+- **Who is refused hears it.** Browsers send a file to its end before they take an answer, so the rest is read and thrown away, for
+  `stalledAfter` but at most 30 seconds. Then the connection is closed. `Bun.serve` doesn't let go of it: once it has answered, it takes
+  and throws away what comes for as long as it comes. A limit on that belongs in the proxy in front.
 - **Something may have read the body before,** such as the JSON parser Express and Nest run first. Then you get a `BadOptionError`; let the route pass it by.
 
 ### Errors
@@ -318,8 +344,11 @@ Whoever is slow is waited for, and nothing piles up. The most memory a server to
 
 - **Bun drops the length** of a file it sends (`Content-Length`; seen up to 1.5.0), so a download shows no progress. Players don't mind: they
   ask for a range, whose answer says the size. `node:http` sends it.
-- **The servers have limits of their own.** Bun refuses bodies over 128 MB unless `maxRequestBodySize` says more. Node ends a request
-  that takes longer than 5 minutes to arrive (`server.requestTimeout`).
+- **The servers have limits of their own.** `Bun.serve` refuses bodies over 128 MB unless `maxRequestBodySize` says more, and **cuts off
+  a sender who is silent for 10 seconds** unless `idleTimeout` says more: a phone that loses its connection for a moment loses its upload.
+  `idleTimeout` is in seconds, 255 at most; `server.timeout(request, 0)` lifts it for one request, and then `stalledAfter` decides.
+  Node ends a request that takes longer than 5 minutes to arrive (`server.requestTimeout`).
+- **A reader who was gone before the file was open** leaves it open for 10 seconds at most, on a server that doesn't say so.
 
 ## Writing an adapter
 
@@ -351,5 +380,6 @@ fault for each case of the contract, and asks that the case finds it, and that i
 S3's own against each on Bun and on Node, with a key for one bucket, copies between them, and takes the containers away.
 
 `bun run test:browser` needs macOS, Chrome, `swiftc` and `ffmpeg`. It plays silence, muted, and opens no window. First it shows the
-page without the loading policy and asks that its writes *do* reach the app; then as the package sends it, and asks that none does.
+page without the loading policy and asks that its writes *do* reach the app; then as the package sends it, and asks that none does, and that
+no more is left open than what is said above.
 Then it jumps about in a sound of 1 GB and pauses it for longer than `stalledAfter`: it must play on, past all that the browser held.
