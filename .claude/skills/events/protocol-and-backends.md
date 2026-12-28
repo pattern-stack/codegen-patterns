@@ -91,7 +91,7 @@ Direct construction works for unit tests: `new MemoryEventBus(testAccess())` (`r
 
 `runtime/subsystems/events/event-bus.redis-backend.ts`. Present but not the default. Intended for higher-throughput / real-time fan-out. Selected via `EventsModule.forRoot({ backend: 'redis', redisUrl: '...' })`.
 
-Falls back to `REDIS_URL` env var or `redis://localhost:6379`. **Subscribe in `onApplicationBootstrap`**: the bus connects in its own `onModuleInit`, and a `subscribe` before that is logged and never tried again. Note: the Redis backend does not participate in the Drizzle transaction — using `tx` with this backend is a silent no-op. Teams using Redis lose the transactional-outbox guarantee unless they layer their own outbox-table-then-publish dual-write pattern. This is called out here because it is easy to miss.
+Falls back to `REDIS_URL` env var or `redis://localhost:6379`. **Subscribe in `onApplicationBootstrap`**: the bus connects in its own `onModuleInit`, and a `subscribe` before that is logged and never tried again. **Nothing the bus prints or throws holds the address, its user or its password, or what a message says**: `placeOf` prints where Redis is, and `withCleanErrors` cleans each error where ioredis hands it out (it keeps the refused command on it: the password, or the event). Note: the Redis backend does not participate in the Drizzle transaction — using `tx` with this backend is a silent no-op. Teams using Redis lose the transactional-outbox guarantee unless they layer their own outbox-table-then-publish dual-write pattern. This is called out here because it is easy to miss.
 
 ## Factory — `EventsModule.forRoot`
 

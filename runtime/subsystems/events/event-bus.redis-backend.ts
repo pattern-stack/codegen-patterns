@@ -61,7 +61,65 @@ async function createRedisClient(url: string): Promise<RedisClient> {
       'RedisEventBus requires the "ioredis" package. Install it with: npm install ioredis',
     );
   }
-  return new Redis(url);
+  // The parser's own error repeats the address (Node keeps all of it in `input`), so what is thrown has no cause.
+  let client: RedisClient | null = null;
+  if (!isMisread(url)) {
+    try {
+      client = new Redis(url);
+    } catch {
+      client = null;
+    }
+  }
+  if (client === null) {
+    throw new Error(
+      "RedisEventBus can't read the address of Redis (`redisUrl`, else REDIS_URL). Write redis://user:password@host:6379/0, " +
+        'with each special character of the user, the password and a value after ? percent-encoded: %40 for @, %2F for /, %23 for #, %3F for ?, %25 for %.',
+    );
+  }
+  return withCleanErrors(client);
+}
+
+/**
+ * Whether the client would take part of the user or the password for the host, and name it in its errors: a `/`, `?` or `#`
+ * in them that isn't percent-encoded ends the host early, so an `@` comes after it; or the `@` before the host is encoded too.
+ */
+function isMisread(url: string): boolean {
+  if (/^\/(?!\/)/.test(url)) return false; // A Unix socket's path.
+  const [, host, rest] = /^([^/?#]*)(.*)$/s.exec(url.replace(/^(rediss?:)?\/\//i, ''))!;
+  return rest!.includes('@') || (host!.includes('%') && !host!.includes('@'));
+}
+
+/**
+ * `client`, with nothing in a command's error that a log mustn't hold. ioredis keeps the refused command on it: the password
+ * for AUTH, the whole event for PUBLISH. Redis itself names the user (`User … has no permissions`). Whoever a command's error
+ * goes to, a caller, a handler or ioredis's own warning, it comes through that command's `reject`.
+ */
+function withCleanErrors(client: RedisClient): RedisClient {
+  const { username, password } = client.options;
+  // The longer first: one may hold the other.
+  const secrets = [password, username].filter((s): s is string => typeof s === 'string' && s !== '').sort((a, b) => b.length - a.length);
+  const clean = (text: string): string => secrets.reduce((said, secret) => said.replaceAll(secret, '***'), text);
+  const send = client.sendCommand.bind(client);
+  client.sendCommand = (command: { reject: (err: unknown) => void }, ...rest: unknown[]): unknown => {
+    const reject = command.reject;
+    command.reject = (err) => {
+      if (err instanceof Error) {
+        const { message, stack } = err;
+        delete (err as { command?: unknown }).command;
+        err.message = clean(message);
+        // The frames stay: only what repeats the message is replaced.
+        if (stack !== undefined) err.stack = stack.replace(message, () => err.message);
+      }
+      reject(err);
+    };
+    return send(command, ...rest);
+  };
+  return client;
+}
+
+/** Where a client connects, as the client itself read the address: never the user or the password. */
+function placeOf({ options }: RedisClient): string {
+  return `${options.path ?? `${options.host}:${options.port}`}, database ${options.db}`;
 }
 
 @Injectable()
@@ -97,16 +155,8 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
   // ============================================================================
 
   async onModuleInit(): Promise<void> {
-    this.publisher = await createRedisClient(this.redisUrl);
-    this.subscriber = await createRedisClient(this.redisUrl);
-
-    // Surface connection errors without crashing the process.
-    this.publisher.on('error', (err: Error) =>
-      this.logger.error(`Redis publisher error: ${err.message}`, err.stack),
-    );
-    this.subscriber.on('error', (err: Error) =>
-      this.logger.error(`Redis subscriber error: ${err.message}`, err.stack),
-    );
+    this.publisher = await this.connect('publisher');
+    this.subscriber = await this.connect('subscriber');
 
     // Set up message listener for per-type subscriptions.
     // Subscriptions are created lazily when the first handler is registered for a type.
@@ -117,7 +167,14 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
     });
 
     this.connected = true;
-    this.logger.log(`RedisEventBus connected to ${this.redisUrl}`);
+    this.logger.log(`RedisEventBus uses Redis at ${placeOf(this.publisher)}`);
+  }
+
+  /** One client. Its errors are logged from its first moment: one that nobody listens to, ioredis prints itself. */
+  private async connect(role: 'publisher' | 'subscriber'): Promise<RedisClient> {
+    const client = await createRedisClient(this.redisUrl);
+    client.on('error', (err: unknown) => this.logger.error(`Redis ${role} error: ${failureReason(err)}`));
+    return client;
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -265,8 +322,9 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
     let event: DomainEvent;
     try {
       event = this.deserialize(message);
-    } catch (err) {
-      this.logger.warn(`Failed to deserialize event on channel "${channel}": ${err}`);
+    } catch {
+      // Not the parser's error: it quotes the message, which holds an event.
+      this.logger.warn(`Dropped a message on channel "${channel}": it is not an event as JSON`);
       return;
     }
 
@@ -304,7 +362,7 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
       await this.subscriber!.subscribe(channel);
       this.subscribedTypes.add(eventType);
     } catch (err) {
-      this.logger.error(`Failed to subscribe to channel "${channel}": ${err}`);
+      this.logger.error(`Failed to subscribe to channel "${channel}": ${failureReason(err)}`);
     }
   }
 
@@ -322,7 +380,7 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
       await this.subscriber!.unsubscribe(channel);
       this.subscribedTypes.delete(eventType);
     } catch (err) {
-      this.logger.error(`Failed to unsubscribe from channel "${channel}": ${err}`);
+      this.logger.error(`Failed to unsubscribe from channel "${channel}": ${failureReason(err)}`);
     }
   }
 }
