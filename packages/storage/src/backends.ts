@@ -34,6 +34,24 @@ export const STORAGE_BACKENDS = {
     },
     async (settings) => (await import('./local.ts')).localStore(settings),
   ),
+  s3: backend(
+    (raw) => {
+      onlySettings(raw, ['bucket', 'region', 'endpoint', 'accessKeyId', 'secretAccessKey', 'pathStyle']);
+      const { endpoint, pathStyle } = raw;
+      if (pathStyle !== undefined && typeof pathStyle !== 'boolean') {
+        throw new BadSettingsError("The 's3' store's 'pathStyle' is true or false.");
+      }
+      return {
+        bucket: requiredText(raw, 'bucket'),
+        region: requiredText(raw, 'region'),
+        accessKeyId: requiredText(raw, 'accessKeyId'),
+        secretAccessKey: requiredText(raw, 'secretAccessKey'),
+        ...(endpoint === undefined ? {} : { endpoint: requiredText(raw, 'endpoint') }),
+        ...(pathStyle === undefined ? {} : { pathStyle }),
+      };
+    },
+    async (settings) => (await import('./s3.ts')).s3Store(settings),
+  ),
 } satisfies Record<string, Backend<object>>;
 
 export type StorageBackend = keyof typeof STORAGE_BACKENDS;

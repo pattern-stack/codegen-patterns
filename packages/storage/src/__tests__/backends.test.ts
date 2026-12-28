@@ -23,8 +23,9 @@ test('each backend opens by its settings', async () => {
 });
 
 test('wrong settings are refused by name, and no value is said', async () => {
+  const s3 = { backend: 's3', bucket: 'hush', region: 'hush', accessKeyId: 'hush', secretAccessKey: 'hush' };
   const wrong: [settings: unknown, message: RegExp][] = [
-    [{ backend: 'ftp' }, /one of: memory, local/],
+    [{ backend: 'ftp' }, /one of: memory, local, s3/],
     [{ backend: 'toString' }, /one of/],
     [{}, /one of/],
     [{ backend: 'local' }, /'local' store needs the setting 'folder'/],
@@ -32,6 +33,12 @@ test('wrong settings are refused by name, and no value is said', async () => {
     [{ backend: 'local', folder: 7 }, /'folder'/],
     [{ backend: 'local', folder: '/x', secret: 'hush' }, /no setting 'secret'; it has: folder/],
     [{ backend: 'memory', folder: 'hush' }, /no setting 'folder'; it has none/],
+    [{ backend: 's3', region: 'hush' }, /'s3' store needs the setting 'bucket'/],
+    [{ ...s3, secretAccessKey: undefined }, /'secretAccessKey'/],
+    [{ ...s3, endpoint: '' }, /'endpoint'/],
+    [{ ...s3, endpoint: 'hush' }, /'endpoint'/],
+    [{ ...s3, pathStyle: 'hush' }, /'pathStyle' is true or false/],
+    [{ ...s3, folder: 'hush' }, /no setting 'folder'; it has: bucket, region/],
   ];
   for (const [settings, message] of wrong) {
     await assert.rejects(openStore(settings as StorageSettings), (error) => {

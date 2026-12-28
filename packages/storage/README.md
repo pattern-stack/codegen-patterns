@@ -16,8 +16,9 @@ return new Response(file.body, { headers: { 'content-type': file.contentType } }
 |---|---|---|
 | `memory` | none | Tests. Gone when the process ends. |
 | `local` | `folder` | One machine; several processes may share the folder. macOS and Linux. |
+| `s3` | `bucket`, `region`, `accessKeyId`, `secretAccessKey`, and if needed `endpoint`, `pathStyle` | Amazon S3, RustFS, SeaweedFS. Install `@aws-sdk/client-s3` in your app. |
 
-It runs on Bun and on Node 20 or later, and depends on nothing.
+It runs on Bun and on Node 20 or later, and depends on nothing but, for `s3`, Amazon's client, which is loaded when an S3 store opens.
 
 ## The interface
 
@@ -49,6 +50,7 @@ Each is a `FileStoreError` with a `code` that doesn't change. A message may name
 | `BadKeyError` | `bad_key` | also for `prefix` and `after` |
 | `BadOptionError` | `bad_option` | |
 | `BadSettingsError` | `bad_settings` | names the setting, never its value |
+| `FileTooLargeError` | `file_too_large` | longer than this store takes; `limit` says how much that is |
 | `StoreUnavailableError` | `store_unavailable` | `reason` has the system's short name for it, such as `ENOSPC` |
 
 If the source of a `put` fails, you get the source's own error.
@@ -58,6 +60,47 @@ If the source of a `put` fails, you get the source's own error.
 `src/local/layout.ts` says how the files lie on disk. Each begins with 512 bytes that hold its type, so read them through the
 store, or with `tail -c +513`. The file system must know hard links (`onlyIfNew` needs them); exFAT doesn't. What a crash leaves
 behind lies in `tmp/`, is never listed, and goes a day later.
+
+## S3
+
+The stores differ only in their settings:
+
+```ts
+const keys = { accessKeyId: env.FILES_KEY_ID, secretAccessKey: env.FILES_SECRET };
+
+const amazon = { backend: 's3', bucket: 'my-files', region: 'eu-central-1', ...keys };
+const rustfs = { backend: 's3', bucket: 'files', region: 'us-east-1', endpoint: 'http://rustfs:9000', pathStyle: true, ...keys };
+const seaweedfs = { backend: 's3', bucket: 'files', region: 'us-east-1', endpoint: 'http://seaweedfs:8333', pathStyle: true, ...keys };
+```
+
+`pathStyle: true` puts the bucket into the path (`host/bucket/key`), which a store without a name in the DNS for each bucket needs.
+
+- **The key** should be for this one bucket, never the admin's. It needs `s3:ListBucket` on the bucket, and `s3:GetObject`,
+  `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on what is in it. Without `s3:ListBucket`, Amazon answers 403 and
+  not 404 for a file that isn't there, and you get a `StoreUnavailableError`.
+- **Writing.** Up to 5 MB go in one request, more in parts of 5 MB, one after the other. S3 takes 10,000 parts, so a file has at most
+  52,428,800,000 bytes (52 GB); past that, `put` throws `FileTooLargeError` and leaves nothing.
+- **What a crash leaves** are the parts of an unfinished upload. No list shows them, but they take up room. Give the bucket a
+  lifecycle rule with `AbortIncompleteMultipartUpload` (`DaysAfterInitiation: 1`). Both stores below accept that rule; whether they
+  carry it out a day later is not tested.
+- **Reading** goes in ranges of 2 MB, because Bun takes a whole answer into memory however slowly it is read. When a file is
+  written over while somebody reads it, a reader who isn't in the last range gets a `StoreUnavailableError`, never a mix.
+- **`onlyIfNew`** is S3's `If-None-Match: *`, on the last request of an upload in parts too.
+- **A lost answer.** When the request that makes a file fails, the adapter looks whether its own file is there, by an id it writes
+  beside it (`x-amz-meta-write-id`). So a retry never takes its own file for somebody else's.
+- **Waiting.** A request is tried three times, and given up after 60 seconds in all; putting parts together, after 5 minutes.
+- **Others' files** in the bucket are passed over by `list` when no key could name them (`a b`, `folder/`).
+
+What the stores do differently, as seen in RustFS 1.1.0 and SeaweedFS 4.59. The adapter does the same for all, and evens it out:
+
+| | RustFS | SeaweedFS |
+|---|---|---|
+| A type of `application/octet-stream` | kept | replaced by what the key's ending suggests: `page.html` comes back as `text/html`. So the type is kept a second time (`x-amz-meta-file-type`). |
+| A list's prefix that ends in a part `.` or `..`, such as `a/.` | refused (`InvalidArgument`), so the adapter asks another way | taken |
+| A range behind the end (416) | doesn't say the file's size | says it |
+| A bucket that isn't there | mostly 403 to a key for another bucket | 404 |
+
+**Amazon itself is not tested**, only these two; nor is anything over https.
 
 ## Writing an adapter
 
@@ -83,3 +126,6 @@ The store needn't be empty: each case works under a prefix of its own and clears
 
 `bun run test` runs them on Bun, from `src`, and on Node, from the built `dist`. `contract-can-fail.test.ts` has a store with one
 fault for each case of the contract, and asks that the case finds it. A new case needs a new fault.
+
+`bun run test:stores` needs Docker, and fails without it. It starts RustFS and SeaweedFS, pinned, runs the contract and what is
+S3's own against each on Bun and on Node, with a key for one bucket, and takes the containers away.
