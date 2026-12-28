@@ -68,7 +68,7 @@ source, not run).
 | `withReplicas` reads from the primary; `$replica` is a replica | rc.5 | `scopedClient` wraps each of them. **A generated repository's reads move to the primary, and that stays:** a read right after a write is then right |
 | `sqlite-proxy` takes `{ run, all, get }`, and decodes nothing without `codecs` | rc.5 | the guide and two tests; no generated file calls it |
 | `execute(…, 'objects')` answers an array | rc.5 | `PostgresJobStore` no longer reads the `QueryResult` form |
-| A failed query's error has no parameters: `params` is there and `undefined`, unless the client sets `paramsInErrors` | rc.5 | `failureReason` (`runtime/subsystems/events/failure-reason.ts`) knew the error by its `params` array, and recorded "Failed query" in the place of the database's reason. It asks for the key now |
+| A failed query's error has no parameters: `params` is there and `undefined`, unless the client sets `paramsInErrors` | rc.5 | `failureReason` (`runtime/failure-reason.ts`) knew the error by its `params` array, and recorded "Failed query" in the place of the database's reason. It asks for the key now |
 | `db.execute` gives a `Date` | rc.6 | nothing: the runtime's raw reads ask for text or numbers |
 | ES modules only; `.concurrently()` and the query cache removed; `limit(-1)` is sent | rc.6 | not used here |
 

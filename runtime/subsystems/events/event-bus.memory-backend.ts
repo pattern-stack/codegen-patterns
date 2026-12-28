@@ -46,6 +46,7 @@ import { createLogger } from '../../logger';
 import type { GrantResolver } from '../../access/grant-resolver';
 import { eventActor } from './event-actor';
 import { withEventTenant } from './event-tenant';
+import { crashLine } from '../../database-steps';
 
 /**
  * Project an in-memory `DomainEvent` into the narrow `EventSummary` shape.
@@ -346,9 +347,7 @@ export class MemoryEventBus implements IEventBus, IEventReadPort {
         try {
           await handler(event);
         } catch (err) {
-          this.logger.error(
-            `Handler error for event type "${event.type}" (id: ${event.id}): ${err}`,
-          );
+          this.logger.error(crashLine(`Handler error for event type "${event.type}" (id: ${event.id})`, err));
           if (firstError === undefined) {
             firstError = err;
           }

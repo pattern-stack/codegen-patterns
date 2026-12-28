@@ -381,6 +381,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// DATABASE-1: what the app asks of its database at boot (the modules barrel lists the module; the `databaseSteps`
 	// system calls the function).
 	{ runtime: 'database-steps.ts', target: 'database-steps.ts' },
+	// A thrown value as text: the line a crash is logged with (database-steps.ts) and the event bus's both read it.
+	{ runtime: 'failure-reason.ts', target: 'failure-reason.ts' },
 	{ runtime: 'nest-database-steps.ts', target: 'nest-database-steps.ts', wirings: ['nest'] },
 	// OPENAPI-3: shared error response schema referenced by every generated
 	// controller's 4xx `@ApiResponse` `$ref`. Auto-registered in the registry

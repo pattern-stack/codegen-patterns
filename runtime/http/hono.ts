@@ -19,7 +19,7 @@ import type { z } from 'zod';
 import type { Command, Outcome } from '@pattern-stack/wiring/commands';
 import { enterRequest, namesNobody, NOBODY, withNoRequester, type RequesterContext } from '../base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand, type CommandHttp } from '../commands';
-import { logCrash } from '../database-steps';
+import { crashLine, logCrash } from '../database-steps';
 import { BadRequestError, errorBody, ForbiddenError, type ErrorBodyStatus } from '../errors';
 import { knownErrorAnswer } from '../known-errors';
 import { createLogger } from '../logger';
@@ -252,7 +252,7 @@ const lookUp = (c: Context, port: RequesterPort | null, access: GrantResolver): 
     (error: unknown) => {
       // Said here, whatever answers the request: the mistake is the app's, and a route the author mounts says only that nobody is signed in.
       if (isNotGranted(error)) {
-        logger.warn(`${c.req.method} ${c.req.path}: nobody is signed in, because the look-up of who is asking may not do what it needs`, error);
+        logger.warn(crashLine(`${c.req.method} ${c.req.path}: nobody is signed in, because the look-up of who is asking may not do what it needs`, error));
       }
       return { error };
     },
@@ -305,7 +305,7 @@ export function whoIsAsking(port: RequesterPort | null, access: GrantResolver): 
     // The request arrives here: nothing of the context it started in is left.
     await withNoRequester(() => enterRequest('requester' in answered ? answered.requester : NOBODY, next));
     if ('error' in answered && !heard && knownErrorAnswer(answered.error) === null) {
-      logger.error(`${c.req.method} ${c.req.path} ran as nobody, because the look-up of who is asking crashed`, answered.error);
+      logger.error(crashLine(`${c.req.method} ${c.req.path} ran as nobody, because the look-up of who is asking crashed`, answered.error));
     }
     keepNoAnswer(c);
   };

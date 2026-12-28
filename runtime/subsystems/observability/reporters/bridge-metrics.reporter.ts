@@ -50,6 +50,7 @@ import type {
   BridgeMetricsReporterConfig,
   ObservabilityModuleOptions,
 } from '../observability.module';
+import { crashLine } from '../../../database-steps';
 
 @Injectable()
 export class BridgeMetricsReporter implements OnModuleInit, OnModuleDestroy {
@@ -111,10 +112,7 @@ export class BridgeMetricsReporter implements OnModuleInit, OnModuleDestroy {
         `bridge-delivery window=${this.config.windowHours}h tenant=${this.config.tenantId ?? 'default'} pending=${h.pending} delivered=${h.delivered} skipped=${h.skipped} failed=${h.failed}`,
       );
     } catch (err) {
-      this.logger.error(
-        'BridgeMetricsReporter runOnce failed',
-        err instanceof Error ? err.stack : String(err),
-      );
+      this.logger.error(crashLine('BridgeMetricsReporter runOnce failed', err));
     }
   }
 }

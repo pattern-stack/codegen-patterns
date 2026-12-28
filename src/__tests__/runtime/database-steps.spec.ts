@@ -1,7 +1,7 @@
 /** `runtime/database-steps.ts` (DATABASE-1): what is asked, what the app says at boot, and the hint for a refused delete. */
 import { describe, expect, it } from 'bun:test';
 
-import { databaseGaps, databaseStepHint, logCrash, reportDatabaseGaps, type DatabaseCheck } from '../../../runtime/database-steps';
+import { crashLine, databaseGaps, databaseStepHint, logCrash, reportDatabaseGaps, type DatabaseCheck } from '../../../runtime/database-steps';
 import type { Logger } from '../../../runtime/logger';
 
 const checks: DatabaseCheck[] = [
@@ -95,7 +95,8 @@ describe('logCrash, for every way in', () => {
 	it('names what crashed, and beside a delete that `database.sql` would have let through, the file and the command', () => {
 		const { lines, log } = logger();
 		logCrash(log, 'order.delete', new Error('boom'));
-		expect(lines).toEqual(['error: order.delete crashed']);
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toStartWith('error: order.delete crashed: Error: boom\n    at ');
 		const refused = Object.assign(new Error('null value in column "tenant_id"'), {
 			code: '23502',
 			table: 'notes',
@@ -103,6 +104,80 @@ describe('logCrash, for every way in', () => {
 		});
 		logCrash(log, 'order.delete', new Error('Failed query', { cause: refused }));
 		expect(lines).toHaveLength(3);
+		expect(lines[1]).toStartWith('error: order.delete crashed: Error: Failed query, caused by Error: null value in column "tenant_id" (23502, notes)');
 		expect(lines[2]).toContain('<generated>/database.sql was not applied to this database');
+	});
+});
+
+describe('crashLine', () => {
+	/** The line without its frames, which are every line after the first that starts with `at`. */
+	const said = (line: string) => line.split(/\n\s+at /)[0];
+	const marked = 'Zebra Quokka';
+	const nowhere = (line: string) => {
+		expect(line).not.toContain('Zebra');
+		expect(line).not.toContain('Quokka');
+	};
+	/** A query error as Drizzle makes it, under `paramsInErrors`: the statement and the values are its message. */
+	const queryError = (cause: Error) =>
+		Object.assign(new Error(`Failed query: insert into "people" values ($1)\nparams: ${marked}`, { cause }), {
+			query: 'insert into "people" values ($1)',
+			params: [marked],
+		});
+
+	it('a plain Error: what, its name and message, then the frames alone', () => {
+		const line = crashLine('job crashed', new TypeError('boom'));
+		expect(said(line)).toBe('job crashed: TypeError: boom');
+		expect(line.split('\n').slice(1).every((frame) => /^\s+at /.test(frame))).toBe(true);
+		expect(line.split('\n').length).toBeGreaterThan(1);
+	});
+
+	it('a thrown string, and nothing thrown', () => {
+		expect(crashLine('job crashed', 'it broke')).toBe('job crashed: it broke');
+		expect(crashLine('job crashed', undefined)).toBe('job crashed: undefined');
+	});
+
+	it('a cause chain: the query error is read as its cause, with what Postgres named', () => {
+		const refused = Object.assign(new Error('null value in column "id" of relation "orders" violates not-null constraint'), {
+			name: 'error',
+			code: '23502',
+			table: 'orders',
+			column: 'id',
+			detail: `Failing row contains (${marked}).`,
+			where: `SQL function: ${marked}`,
+		});
+		const line = crashLine('order.create crashed', new Error('could not place the order', { cause: queryError(refused) }));
+		expect(said(line)).toBe(
+			'order.create crashed: Error: could not place the order, caused by error: null value in column "id" of relation "orders" violates not-null constraint (23502, orders.id)',
+		);
+		nowhere(line);
+	});
+
+	it('a 23505 whose detail holds the value: the constraint is named, the value is not (postgres.js\'s names)', () => {
+		const taken = Object.assign(new Error('duplicate key value violates unique constraint "people_name_key"'), {
+			code: '23505',
+			table_name: 'people',
+			constraint_name: 'people_name_key',
+			detail: `Key (name)=(${marked}) already exists.`,
+		});
+		const line = crashLine('person.create crashed', queryError(taken));
+		expect(said(line)).toBe(
+			'person.create crashed: Error: duplicate key value violates unique constraint "people_name_key" (23505, people, people_name_key)',
+		);
+		nowhere(line);
+	});
+
+	it('a stack whose first lines hold the message over several lines, one of which looks like a frame', () => {
+		const err = new Error(`first Zebra\n    at Quokka (in a value:1:1)\nlast`);
+		const frames = crashLine('x crashed', Object.assign(queryError(new Error('refused')), { message: err.message, stack: err.stack }));
+		nowhere(frames);
+		expect(frames).toStartWith('x crashed: Error: refused');
+	});
+
+	it('a class 22 message loses what it quotes, however the value is written, here and in a wrapper that copied it', () => {
+		const unreadable = Object.assign(new Error('invalid input syntax for type uuid: "Zebra "and"\nQuokka"'), { code: '22P02' });
+		const line = crashLine('person.find crashed', queryError(unreadable));
+		expect(said(line)).toBe('person.find crashed: Error: invalid input syntax for type uuid: "…" (22P02)');
+		nowhere(line);
+		nowhere(crashLine('import crashed', new Error(`row 4: ${unreadable.message}`, { cause: unreadable })));
 	});
 });

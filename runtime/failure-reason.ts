@@ -5,10 +5,15 @@
  * A query error of Drizzle (`Failed query: … params: …`) repeats the statement's values, so it is read as its `cause`;
  * where its text was copied into another message, everything from `Failed query:` on is cut, the statement included, for
  * a value can be written into it. Found by shape: a class check would miss a second copy of the package.
+ *
+ * Postgres repeats the value it could not read in a data exception (class 22: `invalid input syntax for type uuid: "…"`),
+ * so where the chain holds one, what is quoted is cut.
  */
 export function failureReason(err: unknown, depth = 0): string {
   try {
-    return textOf(err, depth).replace(/Failed query:[\s\S]*/, 'Failed query');
+    const text = textOf(err, depth).replace(/Failed query:[\s\S]*/, 'Failed query');
+    // From the first quote to the last: a value may hold quotes and line breaks of its own.
+    return isDataException(err) ? text.replace(/"[\s\S]*"/, '"…"') : text;
   } catch {
     return 'a thrown value that cannot be read as text';
   }
@@ -33,6 +38,17 @@ function textOf(err: unknown, depth: number): string {
   if (typeof thrown?.message === 'string') return thrown.message;
   if (typeof thrown?.code === 'string' || typeof thrown?.code === 'number') return String(thrown.code);
   return String(current);
+}
+
+/** Whether `err`, or a cause of it, is Postgres's class 22. */
+function isDataException(err: unknown): boolean {
+  let current = err;
+  for (let step = 0; step < MAX_DEPTH && current !== null && typeof current === 'object'; step += 1) {
+    const { code, cause } = current as { code?: unknown; cause?: unknown };
+    if (typeof code === 'string' && /^22[0-9A-Z]{3}$/.test(code)) return true;
+    current = cause;
+  }
+  return false;
 }
 
 function isQueryError(err: unknown): err is { cause?: unknown } {

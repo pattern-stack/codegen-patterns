@@ -29,6 +29,7 @@ import { createLogger, type Logger } from '../../logger';
 import { sql } from 'drizzle-orm';
 import type { DrizzleClient } from '../../types/drizzle';
 import type { DrizzleTransaction } from './event-bus.protocol';
+import { crashLine } from '../../database-steps';
 
 /** Channel the events drainer LISTENs on; payload = event pool (or ''). */
 export const EVENTS_WAKE_CHANNEL = 'codegen_events_wake';
@@ -223,7 +224,7 @@ export class PgNotifyListener {
         try {
           this.opts.onNotify(msg.payload ?? '');
         } catch (err) {
-          this.logger.error(`onNotify threw: ${(err as Error).message}`);
+          this.logger.error(crashLine('onNotify threw', err));
         }
       });
       client.on('error', (err) => {
@@ -261,7 +262,7 @@ export class PgNotifyListener {
     try {
       this.opts[hook]?.();
     } catch (err) {
-      this.logger.error(`${hook} threw: ${(err as Error).message}`);
+      this.logger.error(crashLine(`${hook} threw`, err));
     }
   }
 

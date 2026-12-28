@@ -264,6 +264,8 @@ export default {
       // the access step `mayJoin` runs through (ACCESS-2b-2)
       accessImport: runtimeImport(runtimeMode, 'access/index'),
       errorsImport: runtimeImport(runtimeMode, 'errors'),
+      // `crashLine`: what a handler threw, as the log says it
+      databaseStepsImport: runtimeImport(runtimeMode, 'database-steps'),
       nestAccessImport: runtimeImport(runtimeMode, 'nest-access.module'),
       tokensImport: runtimeImport(runtimeMode, 'constants/tokens'),
       tenantContextImport: runtimeImport(runtimeMode, 'base-classes/tenant-context'),

@@ -11,7 +11,7 @@ import { testAccess } from '../../../../runtime/access/testing';
 import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
 import { DrizzleEventBus } from '../../../../runtime/subsystems/events/event-bus.drizzle-backend';
 import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
-import { storableText } from '../../../../runtime/subsystems/events/failure-reason';
+import { storableText } from '../../../../runtime/failure-reason';
 import { getLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { Logger } from '@nestjs/common';

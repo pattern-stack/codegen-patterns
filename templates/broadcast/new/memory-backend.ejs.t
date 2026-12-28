@@ -4,6 +4,7 @@ force: true
 ---
 <%- typeof generatedBanner !== 'undefined' ? generatedBanner : '' %>
 import { Injectable } from '@nestjs/common'
+import { crashLine } from '<%= databaseStepsImport %>'
 import type {
   BroadcastBackend,
   BroadcastHandler,
@@ -36,10 +37,7 @@ export class MemoryBroadcastBackend implements BroadcastBackend {
 
     const promises = Array.from(channelHandlers).map((handler) =>
       handler(eventType, payload).catch((error) => {
-        console.error(
-          `[MemoryBroadcast] Handler error on channel "${channel}":`,
-          error,
-        )
+        console.error(crashLine(`[MemoryBroadcast] Handler error on channel "${channel}"`, error))
       }),
     )
 
