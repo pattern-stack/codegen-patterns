@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from 'bun:test';
 import { Hono } from 'hono';
+import { buildServerFile } from '../../../emitters/frontend/emit-server';
 import { SUCCESS_STATUS } from '../../../../runtime/commands';
 import { answer } from '../../../../runtime/http/hono';
 import {
@@ -17,30 +18,30 @@ import {
 } from '../../../emitters/frontend/emit-api';
 import { ctx, entry } from './_helpers';
 
-describe('emit-api — client.ts', () => {
-	it('uses the literal apiUrl as baseURL by default', () => {
-		const out = buildClientFile(ctx([], { apiUrl: '/api' }));
+describe('server.ts', () => {
+	it('starts at `apiUrl`, or at the API_BASE_URL of `apiBaseUrlImport`', () => {
+		const out = buildServerFile(ctx([], { apiUrl: '/api' }));
 		expect(out).toContain("const BASE_URL = '/api';");
 		expect(out).not.toContain('API_BASE_URL');
+		const imported = buildServerFile(ctx([], { apiBaseUrlImport: '@/config' }));
+		expect(imported).toContain("import { API_BASE_URL } from '@/config';");
+		expect(imported).toContain('const BASE_URL = API_BASE_URL;');
 	});
 
-	it('uses API_BASE_URL import when apiBaseUrlImport is set', () => {
-		const out = buildClientFile(ctx([], { apiBaseUrlImport: '@/config' }));
-		expect(out).toContain("import { API_BASE_URL } from '@/config';");
-		expect(out).toContain('const BASE_URL = API_BASE_URL;');
-	});
-
-	it('emits an Authorization header when authFunction is set', () => {
-		const out = buildClientFile(
-			ctx([], { authFunction: 'getAuthorizationHeader', authImport: '@/auth' }),
-		);
+	it('sends the sign-in of the auth function, and none without one', () => {
+		const out = buildServerFile(ctx([], { authFunction: 'getAuthorizationHeader', authImport: '@/auth' }));
 		expect(out).toContain("import { getAuthorizationHeader } from '@/auth';");
-		expect(out).toContain('Authorization: getAuthorizationHeader(),');
+		expect(out).toContain('Authorization: getAuthorizationHeader()');
+		expect(buildServerFile(ctx([], { authFunction: null }))).not.toContain('Authorization');
 	});
+});
 
-	it('emits no auth header lines when authFunction is null', () => {
-		const out = buildClientFile(ctx([], { authFunction: null }));
-		expect(out).not.toContain('Authorization');
+describe('emit-api — client.ts', () => {
+	it('sends every request where `server.ts` says, with the headers it says', () => {
+		const out = buildClientFile(ctx([]));
+		expect(out).toContain('const { url, headers } = toServer(path);');
+		expect(out).toContain("headers: { 'Content-Type': 'application/json', ...headers },");
+		expect(out).not.toMatch(/Authorization|BASE_URL|inWorkspace/);
 	});
 
 	it('throws with METHOD path → status on non-ok, returns undefined for an answer with no body', () => {
@@ -57,7 +58,7 @@ describe('emit-api — client.ts', () => {
 	it("a delete resolves: the status the route sends has no body to parse (HTTP-1)", async () => {
 		const server = new Hono();
 		server.delete('/deals/:id', (c) => answer(c, { ok: true, result: undefined }, SUCCESS_STATUS.DELETE));
-		const code = new Bun.Transpiler({ loader: 'ts' }).transformSync(buildClientFile(ctx([], { apiUrl: 'http://app', authFunction: null })));
+		const code = new Bun.Transpiler({ loader: 'ts' }).transformSync(`${buildServerFile(ctx([], { apiUrl: 'http://app', authFunction: null }))}${buildClientFile(ctx([])).replace(/^import .*$/m, '')}`);
 		const fetchFromServer = (url: string, init: RequestInit) => server.request(url, init);
 		const { request } = new Function('fetch', `${code.replace(/^export /gm, '').replace(/^\{[^}]*\};?$/gm, '')}\nreturn { request };`)(fetchFromServer) as {
 			request: (method: string, path: string) => Promise<unknown>;

@@ -49,8 +49,6 @@ export function config(over: Partial<FrontendEmitConfig> = {}): FrontendEmitConf
 		authFunction: null,
 		authImport: '@/lib/collections/auth',
 		workspaceFrom: null,
-		shapeUrl: '/v1/shape',
-		useTableParam: false,
 		apiUrl: '/api',
 		apiBaseUrlImport: null,
 		behaviorsTimezone: true,

@@ -196,6 +196,7 @@ describe('databaseIssues', () => {
 		expect(Object.entries(SYNC_RULES).filter(([, r]) => r.severity === 'warning').map(([k]) => k)).toEqual([
 			'junction_rows',
 			'on_demand_in_browser',
+			'on_demand_follows',
 			'foreign_key_index',
 		]);
 	});

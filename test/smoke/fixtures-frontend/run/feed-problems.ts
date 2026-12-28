@@ -116,12 +116,13 @@ const served = (signIn: unknown): Asks => {
 	return (request) => app.fetch(request);
 };
 const works = served({ requester: { userId: 'ada' } });
+const unknown = served({ refusal: { reason: 'unauthenticated', detail: 'nobody is signed in', instead: 'sign in' } });
 const offline: Asks = () => Promise.reject(new TypeError('Failed to fetch'));
 /** Until the asker leaves, as `fetch` does then. */
 const silent: Asks = ({ signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
 const wrong: Record<string, Asks> = {
 	price_lists: served({ refusal: { reason: 'not-a-member', detail: 'you may not read price lists', instead: 'ask to be added' } }),
-	email_threads: served({ refusal: { reason: 'unauthenticated', detail: 'nobody is signed in', instead: 'sign in' } }),
+	email_threads: unknown,
 	// A proxy's own page.
 	parties: () => new Response('<h1>Not found</h1>', { status: 404, headers: { 'content-type': 'text/html' } }),
 	communication_participant_roles: offline,
@@ -165,11 +166,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 		return down[table]?.(answer) ?? answer();
 	}
 	if (!url.pathname.endsWith('/shape')) return Response.json({ items: [{ id: '1', name: 'one' }], page: 1, pageCount: 1, total: 1, pageSize: 50, nextCursor: null });
-	// The generated collection still names a table. The route takes a feed's name.
-	const feed = url.searchParams.get('table')!;
-	url.searchParams.delete('table');
-	url.searchParams.set('feed', feed);
-	url.pathname = '/sync/shape';
+	const feed = url.searchParams.get('feed')!;
+	url.pathname = url.pathname.replace('/api', '');
 	asked[feed] = (asked[feed] ?? 0) + 1;
 	(caching[feed] ??= []).push(init?.cache);
 	const dropped = new Promise<never>((_, reject) => drop.set(feed, () => reject(new TypeError('Failed to fetch'))));
@@ -179,7 +177,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 }) as typeof fetch;
 
 // ---- The page. Imported after the globals above: a collection reads `window` as it is made.
-const { createElement, Fragment } = await import('react');
+const { createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { useLiveQuery } = await import('@tanstack/react-db');
@@ -268,7 +266,7 @@ mounted.render(
 	createElement(
 		QueryClientProvider,
 		{ client: new QueryClient() },
-		createElement(Fragment, null, ...Object.entries(feeds).map(([feed, hooks]) => createElement(read(feed as FeedId, hooks as Parameters<typeof read>[1]), { key: feed })), createElement(Others, { key: 'others' })),
+		createElement(generated.Session, { of: 'ada' }, ...Object.entries(feeds).map(([feed, hooks]) => createElement(read(feed as FeedId, hooks as Parameters<typeof read>[1]), { key: feed })), createElement(Others, { key: 'others' })),
 	),
 );
 
@@ -307,7 +305,7 @@ await says(everywhere('emails'), 'loading, 0 rows');
 // A refusal, with the server's own reason or without one.
 const forbidden = 'price_lists: not-a-member 403, "you may not read price lists: ask to be added", 0 rows';
 await says([...everywhere('price_lists'), 'store.price_lists'], forbidden);
-await says(everywhere('email_threads'), 'email_threads: unauthenticated 401, "nobody is signed in: sign in", 0 rows');
+await says(everywhere('email_threads'), 'email_threads: signed_out 401, "nobody is signed in: sign in", 0 rows');
 await says(everywhere('parties'), 'parties: refused 404, "the server refused the feed (404)", 0 rows');
 await says(['version'], 'fine, 1 rows');
 await says(['version, its price list'], forbidden.replace('0 rows', '1 rows'));
@@ -390,7 +388,8 @@ await says(['accounts list', 'accounts row'], 'fine, 1 rows');
 await says(['accounts query'], 'fine, 2 rows');
 
 // Shown again, a tab has the library ask a stopped feed once more, so this is counted before the tab is hidden.
-for (const feed of ['price_lists', 'email_threads', 'parties', 'audit_entries']) same(`${feed} is asked for once`, asked[feed], 1);
+for (const feed of ['price_lists', 'parties', 'audit_entries']) same(`${feed} is asked for once`, asked[feed], 1);
+same('a feed whose sign-in is not known is asked for once more', asked.email_threads, 2);
 
 // A tab shown again (or a computer that wakes) asks without waiting, from where it had come to. Its first request may fail.
 show(false);
@@ -398,7 +397,7 @@ await wait(50);
 const hiddenAt = asked.accounts!;
 forget('accounts');
 // The feeds the library has stopped: two were refused, one is no feed. Each now answers, but for one, which finds no network.
-const stopped = { price_lists: 'not-a-member', email_threads: 'unauthenticated', audit_entries: 'unreadable' } as const;
+const stopped = { price_lists: 'not-a-member', email_threads: 'signed_out', audit_entries: 'unreadable' } as const;
 const refusing = wrong.price_lists!;
 delete wrong.price_lists;
 delete wrong.audit_entries;
@@ -437,6 +436,36 @@ await says(['accounts query'], 'fine, 2 rows');
 wrong.opportunity_tags = refusing;
 waiting.get('opportunity_tags')!();
 await says(['opportunity, its tags', 'tag, its opportunities'], 'opportunity_tags: not-a-member 403');
+
+same('the rows of a feed that is refused', generated.opportunityTagCollection.size, 0);
+
+// A sign-in that isn't known once: a server that can't look it up says so too. The page keeps its rows, and says nothing.
+const signedOut: FeedId = 'transcript_communication_parts';
+const lookedUp = asked[signedOut]!;
+forget(signedOut);
+const kept = new Set<number>();
+const watchRows = setInterval(() => kept.add(generated.transcriptCommunicationPartCollection.size), 5);
+wrong[signedOut] = (request) => {
+	delete wrong[signedOut];
+	return unknown(request);
+};
+waiting.get(signedOut)!();
+if (!(await until(() => asked[signedOut]! - lookedUp >= 2))) throw new Error('a feed whose sign-in is not known once should be asked for once more');
+await wait(100);
+clearInterval(watchRows);
+same('what it says meanwhile', wrongs(signedOut), []);
+same('how many rows it holds meanwhile', [...kept], [1]);
+// Not known twice, nobody is signed in: its rows go.
+wrong[signedOut] = unknown;
+waiting.get(signedOut)!();
+await says(everywhere(signedOut), `${signedOut}: signed_out 401, "nobody is signed in: sign in", 0 rows`);
+same('the rows of a feed nobody is signed in for', generated.transcriptCommunicationPartCollection.size, 0);
+
+// What answers in the feed's place stops it, and a feed that is asked for no more keeps no rows.
+wrong.meeting_transcripts = () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } });
+waiting.get('meeting_transcripts')!();
+await says(everywhere('meeting_transcripts'), `meeting_transcripts: unreadable 200, "the feed's answer can't be read", 0 rows`);
+same('the rows of a feed that has stopped', generated.meetingTranscriptCollection.size, 0);
 
 // The library ends a request itself when nothing reads the feed any more. That is no problem of the feed's.
 await says(everywhere('emails'), 'loading, 0 rows');

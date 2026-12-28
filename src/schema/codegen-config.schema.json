@@ -245,12 +245,10 @@
               ]
             },
             "shapeUrl": {
-              "default": "/v1/shape",
-              "type": "string"
+              "not": {}
             },
             "useTableParam": {
-              "default": true,
-              "type": "boolean"
+              "not": {}
             },
             "columnMapper": {
               "not": {}
@@ -269,7 +267,8 @@
               "default": "/api",
               "type": "string"
             }
-          }
+          },
+          "additionalProperties": false
         },
         "catalog": {
           "default": {},

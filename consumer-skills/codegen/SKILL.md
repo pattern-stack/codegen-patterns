@@ -210,7 +210,9 @@ address. Another origin needs `HTTP_ORIGINS` and CORS (`docs/CONSUMER-SETUP.md`,
 client sends no cookie there. `frontend.sync.apiBaseUrlImport` names a module that exports `API_BASE_URL`, for an address
 that is only known at run time.
 
-Live rows in the browser come with a later step: keep `frontend.sync.mode` at `api`.
+A live entity's collection asks your app for its feed by name, at the same address and with the same sign-in. No feed is
+asked for until the page says whose rows it holds: `<Session of={user ? `${user.id} ${workspaceId}` : null}>` around the app,
+or `setSession` outside React.
 
 ### Rows and dates
 

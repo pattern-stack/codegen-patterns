@@ -79,6 +79,7 @@ const { createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { useLiveQuery } = await import('@tanstack/react-db');
+(await import('../apps/frontend/src/generated/session')).setSession('ada');
 const { accountCollection } = await import('../apps/frontend/src/generated/collections/account');
 const { useAccountList, useCreateAccount, useDeleteAccount, useUpdateAccount } = await import('../apps/frontend/src/generated/entities/account');
 

@@ -1,7 +1,7 @@
 /**
  * Frontend emitter — REST api client (ADR-038, FE-2).
  *
- * Emits `api/client.ts` (base fetch transport: baseURL + auth header), a
+ * Emits `api/client.ts` (base fetch transport, over `server.ts`), a
  * per-entity `api/<entity>.ts` (list/get/create/update/delete against the
  * generated NestJS controller routes), and `api/index.ts` (barrel).
  *
@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
 import { projectRows, ROWS_DIR, rowProps, shapeDates } from './emit-rows';
-import { WORKSPACE_MODULE } from './emit-workspace';
+import { SERVER_MODULE } from './emit-server';
 import { flatChild, entityRoutes, hasCustomFields, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
@@ -41,41 +41,11 @@ export type WithCustomFields<TRow> = TRow & { fields: CustomFields };
 `;
 
 /**
- * `api/client.ts` — the base fetch transport. baseURL resolves to `API_BASE_URL`
- * (imported) when `apiBaseUrlImport` is set, else the literal `apiUrl`. When an
- * auth function is configured, every request sends an `Authorization` header.
+ * `api/client.ts` — the base fetch transport. Where a request goes and who it says is asking are `server.ts`'s.
  */
 export function buildClientFile(ctx: FrontendEmitContext): string {
-	const { config } = ctx;
-	const importLines: string[] = [];
 
-	if (config.apiBaseUrlImport) {
-		importLines.push(`import { API_BASE_URL } from '${config.apiBaseUrlImport}';`);
-	}
-	if (config.authFunction) {
-		importLines.push(`import { ${config.authFunction} } from '${config.authImport}';`);
-	}
-
-	const baseUrlConst = config.apiBaseUrlImport
-		? 'const BASE_URL = API_BASE_URL;'
-		: `const BASE_URL = '${config.apiUrl}';`;
-
-	const authHeaderBlock = config.authFunction
-		? `\tconst headers: Record<string, string> = {
-\t\t'Content-Type': 'application/json',
-\t\tAuthorization: ${config.authFunction}(),
-\t};`
-		: `\tconst headers: Record<string, string> = {
-\t\t'Content-Type': 'application/json',
-\t};`;
-
-	// ID-1: a project with `identity:` names the workspace on every request, by the one function (`emit-workspace.ts`).
-	const named = config.workspaceFrom !== null;
-	if (named) importLines.push(`import { inWorkspace } from '../${WORKSPACE_MODULE}';`);
-
-	const imports = importLines.length > 0 ? `${importLines.join('\n')}\n\n` : '';
-
-	const body = `${imports}${baseUrlConst}
+	const body = `import { toServer } from '../${SERVER_MODULE}';
 
 /** Hard upper bound on a single list fetch — mirrors the backend pageSize clamp. */
 export const MAX_PAGE_SIZE = 200;
@@ -159,6 +129,15 @@ function revive(node: unknown, [key, ...rest]: readonly string[]): void {
 \telse if (typeof value === 'string') record[key] = new Date(value);
 }
 
+/** What TanStack DB adds to every row a query of the page's gives. None is a column, and the server refuses a body with one. */
+const QUERY_PROPS = ['$synced', '$origin', '$key', '$collectionId'];
+
+/** A write's body without them, for a page that spreads a row it read into one. */
+function columnsOf(body: unknown): unknown {
+\tif (body === null || typeof body !== 'object' || Array.isArray(body)) return body;
+\treturn Object.fromEntries(Object.entries(body).filter(([key]) => !QUERY_PROPS.includes(key)));
+}
+
 /**
  * Base REST transport for \`api\` sync-mode collections and entity api clients.
  * Throws on non-2xx; returns parsed JSON with the dates at \`dates\` read, or \`undefined\` when the answer has no body,
@@ -170,12 +149,11 @@ export async function request<T>(
 \tbody?: unknown,
 \tdates: DatePaths = [],
 ): Promise<T> {
-${authHeaderBlock}
-
-${named ? '\tconst sent = inWorkspace({ path, headers });\n\n' : ''}\tconst res = await fetch(\`\${BASE_URL}\${${named ? 'sent.path' : 'path'}}\`, {
+\tconst { url, headers } = toServer(path);
+\tconst res = await fetch(url, {
 \t\tmethod,
-\t\theaders${named ? ': sent.headers' : ''},
-\t\tbody: body === undefined ? undefined : JSON.stringify(body),
+\t\theaders: { 'Content-Type': 'application/json', ...headers },
+\t\tbody: body === undefined ? undefined : JSON.stringify(columnsOf(body)),
 \t});
 
 \tif (!res.ok) {

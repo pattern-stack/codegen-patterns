@@ -18,6 +18,7 @@ import type { FrontendEmitContext } from './types';
 import { sortEntities } from './types';
 import { CLIENT_TYPES } from './emit-api';
 import { LIVE_MODULE } from './emit-live';
+import { SESSION_MODULE } from './emit-session';
 import { rowClassNames } from './emit-rows';
 import { withBanner, writeFile, type WriteFile } from './emit-utils';
 import { FRONTEND_DEP_OVERRIDES, FRONTEND_EMITTED_DEPS } from './deps';
@@ -41,6 +42,15 @@ function rowTypes(ctx: FrontendEmitContext): string {
 	const taken = rowClassNames(ctx).filter((name) => FIXED_TYPES.has(name));
 	const wins = taken.length > 0 ? `export type { ${taken.join(', ')} } from './rows/index';\n` : '';
 	return `// The row types: what a feed carries and what each REST read answers\nexport type * from './rows/index';\n${wins}\n`;
+}
+
+/** The component is a value, so beside an entity's row type `Session` it can't be named here: the entity's wins, as above. */
+function session(ctx: FrontendEmitContext, rows: boolean): string {
+	// Only a context with row types can have one of that name.
+	const taken = rows && rowClassNames(ctx).includes('Session');
+	return `// Whose rows this page holds${taken ? `. The component <Session> is in './${SESSION_MODULE}': the name is an entity's here` : ''}
+export { ${taken ? '' : 'Session, '}setSession } from './${SESSION_MODULE}';
+`;
 }
 
 /**
@@ -111,6 +121,7 @@ export * from './config';
 // Shared TanStack QueryClient
 export * from './query-client';
 
+${session(ctx, has.rows === true)}
 ${has.rows ? rowTypes(ctx) : ''}// REST api client
 export * from './api/index';
 

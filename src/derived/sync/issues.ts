@@ -21,8 +21,10 @@ export const SYNC_RULES: Readonly<Record<SyncRule, Pick<SyncIssue, 'severity' | 
 	junction_rows: { severity: 'warning', on: 'junction' },
 	/** A link and an entity would have feeds of one name, and a browser asks for a feed by its name. */
 	feed_name: { severity: 'error', on: 'junction' },
-	/** The generated collections load every row whatever `load:` says (until SYNC-3). */
+	/** The generated frontend reads it over REST, not as the feed it asked for (`./browser.ts`). */
 	on_demand_in_browser: { severity: 'warning', on: 'entity' },
+	/** Its rows follow another table's, and an on-demand client isn't told when that one leaves. */
+	on_demand_follows: { severity: 'warning', on: 'entity' },
 	role_missing: { severity: 'error', on: 'role' },
 	role_login: { severity: 'error', on: 'role' },
 	/** It has a password and still may not connect to this database. */

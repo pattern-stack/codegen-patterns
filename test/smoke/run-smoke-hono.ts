@@ -31,6 +31,7 @@
  * 10. On that project, with every way in: `main.ts` answers its own names and pages alone (HONO-2, `fixtures-hono-usage/addresses-check.ts`).
  * 11. A third project, with identity and `generate.frontend: true` (SYNC-3): the browser code compiles, and its `api/` clients
  *     and hooks work against `createApp` on a Postgres in the check's own process (`fixtures-hono-usage/frontend-check.ts`),
+ *     and a live collection's request reaches a made-up Electric with the workspace it named,
  *     once for each `identity.workspace_from`. It needs no `--postgres`.
  * 12. A fourth project, with identity, auth and the connections starter (AUTH-2, `fixtures-hono-usage/connect/project.ts`): the
  *     connect routes for a provider a person connects and none for one that says `auth.connect: false`; on Postgres a browser
@@ -288,11 +289,9 @@ async function withIdentity(tmpDir: string): Promise<void> {
 	fs.copyFileSync(STOP_CHECK, path.join(tmpDir, 'src', 'stop-check.ts'));
 	const entitiesDir = path.join(tmpDir, 'entities');
 	fs.mkdirSync(entitiesDir, { recursive: true });
-	// The scoped entity is a feed here, so that a stop has one to end.
-	const scoped = fs.readFileSync(SCOPED_FIXTURE, 'utf8').replace(/^  context: work$/m, '  context: work\n  sync: electric');
-	if (!scoped.includes('sync: electric')) fail('the scoped fixture should become a feed');
 	withEntities(tmpDir, FIXTURES);
-	fs.writeFileSync(path.join(entitiesDir, path.basename(SCOPED_FIXTURE)), scoped);
+	// The scoped entity is a feed here, so that a stop has one to end.
+	writeScopedFeed(entitiesDir);
 	// The checks add their people as `system`, which may do that only once identity's note is followed.
 	followIdentityNote(path.join(tmpDir, 'codegen.config.yaml'));
 	run(`${CLI} entity new --all`, tmpDir);
@@ -393,6 +392,13 @@ function withMcp(tmpDir: string): void {
 	}
 }
 
+/** The scoped entity, as a live feed. */
+function writeScopedFeed(entitiesDir: string): void {
+	const scoped = fs.readFileSync(SCOPED_FIXTURE, 'utf8').replace(/^  context: work$/m, '  context: work\n  sync: electric');
+	if (!scoped.includes('sync: electric')) fail('the scoped fixture should become a feed');
+	fs.writeFileSync(path.join(entitiesDir, path.basename(SCOPED_FIXTURE)), scoped);
+}
+
 /** The third project: the generated browser code (SYNC-3), over both ways a request names its workspace. */
 function withFrontend(tmpDir: string): void {
 	newProject(tmpDir);
@@ -426,7 +432,9 @@ function withFrontend(tmpDir: string): void {
 		JSON.stringify({ extends: './tsconfig.json', compilerOptions: { lib: ['ES2022', 'DOM', 'DOM.Iterable'], module: 'ESNext', moduleResolution: 'Bundler', jsx: 'react-jsx', strict: true, noUncheckedIndexedAccess: true, noEmit: true }, include: ['apps/frontend/src/generated/**/*', 'consumer/**/*', 'check/**/*'] }, null, 2),
 	);
 
-	withEntities(tmpDir, [SCOPED_FIXTURE, path.join(FRONTEND_FIXTURES, 'task.yaml'), path.join(import.meta.dirname, 'fixtures', 'page.yaml')]);
+	fs.mkdirSync(path.join(tmpDir, 'entities'), { recursive: true });
+	writeScopedFeed(path.join(tmpDir, 'entities'));
+	withEntities(tmpDir, [path.join(FRONTEND_FIXTURES, 'task.yaml'), path.join(import.meta.dirname, 'fixtures', 'page.yaml')]);
 	followIdentityNote(configPath);
 
 	for (const from of ['header', 'path']) {

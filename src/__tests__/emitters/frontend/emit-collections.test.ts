@@ -1,9 +1,9 @@
 /**
  * Frontend emitter — collection emission tests (ADR-038, FE-2).
  *
- * String-level (pure builders, no fs). Includes the 3 cases ported from the
- * deleted backend/frontend-sync-mode.test.ts (electric default, api mode,
- * API_BASE_URL variant), plus per-entity override, auth on/off, the SSR guard, the index barrel, and determinism.
+ * String-level (pure builders, no fs). Includes the cases ported from the
+ * deleted backend/frontend-sync-mode.test.ts (electric default, api mode), plus per-entity override, the index barrel, and
+ * determinism.
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -16,52 +16,13 @@ import { definePattern } from '../../../patterns/pattern-definition';
 import { config, ctx, entry, field, parsedEntity, parsedMap } from './_helpers';
 
 describe('emit-collections — electric (default) branch', () => {
-	it('emits electricCollectionOptions + shapeOptions, no queryCollectionOptions', () => {
-		const c = ctx([entry('contact', 'contacts')]);
-		const out = buildCollectionFile(entry('contact', 'contacts'), c);
-		expect(out).toContain('electricCollectionOptions<');
-		expect(out).toContain('shapeOptions:');
-		expect(out).not.toContain('queryCollectionOptions');
-		expect(out).toContain('electricCollectionOptions<Contact>(');
-		expect(out).toContain("import type { Contact } from '../rows/contact';");
-		expect(out).not.toContain('schema');
-		expect(out).toContain('getKey: (item) => item.id');
-	});
-
-	it('guards window access with the SSR check uniformly', () => {
-		const c = ctx([entry('contact', 'contacts')]);
-		const out = buildCollectionFile(entry('contact', 'contacts'), c);
-		expect(out).toContain("typeof window !== 'undefined' ? window.location.origin : ''");
-	});
-
-	it('emits the table-param shape URL form when useTableParam', () => {
-		const c = ctx([entry('contact', 'contacts')], { useTableParam: true });
-		const out = buildCollectionFile(entry('contact', 'contacts'), c);
-		expect(out).toContain('params: {');
-		expect(out).toContain("table: 'contacts',");
-	});
-
-	it('the shape table param names the SQL table; the URL path stays on the plural (TABLE-0)', () => {
+	it('names its feed, its row type and its key, and nothing of where the feed is or who asks', () => {
 		const ticket = { ...entry('ticket', 'tickets'), table: 'issues' };
-		const withParam = buildCollectionFile(ticket, ctx([ticket], { useTableParam: true }));
-		expect(withParam).toContain("table: 'issues',");
-		expect(withParam).not.toContain("table: 'tickets'");
-		const pathForm = buildCollectionFile(ticket, ctx([ticket]));
-		expect(pathForm).toContain('/v1/shape/tickets');
-		expect(pathForm).toContain('export const ticketCollection');
-	});
-
-	it('emits an auth header when authFunction is set, none when null', () => {
-		const withAuth = ctx([entry('contact', 'contacts')], {
-			authFunction: 'getAuthorizationHeader',
-		});
-		const out = buildCollectionFile(entry('contact', 'contacts'), withAuth);
-		expect(out).toContain('Authorization: getAuthorizationHeader(),');
-		expect(out).toContain("import { getAuthorizationHeader } from '@/lib/collections/auth';");
-
-		const noAuth = ctx([entry('contact', 'contacts')]);
-		const out2 = buildCollectionFile(entry('contact', 'contacts'), noAuth);
-		expect(out2).not.toContain('Authorization');
+		const out = buildCollectionFile(ticket, ctx([ticket], { authFunction: 'getAuthorizationHeader', apiBaseUrlImport: '@/config' }));
+		expect(out).toContain("liveCollection<Ticket>('tickets', {");
+		expect(out).toContain("import type { Ticket } from '../rows/ticket';");
+		expect(out).toContain('getKey: (item) => item.id');
+		expect(out).not.toMatch(/issues|queryCollectionOptions|shapeOptions|schema|Authorization|API_BASE_URL|window|url|params/);
 	});
 });
 
@@ -72,7 +33,7 @@ describe('emit-collections — api branch', () => {
 		expect(out).toContain('queryCollectionOptions({');
 		expect(out).toContain("queryKey: ['contacts']");
 		expect(out).toContain('queryClient,');
-		expect(out).not.toContain('electricCollectionOptions');
+		expect(out).not.toContain('liveCollection');
 		expect(out).not.toContain('shapeOptions');
 	});
 
@@ -92,17 +53,6 @@ describe('emit-collections — api branch', () => {
 	});
 });
 
-describe('emit-collections — API_BASE_URL variant (ported)', () => {
-	it('uses ${API_BASE_URL} in the electric shape URL when apiBaseUrlImport is set', () => {
-		const c = ctx([entry('contact', 'contacts')], {
-			apiBaseUrlImport: '@/config',
-		});
-		const out = buildCollectionFile(entry('contact', 'contacts'), c);
-		expect(out).toContain("import { API_BASE_URL } from '@/config';");
-		expect(out).toContain('`${API_BASE_URL}/contacts`');
-	});
-});
-
 describe('emit-collections — per-entity override', () => {
 	it('global electric + one entity sync:api → that entity is api, siblings electric', () => {
 		const contact = entry('contact', 'contacts', 'api');
@@ -111,10 +61,10 @@ describe('emit-collections — per-entity override', () => {
 
 		const contactOut = buildCollectionFile(contact, c);
 		expect(contactOut).toContain('queryCollectionOptions({');
-		expect(contactOut).not.toContain('electricCollectionOptions');
+		expect(contactOut).not.toContain('liveCollection');
 
 		const accountOut = buildCollectionFile(account, c);
-		expect(accountOut).toContain('electricCollectionOptions<');
+		expect(accountOut).toContain('liveCollection<');
 		expect(accountOut).not.toContain('queryCollectionOptions');
 	});
 
@@ -123,7 +73,7 @@ describe('emit-collections — per-entity override', () => {
 		const account = entry('account', 'accounts'); // inherits api
 		const c = ctx([contact, account], { globalSyncMode: 'api' });
 
-		expect(buildCollectionFile(contact, c)).toContain('electricCollectionOptions<');
+		expect(buildCollectionFile(contact, c)).toContain('liveCollection<');
 		expect(buildCollectionFile(account, c)).toContain('queryCollectionOptions({');
 	});
 });

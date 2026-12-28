@@ -6,6 +6,9 @@
 
 import { describe, expect, it } from 'bun:test';
 
+import { browserReads } from '../../../derived/sync/browser';
+import { EntityDefinitionSchema } from '../../../schema/entity-definition.schema';
+
 import { baseOf, entity, kindOf, partOf, refersTo, syncOf, withFrontend, type Doc } from './_sync';
 
 const E: Doc = { sync: 'electric' };
@@ -319,5 +322,22 @@ describe('what does not work in the browser yet', () => {
 		expect(sync.issues.map((i) => [i.rule, i.severity, i.name])).toEqual([['on_demand_in_browser', 'warning', 'note']]);
 		expect(sync.feeds.map((f) => f.load)).toEqual(['on_demand']);
 		expect((await syncOf(docs)).issues).toEqual([]);
+		expect(sync.issues[0]!.message).toContain('the generated frontend reads it over REST. Take');
+	});
+
+	it('a base and its kinds are read one way, so one on demand puts them all on REST', async () => {
+		const docs = [baseOf('file', ['image', 'scan'], E), kindOf('image', 'file', { sync: { mode: 'electric', load: 'on_demand' } }), kindOf('scan', 'file', E), entity('note', E)];
+		const modes = browserReads(docs.map((doc) => EntityDefinitionSchema.parse(doc)), 'api');
+		expect(Object.fromEntries([...modes].map(([name, read]) => [name, read.mode]))).toEqual({ file: 'api', image: 'api', scan: 'api', note: 'electric' });
+		const [said] = (await syncOf(docs, withFrontend())).issues.filter((i) => i.rule === 'on_demand_in_browser');
+		expect([said!.name, said!.message]).toEqual(['image', expect.stringContaining("over REST, and with it 'file' and 'scan': a base and its kinds are read one way")]);
+	});
+
+	it('a part on demand is warned of wherever it is read: a client is not told when its owner goes', async () => {
+		// A part follows only an owner that can drop a row.
+		const docs = [entity('a', E, SOFT), entity('image', { sync: { mode: 'electric', load: 'on_demand' } }, PART_OF_A)];
+		const { issues } = await syncOf(docs);
+		expect(issues.map((i) => [i.rule, i.severity, i.name])).toEqual([['on_demand_follows', 'warning', 'image']]);
+		expect(issues[0]!.message).toContain("only while those of 'a' are");
 	});
 });

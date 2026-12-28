@@ -90,6 +90,8 @@ describe('emit-index — whole-set emission', () => {
 				'query-client.ts',
 				'config.ts',
 				'index.ts',
+				'server.ts',
+				'session.ts',
 				'api/client.ts',
 				'api/person.ts',
 				'api/task.ts',
@@ -128,7 +130,7 @@ describe('emit-index — whole-set emission', () => {
 			const found = Array.from(new Glob('**/*.ts').scanSync({ cwd: dir }));
 			expect(found).toContain('entities/task.ts');
 			expect(found).not.toContain('sync/live.ts');
-			const naming = found.filter((path) => /sync\/live|feedOptions|withFeedProblem|useFeedProblem|FeedProblem|FeedId/.test(readFileSync(join(dir, path), 'utf8')));
+			const naming = found.filter((path) => /sync\/live|liveCollection|withFeedProblem|useFeedProblem|FeedProblem|FeedId/.test(readFileSync(join(dir, path), 'utf8')));
 			expect(naming).toEqual([]);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });

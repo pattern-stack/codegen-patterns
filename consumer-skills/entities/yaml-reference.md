@@ -55,11 +55,11 @@ entity:
   sync: { mode: electric, load: on_demand }   # a feed whose rows are loaded as screens ask for them
 ```
 
-- Absent, it is `frontend.sync.mode` in a project that emits a frontend (`generate.frontend: true`, and not
-  `wiring: pattern-stack` or SQLite, which emit none), else `api`. That mode is `api` unless the config says `electric`, so
+- Absent, it is `frontend.sync.mode` in a project that emits a frontend (`generate.frontend: true`, and neither
+  `http: none` nor SQLite, which emit none), else `api`. That mode is `api` unless the config says `electric`, so
   nothing is a feed until the project or the entity says so.
-- `load` is `whole` (the default) or `on_demand`, and only with `mode: electric`. The generated collections still load
-  every row, and `entity new` says so.
+- `load` is `whole` (the default) or `on_demand`, and only with `mode: electric`. A generated frontend reads such an entity, and its whole
+  family, over REST for now, and `entity new` says so.
 - It is the one key. `electric` under `expose:` and `integration.electric` are errors that name it.
 - **A feed gives the rows the entity's own reads give:** its tenant's, not soft-deleted, a part only while its owner is
   in sight, a kind only while its base row is, a link only while both its ends are. An open feed follows the other row: delete

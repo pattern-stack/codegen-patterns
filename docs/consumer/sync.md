@@ -50,7 +50,7 @@ entity:
   links a feed. Only the second writes the junction's repository, with the check that stops the app when a class of yours
   [narrows its rows](sync-gateway.md#if-your-app-decides-who-sees-a-row). Until it has run, the links are live without that check.
 - A junction's feed is named after both (`note_tags`). `entity new` stops when an entity's feed would have the same name.
-- `load: on_demand` is accepted, and the generated collections still load every row. `entity new` says so.
+- The generated frontend reads an entity with `load: on_demand`, and its whole family, over REST for now. `entity new` says so.
 - **A write never goes through a feed.** The generated `useCreate…`, `useUpdate…` and `useDelete…` hooks send it over HTTP, whichever way
   the entity syncs, and resolve with the server's answer. On a live entity, a new or changed row shows when the feed delivers it, which
   can be a moment after the hook has resolved.

@@ -192,17 +192,16 @@ describe('which workspace a request names', () => {
 
 	it('is none without `identity:`: the client is as it was, and there is no `workspace.ts`', () => {
 		expect(hono.has('workspace.ts')).toBe(false);
-		expect(file(hono, 'api/client.ts')).not.toContain('inWorkspace');
+		expect(file(hono, 'server.ts')).not.toContain('inWorkspace');
 	});
 
 	it('goes on every request the client sends, and changes nothing else in the tree', () => {
 		const tree = withIdentity('header');
-		const client = file(tree, 'api/client.ts');
-		expect(client).toContain("import { inWorkspace } from '../workspace';");
-		expect(client).toContain('const sent = inWorkspace({ path, headers });');
-		expect(client).toContain('fetch(`${BASE_URL}${sent.path}`, {');
-		expect(client).toContain('headers: sent.headers,');
-		expect([...tree].filter(([path, text]) => hono.get(path) !== text).map(([path]) => path).sort()).toEqual(['api/client.ts', 'workspace.ts']);
+		const server = file(tree, 'server.ts');
+		expect(server).toContain("import { inWorkspace } from './workspace';");
+		expect(server).toContain('const sent = inWorkspace({ path, headers:');
+		expect(server).toContain('return { url: `${BASE_URL}${sent.path}`, headers: sent.headers };');
+		expect([...tree].filter(([path, text]) => hono.get(path) !== text).map(([path]) => path).sort()).toEqual(['server.ts', 'workspace.ts']);
 	});
 
 	it('is the server’s header, `identity.workspace_from: header`', async () => {

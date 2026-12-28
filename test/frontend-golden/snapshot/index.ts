@@ -35,6 +35,9 @@ export * from './config';
 // Shared TanStack QueryClient
 export * from './query-client';
 
+// Whose rows this page holds
+export { Session, setSession } from './session';
+
 // The row types: what a feed carries and what each REST read answers
 export type * from './rows/index';
 

@@ -1,6 +1,7 @@
 /**
  * The generated browser code against the app it was generated for (SYNC-3): the `api/` clients and the hooks call a real
- * `createApp` served on a port, over a Postgres in this process (PGlite). Copied into the smoke project's `check/`, and
+ * `createApp` served on a port, over a Postgres in this process (PGlite). A live collection asks the app for its feed, with a
+ * made-up Electric behind the app's own `ELECTRIC_URL`. Copied into the smoke project's `check/`, and
  * run once for each `identity.workspace_from`, given as the argument.
  */
 import type { AddressInfo } from 'node:net';
@@ -18,6 +19,23 @@ const assert: (ok: unknown, what: string) => asserts ok = (ok, what) => {
 const same = (actual: unknown, expected: unknown, what: string): void =>
   assert(JSON.stringify(actual) === JSON.stringify(expected), `${what}: got ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}`);
 
+// Electric, made up: what the app asks of it is kept. A request that waits for a change is never answered.
+const askedOfElectric: string[] = [];
+const electric = Bun.serve({
+  port: 0,
+  hostname: '127.0.0.1',
+  fetch: (request) => {
+    const url = new URL(request.url);
+    askedOfElectric.push(decodeURIComponent(url.search));
+    if (url.searchParams.get('live') === 'true') return new Promise<Response>(() => {});
+    return Response.json([{ headers: { control: 'up-to-date' } }], {
+      headers: { 'electric-handle': 'h1', 'electric-offset': '1_0', 'electric-schema': '{}', 'electric-up-to-date': '' },
+    });
+  },
+});
+const electricUrl = `http://127.0.0.1:${electric.port}`;
+Object.assign(process.env, { ELECTRIC_URL: electricUrl, ELECTRIC_INSECURE: 'true' });
+
 const app = composeApp();
 await app.start();
 const server = await new Promise<ServerType>((resolve) => {
@@ -33,12 +51,16 @@ for (const name of ['document', 'navigator', 'localStorage', 'HTMLElement', 'Ele
 Object.defineProperty(globalThis, 'window', { value: page, configurable: true, writable: true });
 
 // The dev server's proxy: the browser asks `/api/...`, the app answers without the prefix. What was sent is kept.
-const sent: { path: string; workspace: string | null }[] = [];
+const sent: { path: string; workspace: string | null; authorization: string | null }[] = [];
 const network = globalThis.fetch;
-globalThis.fetch = (async (input: string, init?: RequestInit) => {
+globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+  // The app's own request to Electric, which is in this process too.
+  if (String(input).startsWith(electricUrl)) return network(input, init);
+  input = String(input);
   assert(input.startsWith('/api/'), `the client asks under /api, not ${input}`);
   const path = input.slice('/api'.length);
-  sent.push({ path, workspace: new Headers(init?.headers).get('X-Workspace') });
+  const headers = new Headers(init?.headers);
+  sent.push({ path, workspace: headers.get('X-Workspace'), authorization: headers.get('authorization') });
   return network(`${base}${path}`, init);
 }) as typeof fetch;
 
@@ -89,7 +111,26 @@ try {
 
   // The workspace rows: what each request carried.
   const last = sent.at(-1)!;
-  same(last, from === 'header' ? { path: '/pages', workspace: north } : { path: `/w/${north}/pages`, workspace: null }, 'how a request names its workspace');
+  const inNorth = (path: string) => (from === 'header' ? { path, workspace: north } : { path: `/w/${north}${path}`, workspace: null });
+  same(last, { ...inNorth('/pages'), authorization: `Bearer ${ada}` }, 'how a request names its workspace');
+
+  // A live collection asks for its feed the same way, and the server reads that workspace from it.
+  const { projectCollection } = await import('../apps/frontend/src/generated/collections/project');
+  const { setSession } = await import('../apps/frontend/src/generated/session');
+  const { feedProblem } = await import('../apps/frontend/src/generated/sync/live');
+  setSession(`${ada} ${north}`);
+  const reading = projectCollection.subscribeChanges(() => {});
+  for (let i = 0; i < 250 && askedOfElectric.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+  const asked = sent.find((request) => request.path.includes('/sync/shape'));
+  assert(asked, `a live collection asks for its feed: ${feedProblem('projects')?.message ?? 'no problem said'}`);
+  same(
+    { ...asked, path: asked.path.split('?')[0] },
+    { ...inNorth('/sync/shape'), authorization: `Bearer ${ada}` },
+    'how a feed is asked for',
+  );
+  assert(askedOfElectric[0]?.includes(north), `the app asks Electric for north's rows: ${askedOfElectric[0] ?? feedProblem('projects')?.message}`);
+  reading.unsubscribe();
+  setSession(null);
 
   // Another workspace's rows don't come.
   asBen();
@@ -129,6 +170,7 @@ try {
   root.unmount();
   console.log(`frontend-check OK (${from}): the generated clients and hooks create, list, read, update and delete in their own workspace`);
 } finally {
+  void electric.stop(true);
   server.close();
   await app.stop();
 }

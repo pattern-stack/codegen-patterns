@@ -35,13 +35,9 @@ export interface FrontendEmitConfig {
 	authImport: string;
 	/** `identity.workspace_from`: how a request names its workspace. Null without `identity:`: no request names one. */
 	workspaceFrom: WorkspaceSourceName | null;
-	/** `frontend.sync.shapeUrl` — Electric shape base path. Default '/v1/shape'. */
-	shapeUrl: string;
-	/** `frontend.sync.useTableParam` — emit the `params: { table }` shape URL form. */
-	useTableParam: boolean;
-	/** `frontend.sync.apiUrl` — REST base path used when no apiBaseUrlImport. Default '/api'. */
+	/** `frontend.sync.apiUrl` — the app's base path when there is no apiBaseUrlImport. Default '/api'. */
 	apiUrl: string;
-	/** `frontend.sync.apiBaseUrlImport` — when set, emit `import { API_BASE_URL } from '<x>'` and use it as baseURL. */
+	/** `frontend.sync.apiBaseUrlImport` — when set, `server.ts` imports `API_BASE_URL` from it, and every request starts there. */
 	apiBaseUrlImport: string | null;
 	/** `behaviors.timezone`: whether the columns behaviors add keep a time zone, which decides how a date is read. */
 	behaviorsTimezone: boolean;
@@ -58,10 +54,7 @@ export interface FrontendEmitConfig {
 	 * so the client graph resolves the same tenant scope as the backend manifest.
 	 */
 	tenancyColumn: string;
-	/**
-	 * The project's `tables.prefix` (TABLE-0) — a junction collection's Electric
-	 * shape names its SQL table, which the prefix reaches.
-	 */
+	/** The project's `tables.prefix` (TABLE-0), for the registry the set is loaded into. No table is named in the browser. */
 	tablePrefix: string;
 }
 
@@ -99,7 +92,10 @@ export interface ProviderCatalogInput {
  * empty field/relationship sets.
  */
 export interface FrontendEmitContext {
-	/** The frontend set: every entity there is a way to over the network. An `api: false` one is not in it (SYNC-1). */
+	/**
+	 * The frontend set: every entity there is a way to over the network. An `api: false` one is not in it (SYNC-1).
+	 * An entry's `sync` is how the browser reads it, which is REST for one whose feed is loaded on demand (`browserReads`).
+	 */
 	entities: EntityRegistryEntry[];
 	/**
 	 * The project's whole registry, the entities left out included. REL-1's graph and the derived API surface are built
