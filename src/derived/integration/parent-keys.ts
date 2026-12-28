@@ -21,6 +21,7 @@
  */
 
 import { resolvedBehaviorNames } from '../../patterns/implied-behaviors.js';
+import { relationKeyName } from '../api/names.js';
 import { inheritsOf } from '../../schema/inheritance.js';
 
 /** The behavior that gives a table its `(provider, external_id)` columns. */
@@ -111,4 +112,23 @@ export function parentKeyOf(
 	};
 	const row = PARENT_KEYS.find((r) => r.applies(facts))!;
 	return { kind: row.kind, lookup: row.lookup ?? null, base: row.base(facts) };
+}
+
+/**
+ * The member of a synced record that names a parent by its external id: `accountExternalId`. The default sink writes it
+ * (`buildSinkInput`), and no field may take its name (`validate-synced-names.ts`).
+ */
+export function externalIdKeyOf(
+	relName: string,
+	rel: { role?: string | null; foreign_key?: string },
+	target: string,
+	child: string,
+): string {
+	const name = relationKeyName({
+		name: relName,
+		role: rel.role ?? null,
+		foreignKey: rel.foreign_key ?? `${target}_id`,
+		isSelf: target === child,
+	});
+	return `${name}ExternalId`;
 }

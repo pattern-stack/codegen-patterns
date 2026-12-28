@@ -16,8 +16,15 @@
  * (TypeScript can't demand it); its write is then not part of the record's transaction.
  */
 import type { DrizzleTx } from '../../types/drizzle';
+import type { Compares } from './integration-field-diff.protocol';
 
 export interface IIntegrationSink<TCanonical> {
+  /**
+   * How each key of the record is compared with the local state: what this sink writes is compared, the rest is
+   * `not_compared`. The differ reads it; a key the record has and this doesn't name stops the run.
+   */
+  readonly compares: Compares<TCanonical>;
+
   /**
    * Canonical-shaped view of local state, or `null` when no local row exists.
    * Called once per change to source the diff's "before" side.

@@ -84,8 +84,7 @@ subsystems with different lifecycles. Don't collapse them.
 Steps 2–5 are machinery the subsystem owns. Step 1 is the `IChangeSource<T>`
 port — per-provider, per-entity, per-detection-mode. Three detection
 modes (poll / CDC / webhook) converge on the same port; per-mode
-differences live in `Change<T>` metadata (`source`, `dedupKey`,
-`providerChangedFields`), not in separate ports. That was a deliberate
+differences live in `Change<T>` metadata (`source`, `dedupKey`), not in separate ports. That was a deliberate
 compromise rejecting an `IPollSource` / `ICdcSource` / `IWebhookSource`
 split — see epic #60's design notes.
 
@@ -123,8 +122,7 @@ meaningful.
    implement `IChangeSource<T>` —
    `listChanges(subscription, cursor): AsyncIterable<Change<T>>`
    (#226-2 / ADR-033). Per-mode concerns (CDC replay_id, webhook
-   event_id, provider-hinted changed fields) live in `Change<T>`
-   metadata: `source`, `dedupKey`, `providerChangedFields`. Don't
+   event_id) live in `Change<T>` metadata: `source`, `dedupKey`. Don't
    introduce mode-specific ports — we rejected that design explicitly.
    "CDC" here means *cursor-based event endpoints* (Stripe-style
    `events?starting_after=...`) — those map to `PollChangeSource<T>`
@@ -157,14 +155,10 @@ meaningful.
    processed, the run moves on and `recordsPassedOver` says how many it
    is past. `runtime/subsystems/integration/run-cursor.ts`.
 
-4. **Created-record diffs include every non-null user field.** The
-   default `DeepEqualDiffer` ignores only row metadata (`id`,
-   `createdAt`, `updatedAt`, `deletedAt`, `type`, `lastModifiedAt`,
-   `fields`, `providerMetadata`). Domain fields — including
-   identifiers like `external_id` — are legitimately part of the diff
-   for a newly-created record. If a consumer wants to trim extras,
-   augment via `new DeepEqualDiffer({ ignore: [...] })` in their
-   feature module's `INTEGRATION_FIELD_DIFFER` binding.
+4. **What is compared is what is written** (SYNC-DIFF-1). `IIntegrationSink.compares` names every key of the
+   record with a row of `COMPARISONS` (`deep-equal.differ.ts`); the generator prints it from the field's type and its
+   part in the write (`src/derived/integration/compares.ts`). No list of names leaves a column out, and a key that
+   isn't named stops the run (`UncomparedFieldError`). A record with no row here is always a change.
 
 5. **`IntegrationModule` does NOT provide `ExecuteIntegrationUseCase`.** Providing it
    there would force Nest to resolve `INTEGRATION_CHANGE_SOURCE` +
@@ -174,11 +168,8 @@ meaningful.
    in the `integration.module.ts` header with a worked `OpportunityIntegrationModule`
    example.
 
-6. **`DeepEqualDiffer` is wired via `useValue: new DeepEqualDiffer()`.**
-   The class constructor's optional options object is reflected as an
-   `Object` dependency by Nest's emit-decorator-metadata; `useValue`
-   sidesteps that. Consumers binding a custom differ override the
-   default via their own `INTEGRATION_FIELD_DIFFER` provider.
+6. **`DeepEqualDiffer` takes no options.** An app that compares in its own way binds its own `IFieldDiffer<T>` to
+   `INTEGRATION_FIELD_DIFFER`.
 
 7. **`completeRun` does NOT re-check tenancy** when `multiTenant=true`.
    The run id was returned by `startRun` which already enforced it;
@@ -321,8 +312,7 @@ Files that ship to the consumer app (not templates):
   `MemoryRunRecorder` with ergonomic helpers (`getRunsForSubscription`,
   `getItemsForRun`) for tests (SYNC-6)
 - `runtime/subsystems/integration/deep-equal.differ.ts` — default
-  `DeepEqualDiffer<T>` with canonical ignore list; `providerChangedFields`
-  CDC hint; Date → ISO string + decimal-string ↔ number normalizations
+  `DeepEqualDiffer<T>` and its `COMPARISONS` table: one row per word of `compares`
 - `runtime/subsystems/integration/execute-integration.use-case.ts` — the generic
   orchestrator. `@Optional() INTEGRATION_MULTI_TENANT`. Entry-point
   `assertTenantId` guard. Loopback suppression is composed into the

@@ -124,6 +124,8 @@ externally:
 ```ts
 @Injectable()
 export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpportunity> {
+  readonly compares: Compares<CanonicalOpportunity> = { /* one key for each member of CanonicalOpportunity */ };
+
   constructor(
     private readonly svc: OpportunityService,
     private readonly fields: FieldValueService,  // for EAV dual-write
@@ -237,14 +239,10 @@ drift-detection queries) actually read the old log.
   over, unless every record fails, when the cursor stays. A job that runs a sync
   has to throw when `status` is `failed`.
 
-- **Created-record diffs include every non-null user field** — including
-  domain identifiers like `external_id`. The default `DeepEqualDiffer`
-  ignores only row metadata (`id`, `createdAt`, `updatedAt`, ...). If
-  you want to trim additional fields from the audit log, pass an
-  `options.ignore` when binding the differ:
-  ```ts
-  { provide: INTEGRATION_FIELD_DIFFER, useValue: new DeepEqualDiffer({ ignore: ['sync_version', 'internal_meta'] }) }
-  ```
+- **What is compared is what is written.** Each sink says of every key of the record how it is compared
+  (`compares`, required; see `consumer-skills/integration/audit-and-detection.md`, "Diffing"). A sink you write by
+  hand names every key, `'not_compared'` for one it doesn't write; a key it doesn't name stops the run. A column the
+  sync should leave alone goes in `integration.sink.exclude_fields`.
 
 - **Loopback-fingerprint suppression is opt-in.** If your pipeline has an
   outbound writeback path that echoes back on the next inbound poll,

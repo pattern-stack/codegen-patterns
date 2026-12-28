@@ -188,7 +188,6 @@ export function patternStackIntegrationInput(ctx: Context): CompositionIntegrati
 	return {
 		backend: integration.backend ?? 'drizzle',
 		multiTenant: integration.multi_tenant ?? false,
-		...(integration.differ ? { differ: integration.differ } : {}),
 		coreImport: subsystemCoreImport(mode, 'integration'),
 		runtimeImport: (relpath) => runtimeImport(mode, relpath),
 	};

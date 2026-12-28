@@ -70,6 +70,7 @@ function contactInput(overrides: Partial<SinkEmitInput> = {}): SinkEmitInput {
     copyThroughFields: [{ camelName: "email", tsType: "string", time: null }],
     fkExternalKeys: [],
     localFkWrites: [],
+    compares: [],
     repoImportSpecifier: "../../../crm/contacts/contact.repository",
     ...overrides,
   };
@@ -243,6 +244,7 @@ describe("generateSinkBase — belongs_to FK entity (single-word non-self)", () 
     contactInput({
       fkExternalKeys: [{ writeKey: "accountExternalId" }],
       localFkWrites: [],
+      compares: [],
     }),
   );
 
@@ -273,6 +275,7 @@ describe("generateSinkBase — belongs_to FK entity (multi-word non-self, snake-
     contactInput({
       fkExternalKeys: [{ writeKey: "sales_accountExternalId" }],
       localFkWrites: [],
+      compares: [],
     }),
   );
 
@@ -305,6 +308,7 @@ describe("generateSinkBase — belongs_to FK entity (self-FK, camelCase derived)
       entityClass: "Account",
       fkExternalKeys: [{ writeKey: "parentAccountExternalId" }],
       localFkWrites: [],
+      compares: [],
     }),
   );
 
@@ -342,6 +346,7 @@ describe("generateSinkBase — json copy-through field", () => {
       ],
       fkExternalKeys: [],
       localFkWrites: [],
+      compares: [],
     }),
   );
 
@@ -417,6 +422,7 @@ describe("generateSinkBase — FK + json + userId together", () => {
       ],
       fkExternalKeys: [{ writeKey: "channelExternalId" }],
       localFkWrites: [],
+      compares: [],
     }),
   );
 
@@ -546,6 +552,7 @@ describe("generateSinkSubclass — FK-bearing input: subclass STILL compiles une
       entityClass: "Lead",
       fkExternalKeys: [{ writeKey: "accountExternalId" }],
       localFkWrites: [],
+      compares: [],
       copyThroughFields: [{ camelName: "name", tsType: "string", time: null }],
       hasTimestamps: true,
     }),
@@ -963,6 +970,7 @@ describe("generateSinkBase — #490 excluded field absent from write object, pre
       ],
       fkExternalKeys: [],
       localFkWrites: [],
+      compares: [],
     }),
   );
 

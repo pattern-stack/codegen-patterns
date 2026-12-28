@@ -15,6 +15,7 @@ import { validateIndexNames } from './parser/validate-index-names.js';
 import { validateLinks } from './parser/validate-links.js';
 import { validateUniques } from './parser/validate-uniques.js';
 import { validateParts } from './parser/validate-parts.js';
+import { validateSyncedNames } from './parser/validate-synced-names.js';
 import { validatePeople } from './parser/validate-people.js';
 import { validateReferences } from './parser/validate-references.js';
 import { validateTenancy } from './parser/validate-tenancy.js';
@@ -119,6 +120,11 @@ export async function analyzeDomain(
 	});
 	// ADR-048 / PART-1 — a part against its owner (P1–P8), over the whole set like inheritance.
 	const partIssues = validateParts(entities, { ...tenancy, definitions: definitions.map((s) => s.definition) });
+	// SYNC-DIFF-1 — a field of a synced entity named like a member of the record.
+	const syncedNameIssues = validateSyncedNames(entities, {
+		definitions: definitions.map((s) => s.definition),
+		tenancyColumn: project.tenancyColumn,
+	});
 	// KEY-1 — whether each reference can be held to its row's tenant, and what stands beside it relied on. While nobody can tell
 	// which entity is the tenant, its advice could contradict that question.
 	const referenceIssues = tenant.kind === 'refused' ? [] : validateReferences(entities, tenancy);
@@ -168,6 +174,7 @@ export async function analyzeDomain(
 		...tenancyIssues,
 		...inheritanceIssues,
 		...partIssues,
+		...syncedNameIssues,
 		...versionIssues,
 		...referenceIssues,
 		...peopleIssues,

@@ -361,6 +361,7 @@ d('a write that fails (SYNC-TX-1)', () => {
       const noTx = (parts: Parts) => {
         const sink = parts.sink;
         parts.sink = {
+          compares: sink.compares,
           findByExternalId: (userId: string, externalId: string) => sink.findByExternalId(userId, externalId),
           // Held a moment, so both runs are in a write at once.
           upsertByExternalId: async (userId: string, record: unknown, provider: string) => {

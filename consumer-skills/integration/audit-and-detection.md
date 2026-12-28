@@ -108,14 +108,14 @@ below), not a custom JSONB-extraction function per question.
 
 | Operation | `changed_fields` |
 |---|---|
-| `created` | `{ [field]: { from: null, to: <value> } }` for every non-null user field |
+| `created` | `{ [field]: { from: null, to: <value> } }` for every compared value that isn't null (`{}` when all are) |
 | `updated` | `{ [field]: { from: <old>, to: <new> } }` for mutated fields only |
 | `deleted` | `{}` — the deletion itself is the change |
 | `noop` | `{}` — no change detected |
 
-Created-row diffs include domain identifiers like `external_id` — they are
-legitimately part of a new record's diff. If that's too wide for your audit
-taste, augment the differ's ignore list in your feature module (see Diffing).
+Which columns are in a diff is what the sink's `compares` says (see Diffing). The external id is not: the log row has
+it in a column of its own. A column the sync should leave alone, and out of the diff, goes in
+`integration.sink.exclude_fields` on the entity.
 
 ## Common queries
 
@@ -244,7 +244,7 @@ execute(input)
   │    try:                                       ← run a second time when the error isn't the record's own
   │      if change.operation !== 'deleted':
   │        existing = sink.findByExternalId(…)
-  │        diff = differ.diff(existing, change.record, change.providerChangedFields)
+  │        diff = differ.diff(existing, change.record, sink.compares)
   │        if diff === 'noop' and the sink has no reprojectsOnNoop: recordItem({ operation:'noop' }); done
   │      one transaction (recorder.transaction):
   │        sink.upsertByExternalId(…, tx)         or sink.softDeleteByExternalId(…, tx)
@@ -321,63 +321,58 @@ execute(input)
 
 ## Diffing: the default `DeepEqualDiffer`
 
-The orchestrator calls `differ.diff(existing, incoming, change.providerChangedFields)`
-once per record. `existing` comes from your sink (canonical); `incoming` is
-`change.record` (canonical). The default `DeepEqualDiffer` returns either a
+The orchestrator calls `differ.diff(existing, incoming, sink.compares)` once per record. `existing` comes from your sink
+(canonical); `incoming` is `change.record` (canonical). The default `DeepEqualDiffer` returns a
 `{ fieldName: { from, to } }` map or the literal `'noop'`.
 
-**Default ignore list** (row metadata that sinks/services stamp):
-`id`, `createdAt`, `updatedAt`, `deletedAt`, `type`, `lastModifiedAt`,
-`fields`, `providerMetadata`. (`fields` is the EAV bag — diffed by the sink's
-dual-write path, not the canonical layer.) Domain fields, including identifiers
-like `external_id`, are NOT ignored.
-
-**Normalizations applied during comparison** (so equal values aren't reported
-as changes), but the diff output preserves the *raw* values:
-
-- `Date → toISOString()` — adapters deliver strings, the DB driver returns
-  `Date`; normalize so they match.
-- Decimal-string ↔ number — Postgres `numeric` comes back as a string through
-  Drizzle while adapters deliver numbers; a numeric and a finite-parseable
-  string compare equal (with an empty-string guard against silent 0-equality).
-
-**Augment the ignore list** (`ignore` values merge with the defaults):
+**What is compared is what is written.** No list of names decides it: the sink says of every key of the record how it is
+compared (`IIntegrationSink.compares`, required).
 
 ```ts
-{ provide: INTEGRATION_FIELD_DIFFER, useValue: new DeepEqualDiffer({ ignore: ['integration_version'] }) }
+// generated, <entity>.sink.generated.ts
+export const defaultContactCompares = {
+  id: 'not_compared', externalId: 'not_compared', type: 'text', amount: 'decimal', extra: 'json',
+  homeId: 'uuid', userId: 'if_empty', accountId: 'not_compared', createdAt: 'not_compared', updatedAt: 'not_compared',
+} satisfies Compares<ContactIntegrationProjection>;
+
+// emitted once, <entity>.sink.ts
+readonly compares = defaultContactCompares;
 ```
 
-**Un-ignore a default** (`unignore` — the inverse knob). A normally-metadata
-column can be *domain data* for a given entity. The canonical case: an entity
-with `softDelete: false` whose `deletedAt` carries a vendor-observed retraction
-tombstone *on the canonical record* (e.g. a Slack `message_deleted` maps to
-`deletedAt`). Because `deletedAt` is in the default ignore list, the tombstone
-overlay diffs to `'noop'`, the upsert is skipped, and `deleted_at` never lands.
-`unignore` removes it from the ignore set so it registers as a field change:
+| Word | Which columns | A change is |
+|---|---|---|
+| `text` | `string`, `enum`, `entity_ref`, each element of a `string_array` | Another text. A number is its text (`'02139'` and `2139` differ); half a character is what the column stores; a list in another order differs |
+| `value` | A whole number, a day | A number and its text as equal |
+| `boolean` | A `boolean` field | Another truth value. `true`, `'true'`, `'t'`, `1`, `'1'` are one; `false`, `'false'`, `'f'`, `0`, `'0'` the other |
+| `moment` | A `datetime` field | Another instant, to the millisecond, as a `Date` or ISO text with any offset. A text with none is UTC |
+| `decimal` | A `decimal` field | Another amount. `1e-7` is `0.0000001`, `10.00` is `10`; large values are compared as text, never as a `number` |
+| `json` | A `json` field | Other content, after both sides went through JSON. Keys in any order; `"10"` and `10` differ |
+| `uuid` | A `uuid` field | Another id, in lower case |
+| `parent_id` | The local key of a parent that isn't synced | As `uuid`, and `''` is `null`, which is what is written |
+| `if_empty` | The owner (`userId`) of a `user_tracking` entity | A value where the row has none. A sync never moves a row to another owner |
+| `not_compared` | What isn't written from the record: `id`, `externalId`, the timestamps, the tenant, a synced parent's local key, a `match:` column, `exclude_fields` | Never |
 
-```ts
-{ provide: INTEGRATION_FIELD_DIFFER, useValue: new DeepEqualDiffer({ unignore: ['deletedAt'] }) }
-```
+- A key the record leaves out (`undefined`) is not compared. `null` is a value.
+- A record with no row here is always a change, also when every value is empty.
+- **A record with a key that `compares` doesn't name stops the run before that record** (`UncomparedFieldError`). A widened
+  record names its own keys (`Compares<YourCanonical>`); TypeScript asks for a missing one. To keep the generated keys and
+  add one: `readonly compares: Compares<YourCanonical> = { ...defaultContactCompares, nickname: 'text' };`.
+- Custom fields (`fields`): a sink that writes them says `fields: 'not_compared'` and sets `reprojectsOnNoop`.
+- A sink written by hand, such as a junction's, names every key itself.
+- The runner refuses, when it is made, a sink without `compares` or with a word that isn't in this table.
+- The diff output keeps the raw values; the normalization is only for comparing.
 
-`unignore` is subtracted after `ignore` is merged, so it wins on a field listed
-in both. Un-ignoring a field that isn't in the (merged) set is a harmless no-op.
+**Send each value in the form its type says:** a moment as a `Date`, a boolean as a boolean, a day as `2027-03-12`, text
+as text. A record is a change at every read, with its event, when the column stores another form than was sent:
 
-**Set it once for the whole app via config** instead of binding per feature
-module — `integration.differ.{ignore,unignore}` in `codegen.config.yaml` threads
-into the default differ that `IntegrationModule.forRoot` provides:
+- a boolean, a `Date` or an object for a text column, and spaces Postgres cuts off at `max_length`;
+- `'nan'`, `'inf'`, `'0x10'` or `'1_000'` for a decimal, a uuid without dashes or in braces, another word for a boolean
+  (`'yes'`, `'on'`, `'TRUE'`), a day written another way;
+- a moment with an offset for a `timezone: false` column (Postgres drops the offset), or without one where the database's
+  time zone isn't UTC;
+- more places than your own migration gave a decimal column (the generated one keeps every place): round in the adapter;
+- an encrypted value, which has a random nonce. Put the column in `exclude_fields` and write it yourself, or keep the
+  ciphertext when the plain value hasn't changed.
 
-```yaml
-integration:
-  backend: drizzle
-  differ:
-    unignore: [deletedAt]   # this entity's deletedAt is domain data
-```
-
-Bind a per-module differ as `useValue: new DeepEqualDiffer(...)`, not `useClass`
-— the constructor's optional options object confuses Nest's metadata reflection.
-
-**`providerChangedFields` is advisory.** When a CDC provider tells you which
-columns changed, set it on the `Change<T>` and the differ skips deep-equal over
-untouched fields — but it still applies the ignore list. To write a fully
-custom differ (type-aware enum normalization, hint-only inspection), implement
-`IFieldDiffer<T>` and bind it to `INTEGRATION_FIELD_DIFFER`.
+To compare in a way of your own, implement `IFieldDiffer<T>` (`diff(existing, incoming, compares)`) and bind it to
+`INTEGRATION_FIELD_DIFFER`.

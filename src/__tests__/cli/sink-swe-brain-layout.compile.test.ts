@@ -92,7 +92,9 @@ export class TranscriptRepository {
 // redirected via a tsconfig paths alias so the temp tsc resolves it locally.
 const STUB_SINK_PROTOCOL_TS = `
 export type DrizzleTx = { readonly transaction: unknown };
+export type Compares<T> = { readonly [K in keyof Required<T>]: string };
 export interface IIntegrationSink<TCanonical> {
+  readonly compares: Compares<TCanonical>;
   findByExternalId(userId: string, externalId: string): Promise<TCanonical | null>;
   upsertByExternalId(userId: string, record: TCanonical, provider: string, tx?: DrizzleTx): Promise<{ id: string; saved: TCanonical }>;
   softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;

@@ -27,6 +27,8 @@ import { Test } from '@nestjs/testing';
 import { MemoryCursorStore } from '../../../../runtime/subsystems/integration/integration-cursor-store.memory-backend';
 import { DeepEqualDiffer } from '../../../../runtime/subsystems/integration/deep-equal.differ';
 import { ForbiddenError } from '../../../../runtime/errors';
+import { getLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
+import { SinkComparesError } from '../../../../runtime/subsystems/integration/integration-errors';
 import { GivenUpError } from '../../../../runtime/given-up';
 import { testAccess } from '../../../../runtime/access/testing';
 import { SYSTEM_TENANT } from '@pattern-stack/jobs';
@@ -88,6 +90,7 @@ class ThrowingChangeSource implements IChangeSource<CanonicalOpp> {
 }
 
 class FakeSink implements IIntegrationSink<CanonicalOpp> {
+  readonly compares = { external_id: 'not_compared', amount: 'value', stageName: 'value' } as const;
   readonly rows = new Map<string, CanonicalOpp>();
   /** External ids for which `upsertByExternalId` should throw. */
   failOn = new Set<string>();
@@ -217,6 +220,52 @@ describe('ExecuteIntegrationUseCase', () => {
     recorder = new FakeRecorder();
   });
 
+  describe('a sink the runner cannot compare with (SYNC-DIFF-1)', () => {
+    const made = (compares: unknown) => () =>
+      makeOrchestrator(new ArrayChangeSource([]), Object.assign(new FakeSink(), { compares }) as never, recorder, cursors);
+    const wayOut = '`readonly compares = default<Entity>Compares;`';
+
+    it('is refused when the runner is made, and names the sink and the way out', () => {
+      for (const compares of [undefined, null]) {
+        expect(made(compares)).toThrow(SinkComparesError);
+        expect(made(compares)).toThrow(`FakeSink has no \`compares\``);
+        expect(made(compares)).toThrow(wayOut);
+      }
+      expect(recorder.starts).toEqual([]);
+    });
+
+    it('is refused for a word there is no comparison for, and names the key', () => {
+      for (const word of ['Value', 'toString', undefined]) {
+        expect(made({ amount: word })).toThrow(SinkComparesError);
+        expect(made({ amount: word })).toThrow(`FakeSink.compares.amount is '${word}', which is no comparison`);
+        expect(made({ amount: word })).toThrow(wayOut);
+      }
+    });
+
+    it('logs the stop at a key `compares` does not name as an error, with the sink and the way out', async () => {
+      const lines: [string, string][] = [];
+      const before = getLoggerFactory();
+      setLoggerFactory((context) => ({
+        ...before(context),
+        warn: () => {},
+        error: (message: unknown) => void lines.push(['error', String(message)]),
+      }));
+      try {
+        const source = new ArrayChangeSource([
+          { externalId: 'a', operation: 'created', record: { external_id: 'a', nickname: 'x' }, cursor: 1 } as never,
+        ]);
+        const result = await makeOrchestrator(source, new FakeSink(), recorder, cursors).execute(makeInput());
+        expect(result.status).toBe('failed');
+      } finally {
+        setLoggerFactory(before);
+      }
+      const says =
+        "`nickname` is on the record and not in FakeSink's `compares`: name it there, `not_compared` if the sink doesn't write it, or leave it off the record";
+      expect(lines).toEqual([['error', `integration run stops at externalId=a: ${says}`]]);
+      expect(recorder.completions[0]!.input.error).toContain(says);
+    });
+  });
+
   describe('empty iterable', () => {
     it('records no_changes and does not advance cursor', async () => {
       const source = new ArrayChangeSource([]);
@@ -261,8 +310,7 @@ describe('ExecuteIntegrationUseCase', () => {
       expect(recorder.items[0].operation).toBe('created');
       expect(recorder.items[0].status).toBe('success');
       expect(recorder.items[0].localId).toBe('local-ext-1');
-      // external_id is integration-tracking metadata (record identity), not a domain
-      // attribute — the differ ignores it, so it never appears in changedFields.
+      // external_id is the record's identity: the sink names it not_compared, so it is never in changedFields.
       expect(recorder.items[0].changedFields).toEqual({
         amount: { from: null, to: 100 },
         stageName: { from: null, to: 'Prospecting' },

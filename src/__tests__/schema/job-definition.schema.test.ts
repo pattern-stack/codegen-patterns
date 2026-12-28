@@ -46,12 +46,11 @@ describe('JobDefinitionSchema — RFC-0005 §3 fixtures', () => {
 		expect(evt.event).toBe('document_sync_due');
 	});
 
-	it('parses the reconcile case (reconcile-poll): composite arms + differ knob', () => {
+	it('parses the reconcile case (reconcile-poll): composite arms', () => {
 		const result = JobDefinitionSchema.safeParse(loadFixture('reconcile_poll.yaml'));
 		expect(result.success).toBe(true);
 		if (!result.success) return;
 		expect(result.data.arms.map((a) => a.kind)).toEqual(['poll', 'reconcile']);
-		expect(result.data.differ?.unignore).toEqual(['deletedAt']);
 		const reconcile = result.data.arms[1];
 		if (reconcile.kind !== 'reconcile') throw new Error('expected reconcile arm');
 		expect(reconcile.window.hours).toBe(24);
@@ -235,15 +234,10 @@ describe('JobDefinitionSchema — structural rejections', () => {
 		expect(result.success).toBe(false);
 	});
 
-	it('rejects the brief\'s `dedupe.unignore` shape — that knob is now `differ`', () => {
-		// `dedupe` is the dedupe window { windowMs }; `{ unignore }` is the differ
-		// knob and belongs under `differ`.
-		const result = JobDefinitionSchema.safeParse({
-			type: 'wrong_dedupe',
-			dedupe: { unignore: ['deletedAt'] },
-			arms: [goodArm],
-		});
+	it('refuses `differ`, by name: a sync compares what its sink says (SYNC-DIFF-1)', () => {
+		const result = JobDefinitionSchema.safeParse({ type: 'old_knob', differ: { unignore: ['deletedAt'] }, arms: [goodArm] });
 		expect(result.success).toBe(false);
+		expect(result.error?.issues.map((i) => i.message).join()).toContain('"differ"');
 	});
 
 	it('accepts the dedupe window under `dedupe`; a key template is refused (the key is the start\'s, JOBS-3)', () => {
@@ -378,14 +372,6 @@ describe('JobDefinitionSchema — arm structural rejections', () => {
 		expect(result.success).toBe(false);
 	});
 
-	it('rejects an empty differ.unignore block', () => {
-		const result = JobDefinitionSchema.safeParse({
-			type: 'empty_differ',
-			differ: { unignore: [] },
-			arms: [{ kind: 'poll', domain: 'document', read: pollRead }],
-		});
-		expect(result.success).toBe(false);
-	});
 });
 
 // ----------------------------------------------------------------------------

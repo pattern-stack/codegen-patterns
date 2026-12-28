@@ -937,21 +937,13 @@ export const BridgeConfigSchema = z
 
 /**
  * `integration:` — written by `templates/subsystem/integration-config/`; read
- * by `subsystem-barrel-generator.ts` (`IntegrationModule.forRoot`, including
- * `differ`), `integration-scaffold-locals.ts`, `subsystem-detect.ts`.
+ * by `subsystem-barrel-generator.ts` (`IntegrationModule.forRoot`),
+ * `integration-scaffold-locals.ts`, `subsystem-detect.ts`.
  */
 export const IntegrationConfigSchema = z
   .object({
     backend: drizzleOrMemory.optional(),
     multi_tenant: z.boolean().optional(),
-    /** DIFFER-UNIGNORE — field names added to / removed from the default ignore list. */
-    differ: z
-      .object({
-        ignore: z.array(z.string()).optional(),
-        unignore: z.array(z.string()).optional(),
-      })
-      .strict()
-      .optional(),
   })
   .strict();
 

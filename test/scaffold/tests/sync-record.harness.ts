@@ -104,6 +104,8 @@ export function dossierSink(db: any) {
   const values = new FieldValueService(new FieldValueRepository(db), new AttributeDefinitionRepository(db));
   const dossiers = new DossierRepository(db, values);
   return {
+    // Custom fields: the sink reprojects them, so the record's `title` alone is compared.
+    compares: { externalId: 'not_compared', title: 'value', amount: 'not_compared' } as const,
     findByExternalId: async (_userId: string, _externalId: string) => null,
     upsertByExternalId: (userId: string, record: Ticket, provider: string, tx: any) =>
       dossiers.integrationUpsertOne({ externalId: record.externalId, name: record.title, userId, fields: { stage: record.title } } as any, provider, tx),

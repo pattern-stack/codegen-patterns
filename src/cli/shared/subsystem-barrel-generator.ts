@@ -268,29 +268,13 @@ const COMPOSERS: Partial<Record<SubsystemName, Composer>> = {
 	integration: ({ moduleImport, cfg }) => {
 		const backend = (cfg?.backend as string | undefined) ?? 'drizzle';
 		const multiTenant = Boolean(cfg?.multi_tenant);
-		// DIFFER-UNIGNORE (0.17.1): opt-in `integration.differ.{ignore,unignore}`
-		// → `IntegrationModule.forRoot({ differ: { … } })`. Emitted only when the
-		// block carries a non-empty list, so the no-differ barrel byte-shape is
-		// unchanged (off-by-default, mirrors the listen_notify threading).
-		const differClause = integrationDifferClause(cfg);
-		if (!differClause) {
-			return {
-				imports: [
-					`import { IntegrationModule } from '${moduleImport('integration', 'integration.module')}';`,
-				],
-				calls: [
-					`\tIntegrationModule.forRoot(${quoteOpts({ backend, multiTenant })}),`,
-				],
-			};
-		}
-		// Assemble piecewise so the `differ: {...}` block sits alongside
-		// backend/multiTenant (quoteOpts can't serialise a nested object).
-		const parts = [`backend: '${backend}'`, `multiTenant: ${multiTenant}`, differClause];
 		return {
 			imports: [
 				`import { IntegrationModule } from '${moduleImport('integration', 'integration.module')}';`,
 			],
-			calls: [`\tIntegrationModule.forRoot({ ${parts.join(', ')} }),`],
+			calls: [
+				`\tIntegrationModule.forRoot(${quoteOpts({ backend, multiTenant })}),`,
+			],
 		};
 	},
 
@@ -323,34 +307,10 @@ export function composesSubsystem(name: SubsystemName): boolean {
 }
 
 /**
- * DIFFER-UNIGNORE (0.17.1): extract `integration.differ.{ignore,unignore}` and
- * serialise to a `differ: { ignore: [...], unignore: [...] }` fragment, or `''`
- * when neither list is present/non-empty. Each is a string array (field names);
- * only string entries survive, so a malformed config can't emit garbage. Mirrors
- * `DeepEqualDifferOptions` — `unignore` removes a default-ignored field (e.g.
- * `deletedAt`) so it registers as a domain field change.
- */
-function integrationDifferClause(cfg: Record<string, unknown> | undefined): string {
-	const differ = cfg?.differ as
-		| { ignore?: unknown; unignore?: unknown }
-		| undefined;
-	if (!differ) return '';
-	const toStrings = (v: unknown): string[] =>
-		Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
-	const ignore = toStrings(differ.ignore);
-	const unignore = toStrings(differ.unignore);
-	const inner: Record<string, string[]> = {};
-	if (ignore.length > 0) inner.ignore = ignore;
-	if (unignore.length > 0) inner.unignore = unignore;
-	if (Object.keys(inner).length === 0) return '';
-	return `differ: ${jsonToTs(inner)}`;
-}
-
-/**
  * #473 / OBS-6 — resolve the `reporters: {...}` clause for
  * `ObservabilityModule.forRoot(...)` from the `observability:` config block, or
  * `''` when no reporter is meaningfully enabled. Off-by-default, mirroring the
- * `listen_notify` / `differ` clauses: a fresh install scaffolds
+ * `listen_notify` clause: a fresh install scaffolds
  * `reporters.bridgeMetrics.enabled: false`, so the default barrel stays a bare
  * `ObservabilityModule.forRoot()` (the issue's expected shape) and the config is
  * threaded only once an operator flips a reporter on. The config keys are

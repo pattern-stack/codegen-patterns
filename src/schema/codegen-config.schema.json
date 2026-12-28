@@ -762,24 +762,6 @@
         },
         "multi_tenant": {
           "type": "boolean"
-        },
-        "differ": {
-          "type": "object",
-          "properties": {
-            "ignore": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "unignore": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          "additionalProperties": false
         }
       },
       "additionalProperties": false

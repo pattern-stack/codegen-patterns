@@ -387,18 +387,17 @@ describe('the integration system in the composition (S-3)', () => {
 		expect(get('/generated/wiring.ts')).toContain('  integration: IntegrationApi;');
 	});
 
-	it('the memory backend uses no database; the config\'s multi-tenant flag and differ options reach the parts', () => {
+	it('the memory backend uses no database; the config\'s multi-tenant flag reaches the parts', () => {
 		const system = plan(FIXTURES, JUNCTIONS, EVENTS, {
 			...INTEGRATION,
 			backend: 'memory',
 			multiTenant: true,
-			differ: { unignore: ['deletedAt'] },
 		})('/generated/integration-system.ts');
 		expect(system).toContain("uses: ['access'],");
 		expect(system).toContain('create: ({ access }): IntegrationApi => ({\n    access,');
 		expect(system).toContain('cursors: new MemoryCursorStore(true),');
 		expect(system).toContain('recorder: new MemoryRunRecorder(true),');
-		expect(system).toContain('differ: new DeepEqualDiffer<object>({"unignore":["deletedAt"]}),');
+		expect(system).toContain('differ: new DeepEqualDiffer<object>(),');
 		expect(system).toContain('multiTenant: true,');
 		expect(system).not.toContain('drizzle-backend');
 	});

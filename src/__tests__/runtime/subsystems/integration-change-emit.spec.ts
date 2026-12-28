@@ -68,6 +68,7 @@ class ScriptedSource implements IChangeSource<CanonicalMsg> {
  * in `deletable`.
  */
 class MapSink implements IIntegrationSink<CanonicalMsg> {
+  readonly compares = { external_id: 'not_compared', text: 'value' } as const;
   constructor(
     private readonly existing: Map<string, CanonicalMsg> = new Map(),
     private readonly deletable: Set<string> = new Set(),

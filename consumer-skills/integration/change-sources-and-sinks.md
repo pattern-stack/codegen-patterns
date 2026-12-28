@@ -26,19 +26,12 @@ import {
   ExecuteIntegrationUseCase,
   INTEGRATION_CHANGE_SOURCE,
   INTEGRATION_SINK,
-  INTEGRATION_FIELD_DIFFER,
-  DeepEqualDiffer,
 } from '@shared/subsystems/integration';
 
 @Module({
   providers: [
     { provide: INTEGRATION_CHANGE_SOURCE, useClass: SalesforceOpportunityChangeSource },
     { provide: INTEGRATION_SINK,          useClass: OpportunityIntegrationSink },
-    // Override the differ per-entity when you need a wider ignore list:
-    {
-      provide: INTEGRATION_FIELD_DIFFER,
-      useValue: new DeepEqualDiffer({ ignore: ['integration_version', 'internal_notes'] }),
-    },
     ExecuteIntegrationUseCase,
   ],
   exports: [ExecuteIntegrationUseCase],
@@ -76,7 +69,6 @@ interface Change<T> {
   cursor: unknown;                     // typed internally; opaque at the seam
   source: 'poll' | 'cdc' | 'webhook';  // provenance for the run-log audit
   dedupKey?: string;                   // CDC replay_id / webhook event id when available (webhook: prefers the eventId yielded by WebhookFetchCallback, else webhook.eventIdField)
-  providerChangedFields?: string[];    // CDC-only hint; lets the differ skip untouched fields
 }
 ```
 
@@ -162,6 +154,7 @@ stays inside:
 
 ```ts
 interface IIntegrationSink<TCanonical> {
+  readonly compares: Compares<TCanonical>;   // how each key of the record is compared
   findByExternalId(userId: string, externalId: string): Promise<TCanonical | null>;
   upsertByExternalId(userId: string, record: TCanonical, provider: string, tx?: DrizzleTx): Promise<{ id: string; saved: TCanonical }>;
   softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
@@ -172,10 +165,15 @@ The generated `<entity>.sink.generated.ts` already does this. A sink you write b
 (`toCanonical` and `toWrite` are yours; the latter returns the repository's `OpportunityIntegrationWrite`):
 
 ```ts
-import type { DrizzleTx, IIntegrationSink } from '@shared/subsystems/integration';
+import type { Compares, DrizzleTx, IIntegrationSink } from '@shared/subsystems/integration';
 
 @Injectable()
 export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpportunity> {
+  // One key for each member of CanonicalOpportunity (`audit-and-detection.md`, "Diffing").
+  readonly compares: Compares<CanonicalOpportunity> = {
+    externalId: 'not_compared', name: 'text', amount: 'decimal', stageName: 'value',
+  };
+
   constructor(private readonly opportunities: OpportunityRepository) {}
 
   async findByExternalId(_userId: string, externalId: string) {
@@ -207,6 +205,10 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
   (`tx.transaction`). Postgres refuses everything after a failed statement.
 - **Don't call a provider's API inside the two writes.** The transaction stays open meanwhile. Fetch what you need in
   the source.
+- **Name every key of the record in `compares`**, `'not_compared'` for one the sink doesn't write. A key it doesn't name
+  stops the run.
+- **A field of a `pattern: Integrated` entity can't be named `fields` or `id`,** which the synced record has already, nor
+  `<relation>_external_id` beside a `belongs_to` of that name to a synced parent. Generation refuses it, by name.
 - **`findByExternalId` MUST return canonical.** The differ compares it against
   `change.record` (also canonical). Mixing canonical and local shapes makes
   every row look "changed." Project the local row before returning.
