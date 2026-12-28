@@ -26,6 +26,8 @@ export interface ShapeGatewayOptions {
   readonly stopping?: AbortSignal | undefined;
   /** How long a request may wait for the next change; {@link LONGEST_WAIT_MS} by default. */
   readonly longestWaitMs?: number | undefined;
+  /** How long a request that doesn't wait for a change may be without an answer before it is asked once more; {@link ASK_AGAIN_MS} by default. */
+  readonly askAgainMs?: number | undefined;
 }
 
 /**
@@ -52,6 +54,14 @@ const EVENT_STREAMS = ['live_sse', 'experimental_live_sse'] as const;
  * so it ends only a request that Electric has forgotten. A first load has none: a big table may take longer to begin.
  */
 export const LONGEST_WAIT_MS = 30_000;
+
+/**
+ * After how long a request that doesn't wait for a change is let go of and asked once more. Electric can forget one that comes in the
+ * moment it makes the feed (a page opened twice at once, as React's strict mode does): it notes who waits, then sets the feed up and
+ * writes over the note, in 1.7.10 as in 1.8.1. It ends such a request after 45 seconds; asked again, it answers at once. A big
+ * table loses nothing: Electric goes on making the feed, and the second request waits for it as long as it takes.
+ */
+export const ASK_AGAIN_MS = 3_000;
 
 const SUBSET_PREFIX = 'subset__';
 
@@ -116,7 +126,7 @@ const ANSWERS: Readonly<Record<number, Answer>> = {
 
 /** Makes the gateway. Throws when Electric's address is no URL, so an app that could not serve a feed doesn't start. */
 export function createShapeGateway(options: ShapeGatewayOptions): ShapeGateway {
-  const { electricUrl, electricSecret, fetch: ask = (url, init) => fetch(url, init), stopping, longestWaitMs = LONGEST_WAIT_MS } = options;
+  const { electricUrl, electricSecret, fetch: ask = (url, init) => fetch(url, init), stopping, longestWaitMs = LONGEST_WAIT_MS, askAgainMs = ASK_AGAIN_MS } = options;
   const problem = serverAddressProblem(electricUrl);
   // Not quoted: it may hold a password.
   if (problem !== null) throw new Error(`Electric's address: ${problem}.`);
@@ -150,6 +160,13 @@ export function createShapeGateway(options: ShapeGatewayOptions): ShapeGateway {
 
   const untilStopped = endedByStop(stopping);
 
+  /** Counted, so that the log says how often it happens without anybody counting its lines. */
+  let askedAgain = 0;
+  const askingAgain = (feed: string): void => {
+    askedAgain += 1;
+    logger.warn(`the feed ${feed}: Electric had not begun to answer after ${askAgainMs} ms and is asked once more (number ${askedAgain} since the app started)`);
+  };
+
   return async (request, feed, gone) => {
     try {
       const wrong = wrongMethod(request.method);
@@ -160,7 +177,7 @@ export function createShapeGateway(options: ShapeGatewayOptions): ShapeGateway {
       const callers = gone === undefined ? [request.signal] : [request.signal, gone];
       // Any `live` but a plain no: how Electric reads the word is its own affair.
       const longestWait = query.has('live') && query.get('live') !== 'false' ? longestWaitMs : null;
-      return await relay({ feed: feed.id, callers, untilStopped, longestWait, ask, url, subset });
+      return await relay({ feed: feed.id, callers, untilStopped, longestWait, askAgainMs, askingAgain, ask, url, subset });
     } catch (error) {
       if (error instanceof BodyRefused) return error.response;
       throw error;
@@ -271,6 +288,27 @@ export function codeOf(error: unknown): string {
   return typeof found === 'string' ? found : error instanceof Error ? error.name : 'unknown';
 }
 
+/** The answer to a request, or null when none has begun after `ms`: the request is then ended. It ends with `leaves` as well. */
+async function unlessLate(send: (signal: AbortSignal) => Promise<Response>, leaves: AbortSignal, ms: number): Promise<Response | null> {
+  const own = new AbortController();
+  // Kept: an answer that has begun is read under this signal.
+  leaves.addEventListener('abort', () => own.abort(), { once: true });
+  let late = false;
+  const limit = setTimeout(() => {
+    late = true;
+    own.abort();
+  }, ms);
+  try {
+    const answer = await send(own.signal);
+    return late ? null : answer;
+  } catch (error) {
+    if (late && !leaves.aborted) return null;
+    throw error;
+  } finally {
+    clearTimeout(limit);
+  }
+}
+
 /** Asks Electric, and streams its answer until it ends or the client leaves. A stop ends it only until Electric has answered. */
 async function relay(input: {
   /** The feed's name, for the log. */
@@ -281,11 +319,15 @@ async function relay(input: {
   untilStopped: UntilStopped;
   /** The most milliseconds until Electric begins to answer, or null for a request that may take its time. */
   longestWait: number | null;
+  /** The milliseconds after which one that may take its time is asked once more. */
+  askAgainMs: number;
+  /** Told when it is, with the feed's name. */
+  askingAgain: (feed: string) => void;
   ask: NonNullable<ShapeGatewayOptions['fetch']>;
   url: URL;
   subset: Subset | null;
 }): Promise<Response> {
-  const { feed, callers, untilStopped, longestWait, ask, url, subset } = input;
+  const { feed, callers, untilStopped, longestWait, askAgainMs, askingAgain, ask, url, subset } = input;
   const upstream = new AbortController();
   const leave = (): void => upstream.abort();
   if (callers.some((caller) => caller.aborted)) leave();
@@ -310,15 +352,22 @@ async function relay(input: {
     return unavailable();
   }
 
-  let answer: Response;
-  try {
-    answer = await ask(url, {
+  const send = (signal: AbortSignal): Promise<Response> =>
+    ask(url, {
       // A subset is always asked one way, whichever way the client did.
       ...(subset === null ? { method: 'GET' } : { method: 'POST', body: JSON.stringify(subset), headers: { 'content-type': 'application/json' } }),
       // Followed, a redirect would take the secret with it.
       redirect: 'manual',
-      signal: upstream.signal,
+      signal,
     });
+  let answer: Response;
+  try {
+    let first: Response | null = null;
+    if (longestWait === null) {
+      first = await unlessLate(send, upstream.signal, askAgainMs);
+      if (first === null) askingAgain(feed);
+    }
+    answer = first ?? (await send(upstream.signal));
   } catch (error) {
     finish();
     if (!upstream.signal.aborted) logger.error(`the feed ${feed}: Electric can't be reached (${codeOf(error)})`);

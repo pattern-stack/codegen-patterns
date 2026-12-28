@@ -367,6 +367,35 @@ async function isUpToDate(body: globalThis.Blob): Promise<boolean> {
 	return /"headers"\\s*:\\s*\\{[^{}]*"control"\\s*:\\s*"up-to-date"[^{}]*\\}\\s*\\}\\s*\\]\\s*$/.test(await body.slice(-512).text());
 }
 
+// A question that doesn't wait for a change is answered at once, or as soon as a big table's rows begin to come. One that isn't
+// may be lost on its way, and nobody would say so: neither the library nor a browser gives it a limit worth the name.
+
+/** After how long without an answer the page says that something is wrong. It goes on waiting. */
+const LATE = 20_000;
+/** After how long the question is taken for lost, and asked anew. */
+const LOST = 60_000;
+
+/** Asks a question that is to be answered now. Counted until the answer begins: a big one may take as long as it needs. */
+async function inTime(
+	send: (signal: globalThis.AbortSignal) => Promise<globalThis.Response>,
+	ends: globalThis.AbortSignal | null | undefined,
+	late: () => void,
+): Promise<globalThis.Response> {
+	const own = new globalThis.AbortController();
+	const end = (): void => own.abort(ends?.reason);
+	if (ends?.aborted) end();
+	// Kept: the answer's body is read under it.
+	else ends?.addEventListener('abort', end, { once: true });
+	const said = setTimeout(late, LATE);
+	const lost = setTimeout(() => own.abort(new globalThis.Error('The question had no answer.')), LOST);
+	try {
+		return await send(own.signal);
+	} finally {
+		clearTimeout(said);
+		clearTimeout(lost);
+	}
+}
+
 /** Before a sign-in that wasn't known is sent once more. */
 const SIGN_IN_PAUSE = 1_000;
 
@@ -389,7 +418,11 @@ async function ask(opening: Opening, ...[input, init]: globalThis.Parameters<typ
 		if (opening.over) throw new globalThis.Error(\`The feed \${feed} was closed.\`);
 		if (atOnce) query.delete('live');
 		const { url, headers } = toServer(\`/sync/shape?\${query}\`);
-		return globalThis.fetch(url, { ...init, headers, ...(atOnce && { cache: 'no-store' }) });
+		const request = (signal: globalThis.AbortSignal | null | undefined) =>
+			globalThis.fetch(url, { ...init, signal, headers, ...(atOnce && { cache: 'no-store' }) });
+		// The library itself ends one that waits.
+		if (live && !atOnce) return request(init?.signal);
+		return inTime(request, init?.signal, () => miss(opening, null, begun));
 	};
 
 	let answer: globalThis.Response;

@@ -84,6 +84,9 @@ new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: 
 
 **When your database is down,** the answer is what your other routes give. On Hono a sign-in look-up that fails is a 500. On Nest it means nobody is signed in, so it is a 401, and your server's log says what failed: **a page must not take one 401 for being signed out or taken out** before it has asked again.
 
+**A line in the server's log says `Electric had not begun to answer after 3000 ms and is asked once more (number 3 since the app started)`:** nobody has lost anything. Electric can forget a request that comes while it makes a feed, so your
+server asks a second time, and waits for that answer as long as it takes. A few are normal. Many mean that Electric is slow to make feeds: look for a big table without an index for its rule.
+
 **What can still be read back** of what was deleted is in [Streaming rows to the browser](sync.md).
 
 ## The generated frontend
@@ -161,7 +164,7 @@ An entity called `Session`, `SessionOver`, `FeedProblem` or `FeedId` has that na
 ### When a feed fails
 
 A live entity's `use<Entity>List` and `use<Entity>` say that its feed is refused or can't be reached (`isError`, `error`), the graph's accessors say it in `problem`, and `useFeedProblem('tasks')` says it beside a query you write yourself.
-A feed that can't be reached is asked for again until it comes back, and the problem then goes. A refused one isn't asked for again by itself: it is when the session changes, or the page is loaded anew.
+A feed that can't be reached is asked for again until it comes back, and the problem then goes. So is one whose first answer hasn't begun after 20 seconds: a very large table without an index for its rule can say `unavailable` for a while, and then show its rows. A refused one isn't asked for again by itself: it is when the session changes, or the page is loaded anew.
 Until the page says whose rows it holds the problem is `no_session`. An answer that ends half way counts as none and is asked for again from the same place, so no row is lost.
 
 ## What a row carries

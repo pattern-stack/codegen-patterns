@@ -274,6 +274,10 @@ feeds: `entity new` writes them with the first entity that syncs, `project updat
   The guide and the skill say so, and to write `sync: api` on an entity whose own code narrows who reads it. **With it, the membership goes into the mark** (its id and when it last changed), so that somebody taken out and added again starts anew.
 - **A request that is waiting when somebody is taken out** can still bring them the next change, within some 20 seconds: Electric answers by then. If it doesn't, the gateway ends the wait after 30 (`LONGEST_WAIT_MS`, 24 December) with
   `feed_unavailable`. The next one is refused.
+- **Electric can forget who asks for a feed while it makes it** (28 December; 1.7.10 and 1.8.1). It starts a process for the feed, which takes requests at once, and sets it up by a message; a request in between is noted, and the set-up writes over the note. It ends
+  that request after 45 seconds. Asked again it answers at once. So a request that doesn't wait for a change is let go of and asked once more when nothing has begun to come after 3 seconds (`ASK_AGAIN_MS`). Each time is a line in the log with the count since the start, so an app sees how often it happens. Once, not again and again: an abandoned one holds its place among the 300 that Electric
+  makes feeds for at a time. Measured on a real Electric: 1 in some 4,000 feeds that were asked for twice within 60 ms.
+  **When it can go:** when Electric's `State.initialize` (`shapes/consumer/state.ex`) keeps those who wait. Seen from outside: ask for some 5,000 new feeds, each twice at once, and wait 45 seconds. An Electric with the fault logs `Failed to await snapshot start for shape: timeout`, one without it nothing.
 - **Electric tidies up nothing by itself.** What was deleted stays on its disk until it is started with an empty one. The guide says how to run it.
 - **On Nest the `Host` a request was sent to is not checked.** On Hono it is (HONO-2).
 - **The guard misses `behaviors` in two rare forms:** set on an app's own base class when the entity's YAML declares no behavior and no tenant (the generated class then sets
