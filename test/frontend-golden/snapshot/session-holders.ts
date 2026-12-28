@@ -232,6 +232,24 @@ function useSessionOfPage(): number {
 /** What puts rows into a collection by hand. */
 const WRITES: globalThis.ReadonlySet<PropertyKey> = new globalThis.Set(['insert', 'update', 'delete', 'utils']);
 
+/** What a collection read over REST has for a hook to put rows into. A live one has none. */
+interface Utils {
+	writeUpsert?: (rows: any) => void;
+}
+
+/**
+ * Puts what the server answered into a collection read over REST. The library throws for one that nothing on the page has
+ * opened, and a page with only a form would say that a save failed which was made. It takes no rows then, and loads them when
+ * it is opened.
+ */
+function putInto(utils: Utils, rows: unknown): void {
+	try {
+		utils.writeUpsert?.(rows);
+	} catch (error) {
+		if ((error as { name?: string }).name !== 'SyncNotInitializedError') throw error;
+	}
+}
+
 /**
  * `collection`, which can be written to only while the session of this number lasts. A hook puts in what REST answered once
  * the page is drawn, and by then the session may be over and the collection the next person's.
@@ -241,6 +259,9 @@ function writtenIn(session: number, collection: object): object {
 		get: (_, name) => {
 			if (WRITES.has(name) && session !== sessionNumber()) return undefined;
 			const own: unknown = globalThis.Reflect.get(collection, name);
+			if (name === 'utils' && (own as Utils | undefined)?.writeUpsert) {
+				return globalThis.Object.create(own as Utils, { writeUpsert: { value: (rows: unknown) => putInto(own as Utils, rows) } });
+			}
 			return typeof own === 'function' ? own.bind(collection) : own;
 		},
 	});
