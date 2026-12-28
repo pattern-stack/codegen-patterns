@@ -9,7 +9,11 @@ import type { FeedRule } from '../../runtime/sync/feed-rule';
 import type { ElectricStack } from './_electric';
 
 /** Where a feed is asked for: Electric itself, or a gateway in front of it, which wants to know who asks (SYNC-2). */
-export type FeedSource = Pick<ElectricStack, 'shapeUrl'> & { readonly headers?: Readonly<Record<string, string>> };
+export type FeedSource = Pick<ElectricStack, 'shapeUrl'> & {
+	readonly headers?: Readonly<Record<string, string>>;
+	/** Electric itself, with nothing in front that asks it once more when it forgets a question. */
+	readonly direct?: true;
+};
 
 export interface ElectricMessage {
 	readonly key?: string;
