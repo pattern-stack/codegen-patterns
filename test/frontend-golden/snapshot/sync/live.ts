@@ -149,8 +149,13 @@ interface Ended {
  * (Node 18's types have no `navigator`), and none of it is there on a server or in a test's page.
  */
 const browser = globalThis as unknown as {
-	readonly window?: { readonly location?: { readonly href: string } };
+	readonly window?: {
+		readonly location?: { readonly href: string };
+		addEventListener?(event: 'online', heard: () => void): void;
+		removeEventListener?(event: 'online', heard: () => void): void;
+	};
 	readonly navigator?: {
+		readonly onLine?: boolean;
 		readonly locks?: {
 			request(name: string, options: { ifAvailable: true }, run: (lock: unknown) => globalThis.Promise<void> | void): globalThis.Promise<unknown>;
 		};
@@ -264,6 +269,22 @@ function pause(ms: number, signal: globalThis.AbortSignal | null | undefined): g
 			signal?.removeEventListener('abort', ended);
 			resolve();
 		}, ms);
+		signal?.addEventListener('abort', ended, { once: true });
+	});
+}
+
+/** Waits until the browser says that it is online again, and throws at once if the request is ended first. */
+function online(signal: globalThis.AbortSignal | null | undefined): globalThis.Promise<void> {
+	return new globalThis.Promise((resolve, reject) => {
+		if (signal?.aborted) return reject(signal.reason);
+		const over = (settle: () => void) => (): void => {
+			browser.window?.removeEventListener?.('online', heard);
+			signal?.removeEventListener('abort', ended);
+			settle();
+		};
+		const heard = over(resolve);
+		const ended = over(() => reject(signal?.reason));
+		browser.window?.addEventListener?.('online', heard);
 		signal?.addEventListener('abort', ended, { once: true });
 	});
 }
@@ -391,9 +412,15 @@ async function ask(opening: Opening, ...[input, init]: globalThis.Parameters<typ
 	// Once up to date, the library has the server wait for the next change, for up to 20 seconds. After a miss the question is
 	// whether the feed is back, so that request doesn't wait, and no cache may answer it. Nor does one that had no place.
 	const live = query.get('live') === 'true';
-	let atOnce = live && opening.missed;
 	// A tab shown again asks without `live`, from where it had come to: the place says whether the feed has begun.
 	const begun = query.get('offset') !== '-1';
+	if (browser.navigator?.onLine === false) {
+		// Nothing can come of it now. Sent, the library would ask again after a pause that grows to half a minute, and go on
+		// waiting when the connection is back.
+		miss(opening, null, begun);
+		await online(init?.signal);
+	}
+	let atOnce = live && opening.missed;
 	const send = (): globalThis.Promise<globalThis.Response> => {
 		if (opening.over) throw new globalThis.Error(`The feed ${feed} was closed.`);
 		if (atOnce) query.delete('live');
