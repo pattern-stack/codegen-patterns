@@ -196,6 +196,23 @@ export function validateCustomFields(sources: readonly CustomFieldsSource[], opt
 	return [...open, ...customFieldSetIssues(sources, options)];
 }
 
+/**
+ * One warning for the whole set: `eav:` is removed in the next release, and `custom_fields:` is what to write. `entity new` says it, and
+ * `entity validate` doesn't: an app that waits for the next release would fail its `--strict` run meanwhile.
+ */
+export function eavIsRemovedNext(sources: readonly CustomFieldsSource[]): AnalysisIssue[] {
+	const using = sources
+		.map(({ definition }) => definition)
+		.filter((d) => d.eav === true || d.eav_value_table === true)
+		.map((d) => d.entity.name)
+		.sort();
+	if (using.length === 0) return [];
+	const message =
+		`'eav:' is removed in the next release, and ${quoted(using)} ${using.length === 1 ? 'uses' : 'use'} it. Write new custom fields with 'custom_fields:'. ` +
+		`What replaces each key, and what to wait for: "From eav:" in custom-fields.md of the entities skill.`;
+	return [{ severity: 'warning', type: 'eav_removed_next', entity: using[0]!, message }];
+}
+
 /** The tenant's own entity (TEN-2); `null` when the tenant is outside the app, or can't be told, which `validateTenancy` refuses. */
 function tenantIn(byName: ByName, project: TenancyProject): string | null {
 	const tenant = tenantEntityOf(byName.values(), project);

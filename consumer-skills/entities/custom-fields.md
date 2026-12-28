@@ -231,4 +231,20 @@ access:
 - **No "contains".**
 - **A sync doesn't save them.**
 - Postgres only. Not together with `eav: true` on one entity, `insert_only`, a family (`inherits:`) or a version.
-- `eav:` is the older way, and stays as it is. Start anything new with `custom_fields:`.
+
+## From `eav:`
+
+**`eav:` is removed in the next release.** Until then it works as it did, and `entity new` says in one line which entities use it. Start nothing new with it.
+
+| With `eav:` | In its place |
+|---|---|
+| `eav: true` on the record | `custom_fields: true`, or `{ references: [...] }` when a field points at a record |
+| `eav_value_table: true`, `eav_definition_table:` on `field_value` | nothing: codegen makes the value tables, so `field_value.yaml` goes |
+| `entity_type`, `key` and the type as fields of `field_definition` | `defines_custom_fields: { options: field_option }`, which adds them |
+| choices in a JSON column | `field_option`, an entity with a row for each choice |
+| `GET /<plural>/with-fields`, `GET /<plural>/:id/with-fields` | the record's own answers hold `fields` |
+| `FieldValueService.upsertFieldsTransactional` in your own code | the record's create and update take `fields` |
+| `user_id` on the record, and on each value | not needed. Who saved a value last isn't kept: the event on the record says what changed |
+| a JSON value | a column of the record, or a part of it (`part_of`) |
+
+**Wait with an app that has values already, or that syncs them:** the next release has the SQL that moves the values, and a sync saves the new kind from then.

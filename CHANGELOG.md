@@ -1342,6 +1342,12 @@ Such a feed's answers, and `GET /<plural>/custom-fields`, carry `fields-version`
 
 In the generated browser code, `use<Entity>CustomFields()` has the fields for a form, and a live page hears when the workspace changes them: rows that a change makes wrong are read anew, without an empty list meanwhile.
 
+### `eav:` is removed in the next release
+
+`eav: true`, `eav_value_table: true` and `eav_definition_table:` work as they did, and are removed in the next release. `entity new` says so in one
+line that names the entities which use them (`warnings` in `--json`); nothing fails on it, `entity validate --strict` included. Write new custom fields with `custom_fields:`. The `entities`
+skill's `custom-fields.md`, "From `eav:`", has what replaces each key. An app with values, or one that syncs them, waits: that release has the SQL that moves them.
+
 ### Typed custom fields: the tables
 
 `custom_fields:` on an entity, and `defines_custom_fields:` on the one that defines them, generate two tables of values per

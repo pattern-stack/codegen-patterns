@@ -1,5 +1,7 @@
 # EAV Starter: Field Definition + Field Value
 
+**`eav:` is removed in the next release.** Start a new app from `examples/custom-fields/`.
+
 Two entities that give an app custom fields on top of its typed columns: fields synced from a CRM, metadata a user
 defines, attributes an organization adds to an entity you already have.
 
