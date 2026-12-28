@@ -1,8 +1,9 @@
 /**
- * CI runs `just test-all` in parts, side by side. A part that a list forgets, or a file that no shard takes, is a test that
- * silently runs nowhere, so this holds the three lists to each other (the justfile's parts, `test-all`, the workflow's
- * matrix) and the check `main` asks for to every part. It runs twice in CI: with the unit tests, and in the job `test-all`
- * itself, because a part that is gone can't say so. That job installs no packages, so this file imports none.
+ * CI runs `just test-all` and `just test-integration` in parts, side by side. A part that a list forgets, or a file that no
+ * part takes, is a test that silently runs nowhere, so this holds the three lists to each other (the justfile's parts, the
+ * recipe that is all of them, the workflow's matrix) and the two checks `main` asks for to every part. It runs twice in CI:
+ * with the unit tests, and in the job `test-all` itself, because a part that is gone can't say so. That job installs no
+ * packages, so this file imports none.
  */
 import { YAML } from 'bun';
 import { describe, expect, test } from 'bun:test';
@@ -10,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { LEGS } from '../../../test/scaffold/integration-legs';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 
@@ -31,17 +33,25 @@ const { recipes } = JSON.parse(dump) as {
 };
 const RECIPES = new Map(Object.entries(recipes).map(([name, r]) => [name, r.dependencies.map((d) => [d.recipe, ...d.arguments].join(' '))]));
 const lines = (name: string) => recipes[name]!.body.map((line) => line.map((text) => (typeof text === 'string' ? text : '{{…}}')).join(''));
-const PARTS = [...RECIPES.keys()].filter((name) => name.startsWith('test-part-'));
-const inParts = PARTS.flatMap((part) => RECIPES.get(part)!);
+/** The two checks: the recipe that is all its parts, the prefix of a part, the job that runs them and the job `main` asks for. */
+const CHECKS = [
+	{ all: 'test-all', prefix: 'test-part-', matrix: 'part', gate: 'test' },
+	{ all: 'test-integration', prefix: 'test-integration-part-', matrix: 'integration-part', gate: 'integration' },
+] as const;
+const partsOf = (prefix: string) => [...RECIPES.keys()].filter((name) => name.startsWith(prefix));
+const PARTS = CHECKS.flatMap(({ prefix }) => partsOf(prefix));
+/** What a part runs. `each` stands for the recipes it is given. */
+const inParts = PARTS.flatMap((part) => RECIPES.get(part)!.flatMap((dep) => (dep.startsWith('each ') ? dep.split(' ').slice(1) : [dep])));
 
-/** Test recipes that are in no part on purpose, and who runs each. A step of the integration job needs no row. */
+/** Test recipes that are in no part on purpose, and who runs each. */
 const ELSEWHERE: Record<string, string> = {
 	'test-all': 'the parts, one after another',
+	'test-integration': 'its parts, one after another',
 	'test-unit': 'in the parts by shard',
 	'test-post-publish': '`just publish-ci` runs the same before it publishes',
-	'test-integration-quick': '`test-integration` without generating again, for work at the desk',
-	'test-parity-hono': '`test-integration` runs it, with its Postgres',
-	'test-family': 'three files of `test-integration`, by hand',
+	'test-integration-quick': 'the parts `scaffold` and `apps` without generating again, for work at the desk',
+	'test-parity-hono': 'the part `apps` runs it, with its Postgres',
+	'test-family': 'three files of the part `scaffold`, by hand',
 	'typecheck-baseline': '`test-baseline` runs it',
 	baseline: 'no test: it writes the snapshots',
 	compare: '`test-baseline` runs it',
@@ -49,12 +59,13 @@ const ELSEWHERE: Record<string, string> = {
 	'refresh-integration-fixture': 'no test: it copies a fixture, and says which test to run after',
 };
 
-describe('test-all runs in parts, and CI runs every one', () => {
-	test('the justfile, `test-all` and the workflow name the same parts', () => {
-		expect(PARTS.length).toBeGreaterThan(1);
-		expect([...RECIPES.get('test-all')!].sort()).toEqual([...PARTS].sort());
-		expect(JOBS.part!.strategy!.matrix.part.map((part) => `test-part-${part}`).sort()).toEqual([...PARTS].sort());
-		expect(runs(JOBS.part!)).toContain('just test-part-${{ matrix.part }}');
+describe('each check runs in parts, and CI runs every one', () => {
+	test.each([...CHECKS])('the justfile, `$all` and the workflow name the same parts', ({ all, prefix, matrix }) => {
+		const parts = partsOf(prefix).sort();
+		expect(parts.length).toBeGreaterThan(1);
+		expect([...RECIPES.get(all)!].sort()).toEqual(parts);
+		expect(JOBS[matrix]!.strategy!.matrix.part.map((part) => `${prefix}${part}`).sort()).toEqual(parts);
+		expect(runs(JOBS[matrix]!)).toContain(`just ${prefix}\${{ matrix.part }}`);
 	});
 
 	test('nothing in the workflow skips a job or a step, or forgives a red one', () => {
@@ -74,6 +85,8 @@ describe('test-all runs in parts, and CI runs every one', () => {
 				'part.strategy.fail-fast: false',
 				`part.steps.${upload}.if: failure()`,
 				'test.if: always()',
+				'integration-part.strategy.fail-fast: false',
+				'integration.if: always()',
 				"publish.if: github.event_name == 'push' && github.ref == 'refs/heads/main'",
 			].sort(),
 		);
@@ -82,18 +95,40 @@ describe('test-all runs in parts, and CI runs every one', () => {
 	});
 
 	test('every test recipe is in exactly one part, or CI runs it elsewhere', () => {
-		const integration = runs(JOBS.integration!).map((run) => run.replace(/^just /, ''));
 		const isGate = (name: string) => /test|smoke|typecheck/.test(name) || lines(name).some((line) => /\bbun test(\s|\/\S*run-)/.test(line));
-		const gates = [...RECIPES.keys()].filter((name) => isGate(name) && !name.startsWith('test-part-'));
+		const gates = [...RECIPES.keys()].filter((name) => isGate(name) && !PARTS.includes(name));
 		expect(gates.length).toBeGreaterThan(25);
 		const times = (name: string) => inParts.filter((dep) => dep === name).length;
-		const ranElsewhere = (name: string) => name in ELSEWHERE || integration.includes(name);
-		expect(gates.filter((name) => times(name) !== (ranElsewhere(name) ? 0 : 1))).toEqual([]);
+		expect(gates.filter((name) => times(name) !== (name in ELSEWHERE ? 0 : 1))).toEqual([]);
 		expect(Object.keys(ELSEWHERE).filter((name) => !RECIPES.has(name))).toEqual([]);
 		// A gate that can't fail: `just` goes on after a line that begins with `-`, however it ended. And one that runs nothing.
-		const run = gates.filter((name) => !(name in ELSEWHERE));
+		const run = [...gates, ...PARTS].filter((name) => !(name in ELSEWHERE));
 		expect(run.filter((name) => lines(name).some((line) => /^@?-|\|\|\s*(true|:)/.test(line)))).toEqual([]);
 		expect(run.filter((name) => !RECIPES.get(name)!.length && lines(name).every((line) => /^\s*(#|$)/.test(line)))).toEqual([]);
+	});
+
+	test('every file and leg that needs Docker is in one part', () => {
+		const said = [...RECIPES.keys()].flatMap((name) => (inParts.includes(name) || PARTS.includes(name) ? lines(name) : [])).join('\n');
+		const files = fs.readdirSync(path.join(REPO, 'test/integration')).filter((file) => /\.(test|spec)\.ts$/.test(file));
+		expect(files.length).toBeGreaterThan(5);
+		const times = (text: string) => said.split(text).length - 1;
+		expect(files.filter((file) => times(`/test/integration/${file}"`) !== 1)).toEqual([]);
+		expect(times('run-integration.ts')).toBe(LEGS.length);
+		expect(LEGS.filter((leg) => !new RegExp(`run-integration\\.ts --only ${leg}$`, 'm').test(said))).toEqual([]);
+	});
+
+	test('a part that needs Docker builds the two packages first: no other part does it for it', () => {
+		for (const part of partsOf('test-integration-part-')) expect([part, RECIPES.get(part)!.slice(0, 2)]).toEqual([part, ['build-jobs', 'build-wiring']]);
+	});
+
+	test('`each` runs every recipe it is given, and is red when any was', () => {
+		const each = (...names: string[]) => spawnSync('just', ['--justfile', path.join(REPO, 'justfile'), 'each', ...names], { encoding: 'utf8' });
+		const red = each('no-such-a', 'no-such-b');
+		expect(red.status).toBe(1);
+		expect(red.stderr).toContain('red: no-such-a no-such-b');
+		// `--list` stands for a recipe that passes.
+		expect(each('--list').status).toBe(0);
+		expect(each('no-such-a', '--list').status).toBe(1);
 	});
 
 	test('the unit parts are every shard of one count, each once', () => {
@@ -126,29 +161,29 @@ describe('test-all runs in parts, and CI runs every one', () => {
 	});
 });
 
-describe('the check `main` asks for', () => {
-	const gate = Object.values(JOBS).filter((job) => job.name === 'test-all');
+describe.each([...CHECKS])('the check `main` asks for: $all', ({ all, matrix, gate }) => {
+	const named = Object.values(JOBS).filter((job) => job.name === all);
 
 	test('is one job by that name, which always runs and needs the parts', () => {
-		expect(gate).toHaveLength(1);
-		expect(gate[0]).toMatchObject({ needs: ['part'], if: 'always()' });
+		expect(named).toEqual([JOBS[gate]!]);
+		expect(named[0]).toMatchObject({ needs: [matrix], if: 'always()' });
 	});
 
 	test('passes only when every part did', () => {
-		const step = gate[0]!.steps[0]!;
-		expect(step.env).toEqual({ PARTS: '${{ needs.part.result }}' });
+		const step = named[0]!.steps[0]!;
+		expect(step.env).toEqual({ PARTS: `\${{ needs.${matrix}.result }}` });
 		// As GitHub runs a step.
 		const exit = (PARTS: string) => spawnSync('bash', ['-e', '-c', step.run!], { env: { ...process.env, PARTS } }).status;
 		expect(exit('success')).toBe(0);
 		for (const result of ['failure', 'cancelled', 'skipped', '']) expect([result, exit(result)]).toEqual([result, 1]);
 	});
 
-	test('runs this file itself: with the part that holds it gone, nothing else would', () => {
-		expect(runs(gate[0]!)).toContain(`bun test ${path.relative(REPO, import.meta.path)}`);
-	});
+});
 
-	test('stands before a publish, with the integration job', () => {
-		expect(JOBS.publish!.needs).toEqual(['test', 'integration']);
-		expect(JOBS.test).toBe(gate[0]!);
-	});
+test('the job `test-all` runs this file itself: with the part that holds it gone, nothing else would', () => {
+	expect(runs(JOBS.test!)).toContain(`bun test ${path.relative(REPO, import.meta.path)}`);
+});
+
+test('both checks stand before a publish', () => {
+	expect(JOBS.publish!.needs).toEqual(CHECKS.map(({ gate }) => gate));
 });

@@ -92,14 +92,17 @@ jobs:
       - name: No part is missing
         run: bun test src/__tests__/smoke/ci-parts.test.ts
 
-  # Scaffold integration suite — needs Docker (it starts its own Postgres via
-  # docker compose), so it is NOT in `just test-all` and gets its own job: a
-  # Docker flake fails here instead of masking the main suite. `ubuntu-latest`
-  # ships Docker + compose, so CI can run it (GATE-1, #599).
-  integration:
-    name: test-integration
+  # Everything that needs Docker, `just test-integration` in parts: not in `just test-all`, so a Docker flake fails here
+  # instead of masking the main suite (GATE-1, #599). One after another they took 22 to 25 minutes, and a red one hid those
+  # behind it. The list is the justfile's (`test-integration-part-…`), held by the same unit test.
+  integration-part:
+    name: integration-${{ matrix.part }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [scaffold, apps, packages, electric]
+    timeout-minutes: 25 # twice what the longest, `scaffold`, takes
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -117,34 +120,23 @@ jobs:
       - name: Install dependencies
         run: just install
 
-      - name: Run scaffold integration suite
-        run: just test-integration
+      - name: Run the part
+        run: just test-integration-part-${{ matrix.part }}
 
-      # SEM-3's demonstration gate. It shares this job's Docker rather than
-      # getting one of its own, because it is one testcontainers suite. It runs
-      # the emitted model through the installed @pattern-stack/query-surface
-      # devDependency (SEM-4, #694); an engine that does not load fails it.
-      - name: Run the semantic demonstration gate
-        run: just test-semantic-integration
-
-      # JOBS-3: @pattern-stack/jobs on real Postgres (storeContract, the executor's restart and two-replica cases).
-      - name: Run the jobs engine's Postgres gate
-        run: just test-jobs-integration
-
-      # The events subsystem on real Postgres, one short-lived database each: what `listEvents` filters and pages by, and
-      # that `app.close()` leaves no LISTEN connection behind.
-      - name: Run the events read gate
-        run: just test-obs-integration
-      - name: Run the listener shutdown gate
-        run: just test-listen-notify-leak-integration
-
-      # SYNC-1: electric.sql and `codegen project sync --check --database-url` on real Postgres.
-      - name: Run the sync gate
-        run: just test-project-sync
-      # SYNC-0: a caller's Electric feed holds the rows the generated repository returns, on a real Electric, and what
-      # that Electric takes in a `where`. Two short-lived stacks (Postgres + Electric) of its own.
-      - name: Run the Electric gate
-        run: just test-electric
+  # The other check `main` asks for, by this name; as `test-all` above. That job looks for a missing part of both.
+  integration:
+    name: test-integration
+    needs: [integration-part]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          PARTS: ${{ needs.integration-part.result }}
+        run: |
+          echo "the parts: $PARTS"
+          [ "$PARTS" = success ]
 
   # Publish to npm on every merge to main, gated on green tests. Runs the
   # tarball smoke (#190), then publishes the root + each opted-in workspace

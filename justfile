@@ -199,14 +199,33 @@ test-family:
 test-post-publish:
     bun test/post-publish/run-tarball-smoke.ts
 
-# Run scaffold integration tests (requires Docker). drizzle-kit reads @pattern-stack/jobs' built tables (JOBS-3), and the
-# pattern-stack app that boots reads @pattern-stack/wiring's build (DATABASE-1).
-# Then the store of custom field values on a Postgres of its own (FIELDS-2, testcontainers).
-test-integration: build-jobs build-wiring
-    bun test/scaffold/run-integration.ts
+# Every test that needs Docker, in the parts CI runs side by side as `test-integration`: each brings up its own databases. All
+# of them build two packages first: drizzle-kit reads @pattern-stack/jobs' built tables (JOBS-3), and a pattern-stack app that
+# boots reads @pattern-stack/wiring's build (DATABASE-1). `src/__tests__/smoke/ci-parts.test.ts` holds the parts to CI's list
+# and to the test files.
+test-integration-part-scaffold: build-jobs build-wiring
+    bun test/scaffold/run-integration.ts --only scaffold
+test-integration-part-apps: build-jobs build-wiring
+    bun test/scaffold/run-integration.ts --only apps
+test-integration-part-packages: build-jobs build-wiring (each "test-custom-field-store" "test-semantic-integration" "test-jobs-integration" "test-obs-integration" "test-listen-notify-leak-integration" "test-project-sync")
+test-integration-part-electric: build-jobs build-wiring test-electric
+
+test-integration: test-integration-part-scaffold test-integration-part-apps test-integration-part-packages test-integration-part-electric
+
+# Run each recipe, whatever the one before it did, and fail when any failed: one run shows everything that is red.
+each +recipes:
+    #!/usr/bin/env bash
+    red=''
+    for recipe in {{recipes}}; do
+      just --justfile "{{justfile()}}" "$recipe" || red="$red $recipe"
+    done
+    [ -z "$red" ] || { echo "red:$red" >&2; exit 1; }
+
+# The store of custom field values on real Postgres (FIELDS-2, testcontainers, needs Docker).
+test-custom-field-store:
     bun test "{{justfile_directory()}}/test/integration/custom-field-store.integration.test.ts"
 
-# Run integration tests, skip codegen (already generated)
+# The scaffold and the apps again, skip codegen (already generated)
 test-integration-quick:
     bun test/scaffold/run-integration.ts --skip-codegen
 
@@ -219,7 +238,7 @@ test-obs-integration:
 # against real Postgres, through @pattern-stack/query-surface's own engine.
 # Engine: the installed devDependency (SEM-4) — required, a load error fails;
 # QUERY_SURFACE_PATH points it at a checkout instead (fails, never skips).
-# The one skip is no Docker, printed. Runs in the CI `integration` job.
+# The one skip is no Docker, printed. In CI's test-integration job.
 test-semantic-integration:
     bun test "{{justfile_directory()}}/test/integration/semantic-fanout.drizzle.integration.test.ts"
 
@@ -341,7 +360,7 @@ test-part-checks: typecheck test-jobs test-migrations test-drizzle-next test-bas
 test-part-smokes: build-jobs build-wiring test-smoke-junction-cross-domain test-smoke-capability test-junction test-sqlite test-integration-emit test-smoke-integration test-smoke-frontend test-studio test-graph-components test-wiring test-smoke-pattern-stack test-smoke-hono test-smoke-access
 
 # Run all tests. Docker-free by design — `just test-integration` needs Docker
-# and runs as its own CI job (see .github/workflows/ci.yml) so a Docker flake
+# and runs as CI jobs of its own (see .github/workflows/ci.yml) so a Docker flake
 # cannot mask this suite.
 test-all: test-part-unit-1 test-part-unit-2 test-part-unit-3 test-part-unit-4 test-part-checks test-part-smokes
 
