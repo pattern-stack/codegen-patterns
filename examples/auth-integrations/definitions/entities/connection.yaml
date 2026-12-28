@@ -96,6 +96,10 @@ permissions:
   - name: disconnect
     about: End a connected account, and forget its tokens.
 
+# One account of each provider for a person: the save after a sign-in relies on it when two finish together.
+unique_indexes:
+  - fields: [user_id, provider]
+
 queries:
   # Primary lookup: "does this user already have a connection to this
   # provider?" — used by createOrUpdateFromOAuthGrant + every consumer

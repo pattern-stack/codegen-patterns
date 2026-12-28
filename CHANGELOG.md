@@ -10,6 +10,13 @@ The log names the cause of a crash on Nest, and no longer prints a row's values 
 (`crashLine`, `database-steps.ts`) writes the error's name and message and its causes', what Postgres named, and the stack's
 frames.
 
+### One connected account for each person and provider
+
+Two sign-ins of one person that finished together could save two rows for one provider. The starter's `connection.yaml` now has a unique on `user_id` and `provider`, and the
+second sign-in updates the first one's row. An app that installed the starter takes both files over (`connection.yaml` and `create-or-update-from-oauth-grant.use-case.ts`), runs `codegen entity new --all`
+and migrates. The migration stops if a person has two rows already. This finds them, and the older of the two goes:
+`select user_id, provider, count(*) from connections group by 1, 2 having count(*) > 1;`
+
 ### The database check asks for the subsystems' tables too (DATABASE-1)
 
 - **`codegen project database --check`** and the line at boot name a table of an installed subsystem (`events: domain_events`, the job

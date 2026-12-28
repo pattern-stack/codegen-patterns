@@ -10,7 +10,7 @@ import type { Connection } from '../../connection.entity';
  * connect or re-connect). Upserts on `(user_id, provider)`:
  *
  *   - existing row → re-encrypt + persist tokens, status → 'active'
- *   - missing row  → insert a new row in 'active' status
+ *   - missing row  → insert a new row in 'active' status; the table's unique on the pair decides between two at once
  *
  * The input shape is exactly `ConnectionGrantInput` from the auth
  * subsystem so `ConnectionGrantSinkAdapter` can be a pass-through —
@@ -52,22 +52,30 @@ export class CreateOrUpdateFromOAuthGrantUseCase {
       status: 'active' as const,
     };
 
-    if (existing) {
-      const otherAccount =
-        existing.externalAccountId != null &&
-        input.externalAccountId !== undefined &&
-        existing.externalAccountId !== input.externalAccountId;
-      const patch: Partial<Connection> = {
-        ...baseRow,
-        refreshTokenEncrypted:
-          refreshTokenEncrypted ?? (otherAccount ? null : existing.refreshTokenEncrypted),
-      };
-      return updateConnection(this.connections, existing.id, patch);
-    }
+    if (existing) return this.updateFrom(existing, baseRow, refreshTokenEncrypted);
 
-    return this.connections.create({
-      ...baseRow,
-      refreshTokenEncrypted: refreshTokenEncrypted ?? null,
+    try {
+      return await this.connections.create({
+        ...baseRow,
+        refreshTokenEncrypted: refreshTokenEncrypted ?? null,
+      });
+    } catch (err) {
+      // Two sign-ins of one person that finish together both find no row. The table's unique refuses the second insert, and
+      // then the first one's row is there to update. Any other failure leaves no row, and is thrown as it was.
+      const saved = await this.connections.findByUserIdAndProvider(input.userId, input.provider).catch(() => null);
+      if (saved === null) throw err;
+      return this.updateFrom(saved, baseRow, refreshTokenEncrypted);
+    }
+  }
+
+  private updateFrom(existing: Connection, grant: Partial<Connection>, refreshTokenEncrypted: string | undefined): Promise<Connection> {
+    const otherAccount =
+      existing.externalAccountId != null &&
+      grant.externalAccountId != null &&
+      existing.externalAccountId !== grant.externalAccountId;
+    return updateConnection(this.connections, existing.id, {
+      ...grant,
+      refreshTokenEncrypted: refreshTokenEncrypted ?? (otherAccount ? null : existing.refreshTokenEncrypted),
     });
   }
 }
