@@ -144,7 +144,7 @@ test('the command between the two, killed half way and started again', async () 
 test('a store that hangs ends the copy, and the next run finishes it', { timeout: 90_000 }, async () => {
   const from = await filled(await emptied(await opened(rustfs)));
   const whole = await emptied(await opened(seaweedfs));
-  const to = await s3Store(seaweedfs.settings, { answerWithin: 1500, completeWithin: 1500 });
+  const to = await s3Store(seaweedfs.settings, { answerWithin: 1500, completeWithin: 1500, slowestUpload: 10 * MB });
   let paused = false;
   try {
     const { ok, stopped, numbers } = await copyFiles({

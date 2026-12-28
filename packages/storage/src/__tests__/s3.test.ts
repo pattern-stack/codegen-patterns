@@ -8,11 +8,12 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { BadSettingsError, FileExistsError, type FileStore, StoreUnavailableError } from '@pattern-stack/storage';
-import { s3Store } from '@pattern-stack/storage/s3';
+import { type S3Limits, s3Store } from '@pattern-stack/storage/s3';
 import { newFolder } from './_folder.ts';
 
 const SECRETS = { bucket: 'hush-bucket', accessKeyId: 'hush-key-id', secretAccessKey: 'hush-secret' };
-const LIMITS = { answerWithin: 900, completeWithin: 900 };
+/** Uploads have hardly longer than the rest, so that a test which waits for a limit is soon over. */
+const LIMITS = { answerWithin: 900, completeWithin: 900, slowestUpload: 100 * 1024 * 1024 };
 const DATE = 'Wed, 01 Jan 2025 00:00:00 GMT';
 
 interface Answer {
@@ -54,8 +55,8 @@ async function answering(answer: (request: string) => Answer | null): Promise<{ 
   return { store: await storeAt((server.address() as AddressInfo).port), asked };
 }
 
-const storeAt = (port: number) =>
-  s3Store({ ...SECRETS, region: 'us-east-1', endpoint: `http://127.0.0.1:${port}`, pathStyle: true }, LIMITS);
+const storeAt = (port: number, limits: Partial<S3Limits> = LIMITS) =>
+  s3Store({ ...SECRETS, region: 'us-east-1', endpoint: `http://127.0.0.1:${port}`, pathStyle: true }, limits);
 
 const refusing = (status: number, code: string): Answer => ({
   status,
@@ -129,6 +130,56 @@ test('a store that takes the connection and never answers', async () => {
   const start = Date.now();
   await Promise.all(Object.entries(calls(store)).map(([what, call]) => unavailable(call(), /^it did not answer in time$/, what)));
   assert.ok(Date.now() - start < 6000, `it took ${Date.now() - start} ms`);
+});
+
+test('a slow upload that moves is not cut off, whole or in parts, and one that stands still is', async () => {
+  const MB = 1024 * 1024;
+  const RATE = 4 * MB;
+  let tries = 0;
+  // Reads each request at that rate, then answers.
+  const slow = createServer((socket) => {
+    let head = '';
+    let total = Number.POSITIVE_INFINITY;
+    let got = 0;
+    const began = Date.now();
+    after(() => socket.destroy());
+    socket.on('error', () => {});
+    socket.on('data', (part) => {
+      if (total === Number.POSITIVE_INFINITY) {
+        head += part.toString('latin1');
+        const end = head.indexOf('\r\n\r\n');
+        if (end < 0) return;
+        total = end + 4 + Number(/^content-length: (\d+)/im.exec(head)?.[1] ?? 0);
+        if (head.startsWith('PUT')) tries++;
+        got = head.length;
+      } else {
+        got += part.length;
+      }
+      if (got >= total) {
+        const xml = '<?xml version="1.0"?><R><UploadId>U</UploadId><ETag>"e"</ETag></R>';
+        socket.end(`HTTP/1.1 200 OK\r\netag: "e"\r\nconnection: close\r\ncontent-length: ${xml.length}\r\n\r\n${xml}`);
+        return;
+      }
+      socket.pause();
+      setTimeout(() => socket.resume(), Math.max(0, (got / RATE) * 1000 - (Date.now() - began)));
+    });
+  });
+  await new Promise<void>((done) => slow.listen(0, '127.0.0.1', done));
+  after(() => slow.close());
+  // 300 ms for a try, and 5 MB take 1250.
+  const store = await storeAt((slow.address() as AddressInfo).port, { answerWithin: 900, completeWithin: 900, slowestUpload: 2 * MB });
+  await store.put('whole', new Uint8Array(5 * MB), { overwrite: true });
+  assert.equal(tries, 1, 'one try was enough');
+  tries = 0;
+  await store.put('parts', new Uint8Array(6 * MB), { overwrite: true });
+  assert.equal(tries, 2, 'one try for each part');
+
+  const still = createServer((socket) => void socket.on('error', () => {}).pause());
+  await new Promise<void>((done) => still.listen(0, '127.0.0.1', done));
+  after(() => still.close());
+  const began = Date.now();
+  await unavailable((await storeAt((still.address() as AddressInfo).port, { ...LIMITS, slowestUpload: 10 * MB })).put('a', new Uint8Array(5 * MB)), /^it did not answer in time$/);
+  assert.ok(Date.now() - began < 6000, `it took ${Date.now() - began} ms`);
 });
 
 test('something that is no S3 store', async () => {

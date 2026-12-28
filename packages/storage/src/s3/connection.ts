@@ -23,7 +23,7 @@ export interface Connection {
   ask<T>(work: (client: S3Client, options: { abortSignal: AbortSignal; requestTimeout: number }) => Promise<T>, within: number): Promise<T>;
 }
 
-const TRIES = 3;
+export const TRIES = 3;
 /** An open file holds a connection for as long as its reader takes. The client's own 50 would let slow readers stop all others. */
 const MAX_CONNECTIONS = 500;
 export const TOO_LATE = 'it did not answer in time';
