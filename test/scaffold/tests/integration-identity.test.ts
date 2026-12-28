@@ -130,7 +130,7 @@ d('a row with no identity never collides with another one (#931, #829)', () => {
     test(`I-5: two suppliers removed at the provider are both detached (${who})`, async () => {
       for (const id of ['s-1', 's-2']) {
         await syncSupplier(tenant, id, id);
-        expect(await inTenant(tenant, () => suppliers().softDeleteByExternalId(id, CRM))).not.toBeNull();
+        expect(await inTenant(tenant, () => suppliers().deleteByExternalId(id, CRM))).not.toBeNull();
       }
       expect(await count('suppliers', 'provider IS NULL AND external_id IS NULL')).toBe(2);
     });
@@ -146,7 +146,7 @@ d('a row with no identity never collides with another one (#931, #829)', () => {
 
   test('I-7: a write with no external id is refused before any statement, and the detached row keeps its name', async () => {
     await syncSupplier(TENANT_A, 's-1', 'detached');
-    await inTenant(TENANT_A, () => suppliers().softDeleteByExternalId('s-1', CRM));
+    await inTenant(TENANT_A, () => suppliers().deleteByExternalId('s-1', CRM));
     for (const externalId of [null, '', undefined]) {
       await expect(
         inTenant(TENANT_A, () => suppliers().integrationUpsertOne({ externalId, name: 'other', email: null }, CRM)),

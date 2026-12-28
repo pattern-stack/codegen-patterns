@@ -27,6 +27,7 @@ import type { PgTable } from 'drizzle-orm/pg-core';
 import type { DrizzleTx } from '../types/drizzle';
 import { BaseRepository, type BehaviorConfig } from './base-repository';
 import { isUnderTheTenant, scopeFilter, tenantAxisPredicate, type LinkEnd } from './scope-filters';
+import type { Found } from './sink-delete';
 import { column } from './table-columns';
 import { CrossTenantWriteError, tryGetRequester } from './tenant-context';
 
@@ -156,7 +157,7 @@ export abstract class JunctionIntegrationRepository<
   async findByExternalIdProjected(
     externalId: string,
     provider: string,
-  ): Promise<TIntegrationProjection | null> {
+  ): Promise<Found<TIntegrationProjection> | null> {
     const cfg = this.integrationConfig;
     const parsed = parseCompositeExternalId(externalId, cfg.roleColumn !== null);
     if (!parsed) return null;
@@ -180,7 +181,8 @@ export abstract class JunctionIntegrationRepository<
       ...(cfg.roleColumn ? { role: parsed.role } : {}),
       userId: '',
     };
-    return this.toProjection(row, w, provider);
+    // A link has no `deleted_at`: a delete takes its row away.
+    return { record: this.toProjection(row, w, provider), deleted: null };
   }
 
   /**
@@ -189,12 +191,12 @@ export abstract class JunctionIntegrationRepository<
    * removes the row. Resolves both parents NON-throwing, then deletes by the
    * identity tuple. Returns the composite id, or `null` when nothing matched.
    */
-  async softDeleteByExternalId(
+  async deleteByExternalId(
     externalId: string,
     provider: string,
     tx?: DrizzleTx,
   ): Promise<{ id: string } | null> {
-    this.assertTenantWritable('softDeleteByExternalId');
+    this.assertTenantWritable('deleteByExternalId');
     const cfg = this.integrationConfig;
     const parsed = parseCompositeExternalId(externalId, cfg.roleColumn !== null);
     if (!parsed) return null;

@@ -60,10 +60,12 @@
  *     `IIntegrationRunRecorder` protocol (backend lands in SYNC-4)
  */
 import type { GrantResolver } from '../../access/grant-resolver';
+import type { DeletedBy } from '../../base-classes/sink-delete';
 import { systemActor, tenantOfStart } from '../../base-classes/tenant-context';
 import { saysNonRetryable } from '../../errors';
 import { failureReason, failureText, sqlStateOf, storableText, storableValue } from '../../failure-reason';
 import { triesOf } from '../../given-up';
+import { rowFor } from '../../keyed-row';
 import { createLogger } from '../../logger';
 import { isPassing, type FailureFrom } from '../../passing-error';
 import type { DrizzleTx } from '../../types/drizzle';
@@ -201,7 +203,19 @@ interface RowWrite {
  * The sink's writes, and the parameters each has before `tx`. A method with no parameters at all (`...args`: a wrapper,
  * a test double) counts as taking it.
  */
-const SINK_WRITES = { upsertByExternalId: 3, softDeleteByExternalId: 2 } as const;
+const SINK_WRITES = { upsertByExternalId: 3, deleteByExternalId: 2 } as const;
+
+/**
+ * What a change that is read again means for a row that is deleted, by who deleted it (SYNC-DELETE-1). What the source
+ * deleted comes back with the record; what a person deleted stays deleted, its columns kept up to date and no event sent.
+ */
+const DELETED_BY = {
+  source: { comesBack: true, sendsEvent: true },
+  person: { comesBack: false, sendsEvent: false },
+} as const satisfies Record<DeletedBy, { readonly comesBack: boolean; readonly sendsEvent: boolean }>;
+
+/** A row that is not deleted: there is nothing to come back, and its change is told like any other. */
+const NOT_DELETED = { comesBack: false, sendsEvent: true } as const;
 
 /** Refused before a run exists: found at a record, it would fail that one and every one after it. */
 function assertCompares<T>(sink: IIntegrationSink<T>): void {
@@ -281,7 +295,7 @@ export class IntegrationRunner<T> {
     this.emitter = parts.emitter ?? null;
     this.takesTx = {
       upsertByExternalId: this.readTakesTx('upsertByExternalId'),
-      softDeleteByExternalId: this.readTakesTx('softDeleteByExternalId'),
+      deleteByExternalId: this.readTakesTx('deleteByExternalId'),
     };
   }
 
@@ -597,13 +611,13 @@ export class IntegrationRunner<T> {
       return;
     }
 
-    // Deletion branch — no diff, no upsert; soft-delete via sink.
+    // Deletion branch — no diff, no upsert; the sink deletes the row as the entity says.
     if (change.operation === 'deleted') {
       await this.together(runId, input, change.externalId, at, kept, {
-        takesTx: this.takesTx.softDeleteByExternalId,
+        takesTx: this.takesTx.deleteByExternalId,
         row: async (tx) => {
-          const result = await this.sink.softDeleteByExternalId(input.userId, change.externalId, tx);
-          // A delete that hit no live row is a noop: nothing changed, nothing to emit.
+          const result = await this.sink.deleteByExternalId(input.userId, change.externalId, tx);
+          // A delete that changed no row is a noop: nothing to emit.
           return {
             localId: result?.id ?? null,
             operation: result ? 'deleted' : 'noop',
@@ -620,7 +634,14 @@ export class IntegrationRunner<T> {
       input.userId,
       change.externalId,
     );
-    const diff = this.differ.diff(existing, change.record, this.sink.compares);
+    const compared = this.differ.diff(existing?.record ?? null, change.record, this.sink.compares);
+    const deleted = existing?.deleted ?? null;
+    const lifecycle = deleted === null ? NOT_DELETED : rowFor('who deleted the row', DELETED_BY, deleted.by);
+    // A row that comes back can be equal in every column, and has changed all the same.
+    const diff =
+      deleted !== null && lifecycle.comesBack
+        ? { ...(compared === 'noop' ? {} : compared), deletedAt: { from: deleted.at, to: null } }
+        : compared;
 
     // Sinks that declare `reprojectsOnNoop` reproject side data the differ can't see (e.g. EAV field_values), so they
     // are called anyway. The canonical state is unchanged: the audit `operation` stays `'noop'` and no event is sent.
@@ -645,7 +666,7 @@ export class IntegrationRunner<T> {
         if (diff === 'noop') return { localId: id, operation: 'noop', changedFields: {}, event: null };
         const action = existing === null ? 'created' : 'updated';
         // The event's payload and the log row are `jsonb`: a text cut inside a character is mended for both.
-        return { localId: id, operation: action, changedFields: storableValue(diff), event: action };
+        return { localId: id, operation: action, changedFields: storableValue(diff), event: lifecycle.sendsEvent ? action : null };
       },
     });
   }

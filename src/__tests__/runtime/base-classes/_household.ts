@@ -27,6 +27,7 @@ export const households = app.table('households', {
 	provider: text('provider'),
 	externalId: text('external_id'),
 	deletedAt: timestamp('deleted_at'),
+	deletedAtSource: timestamp('deleted_at_source'),
 	createdAt: timestamp('created_at').notNull().defaultNow(),
 	updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });
@@ -59,7 +60,7 @@ export const invoices = app.table('invoices', {
 
 export const DDL = `
 create table households (id uuid primary key default gen_random_uuid(), slug text unique, name text not null, motto text, provider text, external_id text,
-  deleted_at timestamp, created_at timestamp not null default now(), updated_at timestamp not null default now(), unique (provider, external_id));
+  deleted_at timestamp, deleted_at_source timestamp, created_at timestamp not null default now(), updated_at timestamp not null default now(), unique (provider, external_id));
 create table homes (id uuid primary key references households on delete cascade, floors integer not null);
 create table rooms (id uuid primary key default gen_random_uuid(), household_id uuid not null references households on delete cascade, name text not null, unique (household_id, name));
 create table notices (id uuid primary key default gen_random_uuid(), household_id uuid not null references households on delete cascade, name text not null);
@@ -96,7 +97,7 @@ const synced = (over: Partial<IntegrationUpsertConfig>): IntegrationUpsertConfig
 	localFks: [],
 	projectionColumns: ['id', 'externalId', 'name'],
 	eav: false,
-	softDelete: true,
+	delete: 'soft',
 	...over,
 });
 

@@ -1,0 +1,12 @@
+# SYNC-DELETE-1: what a delete at the source takes, refuses or leaves (`tests/sync-delete-references.test.ts`).
+# The owner of a synced part, with 'soft_delete'.
+entity:
+  name: kennel_owner
+  plural: kennel_owners
+
+behaviors: [soft_delete]
+
+fields:
+  name:
+    type: string
+    required: true

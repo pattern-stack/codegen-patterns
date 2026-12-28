@@ -320,7 +320,7 @@ d('LINK-1 — writes: a link is made only between rows the caller can read', () 
 			updateLink: () => accountSiteLinks.updateLink(accountId, mine, { isPrimary: true }),
 			integrationUpsertOne: () =>
 				leadLights.integrationUpsertOne({ orgLeadExternalId: 'x', smartLightExternalId: 'y', userId: USER_A }, 'crm'),
-			softDeleteByExternalId: () => leadLights.softDeleteByExternalId('x::y', 'crm'),
+			deleteByExternalId: () => leadLights.deleteByExternalId('x::y', 'crm'),
 		};
 		for (const [name, write] of Object.entries(writes)) {
 			const answer = await as(TENANT_A, () => withAllTenants(() => refusal(write)));
@@ -364,8 +364,8 @@ d("LINK-1 — integration: each end resolves in the caller's own tenant", () => 
 		expect((await as(TENANT_A, upsert)).orgLeadId).toBe(a);
 		expect((await as(TENANT_B, upsert)).orgLeadId).toBe(b);
 		const projected = () => leadLights.findByExternalIdProjected('lead-1::light-1', 'crm');
-		expect((await as(TENANT_A, projected)).orgLeadId).toBe(a);
-		expect((await as(TENANT_B, projected)).orgLeadId).toBe(b);
+		expect((await as(TENANT_A, projected))?.record.orgLeadId).toBe(a);
+		expect((await as(TENANT_B, projected))?.record.orgLeadId).toBe(b);
 	});
 
 	test('K-10b — an id only the other tenant has is unresolved, and its link is not deleted', async () => {
@@ -373,7 +373,7 @@ d("LINK-1 — integration: each end resolves in the caller's own tenant", () => 
 		await getTestDb().insert(schema.orgLeadSmartLights).values({ orgLeadId: onlyB, smartLightId: lightId });
 		await as(TENANT_A, async () => {
 			await expect(leadLights.integrationUpsertOne(link('lead-2'), 'crm')).rejects.toThrow(/unresolved parent 'lead-2'/);
-			expect(await leadLights.softDeleteByExternalId('lead-2::light-1', 'crm')).toBeNull();
+			expect(await leadLights.deleteByExternalId('lead-2::light-1', 'crm')).toBeNull();
 		});
 		expect(await getTestDb().select().from(schema.orgLeadSmartLights)).toHaveLength(1);
 	});
@@ -392,12 +392,12 @@ d("LINK-1 — integration: each end resolves in the caller's own tenant", () => 
 		const id = 'shop-1::order-1';
 
 		expect((await asJob(() => ownedLinks.integrationUpsertOne(write, 'crm'))).ownedEntityId).toBe(owned!.id);
-		expect(await asJob(() => ownedLinks.findByExternalIdProjected(id, 'crm'))).toMatchObject({ id });
+		expect(await asJob(() => ownedLinks.findByExternalIdProjected(id, 'crm'))).toMatchObject({ record: { id } });
 
 		const seenBy = (userId: string) => withRequester({ userId, tenantId: TENANT_A }, () => ownedLinks.count());
 		expect([await seenBy(USER_OTHER), await seenBy(USER_A)]).toEqual([1, 0]);
 
-		expect(await asJob(() => ownedLinks.softDeleteByExternalId(id, 'crm'))).toEqual({ id });
+		expect(await asJob(() => ownedLinks.deleteByExternalId(id, 'crm'))).toEqual({ id });
 		expect(await db.select().from(schema.crmOwnedLinks)).toEqual([]);
 	});
 

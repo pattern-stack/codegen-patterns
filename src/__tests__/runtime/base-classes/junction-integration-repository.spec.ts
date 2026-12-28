@@ -4,7 +4,7 @@
  * Exercises strict dual-FK resolution (throw on unresolved), onConflictDoUpdate
  * on the (left,right,role) / (left,right) target, the composite build/parse
  * helpers (role + role-less variants), the non-throwing lookups
- * (findByExternalIdProjected / softDeleteByExternalId), and what a link with
+ * (findByExternalIdProjected / deleteByExternalId), and what a link with
  * scoped ends adds (LINK-1).
  */
 import { describe, it, expect, mock } from 'bun:test';
@@ -273,7 +273,7 @@ describe('JunctionIntegrationRepository.integrationUpsertOne', () => {
 });
 
 // ============================================================================
-// findByExternalIdProjected / softDeleteByExternalId — non-throwing resolve
+// findByExternalIdProjected / deleteByExternalId — non-throwing resolve
 // ============================================================================
 
 describe('JunctionIntegrationRepository.findByExternalIdProjected', () => {
@@ -296,19 +296,19 @@ describe('JunctionIntegrationRepository.findByExternalIdProjected', () => {
     m.enqueue([{ id: 'con-1' }]); // right
     m.enqueue([jrow()]);          // row
     const repo = new OppContactRepository(m.db);
-    const proj = await repo.findByExternalIdProjected('o::c::champion', 'hubspot');
+    const proj = (await repo.findByExternalIdProjected('o::c::champion', 'hubspot'))?.record;
     expect(proj?.id).toBe('o::c::champion');
   });
 });
 
-describe('JunctionIntegrationRepository.softDeleteByExternalId', () => {
+describe('JunctionIntegrationRepository.deleteByExternalId', () => {
   it('deletes by tuple and returns the composite id', async () => {
     const m = makeMock();
     m.enqueue([{ id: 'opp-1' }]); // left
     m.enqueue([{ id: 'con-1' }]); // right
     m.enqueue([{ id: 'opp-1' }]); // delete RETURNING
     const repo = new OppContactRepository(m.db);
-    const res = await repo.softDeleteByExternalId('o::c::champion', 'hubspot');
+    const res = await repo.deleteByExternalId('o::c::champion', 'hubspot');
     expect(res).toEqual({ id: 'o::c::champion' });
   });
 
@@ -318,7 +318,7 @@ describe('JunctionIntegrationRepository.softDeleteByExternalId', () => {
     m.enqueue([{ id: 'con-1' }]);
     m.enqueue([]); // delete RETURNING empty
     const repo = new OppContactRepository(m.db);
-    expect(await repo.softDeleteByExternalId('o::c::champion', 'hubspot')).toBeNull();
+    expect(await repo.deleteByExternalId('o::c::champion', 'hubspot')).toBeNull();
   });
 });
 
@@ -387,7 +387,7 @@ describe('JunctionIntegrationRepository with scoped ends (LINK-1)', () => {
     const asJob = <T>(fn: () => Promise<T>) => withRequester({ tenantId: T1 }, fn);
     await asJob(async () => {
       expect(await repo.findByExternalIdProjected('o::c', 'crm')).not.toBeNull();
-      expect(await repo.softDeleteByExternalId('o::c', 'crm')).toEqual({ id: 'o::c' });
+      expect(await repo.deleteByExternalId('o::c', 'crm')).toEqual({ id: 'o::c' });
       // The transaction handle stands in for one: the proxy client has no transactions.
       const tx = (repo as unknown as { db: DrizzleTx }).db;
       await repo.integrationUpsertOne(

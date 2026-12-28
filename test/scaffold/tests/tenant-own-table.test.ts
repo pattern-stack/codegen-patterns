@@ -231,7 +231,7 @@ describe('an upsert', () => {
 	test("a sync writes the caller's own by its external id, and deletes no other's", async () => {
 		await as(ann, async () => {
 			expect(await repo.integrationUpsertOne({ externalId: 'x-ann', name: 'Ours' }, 'crm')).toMatchObject({ id: ann, name: 'Ours' });
-			await repo.softDeleteByExternalId('x-bob', 'crm');
+			await repo.deleteByExternalId('x-bob', 'crm');
 		});
 		expect((await bobs()).deletedAt).toBeNull();
 	});
@@ -302,7 +302,7 @@ describe('who reads and writes what', () => {
 						expect(await outcome(run())).toBeInstanceOf(CrossTenantWriteError);
 					}
 				}
-				await expect(repo.softDeleteByExternalId('x-bob', 'crm')).rejects.toBeInstanceOf(CrossTenantWriteError);
+				await expect(repo.deleteByExternalId('x-bob', 'crm')).rejects.toBeInstanceOf(CrossTenantWriteError);
 			}),
 		);
 		expect(await everyone()).toEqual(before);

@@ -3,8 +3,8 @@
  *
  * Exercises the generic inbound-integration write surface — integrationUpsertOne (FK
  * resolution: opportunistic-null + no-clobber + provider scoping), toProjection
- * (omit provider), findByExternalIdProjected, softDeleteByExternalId (both
- * softDelete branches), and the batch integrationUpsert (per-input provider, skip
+ * (omit provider), findByExternalIdProjected, deleteByExternalId (each
+ * `delete`), and the batch integrationUpsert (per-input provider, skip
  * incomplete) — against an in-memory query mock that sequences results and
  * captures the values/set/where args.
  */
@@ -65,6 +65,7 @@ const accountsTable = pgTable('accounts', {
   createdAt: timestamp('created_at'),
   updatedAt: timestamp('updated_at'),
   deletedAt: timestamp('deleted_at'),
+  deletedAtSource: timestamp('deleted_at_source'),
 });
 
 const baseConfig: IntegrationUpsertConfig = {
@@ -78,7 +79,7 @@ const baseConfig: IntegrationUpsertConfig = {
     'id', 'externalId', 'userId', 'name', 'domain', 'parentAccountId', 'createdAt', 'updatedAt',
   ],
   eav: false,
-  softDelete: false,
+  delete: 'tombstone',
 };
 
 // ============================================================================
@@ -340,7 +341,8 @@ describe('IntegratedEntityRepository.findByExternalIdProjected', () => {
     m.enqueue([row()]);
     const repo = new AccountRepository(m.db);
 
-    const proj = await repo.findByExternalIdProjected('ext-1', 'hubspot') as unknown as Record<string, unknown>;
+    const found = await repo.findByExternalIdProjected('ext-1', 'hubspot');
+    const proj = found!.record as unknown as Record<string, unknown>;
     expect(proj.id).toBe('acc-1');
     expect('provider' in proj).toBe(false);
   });
@@ -355,13 +357,13 @@ describe('IntegratedEntityRepository.findByExternalIdProjected', () => {
   });
 });
 
-describe('IntegratedEntityRepository.softDeleteByExternalId', () => {
-  it('tombstone-by-clearing when softDelete: false', async () => {
+describe('IntegratedEntityRepository.deleteByExternalId', () => {
+  it('tombstone-by-clearing when delete: tombstone', async () => {
     const m = makeMock();
     m.enqueue([{ id: 'acc-1' }]);
-    const repo = new AccountRepository(m.db, { ...baseConfig, softDelete: false });
+    const repo = new AccountRepository(m.db, { ...baseConfig, delete: 'tombstone' });
 
-    const res = await repo.softDeleteByExternalId('ext-1', 'hubspot');
+    const res = await repo.deleteByExternalId('ext-1', 'hubspot');
     expect(res).toEqual({ id: 'acc-1' });
     const set = m.capture.set[0] as Record<string, unknown>;
     expect(set.externalId).toBeNull();
@@ -369,15 +371,24 @@ describe('IntegratedEntityRepository.softDeleteByExternalId', () => {
     expect('deletedAt' in set).toBe(false);
   });
 
-  it('sets deletedAt when softDelete: true', async () => {
+  it('sets deletedAt and deletedAtSource when delete: soft', async () => {
     const m = makeMock();
     m.enqueue([{ id: 'acc-1' }]);
-    const repo = new AccountRepository(m.db, { ...baseConfig, softDelete: true });
+    const repo = new AccountRepository(m.db, { ...baseConfig, delete: 'soft' });
 
-    await repo.softDeleteByExternalId('ext-1', 'hubspot');
+    await repo.deleteByExternalId('ext-1', 'hubspot');
     const set = m.capture.set[0] as Record<string, unknown>;
     expect(set.deletedAt).toBeInstanceOf(Date);
+    expect(set.deletedAtSource).toEqual(set.deletedAt);
     expect('externalId' in set).toBe(false);
+  });
+
+  it('writes nothing with delete: noop', async () => {
+    const m = makeMock();
+    const repo = new AccountRepository(m.db, { ...baseConfig, delete: 'noop' });
+
+    expect(await repo.deleteByExternalId('ext-1', 'hubspot')).toBeNull();
+    expect(m.capture.set).toEqual([]);
   });
 
   it('returns null when no row matched', async () => {
@@ -385,19 +396,19 @@ describe('IntegratedEntityRepository.softDeleteByExternalId', () => {
     m.enqueue([]);
     const repo = new AccountRepository(m.db);
 
-    expect(await repo.softDeleteByExternalId('ghost', 'hubspot')).toBeNull();
+    expect(await repo.deleteByExternalId('ghost', 'hubspot')).toBeNull();
   });
 
   it('takes only a row that is not deleted, so a delete read again changes nothing (SYNC-TX-1)', async () => {
-    const whereSql = async (softDelete: boolean) => {
+    const whereSql = async (mode: 'soft' | 'tombstone') => {
       const m = makeMock();
       m.enqueue([]);
-      await new AccountRepository(m.db, { ...baseConfig, softDelete }).softDeleteByExternalId('ext-1', 'hubspot');
+      await new AccountRepository(m.db, { ...baseConfig, delete: mode }).deleteByExternalId('ext-1', 'hubspot');
       return new PgDialect().sqlToQuery((m.db as any).where.mock.calls[0][0]).sql;
     };
 
-    expect(await whereSql(true)).toContain('"deleted_at" is null');
-    expect(await whereSql(false)).not.toContain('"deleted_at" is null');
+    expect(await whereSql('soft')).toContain('"deleted_at" is null');
+    expect(await whereSql('tombstone')).not.toContain('"deleted_at" is null');
   });
 });
 
@@ -759,6 +770,7 @@ describe('IntegratedEntityRepository.integrationUpsertOne — the parent lookup 
     tenantId: text('tenant_id'),
     userId: text('user_id'),
     deletedAt: timestamp('deleted_at'),
+    deletedAtSource: timestamp('deleted_at_source'),
   });
   const vehicles = pgTable('vehicles', { id: text('id').primaryKey() });
   const purchases = pgTable('purchases', {
@@ -771,6 +783,8 @@ describe('IntegratedEntityRepository.integrationUpsertOne — the parent lookup 
     supplierId: text('supplier_id'),
     vehicleId: text('vehicle_id'),
     parentId: text('parent_id'),
+    deletedAt: timestamp('deleted_at'),
+    deletedAtSource: timestamp('deleted_at_source'),
   });
   // Every axis on: what is left out of the lookup is left out on purpose.
   const SUPPLIERS = tableScope(suppliers, {
@@ -799,7 +813,7 @@ describe('IntegratedEntityRepository.integrationUpsertOne — the parent lookup 
     const client = {
       query: async (cfg: { text: string }, values?: unknown[]) => {
         if (!/^(begin|commit|rollback)/.test(cfg.text)) statements.push({ text: cfg.text, values: values ?? [] });
-        return { rows: [['row-1', 'e', 'crm', null, null, 'n', null, null, null]], fields: [] };
+        return { rows: [['row-1', 'e', 'crm', null, null, 'n', null, null, null, null, null]], fields: [] };
       },
     };
     class PurchaseRepository extends IntegratedEntityRepository<any, PgTable, any, any, any> {
@@ -812,7 +826,7 @@ describe('IntegratedEntityRepository.integrationUpsertOne — the parent lookup 
         localFks: [],
         projectionColumns: ['id'],
         eav: false,
-        softDelete: false,
+        delete: 'tombstone',
         ...over,
       };
     }

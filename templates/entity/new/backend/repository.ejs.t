@@ -577,7 +577,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <%_ if (hasIntegrationSurface) { _%>
 
   // Inbound-integration write surface (#374). Drives the generic integrationUpsertOne /
-  // findByExternalIdProjected / softDeleteByExternalId on the base. A resolver
+  // findByExternalIdProjected / deleteByExternalId on the base. A resolver
   // finds a parent by its external id in the caller's tenant ('self' → this.table).
   protected readonly integrationConfig: IntegrationUpsertConfig = {
     conflictTarget: [<%- integrationConfig.conflictTarget.map((c) => `'${c}'`).join(', ') %>],
@@ -598,7 +598,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     ],
     projectionColumns: [<%- integrationConfig.projectionColumns.map((c) => `'${c}'`).join(', ') %>],
     eav: <%= integrationConfig.eav %>,
-    softDelete: <%= integrationConfig.softDelete %>,
+    delete: '<%= integrationConfig.delete %>',
   };
 <%_ } _%>
 

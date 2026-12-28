@@ -210,7 +210,7 @@ export class ContactService extends WithAnalytics(
     );
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
-    const isKnownColumn = hasColumn(contacts, sortColumn) && !['provider', 'providerMetadata'].includes(sortColumn);
+    const isKnownColumn = hasColumn(contacts, sortColumn) && !['provider', 'providerMetadata', 'deletedAtSource'].includes(sortColumn);
     if (listQuery?.sort_by && !isKnownColumn) throw unknownSortColumn(listQuery.sort_by, 'contact');
     const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [

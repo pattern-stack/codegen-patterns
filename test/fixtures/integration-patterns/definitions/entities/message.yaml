@@ -4,7 +4,7 @@
 # output end-to-end through the real buildSinkInput path).
 #
 # Knobs exercised:
-#   - integration.sink.delete: noop → softDeleteByExternalId emits 'return null;'
+#   - integration.sink.delete: noop → deleteByExternalId emits 'return null;'
 #     with a doc comment; the repo is never called for the delete path.
 #   - integration.sink.exclude_fields: [conversation_external_id]
 #       → conversationExternalId ABSENT from write mapping (copyThroughFields)

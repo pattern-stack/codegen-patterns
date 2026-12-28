@@ -146,7 +146,7 @@ export class ContactRepository extends IntegratedEntityRepository<
   protected override readonly entityName = 'contact';
 
   // Inbound-integration write surface (#374). Drives the generic integrationUpsertOne /
-  // findByExternalIdProjected / softDeleteByExternalId on the base. A resolver
+  // findByExternalIdProjected / deleteByExternalId on the base. A resolver
   // finds a parent by its external id in the caller's tenant ('self' → this.table).
   protected readonly integrationConfig: IntegrationUpsertConfig = {
     conflictTarget: ['provider', 'externalId'],
@@ -159,7 +159,7 @@ export class ContactRepository extends IntegratedEntityRepository<
     ],
     projectionColumns: ['id', 'externalId', 'firstName', 'lastName', 'email', 'title', 'phone', 'linkedinUrl', 'accountId', 'userId', 'createdAt', 'updatedAt'],
     eav: false,
-    softDelete: true,
+    delete: 'soft',
   };
 
   constructor(@Inject(DRIZZLE) db: DrizzleClient<Relations>) {
@@ -344,5 +344,5 @@ export class ContactRepository extends IntegratedEntityRepository<
   // Inherited from IntegratedEntityRepository:
   //   findById, findByIds, list, count, exists, create, update, delete
   //   findByExternalId, findManyByExternalIds
-  //   integrationUpsertOne, findByExternalIdProjected, softDeleteByExternalId, integrationUpsert
+  //   integrationUpsertOne, findByExternalIdProjected, deleteByExternalId, integrationUpsert
 }

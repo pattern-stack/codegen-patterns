@@ -103,6 +103,7 @@ function partsOn(db: any, multiTenant: boolean) {
   };
   return {
     access,
+    publisher,
     cursors: new PostgresCursorStore(db, multiTenant),
     differ: new DeepEqualDiffer<any>(),
     runs: new RunsInHand(),
@@ -122,7 +123,7 @@ export function dossierSink(db: any) {
     findByExternalId: async (_userId: string, _externalId: string) => null,
     upsertByExternalId: (userId: string, record: Ticket, provider: string, tx: any) =>
       dossiers.integrationUpsertOne({ externalId: record.externalId, name: record.title, userId, fields: { stage: record.title } } as any, provider, tx),
-    softDeleteByExternalId: (_userId: string, externalId: string, tx: any) => dossiers.softDeleteByExternalId(externalId, PROVIDER, tx),
+    deleteByExternalId: (_userId: string, externalId: string, tx: any) => dossiers.deleteByExternalId(externalId, PROVIDER, tx),
   };
 }
 

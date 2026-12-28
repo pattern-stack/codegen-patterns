@@ -88,6 +88,10 @@ export const <%= entityNamePlural %> = pgTable(
 <%_ if (hasSoftDelete) { _%>
     deletedAt: <%- timestampColumn('deleted_at', softDeleteWithTimezone) %>,
 <%_ } _%>
+<%_ if (hasDeletedAtSource) { _%>
+    // When the source deleted the row; only the sync writes it (SYNC-DELETE-1).
+    deletedAtSource: <%- timestampColumn('deleted_at_source', softDeleteWithTimezone) %>,
+<%_ } _%>
   },
 <%_ /* #355/#356/#511/#784: pgTable extra-config — indexes + unique constraints (uniqueIndex / unique().nullsNotDistinct(), one or two per rule: IDENT-1), the external_id identity last */ _%>
 <%_ if (tableConstraints.length > 0) { _%>

@@ -309,6 +309,7 @@ export const tenantCrmEntities = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
+    deletedAtSource: timestamp('deleted_at_source', { withTimezone: true, mode: 'date' }),
   },
   (t) => [
     index('tenant_crm_entities_tenant_id_idx').on(t.tenantId),
@@ -430,6 +431,22 @@ export * from '@gen/modules/field-values/field-value.entity';
 // UNIQUE-1: a unique over the live rows, and a one-to-one key beside one.
 export * from '@gen/modules/bookmarks/bookmark.entity';
 export * from '@gen/modules/bookmark-covers/bookmark-cover.entity';
+// SYNC-DELETE-1: a synced row and what refers to it.
+export * from '@gen/modules/kennels/kennel.entity';
+export * from '@gen/modules/dog-kennels/dog-kennel.entity';
+export * from '@gen/modules/kennel-visits/kennel-visit.entity';
+export * from '@gen/modules/kennel-toys/kennel-toy.entity';
+export * from '@gen/modules/kennel-leases/kennel-lease.entity';
+export * from '@gen/modules/kennel-passes/kennel-pass.entity';
+export * from '@gen/modules/kennel-notes/kennel-note.entity';
+export * from '@gen/modules/kennel-photos/kennel-photo.entity';
+export * from '@gen/modules/kennel-labels/kennel-label.entity';
+export * from '@gen/modules/kennel-owners/kennel-owner.entity';
+export * from '@gen/modules/kennel-bookings/kennel-booking.entity';
+export * from '@gen/modules/kennel-cards/kennel-card.entity';
+export * from '@gen/modules/kennel-cards/kennel-card.custom-fields';
+export * from '@gen/modules/kennel-rooms/kennel-room.entity';
+export * from '@gen/modules/kennel-shares/kennel-share.entity';
 // IMPORT-1: a user-tracked family base with a natural key.
 export * from '@gen/modules/stamps/stamp.entity';
 export * from '@gen/modules/ink-stamps/ink-stamp.entity';

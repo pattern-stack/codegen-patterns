@@ -1,0 +1,17 @@
+# SYNC-DELETE-1: a synced entity with custom fields: their values leave with the record (`tests/sync-delete-references.test.ts`).
+entity:
+  name: kennel_card
+  plural: kennel_cards
+  pattern: Integrated
+
+tenant_scoped: true
+
+fields:
+  tenant_id:
+    type: uuid
+    required: true
+  name:
+    type: string
+    required: true
+
+custom_fields: true

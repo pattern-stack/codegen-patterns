@@ -1,0 +1,18 @@
+# SYNC-DELETE-1: what a delete at the source takes, refuses or leaves (`tests/sync-delete-references.test.ts`).
+# A synced part: a delete at the source finds it behind its soft-deleted owner.
+entity:
+  name: kennel_booking
+  plural: kennel_bookings
+  pattern: Integrated
+
+fields:
+  name:
+    type: string
+    required: true
+
+relationships:
+  owner:
+    type: part_of
+    target: kennel_owner
+    foreign_key: owner_id
+    inverse: bookings

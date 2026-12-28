@@ -350,7 +350,7 @@
 				}
 			},
 			{
-				"name": "softDeleteByExternalId",
+				"name": "deleteByExternalId",
 				"kind": "inherited",
 				"emitted": false,
 				"params": [],

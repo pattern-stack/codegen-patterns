@@ -221,9 +221,13 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
   readonly compares: Compares<CanonicalOpportunity> = { /* one key for each member of CanonicalOpportunity */ };
   async findByExternalId(userId: string, externalId: string) { /* ... */ }
   async upsertByExternalId(userId: string, record: CanonicalOpportunity, provider: string, tx?: DrizzleTx) { /* ... */ }
-  async softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx) { /* ... */ }
+  async deleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx) { /* ... */ }
 }
 ```
+
+`findByExternalId` answers `{ record, deleted }` or `null`: `deleted` says when and by whom the row was deleted. What a
+delete at the source does to a row is the entity's `integration.sink.delete` (by default a mark with `soft_delete`, a
+real delete without): see the integration skill, "A record deleted at its source".
 
 A record's row, change event and log row are one transaction, so both writes use `tx` for every statement. A record is
 all there or not at all; an error that isn't the record's own is tried once more, then the run stops before it, `failed`.

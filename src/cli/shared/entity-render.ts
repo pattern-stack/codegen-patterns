@@ -35,6 +35,7 @@ import { validateIndexNames } from '../../parser/validate-index-names.js';
 import { validateLinks } from '../../parser/validate-links.js';
 import { validateUniques } from '../../parser/validate-uniques.js';
 import { validateParts } from '../../parser/validate-parts.js';
+import { validateSyncDeletes } from '../../parser/validate-sync-deletes.js';
 import { validateSyncedNames } from '../../parser/validate-synced-names.js';
 import { validatePeople } from '../../parser/validate-people.js';
 import { validateReferences } from '../../parser/validate-references.js';
@@ -249,6 +250,8 @@ export function modelRejections(
 		...validateParts(entities, { ...tenancy, definitions: definitions.map((s) => s.definition) }),
 		// SYNC-DIFF-1: a field of a synced entity named like a member of the record.
 		...validateSyncedNames(entities, { definitions: definitions.map((s) => s.definition), tenancyColumn }),
+		// SYNC-DELETE-1: a synced row that a delete at the source really deletes: what can stop it, and whose rows go with it. Warnings.
+		...validateSyncDeletes(entities, { ...tenancy, definitions: definitions.map((s) => s.definition), junctions }),
 		// VERSION-1: a version against its owner and everything under it. Its tree is in every repository under it.
 		...validateVersions(entities, { junctions, tenancyColumn }),
 		// KEY-1: whether a reference can be held to its row's tenant. The unique it needs is on the target's table.

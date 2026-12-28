@@ -8,6 +8,7 @@ import { testAccess } from '../../../../runtime/access/testing';
 import {
   buildLifecycleEvent,
   buildChangeEvents,
+  entitySnapshot,
 } from '../../../../runtime/base-classes/lifecycle-events';
 import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
 
@@ -50,5 +51,12 @@ describe('event builders — AUDIT tier stamping', () => {
     await expect(
       bus.publish({ ...events[0]!, metadata: { ...events[0]!.metadata, pool: 'events_change' } }),
     ).rejects.toThrow(/tier='audit'/);
+  });
+});
+
+describe('the columns an event leaves out', () => {
+  it('has neither of the columns of a delete in a snapshot (SYNC-DELETE-1)', () => {
+    const row = { id: 'a', name: 'n', deletedAt: null, deletedAtSource: null, createdAt: new Date(), updatedAt: new Date() };
+    expect(entitySnapshot(row, () => false)).toEqual({ name: 'n' });
   });
 });

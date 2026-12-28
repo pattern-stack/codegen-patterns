@@ -39,7 +39,7 @@ const KILL: Record<Point, (parts: Parts) => void> = {
 
 function atRow(parts: Parts, when: 'before' | 'after'): void {
   killAt(parts.sink, 'upsertByExternalId', when, ([, record]) => record.externalId === 't-1');
-  killAt(parts.sink, 'softDeleteByExternalId', when, ([, externalId]) => externalId === 't-1');
+  killAt(parts.sink, 'deleteByExternalId', when, ([, externalId]) => externalId === 't-1');
 }
 
 const [mode, point, id, kind] = process.argv.slice(2) as ['kill' | 'refused' | 'cut', Point, string, Kind];

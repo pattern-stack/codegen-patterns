@@ -15,6 +15,7 @@ import { validateIndexNames } from './parser/validate-index-names.js';
 import { validateLinks } from './parser/validate-links.js';
 import { validateUniques } from './parser/validate-uniques.js';
 import { validateParts } from './parser/validate-parts.js';
+import { validateSyncDeletes } from './parser/validate-sync-deletes.js';
 import { validateSyncedNames } from './parser/validate-synced-names.js';
 import { validatePeople } from './parser/validate-people.js';
 import { validateReferences } from './parser/validate-references.js';
@@ -143,6 +144,12 @@ export async function analyzeDomain(
 	// PEOPLE-1 — whether what a person is seen through says who belongs where.
 	const peopleIssues =
 		tenant.kind === 'refused' ? [] : validatePeople(definitions, { ...tenancy, ...project, links: (junctions ?? []).map((j) => j.name) });
+	// SYNC-DELETE-1 — a synced row that a delete at the source really deletes: what can stop it, and whose rows go with it.
+	const syncDeleteIssues = validateSyncDeletes(entities, {
+		...tenancy,
+		definitions: definitions.map((s) => s.definition),
+		junctions: junctions ?? [],
+	});
 	// VERSION-1 — a version against its owner and everything under it, over the whole set.
 	const versionIssues = validateVersions(entities, {
 		junctions: junctions ?? [],
@@ -173,6 +180,7 @@ export async function analyzeDomain(
 		...semanticIssues,
 		...tenancyIssues,
 		...inheritanceIssues,
+		...syncDeleteIssues,
 		...partIssues,
 		...syncedNameIssues,
 		...versionIssues,

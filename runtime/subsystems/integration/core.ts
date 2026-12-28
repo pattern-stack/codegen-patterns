@@ -39,6 +39,7 @@ export {
   withoutEncrypted,
 } from './integration-field-diff.protocol';
 export type { IIntegrationSink } from './integration-sink.protocol';
+export type { DeletedBy, Found } from '../../base-classes/sink-delete';
 // What a sink's writes take last (SYNC-TX-1).
 export type { DrizzleTx } from '../../types/drizzle';
 export type {

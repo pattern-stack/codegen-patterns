@@ -16,7 +16,7 @@
  *   (f) non-`Integrated` pattern → hard-error naming the entity + `pattern: Integrated`;
  *   (g) provider literal is the bare slug;
  *   (h) §1b the sink's write keys are relationKeyName's (the template's write type reads the same rule);
- *   (i) #490 delete knob in concrete softDeleteByExternalId (delegate / noop);
+ *   (i) #490 delete knob in concrete deleteByExternalId (delegate / noop);
  *   (j) #490 per-field exclusion (write vs. find view);
  *   (k) #491-specific: no CODEGEN-SCAFFOLD-V1 in base; no @Injectable;
  *       abstract seams declared; machinery in base NOT in subclass.
@@ -128,11 +128,11 @@ describe("generateSinkBase — FK-free entity: base file structure", () => {
 
   it("emits all three IIntegrationSink CONCRETE methods on the base", () => {
     expect(out).toContain(
-      "async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null>",
+      "async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null>",
     );
     expect(out).toContain("async upsertByExternalId(");
     expect(out).toContain(
-      "async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>",
+      "async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>",
     );
   });
 
@@ -154,7 +154,7 @@ describe("generateSinkBase — FK-free entity: base file structure", () => {
     expect(buildWriteLine?.trim()).not.toContain("{");
   });
 
-  it("delegates repo calls in the concrete methods (findByExternalIdProjected / integrationUpsertOne / softDeleteByExternalId)", () => {
+  it("delegates repo calls in the concrete methods (findByExternalIdProjected / integrationUpsertOne / deleteByExternalId)", () => {
     expect(out).toContain(
       "this.repo.findByExternalIdProjected(externalId, this.provider)",
     );
@@ -162,7 +162,7 @@ describe("generateSinkBase — FK-free entity: base file structure", () => {
       "this.repo.integrationUpsertOne(this.buildWrite(record), this.provider, tx)",
     );
     expect(out).toContain(
-      "this.repo.softDeleteByExternalId(externalId, this.provider, tx)",
+      "this.repo.deleteByExternalId(externalId, this.provider, tx)",
     );
   });
 
@@ -521,11 +521,11 @@ describe("generateSinkSubclass — subclass structure", () => {
 
   it("does NOT carry machinery (integrationUpsertOne / findByExternalIdProjected)", () => {
     // Machinery lives in the @generated base — NOT duplicated in the subclass.
-    // Note: softDeleteByExternalId appears in the subclass comment (as an override hint),
+    // Note: deleteByExternalId appears in the subclass comment (as an override hint),
     // so we only check that the repo call is not there, not the name itself.
     expect(out).not.toContain("integrationUpsertOne");
     expect(out).not.toContain("findByExternalIdProjected");
-    expect(out).not.toContain("this.repo.softDeleteByExternalId");
+    expect(out).not.toContain("this.repo.deleteByExternalId");
   });
 
   it("does NOT carry the mechanical write or view body", () => {
@@ -886,68 +886,22 @@ describe("generateSinkBase — #488 Test 8b: banner documents generator-solved v
 });
 
 // ============================================================================
-// #490 — delete:noop and deleteMode: 'delegate' | 'noop'
-// (now in the CONCRETE softDeleteByExternalId on the base — not a seam)
+// The delete (SYNC-DELETE-1): one body, in the CONCRETE deleteByExternalId on the base — not a seam
 // ============================================================================
 
-/** Extract the softDeleteByExternalId body from the base file. */
-function deleteMethodBody(out: string): string {
-  const start = out.indexOf("async softDeleteByExternalId(");
-  const end = out.indexOf("\n  }\n", start);
-  return out.slice(start, end + 4);
-}
-
-describe("generateSinkBase — #490 deleteMode: 'delegate' (default — unchanged behavior)", () => {
+describe("generateSinkBase — the delete", () => {
   const out = generateSinkBase(contactInput());
 
-  it("softDeleteByExternalId delegates to repo.softDeleteByExternalId (deleteMode absent → delegate)", () => {
-    expect(out).toContain(
-      "return this.repo.softDeleteByExternalId(externalId, this.provider, tx);",
-    );
+  it("asks the repository, which knows integration.sink.delete", () => {
+    expect(out).toContain("return this.repo.deleteByExternalId(externalId, this.provider, tx);");
   });
 
-  it("no 'delete:noop' comment when delegating", () => {
-    expect(deleteMethodBody(out)).not.toContain("// delete:noop");
-  });
-});
-
-describe("generateSinkBase — #490 deleteMode: 'delegate' (explicit)", () => {
-  const out = generateSinkBase(contactInput({ deleteMode: "delegate" }));
-
-  it("softDeleteByExternalId delegates to repo when deleteMode: 'delegate'", () => {
-    expect(out).toContain(
-      "return this.repo.softDeleteByExternalId(externalId, this.provider, tx);",
-    );
-  });
-});
-
-describe("generateSinkBase — #490 deleteMode: 'noop'", () => {
-  const out = generateSinkBase(contactInput({ deleteMode: "noop" }));
-
-  it("softDeleteByExternalId body is 'return null;' (not repo delegation)", () => {
-    expect(deleteMethodBody(out)).toContain("return null;");
+  it("names an override of the old method", () => {
+    expect(out).toContain("declare readonly softDeleteByExternalId?: never;");
   });
 
-  it("softDeleteByExternalId body does NOT call repo.softDeleteByExternalId", () => {
-    expect(deleteMethodBody(out)).not.toContain("repo.softDeleteByExternalId");
-  });
-
-  // The runner reads a method's parameter count to see whether it takes a `tx` (SYNC-TX-1).
-  it("still declares tx", () => {
-    expect(out).toContain("async softDeleteByExternalId(_userId: string, externalId: string, _tx?: DrizzleTx)");
-  });
-
-  it("noop body has an explaining comment (delete:noop / tombstone-preserving)", () => {
-    expect(deleteMethodBody(out)).toContain("delete:noop");
-  });
-
-  it("contains NO ` as ` cast (noop path)", () => {
-    expect(codeOnly(out).includes(" as ")).toBe(false);
-  });
-
-  it("find-side and upsert-side are unchanged when deleteMode: 'noop'", () => {
-    expect(out).toContain("this.repo.findByExternalIdProjected(externalId, this.provider)");
-    expect(out).toContain("this.repo.integrationUpsertOne(this.buildWrite(record), this.provider, tx)");
+  it("the find asks whether the row is deleted and by whom", () => {
+    expect(out).toContain("return { record: this.toCanonicalView(found.record), deleted: found.deleted };");
   });
 });
 

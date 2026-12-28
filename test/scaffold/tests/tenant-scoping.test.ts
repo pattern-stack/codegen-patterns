@@ -128,7 +128,7 @@ beforeAll(async () => {
       localFks: [],
       projectionColumns: ['id', 'externalId', 'name'],
       eav: false,
-      softDelete: true,
+      delete: 'soft',
     };
   }
   integratedRepo = new TenantIntegratedRepository(getTestDb() as any);
@@ -391,14 +391,14 @@ d('ON CONFLICT upserts are tenant-scoped', () => {
     ).toBeNull();
   });
 
-  test('softDeleteByExternalId cannot tombstone another tenant\'s row', async () => {
+  test('deleteByExternalId cannot tombstone another tenant\'s row', async () => {
     const externalId = uniqueExternalId();
     const b = await asTenant(TENANT_B, () =>
       integratedRepo.integrationUpsertOne(write(externalId, 'b'), 'salesforce'),
     );
     expect(
       await asTenant(TENANT_A, () =>
-        integratedRepo.softDeleteByExternalId(externalId, 'salesforce'),
+        integratedRepo.deleteByExternalId(externalId, 'salesforce'),
       ),
     ).toBeNull();
     expect(await asTenant(TENANT_B, () => integratedRepo.findById(b.id))).not.toBeNull();

@@ -192,7 +192,7 @@ export const calendarAdaptersSystem = defineSystem({
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
 import {
   MeetingRepository,
   type MeetingIntegrationProjection,
@@ -250,12 +250,12 @@ export abstract class MeetingSinkBase<TCanonical = MeetingIntegrationProjection>
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -271,9 +271,13 @@ export abstract class MeetingSinkBase<TCanonical = MeetingIntegrationProjection>
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
-    return this.repo.softDeleteByExternalId(externalId, this.provider, tx);
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -291,7 +295,7 @@ export abstract class MeetingSinkBase<TCanonical = MeetingIntegrationProjection>
 //   1. Change \`extends MeetingSinkBase\` → \`extends MeetingSinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'meeting' (surface: calendar).
@@ -495,7 +499,7 @@ export const crmAdaptersSystem = defineSystem({
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
 import {
   AccountRepository,
   type AccountIntegrationProjection,
@@ -550,12 +554,12 @@ export abstract class AccountSinkBase<TCanonical = AccountIntegrationProjection>
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -571,9 +575,13 @@ export abstract class AccountSinkBase<TCanonical = AccountIntegrationProjection>
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
-    return this.repo.softDeleteByExternalId(externalId, this.provider, tx);
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -591,7 +599,7 @@ export abstract class AccountSinkBase<TCanonical = AccountIntegrationProjection>
 //   1. Change \`extends AccountSinkBase\` → \`extends AccountSinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'account' (surface: crm).
@@ -636,7 +644,7 @@ export class AccountSink extends AccountSinkBase {
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
 import {
   ContactRepository,
   type ContactIntegrationProjection,
@@ -691,12 +699,12 @@ export abstract class ContactSinkBase<TCanonical = ContactIntegrationProjection>
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -712,9 +720,13 @@ export abstract class ContactSinkBase<TCanonical = ContactIntegrationProjection>
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
-    return this.repo.softDeleteByExternalId(externalId, this.provider, tx);
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -732,7 +744,7 @@ export abstract class ContactSinkBase<TCanonical = ContactIntegrationProjection>
 //   1. Change \`extends ContactSinkBase\` → \`extends ContactSinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'contact' (surface: crm).
@@ -777,7 +789,7 @@ export class ContactSink extends ContactSinkBase {
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
 import {
   LeadRepository,
   type LeadIntegrationProjection,
@@ -846,12 +858,12 @@ export abstract class LeadSinkBase<TCanonical = LeadIntegrationProjection>
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -867,9 +879,13 @@ export abstract class LeadSinkBase<TCanonical = LeadIntegrationProjection>
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
-    return this.repo.softDeleteByExternalId(externalId, this.provider, tx);
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -887,7 +903,7 @@ export abstract class LeadSinkBase<TCanonical = LeadIntegrationProjection>
 //   1. Change \`extends LeadSinkBase\` → \`extends LeadSinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'lead' (surface: crm).
@@ -1007,7 +1023,7 @@ export class MessageChangeEmitter implements IIntegrationChangeEmitter {
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
 import {
   MessageRepository,
   type MessageIntegrationProjection,
@@ -1068,12 +1084,12 @@ export abstract class MessageSinkBase<TCanonical = MessageIntegrationProjection>
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -1089,13 +1105,13 @@ export abstract class MessageSinkBase<TCanonical = MessageIntegrationProjection>
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, _tx?: DrizzleTx): Promise<{ id: string } | null> {
-    // delete:noop (YAML integration.sink.delete: noop) — tombstone-preserving:
-    // an upstream delete signal is a no-op here; the repo row is left intact.
-    // Returns null → the orchestrator records an audit noop. Override this
-    // method in the subclass if you need a log line.
-    return null;
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -1113,7 +1129,7 @@ export abstract class MessageSinkBase<TCanonical = MessageIntegrationProjection>
 //   1. Change \`extends MessageSinkBase\` → \`extends MessageSinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'message' (surface: crm).
@@ -1158,7 +1174,7 @@ export class MessageSink extends MessageSinkBase {
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
 import { assertDays } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
 import {
   OpportunityRepository,
@@ -1220,12 +1236,12 @@ export abstract class OpportunitySinkBase<TCanonical = OpportunityIntegrationPro
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -1243,9 +1259,13 @@ export abstract class OpportunitySinkBase<TCanonical = OpportunityIntegrationPro
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
-    return this.repo.softDeleteByExternalId(externalId, this.provider, tx);
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -1263,7 +1283,7 @@ export abstract class OpportunitySinkBase<TCanonical = OpportunityIntegrationPro
 //   1. Change \`extends OpportunitySinkBase\` → \`extends OpportunitySinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'opportunity' (surface: crm).
@@ -1501,7 +1521,7 @@ export const mailAdaptersSystem = defineSystem({
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
 import {
   EmailRepository,
   type EmailIntegrationProjection,
@@ -1556,12 +1576,12 @@ export abstract class EmailSinkBase<TCanonical = EmailIntegrationProjection>
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -1577,9 +1597,13 @@ export abstract class EmailSinkBase<TCanonical = EmailIntegrationProjection>
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
-    return this.repo.softDeleteByExternalId(externalId, this.provider, tx);
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -1597,7 +1621,7 @@ export abstract class EmailSinkBase<TCanonical = EmailIntegrationProjection>
 //   1. Change \`extends EmailSinkBase\` → \`extends EmailSinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'email' (surface: mail).
@@ -1858,7 +1882,7 @@ export class GoogleTranscriptAdapter implements TranscriptPort {
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
 import {
   TranscriptRepository,
   type TranscriptIntegrationProjection,
@@ -1913,12 +1937,12 @@ export abstract class TranscriptSinkBase<TCanonical = TranscriptIntegrationProje
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -1934,9 +1958,13 @@ export abstract class TranscriptSinkBase<TCanonical = TranscriptIntegrationProje
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
-    return this.repo.softDeleteByExternalId(externalId, this.provider, tx);
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -1954,7 +1982,7 @@ export abstract class TranscriptSinkBase<TCanonical = TranscriptIntegrationProje
 //   1. Change \`extends TranscriptSinkBase\` → \`extends TranscriptSinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'transcript' (surface: transcript).
@@ -2384,7 +2412,7 @@ export class MeetingIntegrationModule__Google {}
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
 import {
   MeetingRepository,
   type MeetingIntegrationProjection,
@@ -2442,12 +2470,12 @@ export abstract class MeetingSinkBase<TCanonical = MeetingIntegrationProjection>
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -2463,9 +2491,13 @@ export abstract class MeetingSinkBase<TCanonical = MeetingIntegrationProjection>
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
-    return this.repo.softDeleteByExternalId(externalId, this.provider, tx);
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -2483,7 +2515,7 @@ export abstract class MeetingSinkBase<TCanonical = MeetingIntegrationProjection>
 //   1. Change \`extends MeetingSinkBase\` → \`extends MeetingSinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'meeting' (surface: calendar).
@@ -3025,7 +3057,7 @@ export class OpportunityIntegrationModule__Salesforce {}
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
 import {
   AccountRepository,
   type AccountIntegrationProjection,
@@ -3080,12 +3112,12 @@ export abstract class AccountSinkBase<TCanonical = AccountIntegrationProjection>
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -3101,9 +3133,13 @@ export abstract class AccountSinkBase<TCanonical = AccountIntegrationProjection>
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
-    return this.repo.softDeleteByExternalId(externalId, this.provider, tx);
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -3121,7 +3157,7 @@ export abstract class AccountSinkBase<TCanonical = AccountIntegrationProjection>
 //   1. Change \`extends AccountSinkBase\` → \`extends AccountSinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'account' (surface: crm).
@@ -3166,7 +3202,7 @@ export class AccountSink extends AccountSinkBase {
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
 import {
   ContactRepository,
   type ContactIntegrationProjection,
@@ -3221,12 +3257,12 @@ export abstract class ContactSinkBase<TCanonical = ContactIntegrationProjection>
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -3242,9 +3278,13 @@ export abstract class ContactSinkBase<TCanonical = ContactIntegrationProjection>
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
-    return this.repo.softDeleteByExternalId(externalId, this.provider, tx);
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -3262,7 +3302,7 @@ export abstract class ContactSinkBase<TCanonical = ContactIntegrationProjection>
 //   1. Change \`extends ContactSinkBase\` → \`extends ContactSinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'contact' (surface: crm).
@@ -3307,7 +3347,7 @@ export class ContactSink extends ContactSinkBase {
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
 import {
   LeadRepository,
   type LeadIntegrationProjection,
@@ -3376,12 +3416,12 @@ export abstract class LeadSinkBase<TCanonical = LeadIntegrationProjection>
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -3397,9 +3437,13 @@ export abstract class LeadSinkBase<TCanonical = LeadIntegrationProjection>
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
-    return this.repo.softDeleteByExternalId(externalId, this.provider, tx);
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -3417,7 +3461,7 @@ export abstract class LeadSinkBase<TCanonical = LeadIntegrationProjection>
 //   1. Change \`extends LeadSinkBase\` → \`extends LeadSinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'lead' (surface: crm).
@@ -3542,7 +3586,7 @@ export class MessageChangeEmitter implements IIntegrationChangeEmitter {
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
 import {
   MessageRepository,
   type MessageIntegrationProjection,
@@ -3603,12 +3647,12 @@ export abstract class MessageSinkBase<TCanonical = MessageIntegrationProjection>
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -3624,13 +3668,13 @@ export abstract class MessageSinkBase<TCanonical = MessageIntegrationProjection>
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, _tx?: DrizzleTx): Promise<{ id: string } | null> {
-    // delete:noop (YAML integration.sink.delete: noop) — tombstone-preserving:
-    // an upstream delete signal is a no-op here; the repo row is left intact.
-    // Returns null → the orchestrator records an audit noop. Override this
-    // method in the subclass if you need a log line.
-    return null;
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -3648,7 +3692,7 @@ export abstract class MessageSinkBase<TCanonical = MessageIntegrationProjection>
 //   1. Change \`extends MessageSinkBase\` → \`extends MessageSinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'message' (surface: crm).
@@ -3693,7 +3737,7 @@ export class MessageSink extends MessageSinkBase {
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
 import { assertDays } from '@pattern-stack/codegen/subsystems';
 import {
   OpportunityRepository,
@@ -3755,12 +3799,12 @@ export abstract class OpportunitySinkBase<TCanonical = OpportunityIntegrationPro
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -3778,9 +3822,13 @@ export abstract class OpportunitySinkBase<TCanonical = OpportunityIntegrationPro
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
-    return this.repo.softDeleteByExternalId(externalId, this.provider, tx);
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -3798,7 +3846,7 @@ export abstract class OpportunitySinkBase<TCanonical = OpportunityIntegrationPro
 //   1. Change \`extends OpportunitySinkBase\` → \`extends OpportunitySinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'opportunity' (surface: crm).
@@ -4152,7 +4200,7 @@ export class EmailIntegrationModule__Google {}
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
 import {
   EmailRepository,
   type EmailIntegrationProjection,
@@ -4207,12 +4255,12 @@ export abstract class EmailSinkBase<TCanonical = EmailIntegrationProjection>
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -4228,9 +4276,13 @@ export abstract class EmailSinkBase<TCanonical = EmailIntegrationProjection>
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
-    return this.repo.softDeleteByExternalId(externalId, this.provider, tx);
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -4248,7 +4300,7 @@ export abstract class EmailSinkBase<TCanonical = EmailIntegrationProjection>
 //   1. Change \`extends EmailSinkBase\` → \`extends EmailSinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'email' (surface: mail).
@@ -4570,7 +4622,7 @@ export class TranscriptIntegrationModule__Google {}
 //   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
-import type { Compares, DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
+import type { Compares, DrizzleTx, Found, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
 import {
   TranscriptRepository,
   type TranscriptIntegrationProjection,
@@ -4625,12 +4677,12 @@ export abstract class TranscriptSinkBase<TCanonical = TranscriptIntegrationProje
     protected readonly provider: string,
   ) {}
 
-  async findByExternalId(userId: string, externalId: string): Promise<TCanonical | null> {
-    const row = await this.repo.findByExternalIdProjected(externalId, this.provider);
-    if (row === null) return null;
+  async findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null> {
+    const found = await this.repo.findByExternalIdProjected(externalId, this.provider);
+    if (found === null) return null;
     // The repo lookup is (provider, externalId)-scoped. If your external_id is not
-    // globally unique, enforce ownership here (e.g. row.userId === userId).
-    return this.toCanonicalView(row);
+    // globally unique, enforce ownership here (e.g. found.record.userId === userId).
+    return { record: this.toCanonicalView(found.record), deleted: found.deleted };
   }
 
   async upsertByExternalId(
@@ -4646,9 +4698,13 @@ export abstract class TranscriptSinkBase<TCanonical = TranscriptIntegrationProje
     return { id: proj.id, saved: record };
   }
 
-  async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
-    return this.repo.softDeleteByExternalId(externalId, this.provider, tx);
+  async deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null> {
+    // What happens to the row is the repository's \`integration.sink.delete\` (SYNC-DELETE-1).
+    return this.repo.deleteByExternalId(externalId, this.provider, tx);
   }
+
+  /** The old name: an override of it would never be called, so TypeScript refuses one. */
+  declare readonly softDeleteByExternalId?: never;
 
   // ABSTRACT seams (NO body — a default body returning TCanonical is TS2322).
   // The projection-default subclass wires the default functions; a widened
@@ -4666,7 +4722,7 @@ export abstract class TranscriptSinkBase<TCanonical = TranscriptIntegrationProje
 //   1. Change \`extends TranscriptSinkBase\` → \`extends TranscriptSinkBase<YourCanonical>\`.
 //   2. Override \`toCanonicalView\`: reshape projection, narrow typed json, coerce nulls.
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
-//   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
+//   4. Optionally override \`deleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
 //   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity 'transcript' (surface: transcript).

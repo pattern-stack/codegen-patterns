@@ -75,7 +75,32 @@ interface Fault {
 	perEntity?: true;
 }
 
+/** An app's pattern that implies `soft_delete`: it is loaded after the files are first read (SYNC-DELETE-1). */
+const TRASH = {
+	'src/patterns/trash.pattern.ts':
+		`import { definePattern } from '${path.resolve(import.meta.dir, '../../patterns/index.ts')}';\n` +
+		"export const TrashPattern = definePattern({ name: 'Trash', kind: 'capability', forwarderMethods: [{ name: 'trashed', action: 'read' }]," +
+		" mixin: 'WithTrash', mixinImport: '@modules/trash', impliedBehaviors: ['soft_delete'], description: 'x' } as never);\n",
+};
+const trashed = (rest: string) => ({ ...TRASH, 'entities/note.yaml': entity('note', 'notes', `${TITLE}${rest}`, '  patterns: [Integrated, Trash]\n') });
+const sinkDelete = (value: string) => `integration: { sink: { delete: ${value} } }\n`;
+
 const FAULTS: Record<string, Fault> = {
+	'`delete: soft` without `soft_delete`': {
+		project: { files: { 'entities/note.yaml': entity('note', 'notes', `${TITLE}${sinkDelete('soft')}`, '  pattern: Integrated\n') } },
+		names: "'note'",
+		why: "'soft' marks the row, and there is no 'soft_delete' to mark it with",
+	},
+	'`delete: hard` with the `soft_delete` of an app pattern': {
+		project: { files: trashed(sinkDelete('hard')) },
+		names: "'note'",
+		why: "'hard' is refused with 'soft_delete'",
+	},
+	'a field `deleted_at_source` under the `soft_delete` of an app pattern': {
+		project: { files: trashed('  deleted_at_source: { type: datetime }\n') },
+		names: "'note'",
+		why: "'deleted_at_source' would be on the table twice",
+	},
 	'a column a behavior adds, declared as a field': {
 		project: { files: { 'entities/note.yaml': entity('note', 'notes', `${TITLE}  updated_at: { type: datetime }\nbehaviors: [timestamps]\n`) } },
 		names: 'note.yaml',
@@ -593,6 +618,65 @@ describe('entity validate refuses what entity new refuses', () => {
 		expect(await codegen(dir, 'entity', 'new', '--all')).toMatchObject({ code: 0 });
 	}, 60_000);
 });
+
+test('`delete: soft` stands on the `soft_delete` of an app pattern (SYNC-DELETE-1)', async () => {
+	const dir = make({ files: trashed(sinkDelete('soft')) });
+	const [validate, dry] = await Promise.all([codegen(dir, 'entity', 'validate'), codegen(dir, 'entity', 'new', '--all', '--dry-run')]);
+	expect(validate).toMatchObject({ code: 0 });
+	expect(dry).toMatchObject({ code: 0 });
+}, 60_000);
+
+test('a synced row that only a link holds is warned of by `entity validate` too (SYNC-DELETE-1)', async () => {
+	const dir = make({
+		files: {
+			'entities/account.yaml': entity('account', 'accounts', TITLE, '  pattern: Integrated\n'),
+			'entities/note.yaml': entity('note', 'notes', TITLE),
+			'junctions/account_note.yaml': 'pattern: Junction\nbetween: [account, note]\n',
+		},
+	});
+	const why = 'These can refuse it: account (the link account_note).';
+	const [validate, dry] = await Promise.all([codegen(dir, 'entity', 'validate'), codegen(dir, 'entity', 'new', '--all', '--dry-run')]);
+	for (const { code, out } of [validate, dry]) {
+		expect(code).toBe(0);
+		expect(out.split(why).length).toBe(2);
+	}
+}, 60_000);
+
+test('a synced row that a delete at the source really deletes, held by a reference, is one warning (SYNC-DELETE-1)', async () => {
+	const dir = make({
+		files: {
+			'entities/account.yaml': entity('account', 'accounts', TITLE, '  pattern: Integrated\n'),
+			'entities/note.yaml': entity('note', 'notes', `${TITLE}relationships:\n  account: { type: belongs_to, target: account, foreign_key: account_id }\n`),
+		},
+	});
+	const why = 'These can refuse it: account (note.relationships.account).';
+	const [validate, strict, dry, json] = await Promise.all([
+		codegen(dir, 'entity', 'validate'),
+		codegen(dir, 'entity', 'validate', '--strict'),
+		codegen(dir, 'entity', 'new', '--all', '--dry-run'),
+		codegen(dir, 'entity', 'new', '--all', '--dry-run', '--json'),
+	]);
+	expect([validate, strict, dry, json].map((c) => c.code)).toEqual([0, 1, 0, 0]);
+	for (const { out } of [validate, strict, dry]) expect(out.split(why).length).toBe(2);
+	expect((JSON.parse(json.stdout) as { warnings: string[] }).warnings).toContainEqual(expect.stringContaining(why));
+}, 60_000);
+
+test('a synced row all tenants share, whose delete takes the rows of others, is one warning (SYNC-DELETE-1)', async () => {
+	const under = (target: string) => `${TITLE}relationships:\n  ${target}: { type: belongs_to, target: ${target}, foreign_key: ${target}_id, on_delete: cascade }\n`;
+	const dir = make({
+		files: {
+			'entities/account.yaml': entity('account', 'accounts', TITLE, '  pattern: Integrated\n'),
+			'entities/folder.yaml': entity('folder', 'folders', under('account')),
+			'entities/note.yaml': entity('note', 'notes', `tenant_scoped: true\n${under('folder')}`),
+		},
+	});
+	const why = 'the rows of other tenants go with it: account (note through folder).';
+	const [validate, dry] = await Promise.all([codegen(dir, 'entity', 'validate'), codegen(dir, 'entity', 'new', '--all', '--dry-run')]);
+	for (const { code, out } of [validate, dry]) {
+		expect(code).toBe(0);
+		expect(out.split(why).length).toBe(2);
+	}
+}, 60_000);
 
 test('a reference nothing holds to its tenant is a warning: every command says it, and only --strict fails on it', async () => {
 	const dir = make({

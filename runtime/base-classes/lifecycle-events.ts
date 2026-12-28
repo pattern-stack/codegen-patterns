@@ -29,6 +29,7 @@ const SYSTEM_FIELDS = new Set([
 	'createdAt',
 	'updatedAt',
 	'deletedAt',
+	'deletedAtSource',
 ]);
 
 /**

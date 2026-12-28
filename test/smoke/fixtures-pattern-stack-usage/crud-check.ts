@@ -427,14 +427,17 @@ async function integrationCheck(app: App): Promise<void> {
   const saved = new Map<string, Row>();
   const sink: IIntegrationSink<Row> = {
     compares: { externalId: 'not_compared', name: 'value' },
-    findByExternalId: async (_userId, externalId) => saved.get(externalId) ?? null,
+    findByExternalId: async (_userId, externalId) => {
+      const record = saved.get(externalId);
+      return record === undefined ? null : { record, deleted: null };
+    },
     upsertByExternalId: async (_userId, record) => {
       await reminders.create.execute({ body: `from ${record.externalId}` });
       permissions.require('reminder.create');
       saved.set(record.externalId, record);
       return { id: record.externalId, saved: record };
     },
-    softDeleteByExternalId: async () => null,
+    deleteByExternalId: async () => null,
   };
   const runner = new IntegrationRunner<Row>({ ...integration, source, sink });
   const result = await runner.execute({

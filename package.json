@@ -95,6 +95,8 @@
     "src/derived/events/write-payload.ts",
     "src/derived/examples/index.ts",
     "src/derived/integration/parent-keys.ts",
+    "src/derived/integration/sink-delete.ts",
+    "src/derived/integration/synced.ts",
     "src/derived/shapes/index.ts",
     "src/derived/sync/link.ts",
     "src/derived/sync/mode.ts",

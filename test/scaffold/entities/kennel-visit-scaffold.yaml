@@ -1,0 +1,18 @@
+# SYNC-DELETE-1: what a delete at the source takes, refuses or leaves (`tests/sync-delete-references.test.ts`).
+# A reference to a synced row with 'on_delete: set_null'.
+entity:
+  name: kennel_visit
+  plural: kennel_visits
+
+fields:
+  label:
+    type: string
+    required: true
+
+relationships:
+  kennel:
+    type: belongs_to
+    target: kennel
+    foreign_key: kennel_id
+    on_delete: set_null
+    nullable: true

@@ -62,7 +62,7 @@ function setUp(
         on.write?.(runs, record.externalId);
         return { id: record.externalId, saved: record };
       },
-      softDeleteByExternalId: async () => null,
+      deleteByExternalId: async () => null,
     },
   });
   const run = () =>

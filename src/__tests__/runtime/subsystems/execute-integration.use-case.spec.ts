@@ -107,8 +107,9 @@ class FakeSink implements IIntegrationSink<CanonicalOpp> {
   async findByExternalId(
     _userId: string,
     externalId: string,
-  ): Promise<CanonicalOpp | null> {
-    return this.rows.get(externalId) ?? null;
+  ): Promise<{ record: CanonicalOpp; deleted: null } | null> {
+    const record = this.rows.get(externalId);
+    return record === undefined ? null : { record, deleted: null };
   }
 
   async upsertByExternalId(
@@ -126,7 +127,7 @@ class FakeSink implements IIntegrationSink<CanonicalOpp> {
     return { id: localId, saved: record };
   }
 
-  async softDeleteByExternalId(
+  async deleteByExternalId(
     _userId: string,
     externalId: string,
   ): Promise<{ id: string } | null> {

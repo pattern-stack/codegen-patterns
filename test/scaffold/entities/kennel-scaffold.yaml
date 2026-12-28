@@ -1,0 +1,26 @@
+# SYNC-DELETE-1: what a delete at the source takes, refuses or leaves (`tests/sync-delete-references.test.ts`).
+# A synced family base without `soft_delete`, so a delete at the source really deletes it, with a sink and a change emitter.
+entity:
+  name: kennel
+  plural: kennels
+  surface: crm
+  pattern: Integrated
+
+discriminator: kind
+
+fields:
+  kind:
+    type: enum
+    choices: [plain, dog]
+    required: true
+  name:
+    type: string
+    required: true
+
+integration:
+  providers:
+    helpdesk:
+      remote_entity: kennel
+      direction: inbound
+  sink:
+    emit_changes: true

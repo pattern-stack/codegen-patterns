@@ -112,7 +112,7 @@ describe('`silentSourceMinutes` under Nest', () => {
         ],
         providers: [
           { provide: INTEGRATION_CHANGE_SOURCE, useValue: {} },
-          { provide: INTEGRATION_SINK, useValue: { compares: {}, upsertByExternalId: async () => null, softDeleteByExternalId: async () => null } },
+          { provide: INTEGRATION_SINK, useValue: { compares: {}, upsertByExternalId: async () => null, deleteByExternalId: async () => null } },
           ExecuteIntegrationUseCase,
         ],
       }).compile();

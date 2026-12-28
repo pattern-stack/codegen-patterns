@@ -4,6 +4,87 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A row deleted at the source is deleted here (SYNC-DELETE-1)
+
+Spec: `docs/specs/SYNC-DELETE-1.md` (part 1). Without `soft_delete`, a record deleted at its source left its row behind,
+readable, without its external id, and the source sending it again made a second row beside it. With `soft_delete`, a
+deleted row never came back.
+
+- **Without `soft_delete` the row is really deleted,** with its parts and everything else `delete()` takes, its event and
+  its log row in one transaction. A reference that holds it (`restrict`, `no_action`, a link) fails that one record.
+- **With `soft_delete` the row is marked and comes back** when the source has it again: the same id, one `_edited` event
+  that names `deletedAt`. A new column, `deleted_at_source`, says the source deleted it.
+- **What a person deleted stays deleted.** The sync keeps its columns up to date and sends no event (before, it sent one).
+- `integration.sink.delete` takes `soft`, `hard` (new), `tombstone` or `noop`. `soft` without `soft_delete` and `hard`
+  with it are refused, also where `soft_delete` comes from a pattern of the app's own. With `tombstone` and
+  `soft_delete`, a row that is already deleted is left as it is.
+- `entity new` and `entity validate` warn once, naming the synced entities whose delete a reference or a link can refuse.
+  It names direct references only: not a reference onto a part of the entity, or onto a row that a cascade takes with it.
+- They warn too of a synced entity that all tenants share, where a delete by one tenant's sync takes rows of the others
+  along by `on_delete: cascade`, however far down.
+- `softDeleteByExternalId` is now `deleteByExternalId`, and `findByExternalId` answers `{ record, deleted }` or `null`.
+- A person's delete empties `deleted_at_source` (`deleteValues()`), and audit events carry neither `deletedAt` nor `deletedAtSource`.
+
+#### Upgrading
+
+- Generate again (a vendored app runs `codegen project update` first), then make and run a migration with drizzle-kit:
+  `deleted_at_source`, nullable, on each synced entity with `soft_delete`.
+- **Without `soft_delete`, rows are now really gone.** Run `codegen entity validate`: it names the direct references and links that would refuse a delete.
+  Look yourself at every `on_delete: cascade` onto a synced entity, parts included: those rows go too, and it
+  names them only where they are other tenants'. To keep the old way, write `integration.sink.delete: tombstone`.
+- A sink you wrote, or an override of `softDeleteByExternalId`, takes the new name, and `findByExternalId` answers
+  `{ record, deleted: null }` (or `null`). TypeScript names each.
+- A repository you wrote says `delete: <value>` in its `integrationConfig` where it said `softDelete`. A synced table you
+  wrote, with `soft_delete`, needs the column `deletedAtSource` too: without it every upsert fails while running.
+- If you undelete a row with your own code rather than `restore`, empty both `deleted_at` and `deleted_at_source`.
+- A handler of `_deleted` has only the payload: the row may be gone.
+- A person's delete of a synced row lasts only with `soft_delete`: without it, the source's next send makes a new row.
+- A row deleted before the upgrade counts as a person's: it stays deleted.
+- **Rows that the old version left behind.** A synced entity without `soft_delete` can have two sorts. **Run both queries before
+  the first sync on the new version:** later the first one also lists what a `tombstone` entity let go on purpose. Write
+  your table and tenant column, and for `<entity>` the subscription's `domain`, which is what the log's `entity_type`
+  holds. For an entity with no tenant, leave out what names the tenant.
+  - **The delete went through:** the row is there without its external id, and the source sending the record again makes a
+    second row beside it.
+
+    ```sql
+    select distinct t.id, t.tenant_id from accounts t
+    join integration_run_items i on i.local_id = t.id::text
+    where i.entity_type = '<entity>' and i.operation = 'deleted' and i.status = 'success' and t.external_id is null;
+    ```
+
+    **What to do:** delete each with the service's `delete(id)`, after pointing what refers to it at the newer row, if
+    there is one. Keep those that you want as the app's own, and all of an entity with `delete: tombstone`: there the row
+    is meant to stay.
+  - **The delete failed:** on a tenant-scoped entity only the first such delete of a tenant went through, since the old
+    unique took two rows without an external id for one. The others are there with their external id, as if nothing
+    had happened, and the source won't name its delete again.
+
+    ```sql
+    with items as (
+      select i.*, s.adapter from integration_run_items i
+      join integration_runs r on r.id = i.integration_run_id
+      join integration_subscriptions s on s.id = r.subscription_id
+      where i.entity_type = '<entity>'
+    )
+    select distinct t.id, t.tenant_id, t.provider, t.external_id from accounts t
+    join items i on i.external_id = t.external_id and i.adapter = t.provider
+      and i.tenant_id is not distinct from t.tenant_id::text
+    where i.operation = 'deleted' and i.status = 'failed'
+      and not exists (
+        select 1 from items later
+        where later.external_id = i.external_id and later.adapter = i.adapter
+          and later.tenant_id is not distinct from i.tenant_id
+          and later.status = 'success' and later.operation <> 'deleted' and later.created_at > i.created_at
+      );
+    ```
+
+    The last condition leaves out a record that the source has sent since. The subscription's `adapter` is compared with
+    the row's `provider`, so that another provider's row with the same id isn't named: if yours are named differently,
+    compare them by hand. **What to do:** after the upgrade, see that the record is gone at the source, then delete the row
+    with the service's `delete(id)`. Where a reference refuses it, the error names the table. With
+    `delete: tombstone`, call the repository's `deleteByExternalId(external_id, provider)` in that tenant instead.
+
 ### One request holds at most 20 calls, over tRPC and MCP
 
 A batch had no limit. One request with 60 heavy lists, by somebody who could only read, kept another tenant's read of one record waiting for 48 seconds. A tRPC batch and an MCP body that is a list hold 20 now; a longer one is a

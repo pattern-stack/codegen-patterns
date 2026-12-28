@@ -34,7 +34,7 @@ const sinks = await import(join(dir, 'sink.ts'));
 function sinkOver(stored: Record<string, unknown>) {
   const written: unknown[] = [];
   const repo = {
-    findByExternalIdProjected: async () => stored,
+    findByExternalIdProjected: async () => ({ record: stored, deleted: null }),
     integrationUpsertOne: async (write: unknown) => {
       written.push(write);
       return { id: 'row' };
@@ -52,7 +52,7 @@ const record = (closeDate: unknown) => ({ externalId: 'x1', name: 'Renewal', amo
 describe('a day through the emitted sink', () => {
   it('a day the vendor repeats is not a change', async () => {
     const { sink } = sinkOver({ id: 'row', ...record('2027-03-12') });
-    const stored = (await sink.findByExternalId('u', 'x1')) as Record<string, unknown>;
+    const stored = (await sink.findByExternalId('u', 'x1'))!.record as Record<string, unknown>;
     const incoming = record('2027-03-12');
     expect(new DeepEqualDiffer<Record<string, unknown>>().diff(stored, incoming, sinks.defaultOpportunityCompares)).toBe('noop');
   });

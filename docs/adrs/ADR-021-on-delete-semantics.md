@@ -102,6 +102,10 @@ Concretely:
 > therefore also deletes the base row of every family child its cascade reaches, in the same transaction. Hand-written SQL
 > gets the database's half only.
 
+> **Revision, 2026-12-28 (SYNC-DELETE-1, `docs/specs/SYNC-DELETE-1.md`).** A sync now really deletes a synced row that
+> has no `soft_delete` when its source deletes the record, so `on_delete` rules fire in normal running: `restrict` and
+> `no_action` make that one record fail, and `entity new` warns where a synced entity's references don't say.
+
 Consumers who want "when a conversation is soft-deleted, its messages should not appear in aggregate totals" reach for `activeParentFilter()` in the repository. They do not reach for `on_delete: cascade` — that would be a no-op for the soft-delete path and silent data loss for the hard-delete path.
 
 ## Consequences

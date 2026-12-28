@@ -57,7 +57,7 @@ function withoutTx(parts: Parts): void {
     compares: sink.compares,
     findByExternalId: (u: string, e: string) => sink.findByExternalId(u, e),
     upsertByExternalId: (u: string, r: unknown, p: string) => sink.upsertByExternalId(u, r, p),
-    softDeleteByExternalId: (u: string, e: string) => sink.softDeleteByExternalId(u, e),
+    deleteByExternalId: (u: string, e: string) => sink.deleteByExternalId(u, e),
   } as any;
 }
 

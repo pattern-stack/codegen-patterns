@@ -1,0 +1,20 @@
+# SYNC-DELETE-1: what a delete at the source takes, refuses or leaves (`tests/sync-delete-references.test.ts`).
+# A link written as an entity that neither side owns, saying nothing of a delete: it refuses one.
+entity:
+  name: kennel_share
+  plural: kennel_shares
+
+fields: {}
+
+relationships:
+  kennel:
+    type: belongs_to
+    target: kennel
+    foreign_key: kennel_id
+  room:
+    type: belongs_to
+    target: room
+    foreign_key: room_id
+
+unique_indexes:
+  - { fields: [kennel_id, room_id], natural_key: true }

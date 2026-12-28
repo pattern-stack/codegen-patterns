@@ -12,8 +12,7 @@
 
 import type { AnalysisIssue, ParsedEntity } from '../analyzer/types.js';
 import { externalIdKeyOf, parentKeyOf } from '../derived/integration/parent-keys.js';
-import { composePatterns, declaredPatternNames } from '../patterns/compose.js';
-import { getPattern } from '../patterns/registry.js';
+import { isSynced } from '../derived/integration/synced.js';
 import { camelCase } from '../config/file-naming.js';
 import type { EntityDefinition } from '../schema/entity-definition.schema.js';
 import { holdsKey } from '../schema/relationship-kinds.js';
@@ -23,11 +22,6 @@ import { resolveTenancy } from '../schema/tenancy.js';
 const RECORD_NAMES: Readonly<Record<string, string>> = {
 	fields: 'the custom-field values',
 };
-
-function isSynced(definition: EntityDefinition): boolean {
-	const spine = composePatterns(declaredPatternNames(definition.entity), getPattern, { entity: definition.entity.name }).spineName;
-	return spine === 'Integrated';
-}
 
 /** `accountExternalId` to the relation that writes it, for each parent the record names by its external id. */
 function parentKeyNames(definition: EntityDefinition, definitionOf: (name: string) => EntityDefinition | null, tenantColumn: string): Map<string, string> {
@@ -57,7 +51,7 @@ export function validateSyncedNames(
 
 	for (const entity of entities) {
 		const definition = byName.get(entity.name);
-		if (definition === undefined || !isSynced(definition)) continue;
+		if (definition === undefined || !isSynced(definition.entity)) continue;
 		const parents = parentKeyNames(definition, definitionOf, options.tenancyColumn);
 
 		for (const field of Object.keys(definition.fields ?? {})) {

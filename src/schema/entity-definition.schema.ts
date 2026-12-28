@@ -14,6 +14,8 @@ import { EXPOSE_BESIDE_API_FALSE, EXPOSE_BESIDE_COMMANDS_FALSE, ExposeSchema, WA
 import { INTEGRATION_ELECTRIC_IS_SYNC, SyncDeclarationSchema } from "./sync.js";
 import { importedTypeProblem, importedValueProblem, reservedGlobalFor, reservedNameMessage } from "./reserved-entity-names.js";
 import { doubledColumnIssues } from "./doubled-columns.js";
+import { SINK_DELETE_NAMES } from "../derived/integration/sink-delete.js";
+import { resolvedBehaviorNames } from "../patterns/implied-behaviors.js";
 import { roleForeignKey } from "../roles/derive.js";
 import {
   FK_REQUIRED_FALSE_MESSAGE,
@@ -1082,12 +1084,13 @@ export type ProviderIntegration = z.infer<typeof ProviderIntegrationSchema>;
  * Attached to the `integration:` block as `integration.sink` so the knobs live
  * alongside the provider/surface config that drives the same integration layer.
  *
- * - `delete` — tri-state delete policy:
- *   - `soft`      → repo `softDelete: true`  (set deletedAt)
- *   - `tombstone` → repo `softDelete: false` (null externalId/provider)
- *   - `noop`      → sink short-circuits, returns null; repo config left at !!hasSoftDelete default.
- *   Absent (no `.default`) → preserves current behavior: `!!hasSoftDelete`.
- *   DO NOT add a `.default()` here — it would silently flip every soft_delete-free entity.
+ * - `delete` — what a delete at the source does to the row (SYNC-DELETE-1):
+ *   - `soft`      → marks it (`deleted_at`, `deleted_at_source`); only with `soft_delete`
+ *   - `hard`      → really deletes it; only without `soft_delete`
+ *   - `tombstone` → takes its `external_id` and `provider` away
+ *   - `noop`      → nothing
+ *   Absent: `soft` with `soft_delete`, `hard` without (`sinkDeleteOf`, src/derived/integration/sink-delete.ts).
+ *   No `.default()` here: the default depends on the entity's behaviors.
  *
  * - `exclude_fields` — string array of field names to drop from the copy-through
  *   write surface (writeColumns/writeFields AND copyThroughFields). Validated by
@@ -1108,8 +1111,8 @@ export type ProviderIntegration = z.infer<typeof ProviderIntegrationSchema>;
  */
 const SinkPolicySchema = z.object({
   delete: z
-    .enum(['soft', 'tombstone', 'noop'])
-    .optional(), // NO .default() — see default fence in spec §Goal
+    .enum(SINK_DELETE_NAMES)
+    .optional(), // NO .default() — it depends on `soft_delete`
   exclude_fields: z.array(z.string()).optional(),
   emit_changes: z.boolean().optional(), // NO .default() — absent ⇒ no emission
 }).strict();

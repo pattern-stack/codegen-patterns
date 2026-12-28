@@ -28,3 +28,8 @@ relationships:
     foreign_key: distributor_id
     nullable: true
     cross_tenant: true
+
+# #931: a supplier removed at the provider is detached, not deleted (SYNC-DELETE-1).
+integration:
+  sink:
+    delete: tombstone

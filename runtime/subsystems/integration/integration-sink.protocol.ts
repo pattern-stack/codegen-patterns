@@ -15,6 +15,7 @@
  * stands in a transaction of its own on it (`tx.transaction`). A method that declares no `tx` still fits this port
  * (TypeScript can't demand it); its write is then not part of the record's transaction.
  */
+import type { Found } from '../../base-classes/sink-delete';
 import type { DrizzleTx } from '../../types/drizzle';
 import type { Compares } from './integration-field-diff.protocol';
 
@@ -27,13 +28,13 @@ export interface IIntegrationSink<TCanonical> {
   readonly compares: Compares<TCanonical>;
 
   /**
-   * Canonical-shaped view of local state, or `null` when no local row exists.
-   * Called once per change to source the diff's "before" side.
+   * Canonical-shaped view of local state, with whether the row is deleted and who deleted it (SYNC-DELETE-1), or `null`
+   * when no local row exists. Called once per change to source the diff's "before" side.
    */
   findByExternalId(
     userId: string,
     externalId: string,
-  ): Promise<TCanonical | null>;
+  ): Promise<Found<TCanonical> | null>;
 
   /**
    * Insert-or-update by `external_id`. Must:
@@ -58,10 +59,10 @@ export interface IIntegrationSink<TCanonical> {
   ): Promise<{ id: string; saved: TCanonical }>;
 
   /**
-   * Soft-delete by `external_id`. Called when `Change.operation === 'deleted'`.
-   * Returns `null` when no local row exists (orchestrator records a no-op).
+   * The source deleted the record. Called when `Change.operation === 'deleted'`. What happens to the row is the
+   * entity's `integration.sink.delete`. Returns `null` when no row changed (orchestrator records a no-op).
    */
-  softDeleteByExternalId(
+  deleteByExternalId(
     userId: string,
     externalId: string,
     tx?: DrizzleTx,

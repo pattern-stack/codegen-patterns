@@ -768,29 +768,38 @@ export abstract class BaseRepository<
     return this.changing({ kind: 'delete', id }, tx, async (handle) => {
       const thisRow = this.liveRow(id);
       if (this.behaviors.softDelete) {
-        const rows = await this.runner(handle).update(this.tableRef).set({ deletedAt: new Date() }).where(thisRow).returning();
+        const rows = await this.runner(handle).update(this.tableRef).set(this.deleteValues()).where(thisRow).returning();
         return (rows[0] as TEntity | undefined) ?? null;
       }
-      const { cascades } = this;
-      if (cascades?.steps[cascades.from] === undefined) {
-        const rows = (await this.runner(handle).delete(this.tableRef).where(thisRow).returning()) as TEntity[];
-        return rows[0] ?? null;
-      }
-      return inTransaction(this.db, handle, async (t) => {
-        // Locked, so nothing can be added under the row while the walk reads what is there. Out of scope: nothing is taken.
-        const [row] = await t.select({ id: this.col('id') }).from(this.tableRef).where(thisRow).for('update');
-        if (row === undefined) return null;
-        const baseRows = await baseRowsUnder(t, cascades, row.id, this.constructor.name);
-        // ONE statement: a key between any two rows IN it is checked after both are gone, `restrict` or not. A row that
-        // leaves only by a cascade of it has no such promise (`baseRowsUnder`).
-        const taken = baseRows.map(({ table, id: rowId, where }, i) =>
-          t.$with(`base_rows_${i + 1}`).as(t.delete(table).where(where).returning({ id: rowId })),
-        );
-        // By id alone: the row is locked, and its scope was asked when it was. Asked again, a scope that has moved since (its
-        // owner handed to another user) would match no row here, and the base rows would go without it.
-        const rows = (await t.with(...taken).delete(this.tableRef).where(eq(this.col('id'), row.id)).returning()) as TEntity[];
-        return rows[0] ?? null;
-      });
+      return this.hardDelete(thisRow, handle);
+    });
+  }
+
+  /**
+   * The hard half of a delete, over the one row `where` names: the row, with the base row of every family child the
+   * delete cascades to (FAM-1). `delete` calls it inside `changing`, with the live row of an id; a sync calls it with
+   * the row of an external id (SYNC-DELETE-1), and no synced entity is in a version tree.
+   */
+  protected async hardDelete(where: SQL | undefined, handle: DrizzleTx | undefined): Promise<TEntity | null> {
+    const { cascades } = this;
+    if (cascades?.steps[cascades.from] === undefined) {
+      const rows = (await this.runner(handle).delete(this.tableRef).where(where).returning()) as TEntity[];
+      return rows[0] ?? null;
+    }
+    return inTransaction(this.db, handle, async (t) => {
+      // Locked, so nothing can be added under the row while the walk reads what is there. Out of scope: nothing is taken.
+      const [row] = await t.select({ id: this.col('id') }).from(this.tableRef).where(where).for('update');
+      if (row === undefined) return null;
+      const baseRows = await baseRowsUnder(t, cascades, row.id, this.constructor.name);
+      // ONE statement: a key between any two rows IN it is checked after both are gone, `restrict` or not. A row that
+      // leaves only by a cascade of it has no such promise (`baseRowsUnder`).
+      const taken = baseRows.map(({ table, id: rowId, where: gone }, i) =>
+        t.$with(`base_rows_${i + 1}`).as(t.delete(table).where(gone).returning({ id: rowId })),
+      );
+      // By id alone: the row is locked, and its scope was asked when it was. Asked again, a scope that has moved since (its
+      // owner handed to another user) would match no row here, and the base rows would go without it.
+      const rows = (await t.with(...taken).delete(this.tableRef).where(eq(this.col('id'), row.id)).returning()) as TEntity[];
+      return rows[0] ?? null;
     });
   }
 
@@ -809,11 +818,21 @@ export abstract class BaseRepository<
     return this.changing({ kind: 'restore', id }, tx, async (handle) => {
       const rows = await this.runner(handle)
         .update(this.tableRef)
-        .set(this.withTimestamps({ deletedAt: null }, 'update'))
+        .set(this.withTimestamps(this.restoreValues(), 'update'))
         .where(this.deletedAnd(eq(this.col('id'), id)))
         .returning();
       return (rows[0] as TEntity | undefined) ?? null;
     });
+  }
+
+  /** What a person's soft delete writes (`delete`): what a subclass keeps beside `deletedAt` is set here. */
+  protected deleteValues(): Record<string, unknown> {
+    return { deletedAt: new Date() };
+  }
+
+  /** What `restore` writes. */
+  protected restoreValues(): Record<string, unknown> {
+    return { deletedAt: null };
   }
 
   // ============================================================================

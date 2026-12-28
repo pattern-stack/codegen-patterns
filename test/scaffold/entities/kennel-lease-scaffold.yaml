@@ -1,0 +1,19 @@
+# SYNC-DELETE-1: what a delete at the source takes, refuses or leaves (`tests/sync-delete-references.test.ts`).
+# A tenant's own row under a synced row that all tenants share, with 'on_delete: cascade'.
+entity:
+  name: kennel_lease
+  plural: kennel_leases
+
+tenant_scoped: true
+
+fields:
+  label:
+    type: string
+    required: true
+
+relationships:
+  kennel:
+    type: belongs_to
+    target: kennel
+    foreign_key: kennel_id
+    on_delete: cascade

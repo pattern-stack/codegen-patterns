@@ -1,0 +1,16 @@
+# SYNC-DELETE-1: what a delete at the source takes, refuses or leaves (`tests/sync-delete-references.test.ts`).
+# A family of its own, whose child 'kennel_photo' is a part of a kennel.
+entity:
+  name: kennel_note
+  plural: kennel_notes
+
+discriminator: kind
+
+fields:
+  kind:
+    type: enum
+    choices: [photo, text]
+    required: true
+  caption:
+    type: string
+    required: true

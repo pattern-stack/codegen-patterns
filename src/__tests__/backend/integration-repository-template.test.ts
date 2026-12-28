@@ -202,7 +202,7 @@ describe('integrated repository emission — self-FK (account)', () => {
   });
 
   it('updates the inherited-methods comment to the now-real methods', () => {
-    expect(out).toContain('integrationUpsertOne, findByExternalIdProjected, softDeleteByExternalId, integrationUpsert');
+    expect(out).toContain('integrationUpsertOne, findByExternalIdProjected, deleteByExternalId, integrationUpsert');
   });
 
   it('does NOT emit an eav override for a non-eav entity', () => {
@@ -376,45 +376,8 @@ describe('non-Integrated repository emission', () => {
 });
 
 // ============================================================================
-// #490 — buildIntegrationSurface: delete knob + exclude_fields
+// #490 — buildIntegrationSurface: exclude_fields (the delete knob: 490-sink-knobs-contract.test.ts)
 // ============================================================================
-
-describe('#490 buildIntegrationSurface — delete knob: resolveSoftDeleteBoolean', () => {
-  // Import resolveSoftDeleteBoolean and test the mapping rule directly.
-  // The contract test (490-sink-knobs-contract.test.ts §d) locks the full
-  // two-derivation agreement; this block tests the helper in isolation.
-
-  it('soft → true (regardless of hasSoftDelete)', () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const surface = buildIntegrationSurface('Integrated', [], [], false, false, false, { delete: 'soft' }) as any;
-    expect(surface.integrationConfig.softDelete).toBe(true);
-  });
-
-  it('tombstone → false (regardless of hasSoftDelete)', () => {
-    const surface = buildIntegrationSurface('Integrated', [], [], false, false, true, { delete: 'tombstone' }) as any;
-    expect(surface.integrationConfig.softDelete).toBe(false);
-  });
-
-  it('noop → !!hasSoftDelete (false when no soft_delete behavior)', () => {
-    const surface = buildIntegrationSurface('Integrated', [], [], false, false, false, { delete: 'noop' }) as any;
-    expect(surface.integrationConfig.softDelete).toBe(false);
-  });
-
-  it('noop → !!hasSoftDelete (true when soft_delete behavior present)', () => {
-    const surface = buildIntegrationSurface('Integrated', [], [], false, false, true, { delete: 'noop' }) as any;
-    expect(surface.integrationConfig.softDelete).toBe(true);
-  });
-
-  it('absent delete knob → !!hasSoftDelete (false)', () => {
-    const surface = buildIntegrationSurface('Integrated', [], [], false, false, false) as any;
-    expect(surface.integrationConfig.softDelete).toBe(false);
-  });
-
-  it('absent delete knob → !!hasSoftDelete (true)', () => {
-    const surface = buildIntegrationSurface('Integrated', [], [], false, false, true) as any;
-    expect(surface.integrationConfig.softDelete).toBe(true);
-  });
-});
 
 describe('#490 buildIntegrationSurface — exclude_fields: writeColumns/writeFields vs projectionColumns/projectionFields', () => {
   const fields = [

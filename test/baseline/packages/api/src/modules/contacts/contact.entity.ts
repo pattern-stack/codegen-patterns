@@ -40,6 +40,8 @@ export const contacts = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
+    // When the source deleted the row; only the sync writes it (SYNC-DELETE-1).
+    deletedAtSource: timestamp('deleted_at_source', { withTimezone: true, mode: 'date' }),
   },
   (tCols) => [
     index('contacts_account_id_idx').on(tCols.accountId),

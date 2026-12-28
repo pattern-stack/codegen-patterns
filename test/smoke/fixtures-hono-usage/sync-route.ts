@@ -37,7 +37,7 @@ export function withSyncNow(app: App, http: Hono): Hono {
     compares: { externalId: 'not_compared' },
     findByExternalId: async () => null,
     upsertByExternalId: async (_userId, record) => ({ id: record.externalId, saved: record }),
-    softDeleteByExternalId: async () => null,
+    deleteByExternalId: async () => null,
   };
   const runner = new IntegrationRunner<Row>({ ...substrate, cursors: new MemoryCursorStore(), recorder: new MemoryRunRecorder(), source, sink });
   http.post('/sync-now', async (c) => {

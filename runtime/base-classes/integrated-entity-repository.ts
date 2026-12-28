@@ -26,6 +26,25 @@ import type {
   IntegrationLocalFk,
   IntegrationUpsertConfig,
 } from './integration-upsert-config';
+import { rowFor } from '../keyed-row';
+import type { Found, SinkDelete } from './sink-delete';
+
+/** What a delete at the source may do to the row it names. Each write is the repository's, over that one row. */
+interface SyncDelete {
+  /** Marks the row, if it isn't deleted yet. */
+  mark(): Promise<{ id: unknown } | null>;
+  remove(): Promise<{ id: unknown } | null>;
+  /** Takes the identity off the row, which then no change finds. */
+  unlink(): Promise<{ id: unknown } | null>;
+}
+
+/** What each `integration.sink.delete` does (SYNC-DELETE-1). `null`: no row changed, so nothing is logged or sent. */
+const SINK_DELETES: Record<SinkDelete, (row: SyncDelete) => Promise<{ id: unknown } | null>> = {
+  soft: (row) => row.mark(),
+  hard: (row) => row.remove(),
+  tombstone: (row) => row.unlink(),
+  noop: async () => null,
+};
 
 /** What a resolver's lookup reads: the query, the resolver, this repository's own table and scope, and the identity. */
 interface FkLookupQuery {
@@ -217,6 +236,12 @@ export abstract class IntegratedEntityRepository<
         const user = this.col(USER_KEY);
         set[USER_KEY] = sql`coalesce(${user}, excluded.${sql.identifier(user.name)})`;
       }
+      // A row the source deleted comes back with the record; one a person deleted stays deleted (SYNC-DELETE-1). In the
+      // statement itself, so it reads the row as it is when written.
+      if (this.behaviors.softDelete) {
+        set['deletedAt'] = sql`case when ${this.col('deletedAtSource')} is null then ${this.col('deletedAt')} else null end`;
+        set['deletedAtSource'] = null;
+      }
       await this.assertFollowedReadable(values, db, { lifecycle: false, current: this.matchedByUpsert(cfg, values), row: String(w['externalId']) });
 
       const conflict = this.conflictTarget(cfg, values);
@@ -252,70 +277,90 @@ export abstract class IntegratedEntityRepository<
   }
 
   /**
-   * Canonical-projected lookup by external id (differ-ready). Returns `null`
-   * when no local row exists. Provider-scoped so a HubSpot id can't match a
-   * Salesforce row.
+   * Canonical-projected lookup by external id (differ-ready), with whether the row is deleted and who deleted it.
+   * `null` when no local row exists. Provider-scoped so a HubSpot id can't match a Salesforce row.
    */
   async findByExternalIdProjected(
     externalId: string,
     provider: string,
-  ): Promise<TIntegrationProjection | null> {
+  ): Promise<Found<TIntegrationProjection> | null> {
     const rows = await this.db
       .select()
       .from(this.tableRef)
       // `scopeAnd` WITHOUT `{ softDelete }` — the differ must still see a
       // soft-deleted row to decide what changed — but WITH the user and tenant
       // guards, which a raw statement would otherwise skip entirely.
-      .where(
-        this.scopeAnd(
-          and(
-            eq(this.col('provider'), provider),
-            eq(this.col('externalId'), externalId),
-          ),
-        ),
-      )
+      .where(this.syncedRow(externalId, provider))
       .limit(1);
     const row = rows[0] as TEntity | undefined;
-    return row ? this.toProjection(row) : null;
+    if (!row) return null;
+    const { deletedAt, deletedAtSource } = row as { deletedAt?: Date | null; deletedAtSource?: Date | null };
+    const deleted =
+      !this.behaviors.softDelete || !deletedAt
+        ? null
+        : { at: deletedAt, by: deletedAtSource ? ('source' as const) : ('person' as const) };
+    return { record: this.toProjection(row), deleted };
+  }
+
+  /** The row of an identity, deleted or not: the caller's tenant and user, without the lifecycle. */
+  private syncedRow(externalId: string, provider: string, extra?: SQL): SQL | undefined {
+    return this.scopeAnd(
+      and(eq(this.col('provider'), provider), eq(this.col('externalId'), externalId), extra),
+    );
   }
 
   /**
-   * Integration "delete" by external id, provider-scoped. When `softDelete: true`,
-   * sets `deletedAt` on a row that isn't deleted yet, so a delete that is read
-   * again changes nothing and returns `null`. When `softDelete: false`, tombstone-by-clearing: null out
-   * `external_id`/`provider` so the row no longer matches future inbound
-   * changes while preserving local-id references. Returns `{ id }` or `null`.
+   * The source deleted the record: what `integrationConfig.delete` says is done to its row (`SINK_DELETES`), and
+   * `{ id }` comes back, or `null` when no row changed, as for a delete that is read again.
+   *
+   * A real delete takes what `delete()` takes (parts, a family's rows, custom-field values), and is refused by the
+   * database where a reference holds the row.
    */
-  async softDeleteByExternalId(
+  async deleteByExternalId(
     externalId: string,
     provider: string,
     tx?: DrizzleTx,
   ): Promise<{ id: string } | null> {
     // Same class as `delete()` by id: inside `withAllTenants()` the tenant
-    // predicate is dropped, so this would tombstone whichever tenant owns that
+    // predicate is dropped, so this would delete whichever tenant owns that
     // `(provider, external_id)`. A sync that means to act on a tenant must say
     // which one, with `withTenantScope`.
-    this.assertTenantWritable('softDeleteByExternalId');
+    this.assertTenantWritable('deleteByExternalId');
     const db = this.runner(tx);
-    const set = this.integrationConfig.softDelete
-      ? { deletedAt: new Date(), updatedAt: new Date() }
-      : { externalId: null, provider: null, updatedAt: new Date() };
-    const rows = await onceMore(tx, () =>
-      db
+    const update = async (set: Record<string, unknown>, extra?: SQL) => {
+      const rows = await db
         .update(this.tableRef)
         .set(set)
-        .where(
-          this.scopeAnd(
-            and(
-              eq(this.col('provider'), provider),
-              eq(this.col('externalId'), externalId),
-              this.integrationConfig.softDelete ? isNull(this.col('deletedAt')) : undefined,
-            ),
-          ),
-        )
-        .returning({ id: this.col('id') }),
-    );
-    return rows[0] ? { id: rows[0].id as string } : null;
+        .where(this.syncedRow(externalId, provider, extra))
+        .returning({ id: this.col('id') });
+      return rows[0] ?? null;
+    };
+    const row: SyncDelete = {
+      mark: () => {
+        const now = new Date();
+        return update({ deletedAt: now, deletedAtSource: now, updatedAt: now }, isNull(this.col('deletedAt')));
+      },
+      // A row that is already deleted keeps its identity: without it, the source's next send would make a second row
+      // of what a person deleted.
+      unlink: () =>
+        update(
+          { externalId: null, provider: null, updatedAt: new Date() },
+          this.behaviors.softDelete ? isNull(this.col('deletedAt')) : undefined,
+        ),
+      remove: async () => (await this.hardDelete(this.syncedRow(externalId, provider), tx)) as { id: unknown } | null,
+    };
+    const written = await onceMore(tx, () => rowFor('sink delete', SINK_DELETES, this.integrationConfig.delete)(row));
+    return written ? { id: written.id as string } : null;
+  }
+
+  protected override deleteValues(): Record<string, unknown> {
+    // A person's delete is nobody else's: a mark of the source that an undelete of the app's own left standing goes.
+    return { ...super.deleteValues(), deletedAtSource: null };
+  }
+
+  protected override restoreValues(): Record<string, unknown> {
+    // Whoever restores a row says it is there: what the sync wrote of the source goes with `deletedAt`.
+    return { ...super.restoreValues(), deletedAtSource: null };
   }
 
   /**
