@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { type AddressInfo, connect, createServer, type Socket } from 'node:net';
 import { after, test } from 'node:test';
-import { ListMultipartUploadsCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, ListMultipartUploadsCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import {
   FileExistsError,
   type FileStore,
@@ -28,7 +28,13 @@ const store = await openStore({ backend: 's3', ...settings });
 /** Looks at what the bucket's own key may not see. */
 const adminClient = new S3Client({ endpoint, region: settings.region, forcePathStyle: true, credentials: admin });
 
-for (const { name: what, run, slow } of fileStoreContract(() => ({ store, openHandles }))) {
+const layOther = async (Key: string) => {
+  const it = { Bucket: settings.bucket, Key };
+  await adminClient.send(new PutObjectCommand({ ...it, Body: 'x' }));
+  return async () => void (await adminClient.send(new DeleteObjectCommand(it)));
+};
+
+for (const { name: what, run, slow } of fileStoreContract(() => ({ store, openHandles, layOther }))) {
   test(`${name}: ${what}`, { timeout: slow ? 300_000 : 60_000 }, run);
 }
 
@@ -210,17 +216,22 @@ test(`${name}: what the key may not do is an error without secrets, never 'not t
   }
 });
 
-test(`${name}: others' files with names of their own are passed over`, async () => {
-  for (const Key of ['own/names/', 'own/names/a b', 'own/names/ä', 'own/names/b', 'own/names/c+d', 'own/names/z z']) {
-    await adminClient.send(new PutObjectCommand({ Bucket: settings.bucket, Key, Body: 'x' }));
-  }
+test(`${name}: others' files with names of their own are passed over, and told`, async () => {
+  const others = ['own/names/', 'own/names/a b', 'own/names/c+d', 'own/names/z z', 'own/names/ä'];
+  const takeAway: (() => Promise<void>)[] = [];
+  for (const key of [...others, 'own/names/b']) takeAway.push(await layOther(key));
   const keys: string[] = [];
+  const told: string[] = [];
   for (let after: string | null = ''; after !== null; ) {
     const page = await store.list({ prefix: 'own/names/', after, limit: 1 });
     keys.push(...page.files.map(({ key }) => key));
+    told.push(...page.passedOver.names);
     after = page.next;
   }
   assert.deepEqual(keys, ['own/names/b']);
+  assert.deepEqual(told, others);
+  // The copies' test asks for every file, so none of these may be left.
+  for (const undo of takeAway) await undo();
 });
 
 test(`${name}: a store that hangs is an error in good time, also in the middle of a file`, { timeout: 60_000 }, async () => {

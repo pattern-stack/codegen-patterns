@@ -1,17 +1,22 @@
 /**
- * The contract itself, tested: each row is a store with one fault, and the cases that must find it. A case no fault can
- * make fail would be worth nothing, so the last test asks that every case is named here.
+ * The contract itself, tested: each row is a store with one fault, and the cases that must find it. The same store without
+ * the fault must pass them, or they might fail for another reason. A case no fault can make fail would be worth nothing, so
+ * the last test asks that every case is named here.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { FileStore, OpenFile } from '@pattern-stack/storage';
+import { checkKey, type FileStore, type OpenFile } from '@pattern-stack/storage';
+import { localStore } from '@pattern-stack/storage/local';
 import { memoryStore } from '@pattern-stack/storage/memory';
-import { fileStoreContract } from '@pattern-stack/storage/testing';
+import { fileStoreContract, type FileStoreHarness } from '@pattern-stack/storage/testing';
+import { newFolder } from './_folder.ts';
 
 interface Fault {
   /** Changes a good store into a faulty one. */
   store: (good: FileStore) => FileStore;
   found: string[];
+  /** The good store, where memory won't do. */
+  good?: () => Promise<FileStore>;
 }
 
 const withBody = (file: OpenFile, change: (piece: Uint8Array<ArrayBuffer>) => Uint8Array<ArrayBuffer>): OpenFile => ({
@@ -31,6 +36,18 @@ async function bytesOf(body: Parameters<FileStore['put']>[1]): Promise<Uint8Arra
 }
 
 let open = 0;
+
+/** What somebody else laid into the good store. Memory has nobody else, so its list is told of them here. */
+const others = new Set<string>();
+const withOthers = (good: FileStore): FileStore => ({
+  ...good,
+  async list(options = {}) {
+    const page = await good.list(options);
+    const { prefix = '', after = '' } = options;
+    const here = [...others].filter((name) => name.startsWith(prefix) && name > after && (page.next === null || name < page.next)).sort();
+    return { ...page, passedOver: { count: here.length, names: here.slice(0, 20) } };
+  },
+});
 
 const FAULTS: Record<string, Fault> = {
   'gives other bytes': {
@@ -250,24 +267,63 @@ const FAULTS: Record<string, Fault> = {
   'gathers the whole file first': {
     store: (good) => ({ ...good, put: async (key, body, options) => good.put(key, await bytesOf(body), options) }),
     found: ['a file of 64 MB passes without the memory growing by it'],
+    good: async () => localStore({ folder: await newFolder() }),
+  },
+  'looks at its source only later': {
+    store: (good) => ({
+      ...good,
+      put: async (...args) => {
+        await new Promise((done) => setTimeout(done, 5));
+        return good.put(...args);
+      },
+    }),
+    found: ['a Node stream that fails before it is read: its own error, and the process goes on'],
+  },
+  'refuses without a look at the source': {
+    store: (good) => ({
+      ...good,
+      put: async (key, body, options) => {
+        checkKey(key);
+        return good.put(key, body, options);
+      },
+    }),
+    found: ['a put that is refused lets go of its source'],
+  },
+  'says nothing of what it passes over': {
+    store: (good) => ({ ...good, list: async (options) => ({ ...(await good.list(options)), passedOver: { count: 0, names: [] } }) }),
+    found: ['what is no file here is passed over, and each page says what'],
+  },
+  'tells on each page of all that it passes over': {
+    store: (good) => ({
+      ...good,
+      list: async (options) => ({ ...(await good.list(options)), passedOver: (await good.list({ prefix: options?.prefix ?? '' })).passedOver }),
+    }),
+    found: ['what is no file here is passed over, and each page says what'],
   },
 };
 
-const contractOf = (fault: Fault) => {
-  const store = fault.store(memoryStore());
-  return fileStoreContract(() => ({ store, openHandles: async () => open }));
+const layOther = async (name: string) => {
+  others.add(name);
+  return async () => void others.delete(name);
 };
+const harnessOf = (store: FileStore): FileStoreHarness => ({ store, openHandles: async () => open, layOther });
+
+/** `null` when the case passed. */
+async function errorOf(name: string, harness: FileStoreHarness): Promise<unknown> {
+  const found = fileStoreContract(() => harness).find((c) => c.name === name);
+  assert.ok(found, `there is no case '${name}'`);
+  return found.run().then(
+    () => null,
+    (error: unknown) => error ?? 'nothing',
+  );
+}
 
 for (const [name, fault] of Object.entries(FAULTS)) {
   test(`a store that ${name} is found out`, async () => {
     for (const wanted of fault.found) {
-      const found = contractOf(fault).find((c) => c.name === wanted);
-      assert.ok(found, `there is no case '${wanted}'`);
-      const failed = await found.run().then(
-        () => false,
-        () => true,
-      );
-      assert.ok(failed, `'${wanted}' passed`);
+      const good = (await fault.good?.()) ?? withOthers(memoryStore());
+      assert.equal(await errorOf(wanted, harnessOf(good)), null, `'${wanted}' fails without the fault`);
+      assert.notEqual(await errorOf(wanted, harnessOf(fault.store(good))), null, `'${wanted}' passed`);
     }
   });
 }

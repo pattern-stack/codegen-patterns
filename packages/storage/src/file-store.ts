@@ -62,6 +62,20 @@ export interface FilePage {
   files: ListedFile[];
   /** Hand it on as `after` for the next page, which may turn out empty. `null`: there is no more. */
   next: string | null;
+  /**
+   * What the store holds between `after` and `next` that is in no `files`: somebody else's under a name that is no key, or a
+   * file that was damaged. Every page says its own, so over all pages each is told once.
+   */
+  passedOver: PassedOver;
+}
+
+export interface PassedOver {
+  count: number;
+  /**
+   * The first 20, as the store calls them. Somebody else chose them and they can hold any character: they are for the person
+   * who looks after the store, not for an app's users or its log.
+   */
+  names: string[];
 }
 
 /**

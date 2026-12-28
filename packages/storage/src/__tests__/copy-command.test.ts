@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile, utimes, writeFile } from 'node:fs/promises';
+import { readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -45,7 +45,7 @@ test('everything there and the same: exit code 0, and one line', async () => {
   assert.deepEqual([first.code, first.stderr], [0, '']);
   assert.deepEqual(first.lines, [
     'only in the target: extra (the source has no such file)',
-    'Everything is there and the same: 3 copied, 0 there already, 0 different, 0 changed, 0 failed, 0 deleted, 1 only in the target.',
+    'Everything is there and the same: 3 copied, 0 there already, 0 different, 0 changed, 0 failed, 0 passed over, 0 deleted, 1 only in the target.',
   ]);
   assert.equal((await stores.to.head('f/1002'))?.contentType, 'text/plain');
   assert.match((await run(args)).lines.at(-1) ?? '', /: 0 copied, 3 there already,/);
@@ -61,6 +61,22 @@ test('a difference: exit code 1 and its name, until it may be written over', asy
   assert.equal(lines[0], 'different: f/1001 (another size)');
   assert.match(lines[1] ?? '', /^NOT everything is there and the same: 2 copied, 0 there already, 1 different,/);
   assert.equal((await run([...args, '--overwrite', '--at-once', '2'])).code, 0);
+});
+
+test('something in the source that is no file here: exit code 1, and its name on one harmless line', async () => {
+  const { stores, args, source } = await twoStores();
+  await fill(stores.from, 2);
+  const theirs = ['My invoice (1).pdf', 'two\nlines \u009b31m'];
+  for (const name of theirs) await writeFile(join(source, 'files', name), 'x');
+  const { code, lines } = await run(args);
+  assert.equal(code, 1);
+  assert.deepEqual(lines.slice(0, -1).map((line) => line.replace(/ \(the source.*/, '')).sort(), [
+    'passed over: "My invoice (1).pdf"',
+    'passed over: "two\\nlines \\u{9b}31m"',
+  ]);
+  assert.match(lines.at(-1) ?? '', /^NOT everything is there and the same: 2 copied, .* 0 failed, 2 passed over,/);
+  for (const name of theirs) await rm(join(source, 'files', name));
+  assert.equal((await run(args)).code, 0);
 });
 
 test('a source without files is not a success: its settings are probably wrong', async () => {

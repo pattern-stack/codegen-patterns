@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import type { HeadObjectCommandOutput } from '@aws-sdk/client-s3';
-import { type ByteSource, type ListQuery, rangeWithin, type StoreDriver, type WriteOptions } from '../driver.ts';
+import { type ByteSource, type ListQuery, passOver, rangeWithin, type StoreDriver, type WriteOptions } from '../driver.ts';
 import { FileExistsError, FileTooLargeError, StoreUnavailableError } from '../errors.ts';
-import type { ByteRange, FileFacts, FilePage, ListedFile } from '../file-store.ts';
+import type { ByteRange, FileFacts, FilePage, PassedOver } from '../file-store.ts';
 import { type FileKey, isKey } from '../keys.ts';
 import { type Connection, nameOf, statusOf, TOO_LATE, TRIES, withoutSecrets } from './connection.ts';
 
@@ -284,6 +284,7 @@ class S3Driver {
     const dots = /(?<=^|\/)\.\.?$/.test(prefix);
     const folder = dots ? prefix.slice(0, prefix.lastIndexOf('/') + 1) : prefix;
     const start = dots && after < prefix ? prefix : after;
+    const passedOver: PassedOver = { count: 0, names: [] };
     for (let token: string | undefined; ; ) {
       const list = new sdk.ListObjectsV2Command({
         Bucket: bucket,
@@ -295,15 +296,19 @@ class S3Driver {
       const page = await ask((client, options) => client.send(list, options), this.#limits.answerWithin);
       const contents = page.Contents ?? [];
       const inside = contents.filter(({ Key }) => Key?.startsWith(prefix));
-      const files = inside.flatMap(({ Key = '', Size, LastModified }): ListedFile[] => {
+      const files = inside.flatMap(({ Key = '', Size, LastModified }, place) => {
         // Somebody else's, with a name that no method here would take.
         if (!isKey(Key)) return [];
         if (Size === undefined || !LastModified) throw incomplete();
-        return [{ key: Key, size: Size, modifiedAt: LastModified }];
+        return [{ place, file: { key: Key, size: Size, modifiedAt: LastModified } }];
       });
-      if (!page.IsTruncated || inside.length < contents.length) return { files, next: null };
       const last = files.at(-1);
-      if (last) return { files, next: last.key };
+      const ends = !page.IsTruncated || inside.length < contents.length;
+      // The next page begins after the last file, and meets what follows it here once more.
+      const told = ends || !last ? inside : inside.slice(0, last.place);
+      const names = told.flatMap(({ Key = '' }) => (isKey(Key) ? [] : [Key]));
+      passOver(passedOver, names.length, names);
+      if (ends || last) return { files: files.map(({ file }) => file), next: ends ? null : (last?.file.key ?? null), passedOver };
       // A page of nothing but others' files.
       token = page.NextContinuationToken;
       if (token === undefined) throw incomplete();

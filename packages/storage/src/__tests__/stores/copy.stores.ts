@@ -7,6 +7,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { type FileStore, openStore } from '@pattern-stack/storage';
 import { copyFiles } from '@pattern-stack/storage/copy';
 import { localStore } from '@pattern-stack/storage/local';
@@ -139,6 +140,21 @@ test('the command between the two, killed half way and started again', async () 
     for (const hidden of [settings.secretAccessKey, settings.accessKeyId, new URL(settings.endpoint).host]) assert.ok(!(stdout + stderr).includes(hidden));
   }
   assert.deepEqual(await contentOf(other), await contentOf(one));
+});
+
+test('files that were put there past this package, under names of their own, are told', async () => {
+  for (const { name, admin, settings } of [rustfs, seaweedfs]) {
+    const from = await emptied(await opened(named(name)));
+    await from.put('ok.pdf', new Uint8Array(3));
+    const client = new S3Client({ endpoint: settings.endpoint, region: settings.region, forcePathStyle: true, credentials: admin });
+    const theirs = ['My invoice (1).pdf', 'Müller.pdf'];
+    for (const Key of theirs) await client.send(new PutObjectCommand({ Bucket: settings.bucket, Key, Body: 'x' }));
+    const { ok, numbers, findings } = await copyFiles({ from, to: localStore({ folder: await newFolder() }) });
+    assert.deepEqual([ok, numbers.copied, numbers.passedOver, findings.passedOver.map(({ key }) => key)], [false, 1, 2, theirs], name);
+    for (const Key of theirs) await client.send(new DeleteObjectCommand({ Bucket: settings.bucket, Key }));
+    assert.equal((await copyFiles({ from, to: localStore({ folder: await newFolder() }) })).ok, true, name);
+    client.destroy();
+  }
 });
 
 test('a store that hangs ends the copy, and the next run finishes it', { timeout: 90_000 }, async () => {

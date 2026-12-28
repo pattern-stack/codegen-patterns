@@ -69,6 +69,7 @@ function memoryDriver(): StoreDriver {
           return { key, size, modifiedAt };
         }),
         next: keys.length > limit ? (page.at(-1)?.facts.key ?? null) : null,
+        passedOver: { count: 0, names: [] },
       };
     },
   };

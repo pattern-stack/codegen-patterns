@@ -231,6 +231,7 @@ test('a page of nothing but files that are not ours is passed over', async () =>
       .join('')}</ListBucketResult>`,
   });
   const { store, asked } = await answering((request) => (request.includes('continuation-token=T') ? page(false, 'b') : page(true, 'a a', 'a/')));
-  const { files, next } = await store.list();
+  const { files, next, passedOver } = await store.list();
   assert.deepEqual([files.map(({ key }) => key), next, asked.length], [['b'], null, 2]);
+  assert.deepEqual(passedOver, { count: 2, names: ['a a', 'a/'] });
 });
