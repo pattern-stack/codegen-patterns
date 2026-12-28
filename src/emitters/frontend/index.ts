@@ -16,6 +16,7 @@ import { buildClientGraph, type ClientGraph } from './graph-model';
 import { emitGraph } from './emit-graph';
 import { emitBase } from './emit-base';
 import { emitApi } from './emit-api';
+import { emitCustomFields } from './emit-custom-fields';
 import { emitServer } from './emit-server';
 import { emitSession } from './emit-session';
 import { emitSessionHolders } from './emit-session-holders';
@@ -168,6 +169,7 @@ export function emitFrontendSetWithGraph(
 	const graphResult = emitGraph(ctx, outDir, graph, write);
 	const live = emitLive(ctx, outDir, graph, write);
 	const rows = emitRows(ctx, outDir, graph, write);
+	const customFields = emitCustomFields(ctx, outDir, write);
 	const written = [
 		...rows,
 		...emitBase(ctx, outDir, write),
@@ -176,6 +178,7 @@ export function emitFrontendSetWithGraph(
 		...emitSession(ctx, outDir, write),
 		...emitSessionHolders(ctx, outDir, write),
 		...emitApi(ctx, outDir, write),
+		...customFields,
 		...live,
 		...emitCollections(ctx, outDir, graph, write),
 		...emitEntities(ctx, outDir, write),
@@ -183,7 +186,7 @@ export function emitFrontendSetWithGraph(
 		...emitFields(ctx, outDir, write),
 		...emitProviders(ctx, outDir, write),
 		...graphResult.written,
-		...emitIndex(ctx, outDir, { graph: graphResult.written.length > 0, live: live.length > 0, rows: rows.length > 0 }, write),
+		...emitIndex(ctx, outDir, { graph: graphResult.written.length > 0, live: live.length > 0, rows: rows.length > 0, customFields: customFields.length > 0 }, write),
 	];
 	return { written, graph };
 }

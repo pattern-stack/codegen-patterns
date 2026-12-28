@@ -14,7 +14,7 @@ import { Pool } from 'pg';
 import { Wait } from 'testcontainers';
 
 import { BaseRepository, type BehaviorConfig } from '../../runtime/base-classes/base-repository';
-import { type CustomFieldInputs, type CustomFieldSearch, CustomFieldStore, type CustomFieldTables, explainTypeChange } from '../../runtime/base-classes/custom-fields';
+import { type CustomFieldInputs, type CustomFieldSearch, CustomFieldStore, type CustomFieldTables, explainTypeChange, fieldsVersionOf } from '../../runtime/base-classes/custom-fields';
 import { MissingTenantIdError, systemActor, withAllTenants, withRequester } from '../../runtime/base-classes/tenant-context';
 import { knownErrorAnswer } from '../../runtime/known-errors';
 import type { DrizzleClient, DrizzleTx } from '../../runtime/types/drizzle';
@@ -438,9 +438,72 @@ test("a tenant's list of fields: its own live ones, each with its options in ord
     key: 'tags',
     label: 'TAGS',
     type: 'options',
-    options: [{ key: 'travel', label: 'TRAVEL' }, { key: 'food', label: 'FOOD' }, { key: 'rent', label: 'RENT' }],
+    options: ['travel', 'food', 'rent'].map((key) => ({ id: expect.any(String), key, label: key.toUpperCase() })),
   });
+  // The list says its version, which is no part of it.
+  expect(fieldsVersionOf(listed)).toBe(await store.version(db, A));
+  expect(JSON.parse(JSON.stringify(listed))).toEqual(listed);
   expect(listed.find((f) => f.key === 'budget')).toEqual({ id: expect.any(String), key: 'budget', label: 'BUDGET', type: 'number' });
+});
+
+describe("the version of a tenant's fields", () => {
+  const stage = () => and(eq(field_definitions.key, 'stage'), eq(field_definitions.tenantId, A));
+  const won = () => and(eq(field_options.key, 'won'), eq(field_options.tenantId, A));
+  const fieldId = async (key: string, tenant = A) => (await db.select().from(field_definitions).where(and(eq(field_definitions.key, key), eq(field_definitions.tenantId, tenant))))[0]!.id;
+  const option = async (key: string, tenant = A) => db.insert(field_options).values({ tenantId: tenant, fieldId: await fieldId('stage', tenant), type: 'option', key, label: key, position: 9 } as never);
+  const field = (key: string, tenant = A) => db.insert(field_definitions).values({ tenantId: tenant, label: key, entityType: 'customer', key, type: 'text' } as never);
+
+  /** Each is one change, after the ones before it. */
+  const CHANGES: Record<string, () => Promise<unknown>> = {
+    'a new field': () => field('fresh'),
+    "a field's key": () => db.update(field_definitions).set({ key: 'phase' }).where(stage()),
+    "a field's label": () => db.update(field_definitions).set({ label: 'Phase' }).where(eq(field_definitions.key, 'phase')),
+    "a field's type": () => db.update(field_definitions).set({ type: 'number' }).where(eq(field_definitions.key, 'fresh')),
+    'a retired field': () => db.update(field_definitions).set({ deletedAt: new Date() }).where(eq(field_definitions.key, 'note')),
+    'a new option': async () => db.insert(field_options).values({ tenantId: A, fieldId: await fieldId('phase'), type: 'option', key: 'open', label: 'Open', position: 9 } as never),
+    "an option's key": () => db.update(field_options).set({ key: 'gained' }).where(won()),
+    "an option's label": () => db.update(field_options).set({ label: 'Gained' }).where(eq(field_options.key, 'gained')),
+    "an option's position": () => db.update(field_options).set({ position: 20 }).where(eq(field_options.key, 'gained')),
+    'an option deleted and made again under its key': async () => {
+      const [before] = await db.delete(field_options).where(and(eq(field_options.key, 'open'), eq(field_options.tenantId, A))).returning();
+      // The id beside the old one, so that it keeps its place in the order of ids: only the id itself is another.
+      const id = before!.id.replace(/.$/, (last) => (last === '0' ? '1' : '0'));
+      await db.insert(field_options).values({ ...before, id } as never);
+    },
+  };
+
+  test('changes with each change of what a row shows or a form offers, and the list says the new one', async () => {
+    const seen = [await store.version(db, A)];
+    for (const [what, change] of Object.entries(CHANGES)) {
+      await change();
+      const version = await store.version(db, A);
+      expect([what, seen.includes(version)]).toEqual([what, false]);
+      expect(fieldsVersionOf(await store.describe(db, A))).toBe(version);
+      seen.push(version);
+    }
+    // A restored field is the fields as they were before it was retired.
+    const retired = await store.version(db, A);
+    await db.update(field_definitions).set({ deletedAt: null }).where(eq(field_definitions.key, 'note'));
+    expect(await store.version(db, A)).not.toBe(retired);
+  });
+
+  test("stays for a saved value, another tenant's fields, and a column no form reads", async () => {
+    const before = await store.version(db, A);
+    await create({ budget: '5', tags: ['food'] });
+    await field('theirs', B);
+    await db.update(field_definitions).set({ label: 'Theirs' }).where(and(eq(field_definitions.key, 'stage'), eq(field_definitions.tenantId, B)));
+    const [theirStage] = await db.select().from(field_definitions).where(and(eq(field_definitions.key, 'stage'), eq(field_definitions.tenantId, B)));
+    await db.insert(field_options).values({ tenantId: B, fieldId: theirStage!.id, type: 'option', key: 'more', label: 'More', position: 9 } as never);
+    await db.update(field_definitions).set({ updatedAt: new Date(Date.now() + 60_000) } as never).where(eq(field_definitions.tenantId, A));
+    expect(await store.version(db, A)).toBe(before);
+  });
+
+  test('is there for a tenant with no field', async () => {
+    const none = await store.version(db, NOBODY);
+    expect(none).toMatch(/^[0-9a-f]{32}$/);
+    const listed = await store.describe(db, NOBODY);
+    expect([listed, fieldsVersionOf(listed)]).toEqual([[], none]);
+  });
 });
 
 const ANN = 'a0000000-0000-4000-8000-000000000001';

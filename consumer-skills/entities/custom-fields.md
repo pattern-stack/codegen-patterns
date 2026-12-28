@@ -125,8 +125,20 @@ await useUpdatePurchase().mutateAsync({ id, data: { fields: { budget: '12.00' } 
 `describe_entities` has them, for the entity you ask about.
 
 ```json
-[{ "id": "…", "key": "tags", "label": "Tags", "type": "options", "options": [{ "key": "food", "label": "Food" }] }]
+[{ "id": "…", "key": "tags", "label": "Tags", "type": "options", "options": [{ "id": "…", "key": "food", "label": "Food" }] }]
 ```
+
+In the generated browser code each entity with custom fields and a list route has a hook for a form:
+
+```ts
+const { data: fields } = usePurchaseCustomFields();   // CustomFieldDefinition[], in the form's order
+```
+
+A page that is open hears of a change within about 20 seconds through a live feed of the entity, and the hook shows it. A new option or label changes no row.
+Another change (a key, a retired or restored field, another order) has the feed read its rows anew, without an empty list in between. An entity with no REST
+routes has no hook, and every change reads its feed anew. An entity over REST only hears of nothing by itself: the hook keeps what it read for the session, so call its `refetch()`.
+
+The REST answer has a header, `fields-version`: it changes when the fields or their options do, and a live feed of the entity says the same one. MCP leaves out an option's `id`.
 
 Inside `withAllTenants()` it throws: one key is another field in each tenant. Name one with `withTenantScope(tenantId, fn)`.
 

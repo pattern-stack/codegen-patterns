@@ -51,7 +51,7 @@ const _wholeRows = _body || _listWithFields || isInheritanceChild;
 const _publicName = `public${classNames.entity}`;
 _%>
 <% if (_list) { -%>
-import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_changes) { %>, Patch, Delete<% } %><% if (_body) { %>, Body<% } %><% if (_changes) { %>, HttpCode<% } %>, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Get<% if (_create) { %>, Post<% } %><% if (_changes) { %>, Patch, Delete<% } %><% if (_body) { %>, Body<% } %><% if (_changes) { %>, HttpCode<% } %>, Param, ParseUUIDPipe, Query<% if (_customFields) { %>, Res<% } %>, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, <% if (_body) { %>ApiBody, <% } %>ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 <% if (_body) { -%>
 import { JsonBodyGuard } from '<%= jsonBodyGuardImport %>';
@@ -74,7 +74,7 @@ import type { <%= classNames.listQueryDto %> } from './dto/list-<%= entityPlural
 import { <%= classNames.findByIdUseCase %> } from './use-cases/find-<%= entityFileStem %>-by-id.use-case';
 import { <%= classNames.listUseCase %> } from './use-cases/list-<%= entityPluralFileStem %>.use-case';
 <% if (_customFields) { -%>
-import type { CustomFieldDescription as RuntimeCustomFieldDescription } from '<%= customFieldsImport %>';
+import { FIELDS_VERSION_HEADER as RUNTIME_FIELDS_VERSION_HEADER, fieldsVersionOf, type CustomFieldDescription as RuntimeCustomFieldDescription } from '<%= customFieldsImport %>';
 import { <%= classNames.customFieldsUseCase %> } from './use-cases/list-<%= entityFileStem %>-custom-fields.use-case';
 <% } -%>
 <% if (_findByIdWithFields || _listWithFields) { -%>
@@ -210,8 +210,13 @@ export class <%= _list.controller %> {
   <%- _decorator(_customFields) %>
   async <%= _customFields.handler %>(
     @Query(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
+    @Res({ passthrough: true }) response: { setHeader(name: string, value: string): unknown },
   ): Promise<RuntimeCustomFieldDescription[]> {
-    return this.customFieldsUseCase.execute();
+    const fields = await this.customFieldsUseCase.execute();
+    // A page tells by it whether a live feed's rows are of these fields. A list the app has copied or filtered has none.
+    const version = fieldsVersionOf(fields);
+    if (version !== undefined) response.setHeader(RUNTIME_FIELDS_VERSION_HEADER, version);
+    return fields;
   }
 
 <% } -%>

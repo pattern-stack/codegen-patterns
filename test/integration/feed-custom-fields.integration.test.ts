@@ -151,6 +151,29 @@ describe.each(projects)('%s', (target, project) => {
 			expect((await live('purchase_lines', [line])).map((one: string) => JSON.parse(one))).toEqual([{ secret: 'of the line' }]);
 		});
 
+		it("a feed and the list of fields say one version of the workspace's fields, and a refusal says none", async () => {
+			const version = (answered: { headers: Headers }) => answered.headers.get('fields-version');
+			const feed = async (headers = ADA) => (electric.says = [UP_TO_DATE], version(await ask('GET', '/sync/shape?feed=purchases', undefined, headers)));
+			const listed = () => ask('GET', '/purchases/custom-fields');
+			const first = await listed();
+			expect([first.status, version(first)]).toEqual([200, await feed()]);
+			expect(version(first)).toMatch(/^[0-9a-f]{32}$/);
+			// Each field and each option by its own id too.
+			const tags = (first.body as unknown as Json[]).find((field) => field.key === 'tags')!;
+			expect([tags.id, ...tags.options.map((option: Json) => option.id)].every((id: unknown) => typeof id === 'string')).toBe(true);
+			// A workspace with no field has one too.
+			const bens = await ask('GET', '/purchases/custom-fields', undefined, BEN);
+			expect([bens.body, version(bens)]).toEqual([[], await feed(BEN)]);
+			expect(version(bens)).not.toBe(version(first));
+			roles.set('ada', 'guest');
+			try {
+				const refused = await listed();
+				expect([refused.status, version(refused), await feed()]).toEqual([403, null, null]);
+			} finally {
+				roles.delete('ada');
+			}
+		});
+
 		it('so has a row of a subset', async () => {
 			electric.says = { metadata: { snapshot_mark: 1 }, data: [insert(supplier)] };
 			const { status, body, headers } = await ask('POST', '/sync/shape?feed=suppliers', { limit: 5 });

@@ -1,7 +1,17 @@
 // Custom fields, as a screen reads and writes them (FIELDS-2): every row type whose answer holds them says so, and a
 // reference does not. A key's name is not checked, because the workspace defines it.
 import { purchaseApi, quoteApi, supplierApi } from '../apps/frontend/src/generated/api/index';
-import { usePurchase, useQuote, useSupplier, useUpdatePurchase } from '../apps/frontend/src/generated/entities/index';
+import {
+	usePurchase,
+	usePurchaseCustomFields,
+	usePurchaseLineCustomFields,
+	useQuote,
+	useQuoteCustomFields,
+	useSupplier,
+	useSupplierCustomFields,
+	useUpdatePurchase,
+} from '../apps/frontend/src/generated/entities/index';
+import type { CustomFieldDefinition, CustomFieldOption } from '../apps/frontend/src/generated/index';
 import { usePurchaseGraph } from '../apps/frontend/src/generated/graph/index';
 import type {
 	Purchase,
@@ -49,3 +59,22 @@ export async function customFieldsOfEveryRow(id: string) {
 	const changed: Value = (await quoteApi.update(id, { title: 't' })).fields.budget;
 	return { supplier, live, root, branch, nested, listed: listed?.fields.budget, number, one, changed };
 }
+
+/** The fields of an entity, for a form: live or over REST, with or without a feed. */
+export function customFieldsOfAForm() {
+	const hooks = [usePurchaseCustomFields, usePurchaseLineCustomFields, useQuoteCustomFields, useSupplierCustomFields];
+	return hooks.map((useFields) => {
+		const { data, error, isLoading } = useFields();
+		const fields: readonly CustomFieldDefinition[] | undefined = data;
+		const first: CustomFieldDefinition | undefined = fields?.[0];
+		const option: CustomFieldOption | undefined = first?.options?.[0];
+		const named: [string | undefined, string | undefined, string | undefined, string | undefined] = [first?.key, first?.type, option?.id, option?.label];
+		// @ts-expect-error what is kept is the server's: a form changes none of it
+		if (first) first.key = 'other';
+		return { named, error, isLoading };
+	});
+}
+
+// An entity with no routes has nothing to ask for its fields, so it has no hook for a form.
+// @ts-expect-error
+export { useMemoCustomFields } from '../apps/frontend/src/generated/entities/index';

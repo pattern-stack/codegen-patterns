@@ -397,7 +397,9 @@ async function main(): Promise<number> {
 		// 7. Run what types can't show. Each file ends with one line that says what held.
 		const runDir = path.join(tmpDir, 'run');
 		fs.cpSync(path.join(FIXTURES, 'run'), runDir, { recursive: true });
-		for (const file of fs.readdirSync(runDir).sort()) {
+		// A folder in `run/` holds what scripts share.
+		const scripts = fs.readdirSync(runDir, { withFileTypes: true }).filter((entry) => entry.isFile());
+		for (const file of scripts.map((entry) => entry.name).sort()) {
 			log(`running run/${file}`);
 			const ran = spawnSync('bun', ['--tsconfig-override=tsconfig.frontend.json', `run/${file}`], {
 				cwd: tmpDir,

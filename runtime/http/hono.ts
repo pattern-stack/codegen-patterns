@@ -17,6 +17,7 @@ import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { z } from 'zod';
 import type { Command, Outcome } from '@pattern-stack/wiring/commands';
+import { FIELDS_VERSION_HEADER, fieldsVersionOf } from '../base-classes/custom-fields';
 import { enterRequest, namesNobody, NOBODY, withNoRequester, type RequesterContext } from '../base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand, type CommandHttp } from '../commands';
 import { crashLine, logCrash } from '../database-steps';
@@ -73,6 +74,9 @@ export function answer(c: Context, outcome: Outcome<unknown>, success: SuccessSt
   if (outcome.ok) {
     // A 204 has no body. Neither has a nil result: Nest's adapter sends nothing for one.
     if (success === 204 || outcome.result === undefined || outcome.result === null) return c.body(null, success);
+    // A list of custom fields says its version, as a live feed does.
+    const version = fieldsVersionOf(outcome.result);
+    if (version !== undefined) c.header(FIELDS_VERSION_HEADER, version);
     return nestJson(c, outcome.result, success);
   }
   const { reason, data } = outcome.refusal;

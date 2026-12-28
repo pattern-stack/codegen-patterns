@@ -334,3 +334,26 @@ describe('the file of the value tables', () => {
 		expect(barrel).not.toContain('warehouse.custom-fields');
 	});
 });
+
+describe("the Nest controller's list of custom fields", () => {
+	const text = renderAllBackendFiles({ entities: exampleDefinitions() as never, junctions: [] }, ['customer']).get('src/modules/customers/customer.controller.ts')!;
+	const body = /const fields = await[\s\S]*?return fields;/.exec(text)![0];
+
+	/** The printed handler, run on a list with this version. The response refuses an undefined value, as Node's does. */
+	const answered = async (version: string | undefined) => {
+		const headers: Record<string, string> = {};
+		const response = {
+			setHeader(name: string, value: string) {
+				if (value === undefined) throw new TypeError(`Invalid value "undefined" for header "${name}"`);
+				headers[name] = value;
+			},
+		};
+		const run = new Function('fieldsVersionOf', 'RUNTIME_FIELDS_VERSION_HEADER', `return async function (response) { ${body} }`)(() => version, 'fields-version');
+		return { fields: await run.call({ customFieldsUseCase: { execute: async () => ['a field'] } }, response), headers };
+	};
+
+	test('says the version of its fields, and answers without it for a list the app has copied', async () => {
+		expect(await answered('v-1')).toEqual({ fields: ['a field'], headers: { 'fields-version': 'v-1' } });
+		expect(await answered(undefined)).toEqual({ fields: ['a field'], headers: {} });
+	});
+});

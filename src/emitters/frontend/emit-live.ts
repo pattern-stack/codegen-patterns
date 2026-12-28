@@ -11,7 +11,8 @@ import type { FrontendEmitContext } from './types';
 import { SERVER_MODULE } from './emit-server';
 import { SESSION_MODULE } from './emit-session';
 import { SESSION_HOLDERS_MODULE } from './emit-session-holders';
-import { withBanner, writeFile, type WriteFile } from './emit-utils';
+import { CUSTOM_FIELDS_MODULE } from './emit-custom-fields';
+import { entityRoutes, hasCustomFields, withBanner, writeFile, type WriteFile } from './emit-utils';
 import type { ClientGraph } from './graph-model';
 
 export const LIVE_MODULE = 'sync/live';
@@ -31,7 +32,28 @@ export function liveFeeds(ctx: FrontendEmitContext, graph: ClientGraph | null): 
 	].sort((a, b) => a.localeCompare(b));
 }
 
-export function buildLiveFile(feeds: readonly string[]): string {
+/** A live entity with custom fields: its feed, and whether its fields can be read over REST. */
+export interface FeedWithFields {
+	readonly feed: string;
+	readonly asks: boolean;
+}
+
+/** What \`sync/live.ts\` says beside the rest for the feeds of entities with custom fields. With none it says nothing of them. */
+function fieldSlots(withFields: readonly FeedWithFields[]) {
+	if (withFields.length === 0) return { imports: '', list: '', opening: '', opened: '', fetch: 'ask(opening, ...args)', closed: '' };
+	const rows = withFields.map(({ feed, asks }) => `\n\t['${feed}', { plural: '${feed}', asks: ${asks} }],`).join('');
+	return {
+		imports: `\nimport { watchCustomFields } from '../${CUSTOM_FIELDS_MODULE}';`,
+		list: `\n/** The feeds whose rows have custom fields, and whether the fields can be read. */\nconst WITH_FIELDS = new globalThis.Map<FeedId, { plural: string; asks: boolean }>([${rows}\n]);\n`,
+		opening: `\n\t/** For a feed with custom fields: it opens the feed anew when the workspace's fields change what its rows say. */\n\tfields?: ReturnType<typeof watchCustomFields>;`,
+		opened: `\n\t\t\t\t\tconst own = WITH_FIELDS.get(feed);\n\t\t\t\t\tif (own) opening.fields = watchCustomFields(own.plural, own.asks);`,
+		fetch: 'opening.fields ? opening.fields.ask((input, init) => ask(opening, input, init), ...args) : ask(opening, ...args)',
+		closed: `\n\t\t\t\t\t\topening.fields?.close();`,
+	};
+}
+
+export function buildLiveFile(feeds: readonly string[], withFields: readonly FeedWithFields[] = []): string {
+	const fields = fieldSlots(withFields);
 	const body = `import type { Row, ShapeStreamOptions } from '@electric-sql/client';
 import type { EntityHooks } from '@pattern-stack/frontend-patterns';
 import { electricCollectionOptions } from '@tanstack/electric-db-collection';
@@ -39,7 +61,7 @@ import type { CollectionConfig } from '@tanstack/react-db';
 import { useSyncExternalStore } from 'react';
 import { toServer } from '../${SERVER_MODULE}';
 import { currentSession, onSession, sessionNumber } from '../${SESSION_MODULE}';
-import { eachSession } from '../${SESSION_HOLDERS_MODULE}';
+import { eachSession } from '../${SESSION_HOLDERS_MODULE}';${fields.imports}
 
 // "The library" below is @electric-sql/client, which asks for a feed and goes on asking. It tells a page nothing while a feed
 // can't be reached. When one is refused it stops, says the feed is ready, and leaves its rows where they are.
@@ -47,7 +69,7 @@ import { eachSession } from '../${SESSION_HOLDERS_MODULE}';
 /** A live feed, by the name the server gives it. */
 export type FeedId =
 ${feeds.map((feed) => `\t| '${feed}'`).join('\n')};
-
+${fields.list}
 /**
  * Why a feed's rows are missing or may be old. It is an Error, so a hook's \`error\` can be it.
  *
@@ -153,7 +175,7 @@ interface Opening {
 	/** The library has stopped it. A tab shown again has it ask once more, and it drops the answer: so that says nothing here. */
 	stopped: boolean;
 	/** Nothing that still comes of it is for this page. */
-	over: boolean;
+	over: boolean;${fields.opening}
 }
 
 /** The feeds the page holds a request open for: each opening from its start until it is closed or has stopped. */
@@ -520,7 +542,7 @@ export function liveCollection<TRow extends Row<unknown>>(feed: FeedId, { parser
 				url: \`https://feed.invalid/\${feed}/\${Date.now().toString(36)}\${globalThis.Math.random().toString(36).slice(2)}\`,
 				parser: parser as ShapeStreamOptions<never>['parser'],
 				columnMapper,
-				fetchClient: ((...args: globalThis.Parameters<typeof globalThis.fetch>) => ask(opening, ...args)) as typeof globalThis.fetch,
+				fetchClient: ((...args: globalThis.Parameters<typeof globalThis.fetch>) => ${fields.fetch}) as typeof globalThis.fetch,
 				// The library has stopped. A refusal is recorded already; anything else is an answer that is no feed.
 				onError: (error) => {
 					if (opening.stopped || opening.over) return;
@@ -551,7 +573,7 @@ export function liveCollection<TRow extends Row<unknown>>(feed: FeedId, { parser
 					if (currentSession() === null) return () => {};
 					const session = sessionNumber();
 					const opening = openingOf(empty);
-					held.add(opening);
+					held.add(opening);${fields.opened}
 					library = optionsOf(opening);
 					/** What the library writes reaches the page while the feed is this page's and hasn't stopped. */
 					const whileOpen =
@@ -576,7 +598,7 @@ export function liveCollection<TRow extends Row<unknown>>(feed: FeedId, { parser
 						closings += 1;
 						if (lookedUp.has(feed) && session === sessionNumber() && page.collection.status === 'ready') closed.set(feed, { rows: page.collection.state, closing: closings });
 						opening.over = true;
-						held.delete(opening);
+						held.delete(opening);${fields.closed}
 						if (typeof left === 'function') left();
 						else left?.cleanup?.();
 						loaded.delete(feed);
@@ -646,6 +668,10 @@ export function emitLive(ctx: FrontendEmitContext, outDir: string, graph: Client
 	const feeds = liveFeeds(ctx, graph);
 	if (feeds.length === 0) return [];
 	const path = join(outDir, `${LIVE_MODULE}.ts`);
-	write(path, buildLiveFile(feeds));
+	const withFields = ctx.entities
+		.filter((e) => hasCustomFields(e, ctx) && feeds.includes(e.plural))
+		.map((e) => ({ feed: e.plural, asks: entityRoutes(e, ctx).list }))
+		.sort((a, b) => a.feed.localeCompare(b.feed));
+	write(path, buildLiveFile(feeds, withFields));
 	return [path];
 }

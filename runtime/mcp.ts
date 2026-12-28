@@ -15,6 +15,7 @@
 import { createMcpHandler, ProtocolError, ProtocolErrorCode, Server, type CallToolResult, type Tool } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { done, refuse, type Command, type Outcome, type Refusal } from '@pattern-stack/wiring/commands';
+import type { CustomFieldDescription } from './base-classes/custom-fields';
 import { enterRequest } from './base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand } from './commands';
 import { logCrash } from './database-steps';
@@ -609,6 +610,9 @@ function details(at: Target): Json {
   return { ...what, fields: at.entity.fields, tools: Object.fromEntries(tools.map((name) => [name, TAKES[name](at)])) };
 }
 
+/** An option is named by its key in a record, so its id says nothing here. */
+const withoutOptionIds = ({ options, ...field }: CustomFieldDescription) => ({ ...field, ...(options && { options: options.map(({ id: _, ...option }) => option) }) });
+
 /**
  * The fields people have added to the entity, for whoever asks: they differ by workspace, so the app is asked each time. One
  * who may not know them still gets the rest of the description, and is told why the list isn't there.
@@ -617,7 +621,7 @@ async function customFields(at: Target): Promise<Json> {
   if (at.entity.operations.custom_fields === undefined) return {};
   const outcome = await at.run('custom_fields', {});
   if (!outcome.ok) return { custom_fields: [], custom_fields_not_shown: outcome.refusal.detail };
-  return { custom_fields: outcome.result, custom_fields_note: 'A record has them inside fields, by key, and create_record and update_record take them there. A number is text, an option is its key, options is a list of keys. find_records matches them with filters: { fields: { <key>: value } }, where a list of keys finds the records that have all of them, at most 20 values in one search, each key in a list being one, and sorts by one with sort_by: fields.<key>, unless its type is options. To add an option, create the record that holds one, with the id of its field from here.' };
+  return { custom_fields: (outcome.result as CustomFieldDescription[]).map(withoutOptionIds), custom_fields_note: 'A record has them inside fields, by key, and create_record and update_record take them there. A number is text, an option is its key, options is a list of keys. find_records matches them with filters: { fields: { <key>: value } }, where a list of keys finds the records that have all of them, at most 20 values in one search, each key in a list being one, and sorts by one with sort_by: fields.<key>, unless its type is options. To add an option, create the record that holds one, with the id of its field from here.' };
 }
 
 // ── The server ───────────────────────────────────────────────────────────────

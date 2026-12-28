@@ -116,6 +116,7 @@ const CENSUS: Readonly<Record<string, Acts | TouchesNoEntity>> = {
   'templates/subsystem/jobs/worker.ejs.t': { starts: 'setTimeout, SIGTERM, SIGINT', because: 'stops the process' },
   'src/emitters/http/index.ts': { starts: 'setTimeout, SIGINT, SIGTERM, error', because: 'stops the process' },
   'src/cli/shared/init-scaffold.ts': { starts: 'SIGINT, SIGTERM', because: 'stops the process' },
+  'src/emitters/frontend/emit-custom-fields.ts': { starts: 'setTimeout', because: "runs in the browser: spreads the pages that open a feed anew after the workspace's fields changed" },
   'src/cli/shared/project-database.ts': { starts: 'error', because: "keeps a cut connection from ending the command, which a person runs" },
   'src/emitters/frontend/emit-live.ts': { starts: 'setTimeout, setTimeout, setTimeout, setTimeout', because: 'runs in the browser: a feed waits before it asks once more, for a sign-in or for its turn, and says so and asks anew when a question has no answer' },
   'src/emitters/frontend/emit-session-holders.ts': {

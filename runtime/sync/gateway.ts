@@ -69,8 +69,8 @@ const SUBSET_PREFIX = 'subset__';
 export const MAX_SUBSET_BYTES = 1024 * 1024;
 
 /**
- * The headers of Electric's answer that are sent on: what the Electric client reads. An API on another origin than the
- * page lists them as exposed in its CORS settings.
+ * The headers of a feed's answer that a page reads: Electric's, which are sent on, and the server's own. An API on another
+ * origin than the page lists them as exposed in its CORS settings.
  */
 export const SHAPE_RESPONSE_HEADERS = [
   'electric-cursor',
@@ -79,6 +79,8 @@ export const SHAPE_RESPONSE_HEADERS = [
   'electric-offset',
   'electric-schema',
   'electric-up-to-date',
+  // Not Electric's: what a feed with custom fields says of the fields' version (`./feed-fields`).
+  'fields-version',
 ] as const;
 
 /** An answer of the gateway's own. */

@@ -134,12 +134,12 @@ read also shows. A role that may create and not read can save `fields`, and can'
 `purchase.read`, so a form can be drawn by somebody who may not see the definitions' own routes. It answers with the tenant's live fields:
 
 ```json
-[{ "id": "…", "key": "stage", "label": "Stage", "type": "option", "options": [{ "key": "won", "label": "Won" }] }]
+[{ "id": "…", "key": "stage", "label": "Stage", "type": "option", "options": [{ "id": "…", "key": "won", "label": "Won" }] }]
 ```
 
 **Inside `withAllTenants()` it is refused,** naming `withTenantScope`: one key is another field in each tenant.
 
-`id` is the definition's, which a new option names. `label` is there when the app's two entities have a text field of that name. MCP's `describe_entities` for one entity calls it and
+`id` is the definition's, which a new option names. An option's `id` tells one that was deleted and made again under its key from the one before it. `label` is there when the app's two entities have a text field of that name. MCP's `describe_entities` for one entity calls it and
 shows the same list under `custom_fields`. When it is refused (no `read`, no workspace named) the description comes without the list, and says why. `create_record`,
 `update_record` and `get_record` hold `fields` by themselves.
 
@@ -282,7 +282,7 @@ An app whose own repository class or trigger moves the row is refused too, becau
 A record deleted after Electric has answered and before the look-up comes with `fields: {}`, and the feed's next message takes it away. A look-up that fails is an error (502, asked again), never rows without values.
 
 **When a definition changes** no record does. So each answer of such a feed carries a header, `fields-version`: a digest of the workspace's definitions and options, taken before the values are read. It always has a value, also when there is no definition: Bun's `fetch` drops a header
-without one. Electric ends a wait after 20 seconds, so an open page hears within that. It then asks for the definitions again, and:
+without one. `GET /purchases/custom-fields` carries the same header, read before its list, and both are read where the values are, not from a replica. The digest is of the live fields and their options: id, key, label and type, and an option's id, key, label and position. Electric ends a wait after 20 seconds, so an open page hears within that. It then asks for the definitions again, and:
 
 | What changed | The rows it holds |
 |---|---|
@@ -290,6 +290,18 @@ without one. Electric ends a wait after 20 seconds, so an open page hears within
 | a label | are right |
 | a field or an option has another key; a field was retired; options have another order (tags come in it) | the feed is opened anew |
 | a field appeared: a new one, or a retired one restored, whose values are back | the feed is opened anew |
+
+**In the browser** (`custom-fields.ts`, emitted when an entity has custom fields; `sync/live.ts` puts a feed's requests through it):
+
+- The rows are right only while **every version they came with is one the page has read the fields of**, and the fields changed in no way of the last two lines above. So fields that changed and changed back before the page read them open the feed anew: a row saved in between has the other key.
+- Fields that can't be read leave the rows as they are, and are asked for again with the next answer.
+- The fields are first asked for with the first rows, once for each entity and session, and `use<Entity>CustomFields()` reads the same copy.
+- **A feed is opened anew by the library's own start over.** The page answers the feed's next request itself with a 409, after up to 5 seconds, a random part, so that open pages don't all ask at once. The library then takes the old rows away and puts the new ones in one commit: no reader sees the collection without rows, `isLoading` and the
+  feed's problem stay as they were, and a save under way is not touched. The library takes no handle it was told to leave, and Electric keeps a table's handle, so after a start over the page hands the library `<handle>~n` and sends Electric the handle without it.
+- Changes until then are served by that one opening. Another person signing in drops it: their feed is new anyway.
+- **An entity with a live feed and no REST routes** (`generate: { commands: false }`, or `expose:` without `rest`) has no list of fields to read: every change of the version opens its feed anew, and it has no hook.
+- **A page that gets the list without `fields-version`** (a server of another origin that shows the header for the feed only, or a proxy that drops it) can't say which rows the list is right for, so it does the same: every change of the version opens the feed anew. The fields are read again for the form at each change, not with every answer. When a change then brings the list with the header, the rows are still from a list that had none, so the feed is opened anew once more, and the fields are judged by again from there.
+- The browser reads no feed on demand (a feed with `load: on_demand` is read over REST), so there is nothing to ask for again in parts.
 
 **What a live row can miss:** a row that a value names, deleted for good, takes the value with it (above), and nothing tells the feed. The row shows the old id until its record changes or the page is loaded again. REST is right at once.
 
@@ -317,11 +329,11 @@ without one. Electric ends a wait after 20 seconds, so an open page hears within
   - The turn is asked for once Electric has begun to answer, so an Electric that is slow to begin holds up nobody. Who leaves is out of the queue at once, and a failure gives the turn back. A reader who leaves in the middle of their big answer gives it back at once, but one who leaves while the values are being looked up keeps it until the database has answered: the turn guards the server's memory, and pages opened and closed quickly would pile up big answers.
   - **A turn lapses after 30 seconds** (`TURN_LAPSES_MS`): the next one goes ahead, and the answer that had it goes on by itself. So neither an Electric that stops half way nor a look-up that hangs holds up everybody.
   - Permission is asked before the wait, as for a request that waits for a change: whoever loses it meanwhile still gets that one answer. When a Hono app stops, whoever waits for a turn or asks for one then gets the 502 at once, with no line in the log, and the one that has its turn may finish; a Nest app tells its feeds of no stop.
-- **It grows with the open pages:** each change is a look-up and a digest for every page that has the feed, where Electric alone asks no database. With thousands of pages open in one workspace this is the first thing to look at.
+- **It grows with the open pages:** each change is a look-up and a digest for every page that has the feed, where Electric alone asks no database. Each answer of such a feed asks it once more, for the version, also when it has no rows: for each open page and feed every 20 seconds, or every 5 where feeds take turns. With thousands of pages open in one workspace this is the first thing to look at.
 - **A renamed option is a first load for every open page** that has the entity, all within 20 seconds: the figures of the first loads above, turns included.
 - The look-up reads the database that was written to. From a replica that lags it could read the values from before the save.
 
-**Run:** the table, who sees a value, `fields-version`, and the real generated collection: its `row.fields` was REST's after a first load, a save of only `fields`, one of only a column, a clearing and a new record. **Counted:** the feeds a page holds. **Only read:** that a page can open one feed anew as it does all when the session changes. **Not measured:** HTTP/2, several live entities, Node, and an import of
+**Run:** the table, who sees a value, `fields-version`, and the real generated collection: its `row.fields` was REST's after a first load, a save of only `fields`, one of only a column, a clearing and a new record. **Counted:** the feeds a page holds. **Run in the frontend smoke,** with the real library over a made-up server: a page opens one feed anew and keeps its rows meanwhile (`run/fields-live.ts`), and each change of the table (`run/fields-rows-right.ts`). **Not measured:** HTTP/2, several live entities, Node, and an import of
 thousands of rows while pages wait, which brings each of them a big answer at once.
 
 **Tests, each red without its rule:** a live row equals REST's for every type, for tags under the key `value` and in a subset · a save of only `fields` shows, also with the clock standing still · of two saves close together the page ends with the last · an entity without `timestamps` is refused, with its name and both ways out, also one with an `updated_at` of its own and a part of an owner that has them; with `sync: api` it generates as before · for each line of "who may not", the value is in no

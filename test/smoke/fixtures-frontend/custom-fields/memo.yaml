@@ -1,0 +1,10 @@
+# Frontend smoke: a live entity with custom fields and no REST routes. Its fields can't be asked for, so every change of them
+# opens its feed anew, and it has no hook for a form.
+entity: { name: memo, plural: memos, sync: electric }
+generate: { commands: false }
+tenant_scoped: true
+behaviors: [timestamps]
+custom_fields: true
+fields:
+  tenant_id: { type: uuid, required: true }
+  title: { type: string, required: true }

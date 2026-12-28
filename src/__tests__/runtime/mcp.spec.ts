@@ -646,7 +646,8 @@ describe('custom fields that people have added (FIELDS-2)', () => {
         return attempt(async () => result(given));
       },
     });
-  const added = [{ id: ID, key: 'due_date', label: 'Due', type: 'date' }];
+  const listed = { id: ID, key: 'due_date', label: 'Due', type: 'date' };
+  const added = [listed, { id: ID, key: 'stage', type: 'option', options: [{ id: ID, key: 'won', label: 'Won' }] }];
   const page = () => buildPage([{ id: ID }], 1, resolveListQuery({}));
   const operations = {
     find_by_id: task.find,
@@ -670,7 +671,8 @@ describe('custom fields that people have added (FIELDS-2)', () => {
 
   it('describe_entities says how to do both, and lists the filter', async () => {
     const { answer } = await call('describe_entities', { entity: 'task' }, await connected(app));
-    expect(answer.custom_fields).toEqual(added);
+    // An option's id is left out: a record names an option by its key.
+    expect(answer.custom_fields).toEqual([listed, { id: ID, key: 'stage', type: 'option', options: [{ key: 'won', label: 'Won' }] }]);
     expect(answer.custom_fields_note).toContain('filters: { fields: { <key>: value } }');
     expect(answer.custom_fields_note).toContain('sort_by: fields.<key>');
     expect(answer.custom_fields_note).toContain('at most 20 values in one search');

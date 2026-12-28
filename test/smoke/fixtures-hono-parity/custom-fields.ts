@@ -78,7 +78,7 @@ export async function customFields(send: Send, { sql, recorded }: AppDatabase): 
 	const his = await post("create Bob's memo", '/memos', { title: 'of Bob' }, 'bob');
 
 	// What fields there are.
-	const options = (...keys: string[]) => keys.map((key) => ({ key, label: key.toUpperCase() }));
+	const options = (of: string, ...keys: string[]) => keys.map((key) => ({ id: option[`${of}.${key}`], key, label: key.toUpperCase() }));
 	const described = (key: string, type: string, more: object = {}) => ({ id: field[key], key, label: key.toUpperCase(), type, ...more });
 	const DESCRIBED = [
 		described('budget', 'number'),
@@ -87,9 +87,9 @@ export async function customFields(send: Send, { sql, recorded }: AppDatabase): 
 		described('main_warehouse', 'warehouse'),
 		described('note', 'text'),
 		described('other_warehouse', 'warehouse'),
-		described('stage', 'option', { options: options('won', 'lost') }),
+		described('stage', 'option', { options: options('stage', 'won', 'lost') }),
 		described('start_day', 'date'),
-		described('tags', 'options', { options: options('rent', 'travel', 'food') }),
+		described('tags', 'options', { options: options('tags', 'rent', 'travel', 'food') }),
 		described('vip', 'boolean'),
 	];
 	same((await ask(200, 'the fields of a customer', 'GET', '/customers/custom-fields')).body, DESCRIBED, 'the fields of a customer');
