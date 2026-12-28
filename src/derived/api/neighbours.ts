@@ -21,6 +21,7 @@ import type { EntityDefinition } from '../../schema/entity-definition.schema.js'
 import type { WayIn } from '../../schema/expose.js';
 import { inheritanceChildrenOf } from '../../schema/inheritance.js';
 import { partsOf } from '../../schema/parts.js';
+import { isSeenThrough } from '../../schema/people.js';
 import { shapeEdges } from '../shapes/index.js';
 import { EAV_FIELD_VALUE_ENTITY } from '../wiring/classes.js';
 import { exposure, waysInOf } from './exposure.js';
@@ -119,7 +120,7 @@ function neighbours(relations: RelationsEmitContext, definitions: readonly Entit
 						? `${why}it holds the custom fields that reading and writing '${name}' there goes through (${by}). ` +
 							`Expose '${target}' to ${list} too, or leave ${list} out of the 'expose:' of '${name}'.`
 						: `${why}reading '${name}' there shows its ${target} (${by}). ` +
-							`Expose '${target}' to ${list} too, or hide it everywhere with 'api: false', which every read leaves out.`,
+							`Expose '${target}' to ${list} too, or hide it everywhere with 'api: false', ${isSeenThrough(byName.get(target)!, (n) => byName.get(n)) ? "and a read shows a person's reference alone" : 'which every read leaves out'}.`,
 				},
 			];
 		});

@@ -6,8 +6,13 @@ entity:
   plural: users
   context: identity
 
-# A person is in no one workspace, so no tenant holds this row. Nothing generated reads or writes it for a request (`api: false`).
+# A person is in no one workspace, so no tenant holds this row.
 tenant_scoped: false
+
+# A request sees the members of the workspace it names, and itself. So a row that points at a person (`paid_by`, a
+# `belongs_to: user`) shows who it is, as `shapes.reference` below, and may name nobody else. Somebody who left reads null,
+# and the row keeps their id.
+seen_through: membership
 
 fields:
   email:
@@ -20,7 +25,8 @@ fields:
     nullable: true
     max_length: 255
 
-# What other people in your workspace see of you (`membership list`, and `GET /users/me` for yourself): your id and this.
+# What other people in your workspace see of you (`membership list`, a row that points at you, and `GET /users/me` for
+# yourself): your id and this.
 # Add an avatar here when you have one. Nothing answers the email to anybody but its owner. Nothing fills the name in but
 # your own sign-in.
 shapes:

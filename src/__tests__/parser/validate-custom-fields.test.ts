@@ -66,6 +66,10 @@ const baseOf = (name: string, kind: string | string[], over: Raw = {}): Raw =>
 /** The tenant itself (TEN-2), and what says so. A part of it has no tenant column, and its rows are still each one tenant's. */
 const theTenant = (): Raw[] => [entity('tenant'), refersTo(entity('task', TENANT), 'tenant')];
 
+/** A person seen through a membership (PEOPLE-1), and the entity that says in which tenants they are. */
+const SEEN: Raw = { seen_through: 'member' };
+const member = (person: string): Raw => refersTo(entity('member', TENANT), person);
+
 const sourcesOf = (set: Raw[]) =>
 	set.map((raw) => {
 		const parsed = safeValidateEntityDefinition(raw);
@@ -113,6 +117,13 @@ const CASES: Record<string, { set: Raw[]; result: string; names: string[] }> = {
 		result: USERS,
 		names: ['lead'],
 	},
+	'a lead that is a person seen through a membership': { set: [lead(SEEN), member('lead'), definitions()], result: USERS, names: ['lead'] },
+	'a lead that is a part of such a person': {
+		set: [entity('client', SEEN), member('client'), partOf(lead(), 'client'), definitions()],
+		result: USERS,
+		names: ['lead'],
+	},
+	"a person's lead with a tenant's definitions": { set: [lead(SEEN), member('lead'), definitions(TENANT)], result: USERS, names: ['lead'] },
 	'a lead that is a part of the tenant itself': { set: [...theTenant(), partOf(lead(), 'tenant'), definitions()], result: TENANTS, names: ['lead'] },
 	'definitions with a tenant, on a lead every tenant shares': { set: [lead(), definitions(TENANT)], result: TENANTS, names: ['field_definition'] },
 	'definitions that are a kind of a base with a tenant': {
@@ -221,6 +232,16 @@ describe('what it says', () => {
 		);
 	});
 
+	it("a person's: closing it is the only way out, and a tenant is not offered", () => {
+		const message = issuesOf(lead(SEEN), member('lead'), definitions(), values())[0]!.message;
+		expect(message).toStartWith(
+			"The rows of 'lead' are people seen through a membership ('seen_through'), and a value table can't say whose colleagues they are: " +
+				"whoever reaches 'field_value' has the custom fields of everybody in every tenant. Its YAML leaves open: ",
+		);
+		expect(message).toContain("Close it: add 'api: false' and 'generate: { commands: false }'.");
+		expect(message).not.toContain('tenant_scoped');
+	});
+
 	it("a user's: closing it is the only way out, and a tenant is not offered", () => {
 		const message = said(lead({ ...TENANT, ...USER }), definitions(TENANT), values());
 		expect(message).toBe(
@@ -290,6 +311,7 @@ const SERVED: Record<string, { set: Raw[]; names: string[] }> = {
 	'values with a tenant, in a table of another name': { set: [values(TENANT, 'attribute_value')], names: ['attribute_value'] },
 	"nobody's": { set: [lead(), values()], names: [] },
 	"a user's, in an app where nothing has a tenant": { set: [lead(USER), entity('contact'), values(CLOSED)], names: [] },
+	'of a person seen through a membership': { set: [lead(SEEN), member('lead'), values(CLOSED)], names: ['lead', 'member'] },
 	"a user's, in an app where something else has a tenant": { set: [lead(USER), entity('contact', TENANT), values(CLOSED)], names: ['lead', 'contact'] },
 	'a lead with a tenant, and a value table that is not where its values are': { set: [lead(TENANT), values({}, 'attribute_value')], names: [] },
 	'a contact with a tenant and no custom fields': { set: [lead(), entity('contact', TENANT), values()], names: [] },
@@ -535,7 +557,7 @@ describe('what it says of the definitions', () => {
 	it('a person’s custom fields in an app with tenants: the same, and both ways out are enough', () => {
 		const set = [lead(USER), entity('contact', TENANT), values(CLOSED)];
 		expect(said(...set, definitions())).toStartWith(
-			"'lead' belongs to a user, and 'field_definition', which defines its custom fields, to nobody. This app has tenants ('contact' belongs to one): " +
+			"'lead' belongs to a person, and 'field_definition', which defines its custom fields, to nobody. This app has tenants ('contact' belongs to one): " +
 				"the people of each read and change everybody's definitions. Open for writing: 'field_definition' (REST, tRPC, MCP, the commands table). " +
 				"Add 'tenant_scoped: true' to 'field_definition' and 'field_value'. Give",
 		);

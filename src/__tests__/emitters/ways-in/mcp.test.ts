@@ -320,6 +320,19 @@ describe('the related records a read returns unasked', () => {
 		expect(generated(set).get('mcp.ts')).not.toContain('comes_with');
 	});
 
+	it("says a person's reference comes, though no tool takes them (PEOPLE-1)", () => {
+		const user = (rest: string) =>
+			entity('user', 'users', { fields: '  email:\n    type: string\n', rest: `api: false\nshapes:\n  reference: [title]\n${rest}` });
+		const member = entity('member', 'members', { rest: 'tenant_scoped: true\nrelationships:\n  user:\n    type: belongs_to\n    target: user\n    foreign_key: user_id\n' });
+		const set = (rest: string) => [user(rest), member, refers('purchase', 'purchases', 'user', { key: 'paid_by_id' })];
+		const paid = { name: 'user', entity: 'user', fields: ['id', 'title'], may_be_empty: true };
+		expect(comesWith(set('seen_through: member\n'), 'purchase')).toEqual({ one: [paid], page: [paid] });
+		expect(comesWith(set(''), 'purchase')).toEqual({ one: [], page: [] });
+		const server = generated(set('seen_through: member\n')).get('mcp.ts')!;
+		expect(server).toContain('comes_with');
+		expect(server).not.toContain('email');
+	});
+
 	it('gives the parts in full, and what comes inside them, in the read of one record only', () => {
 		const set = [
 			entity('account', 'accounts'),

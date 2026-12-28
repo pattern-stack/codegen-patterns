@@ -126,6 +126,14 @@ describe('what a read also shows', () => {
 		expect(markdown).toContain('| workspace create | the role there |');
 	});
 
+	it('a person nobody has a way in to, who is shown as a reference (PEOPLE-1)', () => {
+		const user = entity('user', { api: false, seen_through: 'member' });
+		const member = entity('member', { tenant_scoped: true, ...refersTo('user') });
+		const access = accessOf([user, member, entity('invoice', refersTo('user'))], clerk(READ_INVOICES));
+		expect(access.alsoShown.find((s) => s.permission === 'invoice.read')!.shows).toEqual([{ entity: 'user', ways: ['the user, as a reference'] }]);
+		expect(renderAccessMarkdown(access)).toContain('| invoice.read | user | the user, as a reference | clerk |');
+	});
+
 	it('a project where no read shows another entity has no such section', () => {
 		expect(formatAccessTable(accessOf([entity('task')])).join('\n')).not.toContain('also shows');
 	});

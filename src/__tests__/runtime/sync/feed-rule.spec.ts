@@ -234,6 +234,42 @@ describe("feedRule: the tenant's own table, and its parts (TEN-2)", () => {
 	});
 });
 
+describe('feedRule: a person, seen through a membership (PEOPLE-1)', () => {
+	const members = pgTable('memberships', {
+		workspaceId: uuid('workspace_id').notNull(),
+		userId: uuid('user_id').notNull(),
+		deletedAt: timestamp('deleted_at'),
+	});
+	const membership: ScopeConfig = { ...UNSCOPED, ...TENANT_SCOPED, softDelete: true };
+	const person: ScopeConfig = { ...UNSCOPED, seenThrough: { table: members, key: 'userId', scope: membership } };
+	const IN_SIGHT = '"id" IN (SELECT "user_id" FROM "memberships" WHERE "deleted_at" IS NULL AND "workspace_id" = $1)';
+
+	it('the members of the caller’s workspace, one rule for all of them: a caller who is none isn’t in it', () => {
+		for (const userId of ['user-1', 'user-2']) {
+			expect(feedRule(tableScope(people, person), { userId, tenantId: TENANT }, 'Tasks')).toEqual({
+				table: '"people"',
+				where: IN_SIGHT,
+				params: { '1': TENANT },
+			});
+		}
+	});
+
+	it('what follows a person, by its key', () => {
+		const part = scope({ ownerScope: { table: people, key: 'projectId', scope: person } });
+		expect(feedRule(part, MEMBER, 'Tasks').where).toBe(`"project_id" IN (SELECT "id" FROM "people" WHERE ${IN_SIGHT})`);
+	});
+
+	it('refuses who names no one workspace, who names nobody, and a membership that doesn’t say whose it is', () => {
+		const s = tableScope(people, person);
+		expect(() => feedRule(s, { userId: 'user-1' }, 'Tasks')).toThrow(MissingTenantIdError);
+		expect(refusal(() => feedRule(s, { userId: 'user-1', tenantId: null }, 'Tasks'))).toBe('system_partition');
+		expect(refusal(() => feedRule(s, { ...MEMBER, tenantScope: 'all' }, 'Tasks'))).toBe('every_tenant');
+		expect(refusal(() => feedRule(s, { tenantId: TENANT }, 'Tasks'))).toBe('names_nobody');
+		const open = { ...person, seenThrough: { table: members, key: 'userId', scope: { ...UNSCOPED, softDelete: true } } } as ScopeConfig;
+		expect(refusal(() => feedRule(tableScope(people, open), MEMBER, 'Tasks'))).toBe('incomplete_scope');
+	});
+});
+
 describe('feedRule: what it refuses', () => {
 	it('a tenant-scoped table and a caller with no tenant', () => {
 		expect(() => feedRule(scope(TENANT_SCOPED), { userId: 'user-1' }, 'Tasks')).toThrow(MissingTenantIdError);

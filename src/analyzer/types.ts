@@ -282,6 +282,8 @@ export interface ParsedEntity {
 	sync?: SyncDeclaration;
 	/** `inherits:` (RFC-0006): the base entity and this child's kind value (`as:`, default the entity name). */
 	inherits?: { base: string; as: string };
+	/** `seen_through:` (PEOPLE-1): the entity whose rows say who is a member; its scope is read with this one's. */
+	seenThrough?: string;
 	/** `discriminator:` (RFC-0006): the base's kind enum field. */
 	discriminator?: string;
 	/** `custom_fields:` (FIELDS-1): what its fields may point at, and the names its two tables and their indexes take. */

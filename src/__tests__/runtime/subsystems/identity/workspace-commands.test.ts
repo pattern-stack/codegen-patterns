@@ -272,6 +272,26 @@ describe('who is in the workspace, and who am I', () => {
     expect(await meAs(t.apis, { userId: B })).toMatchObject({ result: { id: B, displayName: null } });
   });
 
+  it('adds somebody who shares no workspace with the caller, and lists them from then on (PEOPLE-1)', async () => {
+    const t = await setup();
+    expect(await t.as(A, 'owner')(membershipAddCommand, { userId: B, role: 'member' })).toMatchObject({ result: { userId: B } });
+    expect((await listAs(t.apis, granted(B)) as { result: unknown[] }).result).toHaveLength(2);
+  });
+
+  it('answers somebody just removed, who still names the workspace: they see themselves (PEOPLE-1)', async () => {
+    const t = await setup();
+    await t.as(A, 'owner')(membershipAddCommand, { userId: B, role: 'member' });
+    await t.as(A, 'owner')(membershipRemoveCommand, { userId: B });
+    expect(await meAs(t.apis, { userId: B, tenantId: W, roles: ['member'] })).toMatchObject({ result: { id: B } });
+  });
+
+  it('leaves a member out whose own row isn’t there to see, and never answers a null user (PEOPLE-1)', async () => {
+    const t = await setup();
+    await t.as(A, 'owner')(membershipAddCommand, { userId: B, role: 'member' });
+    t.profiles.delete(B);
+    expect((await listAs(t.apis, granted(A)) as { result: unknown[] }).result).toEqual([{ user: { id: A, displayName: 'Ann' }, role: 'owner' }]);
+  });
+
   it('refuses nobody, a person whose row is gone, and a key with no person', async () => {
     const t = await setup();
     expect(reason(await meAs(t.apis, {}))?.reason).toBe('unauthenticated');

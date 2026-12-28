@@ -70,6 +70,12 @@ async function seed(create: (path: string, json: object) => Promise<string>): Pr
 	await create('/field_definitions', { entityType: 'customer', key: 'note', type: 'text', label: 'Note' });
 	const option = await create('/field_options', { fieldId: definition, key: 'won', position: 1, label: 'Won' });
 	const customer = await create('/customers', { name: 'Initech', status: 'open', fields: { stage: 'won', note: 'x' } });
+	// A person is seen, changed and deleted only while they live in Ann's household (PEOPLE-1), so each has a `resident` row of their own.
+	const payer = await create('/people', { displayName: 'Ann' });
+	const payersPlace = await create('/residents', { personId: payer });
+	const person = await create('/people', { displayName: 'Cy' });
+	await create('/residents', { personId: person });
+	const newcomer = await create('/people', { displayName: 'Dee' });
 	return {
 		households: { entity: 'household', id: HOUSEHOLD, create: { name: 'The cabin', slug: 'cabin' }, update: { name: 'Home 2' }, search: 'slug=home' },
 		members: { entity: 'member', id: await create('/members', member('c1')), create: member('c2'), update: { role: 'owner' } },
@@ -80,6 +86,9 @@ async function seed(create: (path: string, json: object) => Promise<string>): Pr
 			create: { name: 'cellar', householdId: HOUSEHOLD },
 			update: { name: 'loft' },
 		},
+		residents: { entity: 'resident', id: payersPlace, create: { personId: newcomer }, update: { roomName: 'attic' } },
+		people: { entity: 'person', id: person, create: { displayName: 'Eve' }, update: { displayName: 'Cy 2' } },
+		expenses: { entity: 'expense', id: await create('/expenses', { title: 'milk', paidById: payer }), create: { title: 'bread', paidById: payer }, update: { title: 'oat milk' } },
 		gifts: { entity: 'gift', id: await create('/gifts', { title: 'a lamp', toHouseholdId: HOUSEHOLD }), create: { title: 'a rug', toHouseholdId: HOUSEHOLD }, update: { title: 'two lamps' } },
 		warehouses: { entity: 'warehouse', id: warehouse, create: { name: 'South' }, update: { name: 'North 2' }, customFields: true, search: 'sort_by=name' },
 		field_definitions: {

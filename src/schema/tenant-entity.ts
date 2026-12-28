@@ -33,6 +33,8 @@ export interface TenantEntitySource {
 	/** Its table's name, and the patterns whose behaviors `userColumnOf` reads. */
 	entity: TableNamingSource & NonNullable<TenancyEntityInput['entity']>;
 	tenant_scoped?: TenantScopedDeclaration;
+	/** `seen_through` (PEOPLE-1) says who reads its rows, so nothing is asked of whose they are. */
+	seen_through?: string | null;
 	inherits?: string | { base: string; as?: string };
 	fields?: Readonly<Record<string, { foreign_key?: string } | null | undefined>> | null;
 	relationships?: Readonly<Record<string, { type?: string | null; target?: string; foreign_key?: string } | null | undefined>> | null;
@@ -275,7 +277,7 @@ export function silentAboutTheirTenant(definitions: Iterable<TenantEntitySource>
 	const say = (entity: string, message: string) => void (found.has(entity) || found.set(entity, { entity, message }));
 	for (const d of all) {
 		const says = baseOf(d) ?? d;
-		if ((says.tenant_scoped ?? undefined) !== undefined || placeInTenant(d.entity.name, itself, (n) => byName.get(n)) !== null) continue;
+		if ((says.tenant_scoped ?? undefined) !== undefined || (says.seen_through ?? undefined) !== undefined || placeInTenant(d.entity.name, itself, (n) => byName.get(n)) !== null) continue;
 		const { name } = says.entity;
 		const open = `every tenant reads every '${name}'`;
 		const ifMeant = "or 'tenant_scoped: false' if they are meant for all of them.";

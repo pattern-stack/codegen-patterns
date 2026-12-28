@@ -7,9 +7,11 @@
  * the table counts, although an answer leaves out what `outputColumns` does (HTTP-1), a `match:` copy among them: the service's
  * own read gives the whole row to a route an app writes over it, so this errs on the safe side. A feed carries `outputColumns`.
  *
- * Two columns leave although the entity they are on is closed, so they are asked about where they leave:
+ * Three columns leave although the entity they are on is closed, so they are asked about where they leave:
  * - **a base's**: a kind is read flat, with its base's columns, whatever the base's own `api:` says;
  * - **a link's** (`pattern: Junction`), which has no `api:` to close: by its feed, or by an include that names its rows.
+ *
+ * - **a person's** (`seen_through`, PEOPLE-1): what refers to them shows their `shapes.reference`, whatever their own `api:` says.
  *
  * Every other way to a closed entity is shut already. What a way in reads leaves out a reference to one and a part that is
  * one (`ShapeHop.exposed`), and an include through one is refused (`buildIncludeAllowlists`).
@@ -26,6 +28,7 @@ import type { RelationsEmitContext } from '../../emitters/relations/types.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import type { WayIn } from '../../schema/expose.js';
 import { inheritsOf } from '../../schema/inheritance.js';
+import { isSeenThrough } from '../../schema/people.js';
 import type { SyncMode } from '../../schema/sync.js';
 import { wayInRow } from '../../targets/ways-in.js';
 import { deriveFieldFacts } from '../columns/fields.js';
@@ -155,7 +158,23 @@ export function encryptedIssues(input: EncryptedInput): EncryptedIssue[] {
 		];
 	};
 
-	return [...open.map(entityIssue), ...junctions.flatMap(linkIssue)];
+	/** A closed person's. One that is open is closed by its own issue, and then this is what is left of it. */
+	const personIssue = (definition: EntityDefinition): EncryptedIssue[] => {
+		const { name } = definition.entity;
+		if (!isSeenThrough(definition, (n) => definitions.get(n))) return [];
+		const encrypted = encryptedOf(columnsOf(definition)).filter((column) => definition.shapes?.reference?.includes(column));
+		if (encrypted.length === 0) return [];
+		return [
+			{
+				on: 'entity',
+				name,
+				message: `'${name}' would give out ${list(encrypted)} in its reference, which every answer that points at a '${name}' shows ('seen_through'). ${ENCRYPTED_RULE}. What to write:`,
+				edits: [`take ${quoted(encrypted)} out of 'shapes.reference'`],
+			},
+		];
+	};
+
+	return [...open.map(entityIssue), ...entities.flatMap(personIssue), ...junctions.flatMap(linkIssue)];
 }
 
 /** The whole `generate:` line, with what the entity already says there kept. */

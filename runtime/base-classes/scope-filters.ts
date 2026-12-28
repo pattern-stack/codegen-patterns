@@ -42,7 +42,7 @@
  * within a request) and it is what makes the predicate travel with the relation
  * rather than with the caller, which is the whole finding of §1.4.
  */
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 
@@ -52,7 +52,9 @@ import type { DrizzleClient } from '../types/drizzle';
 import {
   CrossUserWriteError,
   getTenantId,
+  isTheAppItself,
   MissingUserIdError,
+  namesNobody,
   namesUser,
   personOf,
   requireRequester,
@@ -110,7 +112,28 @@ export type ScopeConfig = TenantAxis & {
    * `baseScope`: the child's own `ownerScope` says it.
    */
   children?: readonly ChildScope[];
+  /**
+   * `seen_through:` (PEOPLE-1), for the entity that is a person: a request sees the people with a membership in the
+   * workspace it names. Which requester sees whom is {@link seenThroughPredicate}'s to say.
+   */
+  seenThrough?: SeenThrough;
 };
+
+/**
+ * The membership a person is seen through: `EXISTS (SELECT 1 FROM <membership> WHERE <membership>.<key> = <person>.id AND
+ * <the membership's own scope>)`. Not a {@link LinkEnd}: `key` is the membership's column, not this row's.
+ */
+export interface SeenThrough {
+  /** The membership's table, as exported from the generated schema. */
+  table: PgTable;
+  /** The membership's key onto the person, by property key, e.g. `'userId'`. */
+  key: string;
+  /**
+   * The membership's scope, its tenant axis ALWAYS on, also where the membership's own reads have none (identity's is
+   * `tenant_scoped: false`): without it a member of any workspace would be seen from every other.
+   */
+  scope: ScopeConfig;
+}
 
 /**
  * The owner-row half of a part's scope: `EXISTS (SELECT 1 FROM <owner> WHERE
@@ -223,7 +246,8 @@ export function isUnscoped(cfg: ScopeConfig): boolean {
     cfg.baseScope === undefined &&
     cfg.ownerScope === undefined &&
     cfg.ends === undefined &&
-    cfg.children === undefined
+    cfg.children === undefined &&
+    cfg.seenThrough === undefined
   );
 }
 
@@ -234,6 +258,9 @@ export function isUnscoped(cfg: ScopeConfig): boolean {
  * its pair): `softDelete` off here and at every level below it (a child's base,
  * an owner chain, a link's ends, a base's children); the user and tenant axes
  * stay. A by-id `update` / `delete` applies the guards (LAYER-3).
+ *
+ * `seenThrough` stays whole, the membership's own `softDelete` too: a deleted membership says who left, which is about
+ * whom the caller may see and not about the person's row (PEOPLE-1).
  */
 export function withoutLifecycle(cfg: ScopeConfig): ScopeConfig {
   const { baseScope, ownerScope, ends, children } = cfg;
@@ -383,9 +410,39 @@ function followedRowPredicate(
   return sql`exists (select 1 from ${followed.table} where ${and(sameRow, guards)})`;
 }
 
+/**
+ * Whom a request may see of the people `seen_through` is about (PEOPLE-1). In this order:
+ *
+ *  - no requester: throws, as on every scoped table;
+ *  - inside `withAllTenants()`: everybody;
+ *  - the app itself, naming no workspace: everybody. `systemActor(null)` too: a sign-in runs as that, and has to find
+ *    the account it is about. It is known by its mark (`isTheAppItself`) and never by `scope: 'superuser'`, which a
+ *    person can have;
+ *  - somebody who names neither a person nor a role: nobody;
+ *  - whoever names a workspace: its members and themselves. A person of any `scope`, a superuser, a job, a key with a
+ *    role and no person (which has no "themselves");
+ *  - a person who names none: themselves. A key with a role and no person that names none: nobody.
+ */
+function seenThroughPredicate(table: PgTable, { table: memberships, key, scope }: SeenThrough, owner: string): SQL | undefined {
+  if (!scope.tenantScoped) {
+    throw new Error(`${owner}: 'seenThrough' has to say which workspace a membership is in (its scope's tenant column). Regenerate the project.`);
+  }
+  const requester = requireRequester(owner);
+  const { tenantId, tenantScope, userId } = requester;
+  if (tenantScope === 'all') return undefined;
+  const namesWorkspace = tenantId !== undefined && tenantId !== null;
+  if (!namesWorkspace && isTheAppItself(requester)) return undefined;
+  if (namesNobody(requester)) return sql`false`;
+  const id = column(table, 'id', owner);
+  const themselves = namesUser(requester) && personOf(userId) !== undefined ? eq(id, userId) : undefined;
+  if (!namesWorkspace) return themselves ?? sql`false`;
+  const theirs = and(eq(column(memberships, key, owner), id), scopeFilter(memberships, scope, owner));
+  return or(sql`exists (select 1 from ${memberships} where ${theirs})`, themselves);
+}
+
 /** One condition of a scope: the guard it is, and its SQL. */
 interface ScopeCondition {
-  axis: 'softDelete' | 'userTracking' | 'tenant' | 'baseScope' | 'ownerScope' | 'ends' | 'children';
+  axis: 'softDelete' | 'userTracking' | 'tenant' | 'baseScope' | 'ownerScope' | 'ends' | 'children' | 'seenThrough';
   sql: SQL;
 }
 
@@ -405,8 +462,8 @@ function childOwnerPredicate(table: PgTable, child: ChildScope, owner: string): 
  * A scope's conditions for one table: soft-delete, then the user axis, then the
  * tenant axis, then (for an inheriting child) the base row's own scope, then
  * (for a part) the owner row's, then (for a link) each end's, then (for a family
- * base) each child's owner's. An axis that resolves to nothing at runtime has no
- * entry.
+ * base) each child's owner's, then (for a person) the membership they are seen
+ * through. An axis that resolves to nothing at runtime has no entry.
  *
  * The order is fixed (and asserted) so the SQL a query renders is stable
  * whichever of the call sites built it.
@@ -428,6 +485,8 @@ function scopeConditions(table: PgTable, cfg: ScopeConfig, owner: string): Scope
   for (const end of cfg.ends ?? []) add('ends', followedRowPredicate(table, end, end.key, owner));
   // A base row leaves with its child's owner.
   for (const child of cfg.children ?? []) add('children', childOwnerPredicate(table, child, owner));
+  // A person is there for whoever shares a workspace with them.
+  if (cfg.seenThrough) add('seenThrough', seenThroughPredicate(table, cfg.seenThrough, owner));
 
   return conditions;
 }
@@ -491,7 +550,7 @@ export function whileScopeApplies<T>(table: PgTable, scope: ScopeConfig, build: 
 
 /**
  * Whether two scopes hold the very same condition on one axis, for one requester:
- * same column, and for a base's, an owner's, a link's ends or a base's children the same object
+ * same column, and for a base's, an owner's, a link's ends, a base's children or a person's membership the same object
  * (a repository and the manifest both read `<TABLE>_SCOPE`). Anything
  * else is a different condition, and a repository keeps it.
  */
@@ -503,6 +562,7 @@ const SAME_CONDITION: Record<ScopeCondition['axis'], (a: ScopeConfig, b: ScopeCo
   ownerScope: (a, b) => a.ownerScope !== undefined && a.ownerScope === b.ownerScope,
   ends: (a, b) => a.ends !== undefined && a.ends === b.ends,
   children: (a, b) => a.children !== undefined && a.children === b.children,
+  seenThrough: (a, b) => a.seenThrough !== undefined && a.seenThrough === b.seenThrough,
 };
 
 /**

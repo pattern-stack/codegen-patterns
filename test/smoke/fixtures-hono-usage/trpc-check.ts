@@ -84,6 +84,14 @@ export async function types(trpc: Client): Promise<void> {
   await trpc.accounts.list.mutate({});
   // @ts-expect-error: `ledger` says `expose: [rest]`.
   await trpc.ledgers.list.query();
+  // A row names its people by their reference shape, or null (PEOPLE-1).
+  const purchase = await trpc.purchases.find.query({ id: draft.id });
+  const payer: string | null | undefined = purchase.paidBy?.displayName;
+  const payerId: string = purchase.paidById;
+  // @ts-expect-error: the reference may be null, though the key is required.
+  const always: string = purchase.paidBy.id;
+  // @ts-expect-error: a person's reference has no email.
+  const theirs = purchase.paidBy?.email;
   // Who is in the workspace and who you are (ID-1): their results are the generated shapes.
   const member = (await trpc.memberships.list.query())[0]!;
   const memberName: string | null = member.user.displayName;
@@ -287,6 +295,11 @@ export async function trpcCheck(url: string): Promise<void> {
     same(members, [{ user: { id: ada, displayName: 'ada' }, role: 'owner' }, { user: { id: cleo, displayName: 'cleo' }, role: 'member' }], 'the members');
     same(members, (await rest('GET', '/memberships', { who: cleo, workspace: north })).body, 'the members, beside REST');
     same(named, ['ada', 'cleo'], 'their names');
+    // A row names its payer (PEOPLE-1), as REST does.
+    const bought = await as(ada, north).purchases.create.mutate({ title: 'milk', paidById: cleo });
+    const read = await as(ada, north).purchases.find.query({ id: bought.id });
+    same([read.paidById, read.paidBy], [cleo, { id: cleo, displayName: 'cleo' }], "a row's payer");
+    same(read, (await rest('GET', `/purchases/${bought.id}`, { who: ada, workspace: north })).body, "a row's payer, beside REST");
     same(await as(ben, south).memberships.list.query(), [{ user: { id: ben, displayName: 'ben' }, role: 'owner' }], "another workspace's members are its own");
     const me = await as(ada).users.me.query();
     const email: string = me.email;

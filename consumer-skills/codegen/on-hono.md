@@ -158,8 +158,8 @@ admin sends `POST /memberships` with `{ userId, role: "member" }`
 ([identity.md](https://github.com/pattern-stack/codegen-patterns/blob/main/docs/consumer/identity.md)).
 
 **To assign a row to somebody, `belongs_to: user`,** not `membership`. The page offers the people of `GET /memberships`,
-whose `user.id` is what the row stores. The write takes any user's id, so
-[check it against that list in your own code](https://github.com/pattern-stack/codegen-patterns/blob/main/docs/consumer/identity.md#a-row-that-points-at-a-person).
+whose `user.id` is what the row stores. With `seen_through: membership` on `user` (identity's has it) a write that names
+anybody else is a 422, and every answer [shows the person's name](https://github.com/pattern-stack/codegen-patterns/blob/main/docs/consumer/identity.md#people-on-your-rows).
 
 ## Your own code
 

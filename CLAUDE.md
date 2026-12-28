@@ -195,6 +195,11 @@ tenants, an entity every tenant reads that doesn't write `tenant_scoped` is warn
 is an answer, so the schema has no default. A key onto the tenant is a plain key; one from it to a tenant's row is refused.
 `scope.tenantScoped` doesn't mean there is a tenant column; `ownTenantColumn` says that.
 
+**People (PEOPLE-1, `docs/specs/PEOPLE-1.md`).** `seen_through: <membership>` on a person: read by whoever shares a tenant with
+them. What a membership says is `membershipOf` (`src/schema/people.ts`); the scope carries it as `seenThrough`, which
+`hasUserAxis` and `hasTenantAxis` skip. A reference to one is shown though they are `api: false` (`ShapeHop.exposed`), an
+include is not. The membership's own key is not checked against it.
+
 ### Links (`pattern: Junction`, LINK-1, `docs/specs/LINK-1.md`)
 
 **A link is in scope exactly when both its ends are.** A junction declares no scope and has no tenant column; its scope

@@ -626,3 +626,48 @@ describe('ends — a link is in scope exactly when both its ends are (LINK-1)', 
 		expect(isUnscoped(link)).toBe(false);
 	});
 });
+
+describe('seenThrough — a person is seen through a membership (PEOPLE-1)', () => {
+	const people = pgTable('users', { id: uuid('id').primaryKey(), deletedAt: timestamp('deleted_at') });
+	const memberships = pgTable('memberships', {
+		workspaceId: uuid('workspace_id').notNull(),
+		userId: uuid('user_id').notNull(),
+		deletedAt: timestamp('deleted_at'),
+	});
+	const membership = { tenantScoped: true, tenantColumn: 'workspaceId', softDelete: true, userTracking: false } as const;
+	const person: ScopeConfig = { ...cfg({ softDelete: true }), seenThrough: { table: memberships, key: 'userId', scope: membership } };
+	const W1 = '11111111-1111-4111-8111-111111111111';
+	const asked = (requester: Parameters<typeof withRequester>[0], scope: ScopeConfig = person) =>
+		withRequester(requester, async () => render(scopeFilter(alias(people, 'd1'), scope, 'purchases.paidBy')));
+	const MEMBER =
+		'exists (select 1 from "memberships" where (("memberships"."user_id" = "d1"."id") and ((("memberships"."deleted_at" is null) and ("memberships"."workspace_id" = $1)))))';
+
+	it('one EXISTS on the membership in the workspace named, or oneself, after the row’s own guards', async () => {
+		const { sql, params } = await asked({ userId: 'u1', tenantId: W1 });
+		const plain = (text: string) => text.replace(/[()]/g, '');
+		expect(plain(sql)).toBe(plain(`"d1"."deleted_at" is null and ${MEMBER} or "d1"."id" = $2`));
+		expect(params).toEqual([W1, 'u1']);
+		// The `or` is inside one conjunct: it can't widen the soft delete beside it.
+		expect(sql).toMatch(/^\(+"d1"\."deleted_at" is null\)* and \(+exists/);
+	});
+
+	it('a job and a key with no person have no "or oneself"', async () => {
+		for (const requester of [{ userId: 'system', tenantId: W1 }, { roles: ['importer'], tenantId: W1 }]) {
+			expect((await asked(requester)).sql).not.toContain('"d1"."id" = $2');
+		}
+	});
+
+	it('withoutLifecycle drops the person’s soft delete and keeps the membership’s: who left stays gone', async () => {
+		const { sql } = await asked({ userId: 'u1', tenantId: W1 }, withoutLifecycle(person));
+		expect(sql).not.toContain('"d1"."deleted_at"');
+		expect(sql).toContain('"memberships"."deleted_at" is null');
+	});
+
+	it('is not unscoped, also with nothing else on', () => {
+		expect(isUnscoped({ ...cfg(), seenThrough: person.seenThrough })).toBe(false);
+	});
+
+	it('with no requester it throws, naming the relation', () => {
+		expect(() => scopeFilter(people, person, 'purchases.paidBy')).toThrow(/purchases\.paidBy: No requester context active/);
+	});
+});

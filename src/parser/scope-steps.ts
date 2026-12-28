@@ -23,11 +23,11 @@ export function followedParts(entity: ParsedEntity, all: readonly ParsedEntity[]
 
 /**
  * Per entity, the ones whose scope is read from its, however far down: its parts, its children, the base of a child that is a
- * part, and theirs in turn. A child's siblings come too, though their scope leaves its owner out.
+ * part, a person's membership (`seen_through`, PEOPLE-1), and theirs in turn. A child's siblings come too, though their scope leaves its owner out.
  */
 export function scopeFollowers(all: readonly ParsedEntity[]): (name: string) => string[] {
 	const reads = new Map(
-		all.map((e) => [e.name, new Set([e.inherits?.base, ...followedParts(e, all).flatMap((p) => [p.name, ownerName(p)])])]),
+		all.map((e) => [e.name, new Set([e.inherits?.base, e.seenThrough, ...followedParts(e, all).flatMap((p) => [p.name, ownerName(p)])])]),
 	);
 	return (name) => {
 		const out = new Set([name]);

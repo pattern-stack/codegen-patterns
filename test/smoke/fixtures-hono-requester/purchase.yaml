@@ -1,0 +1,27 @@
+# PEOPLE-1: names on rows. A required `belongs_to: user` and an optional one, in the identity project.
+entity:
+  name: purchase
+  plural: purchases
+  context: work
+  description: Something bought for the workspace.
+
+tenant_scoped: true
+
+fields:
+  title:
+    type: string
+    required: true
+
+relationships:
+  paid_by:
+    type: belongs_to
+    target: user
+    foreign_key: paid_by_id
+  approved_by:
+    type: belongs_to
+    target: user
+    foreign_key: approved_by_id
+    nullable: true
+
+behaviors:
+  - timestamps

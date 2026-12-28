@@ -39,65 +39,51 @@ Identity's three entities have no other routes.
 
 `GET /users/me` answers your own `id`, `email` and the same reference columns. It takes nothing, needs no workspace and no permission.
 
+## People on your rows
+
+Point a row at the person, not at their membership: a key onto `membership` would stop a member who was ever named on a row from being removed.
+
+```yaml
+# entities/purchase.yaml
+tenant_scoped: true
+relationships:
+  paid_by: { type: belongs_to, target: user, foreign_key: paid_by_id }
+```
+
+Every answer then has `"paidBy": { "id": "…", "displayName": "Bob" }`, the same reference columns as the member list. For a form, offer the people
+of `GET <prefix>/memberships` and send the `user.id`.
+
+`seen_through: membership` in `user.yaml` is what does this. It says whom a request sees:
+
+| Who asks | Sees |
+|---|---|
+| Anybody who names a workspace: a member, support staff, a job, an API key with a role | its members, and themselves |
+| A person who names none | themselves |
+| The app itself, naming none: `systemActor(null)`, as your sign-in runs | everybody |
+| Code inside `withAllTenants` | everybody |
+| An API key with a role that names none, or nobody | nobody |
+| Code with no requester, such as an event subscriber | it throws: run it as `systemActor(workspaceId)` |
+
+- **A write may name only somebody it sees.** Any other id is a 422 `foreign_key_violation`, the same for a stranger, for somebody who left and for an id of nobody.
+- **When somebody leaves,** `paidBy` reads `null` and `paidById` stays. The row can still be changed, and sent back whole. To keep the name, write it on the row
+  (`paid_by_name: { type: string, nullable: true }`).
+- To write to somebody who left, or to look across workspaces, put `withAllTenants` around that one read.
+- `userId` on your requester has to be the `id` of the person's row in `users`, not the sign-in provider's own id.
+- `?include=paidBy` is refused: an include gives the whole row, the email too.
+
 ## How a second person joins
 
 1. Bob signs in. Your sign-in creates his row in `users`, and should fill in his name: nothing else does.
 2. Bob reads his own id at `GET /users/me` and tells it to Ann.
 3. Ann, an owner or admin, sends `POST <prefix>/memberships` with `{ "userId": "<Bob's id>", "role": "member" }`.
 
+**No route takes an email.** An app that adds people by email looks the id up in its own code, as the app:
+`app.system('access').runAs(systemActor(null), () => app.module('identity').user.service.findByEmail(email))` (the role `system` needs `user.read`,
+as sign-in does). A person's own request doesn't find somebody who shares no workspace with them. Answer the person the same way whether or not
+the email was found, or your route says who has an account.
+
 **Adding somebody by id does not ask them.** Whoever knows a user's id can add that user to a workspace of their own, and then sees their
-name in its member list. Invitations that the person accepts come later.
-
-## A row that points at a person
-
-"Assigned to" points at the `user`:
-
-```yaml
-relationships:
-  assignee: { type: belongs_to, target: user, foreign_key: assignee_id, nullable: true }
-```
-
-The page offers the people of the [member list](#the-member-list): `user.id` is what the row stores, and a task's read
-gives `assigneeId` alone, so the page takes the name from the same list. Don't point at `membership`: that key would stop
-a member who was ever assigned anything from being removed. Somebody who leaves stays on their rows, and is no longer in
-the list.
-
-**Today the write takes any user's id, a stranger's too,** so an app that takes the id from a request checks it against
-the member list first. On Hono, a service of your own ([your own code](../../consumer-skills/codegen/on-hono.md#your-own-code)):
-
-```ts
-// src/assign/assign.service.ts
-import { Access } from '@pattern-stack/codegen/runtime/access/index';
-import { MissingReferenceError } from '@pattern-stack/codegen/runtime/db-constraint-errors';
-import { pickOutput } from '@pattern-stack/codegen/runtime/http/output';
-import type { Permission } from '../generated/permissions';
-import type { WorkspacesModule } from '../generated/workspaces-module';
-import { TaskOutputSchema } from '../modules/work/tasks/dto/task-output.dto';
-import type { TaskService } from '../modules/work/tasks/task.service';
-
-export class AssignService {
-  private readonly access = new Access<Permission>();
-
-  constructor(
-    private readonly tasks: TaskService,
-    private readonly workspaces: WorkspacesModule['service'],
-  ) {}
-
-  /** Give a task to somebody in this household. Anybody else's id is refused as one that names nobody: a 422. */
-  async assign(taskId: string, userId: string) {
-    this.access.require('task.update');
-    const members = await this.workspaces.listMembers();
-    if (!members.some((member) => member.user.id === userId)) {
-      throw new MissingReferenceError('assignee_id', userId, 'users');
-    }
-    return pickOutput(TaskOutputSchema, await this.tasks.update(taskId, { assigneeId: userId }));
-  }
-}
-```
-
-Its module has `dependsOn: ['work', 'workspaces']` and is given `work.task.service` and `workspaces.service`; its route
-has `requesterStep` before it. **Only your own route checks.** The generated create and update routes, and the MCP tools,
-still take any id.
+name in its member list and on its rows. Invitations that the person accepts come later.
 
 ## An app that installed identity before the member list
 
@@ -115,3 +101,5 @@ people in the list, also give `entities/identity/user.yaml` a reference:
 shapes:
   reference: [display_name]
 ```
+
+To have their names on your rows too, add `seen_through: membership` there, at the top level. The [changelog](../../CHANGELOG.md) says what else then changes.

@@ -115,6 +115,27 @@ describe('the refusals over the set', () => {
 		],
 		['a missing options entity', (d) => delete d.field_option, ["defines_custom_fields.options names 'field_option', and there is no such entity."]],
 		['a missing reference', (d) => delete d.warehouse, ["custom_fields.references names 'warehouse', and there is no such entity."]],
+		[
+			'a reference to a person (PEOPLE-1)',
+			(d) => (shared(d.warehouse), (d.warehouse.seen_through = 'member')),
+			[
+				"custom_fields.references names 'warehouse', whose rows are people seen through a membership ('seen_through'): a custom field can't point at a person yet. " +
+					"Take it out, and give 'customer' a belongs_to to 'warehouse'.",
+			],
+		],
+		[
+			'a reference to a part of a person',
+			(d) => {
+				shared(d.warehouse);
+				d.client = { ...structuredClone(d.warehouse), entity: { name: 'client', plural: 'clients' }, seen_through: 'member' };
+				d.member = { entity: { name: 'member', plural: 'members' }, tenant_scoped: true, fields: {}, relationships: { client: { type: 'belongs_to', target: 'client', foreign_key: 'client_id' } } };
+				d.warehouse.relationships = { client: { type: 'part_of', target: 'client', foreign_key: 'client_id', inverse: 'warehouses' } };
+			},
+			[
+				"custom_fields.references names 'warehouse', whose rows are read only with people seen through a membership ('seen_through'): a custom field can't point at one yet. " +
+					"Take it out, and give 'customer' a belongs_to to 'warehouse'.",
+			],
+		],
 		['an option not tied by type', (d) => delete d.field_option.relationships.field.match, [tie]],
 		['an option that refers instead', (d) => (d.field_option.relationships.field = { type: 'belongs_to', target: 'field_definition', foreign_key: 'field_id', match: ['type'] }), [tie]],
 		...(['key', 'position', 'type'] as const).map((column): [string, (d: Record<string, any>) => void, string[]] => [

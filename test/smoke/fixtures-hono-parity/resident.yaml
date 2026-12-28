@@ -1,0 +1,25 @@
+# Who belongs to a household, as `person` is seen (PEOPLE-1).
+entity:
+  name: resident
+  plural: residents
+  context: home
+  description: That a person belongs to a household.
+
+tenant_scoped: true
+
+fields:
+  room_name: { type: string, nullable: true }
+
+relationships:
+  household:
+    type: belongs_to
+    target: household
+    foreign_key: household_id
+  person:
+    type: belongs_to
+    target: person
+    foreign_key: person_id
+    on_delete: cascade
+
+unique_indexes:
+  - fields: [person_id] # once in a household

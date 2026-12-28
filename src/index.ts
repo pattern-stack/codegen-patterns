@@ -14,6 +14,7 @@ import { validateInheritance } from './parser/validate-inheritance.js';
 import { validateIndexNames } from './parser/validate-index-names.js';
 import { validateLinks } from './parser/validate-links.js';
 import { validateParts } from './parser/validate-parts.js';
+import { validatePeople } from './parser/validate-people.js';
 import { validateReferences } from './parser/validate-references.js';
 import { validateTenancy } from './parser/validate-tenancy.js';
 import { validateVersions } from './parser/validate-versions.js';
@@ -132,6 +133,9 @@ export async function analyzeDomain(
 	// between the two entities.
 	const junctions = opts.junctionsDir ? loadJunctionSummaries(opts.junctionsDir) : undefined;
 	const rolesProjectIssues = validateRolesProject({ entities, junctions });
+	// PEOPLE-1 — whether what a person is seen through says who belongs where.
+	const peopleIssues =
+		tenant.kind === 'refused' ? [] : validatePeople(definitions, { ...tenancy, ...project, links: (junctions ?? []).map((j) => j.name) });
 	// VERSION-1 — a version against its owner and everything under it, over the whole set.
 	const versionIssues = validateVersions(entities, {
 		junctions: junctions ?? [],
@@ -165,6 +169,7 @@ export async function analyzeDomain(
 		...partIssues,
 		...versionIssues,
 		...referenceIssues,
+		...peopleIssues,
 		...customFieldIssues,
 		...indexNameIssues,
 		...rolesProjectIssues,

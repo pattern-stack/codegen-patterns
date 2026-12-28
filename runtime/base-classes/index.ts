@@ -28,6 +28,7 @@ export type {
   LinkEnd,
   OwnerScope,
   ScopeConfig,
+  SeenThrough,
   TableOrAlias,
   TableScope,
   TenantAxis,

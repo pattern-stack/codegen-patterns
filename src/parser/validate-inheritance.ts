@@ -659,7 +659,9 @@ export function inheritanceCounterparts(entities: ParsedEntity[], rendered: Read
 			return target === undefined ? [] : [{ column: f.name, target }];
 		}),
 	];
-	const readsTheTenant = tenancy.tenantEntity === null ? [] : [tenancy.tenantEntity, ...followersOf(tenancy.tenantEntity)];
+	// A person's scope names the column their membership says the tenant by, which is a key onto the tenant's own (PEOPLE-1).
+	const people = entities.filter((e) => e.seenThrough !== undefined && byName.get(e.seenThrough)?.tenantScoped !== true).map((e) => e.name);
+	const readsTheTenant = tenancy.tenantEntity === null ? [] : [tenancy.tenantEntity, ...people].flatMap((name) => [name, ...followersOf(name)]);
 	const withTheTenant = [
 		...readsTheTenant,
 		...entities

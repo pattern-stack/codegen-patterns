@@ -70,6 +70,7 @@ const SYNCED_FAMILY = ['message.yaml', 'letter.yaml'].map((f) => path.join(impor
 const USAGE_FILE = path.join(import.meta.dirname, 'fixtures-hono-usage', 'http-check.ts');
 const PAGE_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'page-check.ts');
 const SCOPED_FIXTURE = path.join(import.meta.dirname, 'fixtures-hono-requester', 'project.yaml');
+const PEOPLE_FIXTURE = path.join(import.meta.dirname, 'fixtures-hono-requester', 'purchase.yaml');
 const REQUESTER_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'requester-check.ts');
 const TRPC_FIXTURES = ['draft.yaml', 'note.yaml', 'ledger.yaml', 'customer.yaml', 'field_definition.yaml', 'field_option.yaml'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', f));
 const TRPC_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'trpc-check.ts');
@@ -292,6 +293,9 @@ async function withIdentity(tmpDir: string): Promise<void> {
 	withEntities(tmpDir, FIXTURES);
 	// The scoped entity is a feed here, so that a stop has one to end.
 	writeScopedFeed(entitiesDir);
+	// An entity that points at a person, for the names on its rows (PEOPLE-1).
+	fs.copyFileSync(PEOPLE_FIXTURE, path.join(entitiesDir, path.basename(PEOPLE_FIXTURE)));
+	grantEverything(tmpDir, CLI);
 	// The checks add their people as `system`, which may do that only once identity's note is followed.
 	followIdentityNote(path.join(tmpDir, 'codegen.config.yaml'));
 	run(`${CLI} entity new --all`, tmpDir);

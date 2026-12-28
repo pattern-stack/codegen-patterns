@@ -51,6 +51,7 @@ import {
   type ChildScope,
   type LinkEnd,
   type OwnerScope,
+  type SeenThrough,
   type ScopeConfig,
   type TenantAxis,
 } from './scope-filters';
@@ -176,6 +177,11 @@ export type BehaviorConfig = TenantAxis & {
    * child has such an owner.
    */
   children?: readonly ChildScope[];
+  /**
+   * `seen_through:` (PEOPLE-1): this entity is a person, read only by whoever may see them through a membership. Read
+   * from the relations manifest's `<TABLE>_SCOPE`, the one printed copy.
+   */
+  seenThrough?: SeenThrough;
 };
 
 /**
@@ -1076,7 +1082,7 @@ export abstract class BaseRepository<
    */
   protected async ownersReadable(id: string, input: Record<string, unknown>, tx?: DrizzleTx): Promise<KeptKeys | null> {
     try {
-      return await this.assertFollowedReadable(input, tx, { current: this.liveRow(id) });
+      return await this.assertFollowedReadable(input, tx, { current: this.liveRow(id), row: id });
     } catch (err) {
       if (err instanceof MissingReferenceError && !(await this.isLive(id, tx))) return null;
       throw err;
@@ -1247,7 +1253,8 @@ export abstract class BaseRepository<
     // entity's own `soft_delete`, a joined-table child's base's (`baseScope`), a part's owner's (`ownerScope`,
     // PART-2), a link's ends' (`ends`, LINK-1) and a base's children's owners' (`children`, FAM-2) — so the flag has one
     // meaning, and `withoutLifecycle` is the one place it is turned off.
-    const { baseScope, ownerScope, ends, children } = this.behaviors;
+    // The keys are listed one by one: one of `ScopeConfig`'s that is missing here is a repository that reads every row.
+    const { baseScope, ownerScope, ends, children, seenThrough } = this.behaviors;
     const rest = {
       softDelete: this.behaviors.softDelete,
       userTracking: this.behaviors.userTracking,
@@ -1255,6 +1262,7 @@ export abstract class BaseRepository<
       ...(ownerScope === undefined ? {} : { ownerScope }),
       ...(ends === undefined ? {} : { ends }),
       ...(children === undefined ? {} : { children }),
+      ...(seenThrough === undefined ? {} : { seenThrough }),
     };
     const cfg: ScopeConfig = this.behaviors.tenantScoped
       ? { tenantScoped: true, tenantColumn: this.tenantColumn, ...rest }
@@ -1548,15 +1556,17 @@ export abstract class BaseRepository<
    * form that sends the whole row back must not fail on another column. It is asked only after a refusal, and in the
    * database, which reads `A0EE…` as `a0ee…`. Such keys are returned, and an update sets them over its input: each is the
    * column itself, so a key somebody clears between this and the write isn't put back by a caller who can't name it.
+   *
+   * `row` is the id or external id of the row written, for the error about a person ({@link personNotMember}).
    */
   protected async assertFollowedReadable(
     input: Record<string, unknown>,
     tx?: DrizzleTx,
-    opts: { lifecycle?: boolean; current?: SQL } = {},
+    opts: { lifecycle?: boolean; current?: SQL; row?: string } = {},
   ): Promise<KeptKeys> {
     this.assertHasTenantToName('a write');
     const { refused, kept } = await this.askFollowed(input, this.runner(tx), opts);
-    if (refused !== null) throw this.missingReference(refused.named, refused.value);
+    if (refused !== null) throw this.missingReference(refused.named, refused.value, opts.row);
     return kept;
   }
 
@@ -1610,9 +1620,13 @@ export abstract class BaseRepository<
     return found?.same === true;
   }
 
-  private missingReference(named: NamedRow, value: unknown): MissingReferenceError {
+  private missingReference(named: NamedRow, value: unknown, row?: string): MissingReferenceError {
     const owner = `${this.constructor.name}.${named.key}`;
-    return new MissingReferenceError(column(named.of, named.key, owner).name, String(value), getTableName(named.table));
+    const key = column(named.of, named.key, owner).name;
+    // A person nobody here may see. One sentence for somebody who left, a stranger and an id of nobody: which one it is, isn't said.
+    const seen = named.scope.seenThrough ?? named.scope.baseScope?.scope.seenThrough;
+    const why = seen && `${key} names ${String(value)}, who isn't among the people this write may name: they left, never had a row in "${getTableName(seen.table)}" here, or the id is nobody's.`;
+    return new MissingReferenceError(key, String(value), getTableName(named.table), why ? { why, row: row ?? null } : undefined);
   }
 
   /**

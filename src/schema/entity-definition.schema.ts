@@ -4,6 +4,7 @@ import { RELATIONSHIP_TYPES, holdsKey, relationshipKind } from "./relationship-k
 import { inheritanceIssues } from "./inheritance.js";
 import { insertOnlyIssues } from "./insert-only.js";
 import { customFieldIssues } from "./custom-fields.js";
+import { personIssues } from "./people.js";
 import { eavValueTableIssues } from "./eav.js";
 import { encryptedPayloadIssue } from "./encrypted-payload.js";
 import { ShapesSchema, shapesIssues } from "./shapes.js";
@@ -1774,6 +1775,14 @@ export const EntityDefinitionSchema = z
       ])
       .optional(),
 
+    // PEOPLE-1: rows no one tenant holds, read by whoever shares one with them. `src/schema/people.ts` has the rules on this
+    // file, `src/parser/validate-people.ts` those on the membership it names.
+    seen_through: z
+      .string()
+      .regex(SNAKE_NAME_PATTERN, "'seen_through' must name an entity in snake_case")
+      .optional()
+      .describe("On the entity of a person: the entity whose rows say who is a member of which tenant (PEOPLE-1). A person is read by whoever shares a tenant with them, and a reference to one is shown by its shapes.reference"),
+
     // Plain indexes beyond a field's `index: true` (DDL-1, #819): several columns, an order, an expression, live rows only,
     // gin. What an entry can't say on its own (does the column exist, does the database have the method) is checked where
     // the facts are derived (`src/derived/constraints/declared.ts`).
@@ -2004,6 +2013,9 @@ export const EntityDefinitionSchema = z
     }
   })
   .superRefine((entity, ctx) => {
+    for (const issue of personIssues(entity)) {
+      ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+    }
     for (const issue of insertOnlyIssues(entity)) {
       ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
     }
