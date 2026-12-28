@@ -105,7 +105,7 @@ function streamOf(source: ByteSource, length: number): ReadableStream<Uint8Array
 }
 
 /** Goes out again as a header, so no line break and nothing outside ASCII. */
-function checkContentType(contentType: string = DEFAULT_CONTENT_TYPE): string {
+export function checkContentType(contentType: string = DEFAULT_CONTENT_TYPE): string {
   const token = "[A-Za-z0-9!#$&^_.+'*`|~%-]+";
   const fits =
     typeof contentType === 'string' &&
