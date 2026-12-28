@@ -266,3 +266,4 @@ another user refused the connection, and a job's refresh, on Postgres (the patte
   *(Closed there: both are a not-found, and nothing is announced. U-12.)*
 - A unique per user: the user column isn't prefixed onto uniques as the tenant's is, so name it in `unique_indexes:`. The starter's one connection per
   user and provider is still held by its store, not by the database.
+- A reference, other than a part's owner, that names another user's row. Built since: REF-2 refuses it.

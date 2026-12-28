@@ -9,13 +9,29 @@
 import { defineRelations } from 'drizzle-orm';
 import type { BuildQueryResult, DBQueryConfig } from 'drizzle-orm';
 
-import { hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig } from '@pattern-stack/codegen/runtime/base-classes/scope-filters';
+import { hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig, type LinkEnd } from '@pattern-stack/codegen/runtime/base-classes/scope-filters';
 import * as schema from './entities-schema';
 
 export const ACCOUNTS_SCOPE = tableScope(schema.accounts, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: false });
 export const CONTACTS_SCOPE = tableScope(schema.contacts, { tenantScoped: false, softDelete: true, userTracking: false });
 export const SAVED_VIEWS_SCOPE = tableScope(schema.saved_views, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: true, userTracking: true });
 export const OPPORTUNITY_CONTACTS_SCOPE = tableScope(schema.opportunityContacts, { tenantScoped: false, softDelete: false, userTracking: false, ends: [{ table: schema.contacts, key: 'contactId', scope: CONTACTS_SCOPE }] });
+
+export const ACCOUNTS_REFERENCES: readonly LinkEnd[] = [
+	{ table: schema.accounts, key: 'parentAccountId', scope: ACCOUNTS_SCOPE },
+];
+export const CONTACTS_REFERENCES: readonly LinkEnd[] = [
+	{ table: schema.accounts, key: 'accountId', scope: { tenantScoped: false, softDelete: true, userTracking: false } },
+];
+export const OPPORTUNITIES_REFERENCES: readonly LinkEnd[] = [
+	{ table: schema.accounts, key: 'accountId', scope: { tenantScoped: false, softDelete: true, userTracking: false } },
+];
+export const PERSONS_REFERENCES: readonly LinkEnd[] = [
+	{ table: schema.contacts, key: 'contactId', scope: CONTACTS_SCOPE },
+];
+export const SAVED_VIEWS_REFERENCES: readonly LinkEnd[] = [
+	{ table: schema.saved_views, key: 'parentViewId', scope: SAVED_VIEWS_SCOPE },
+];
 
 /**
  * Every entity and junction table's scope, each bound to its table. The app's client is

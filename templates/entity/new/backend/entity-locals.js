@@ -72,7 +72,7 @@ import { isCascadeTarget } from '../../../../src/derived/cascades/index.js';
 import { exposure } from '../../../../src/derived/api/exposure.js';
 import { projectWaysIn } from '../../../../src/targets/ways-in.js';
 import { deriveEntityShapes } from '../../../../src/derived/shapes/index.js';
-import { belongsToOptional, hasUserAxis, scopeConstName, scopeOfEntity } from '../../../../src/emitters/relations/scope.js';
+import { belongsToOptional, checkedReferencesOf, hasUserAxis, referencesConstName, scopeConstName, scopeOfEntity } from '../../../../src/emitters/relations/scope.js';
 import { entityAccessLocals } from '../../../_shared/access.mjs';
 import { asksRowKind } from '../../../../src/derived/access/requirements.js';
 import { shapesLocals } from '../../../_shared/shapes.mjs';
@@ -2229,6 +2229,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         children: !!ownScope.children,
       }
     : null;
+  // REF-2: the constant of the keys this repository's writes are checked over, printed in the manifest; `null` when none is.
+  const references = entityLookup && checkedReferencesOf(entityName, scopeInput).length > 0 ? referencesConstName(entityNamePlural) : null;
   // USER-1: whether an upsert's conflict can find a row that belongs to somebody else, by any level of the scope.
   const scopeHasUserAxis = hasUserTracking || hasUserAxis(ownScope);
 
@@ -3650,6 +3652,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     childTenantProp: isChild && inheritedChild.tenant ? inheritedChild.tenant.prop : null,
     scopeTenantScoped,
     followedScopes,
+    references,
     walksCascades,
     versionTree,
     versionColumnFields,

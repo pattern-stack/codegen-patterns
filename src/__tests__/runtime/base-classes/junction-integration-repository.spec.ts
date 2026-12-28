@@ -17,6 +17,7 @@ import {
 import { withAllTenants, withRequester } from '../../../../runtime/base-classes/tenant-context';
 import { MissingReferenceError } from '../../../../runtime/db-constraint-errors';
 import type { DrizzleClient, DrizzleTx } from '../../../../runtime/types/drizzle';
+import { eq } from 'drizzle-orm';
 import { pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
 import { drizzle } from 'drizzle-orm/pg-proxy';
@@ -411,17 +412,31 @@ describe('JunctionIntegrationRepository with scoped ends (LINK-1)', () => {
     await expect(refused).rejects.toBeInstanceOf(MissingReferenceError);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.sql).toBe(
-      'select "id" from "orgs" where (("orgs"."id" = $1) and (((("orgs"."deleted_at" is null)) and ("orgs"."tenant_id" = $2)))) limit $3',
+      'select "id" from "orgs" where (("orgs"."id" in ($1)) and (((("orgs"."deleted_at" is null)) and ("orgs"."tenant_id" = $2))))',
     );
+    expect(sent[0]!.params).toEqual(['o-1', T1]);
   });
 
   it('an update checks only an end it moves: a link written back whole names no new one', async () => {
-    const { repo, sent } = recording([]);
-    const pair = { opportunityId: 'o-1', contactId: 'c-1' };
-    await asT1(() => repo.check({ ...pair, role: 'x' }, undefined, { current: pair }));
-    await asT1(() => repo.check({ role: 'x' }, undefined, { current: pair }));
+    // No org is readable, and the link the update matches holds o-1.
+    const sent: Array<{ sql: string; params: unknown[] }> = [];
+    const db = drizzle(async (sql, params) => {
+      sent.push({ sql, params });
+      return { rows: sql.includes('from "opportunity_contacts"') ? [[params.includes('o-1')]] : [] };
+    });
+    const repo = scopedRepository(db);
+    const current = eq(junctionTable.contactId, 'c-1');
+    await asT1(() => repo.check({ role: 'x' }, undefined, { current }));
     expect(sent).toEqual([]);
-    await expect(asT1(() => repo.check({ opportunityId: 'o-2' }, undefined, { current: pair }))).rejects.toBeInstanceOf(MissingReferenceError);
+    const kept = await asT1(() => repo.check({ opportunityId: 'o-1', contactId: 'c-1', role: 'x' }, undefined, { current }));
+    // Only the end that isn't readable is asked of the links the update matches, every one of them.
+    expect(sent.map((s) => s.sql)).toEqual([
+      expect.stringContaining('"orgs"."id" in ($1)'),
+      'select bool_and(coalesce("opportunity_contacts"."opportunity_id" = $1, false)) from "opportunity_contacts" where "opportunity_contacts"."contact_id" = $2',
+    ]);
+    // And it alone is left as the link has it.
+    expect(Object.keys(kept)).toEqual(['opportunityId']);
+    await expect(asT1(() => repo.check({ opportunityId: 'o-2' }, undefined, { current }))).rejects.toBeInstanceOf(MissingReferenceError);
   });
 
   it('no write runs inside withAllTenants(), and the refusal says why', async () => {

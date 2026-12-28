@@ -903,6 +903,10 @@ describe("inheritanceCounterparts — what reads the rendered entity's scope (FA
 	it('a base brings its children too, however it was reached', () => {
 		expect(with_('item')).toEqual(['clip', 'order', 'photo', 'tag', 'tag_note']);
 	});
+	it("a field's foreign_key is a referrer too (REF-2): which of its writes are checked is printed in it", () => {
+		const byField = [...entities, parseRaw(raw('slip', { fields: { order_ref: { type: 'uuid', foreign_key: 'orders.id' } } }), 'slip.yaml')];
+		expect(inheritanceCounterparts(byField, new Set(['order']), outside)).toContain('slip');
+	});
 	it('a child that is a part brings what follows its base; a child that is not brings its base alone', () => {
 		expect(with_('clip')).toEqual(['item', 'order', 'photo', 'reel', 'tag', 'tag_note']);
 		expect(with_('photo')).toEqual(['item']);
@@ -927,10 +931,10 @@ describe("inheritanceCounterparts — a render that says who the tenant is rende
 		inheritanceCounterparts(entities, new Set([name]), { tenancyColumn: 'household_id', tenantEntity }).sort();
 
 	it('one that names it brings it, its part, and who can now read a null: not who refers over their own tenant column', () => {
-		expect(with_('task')).toEqual(['address', 'delivery', 'household', 'transfer']);
+		expect(with_('task')).toEqual(['address', 'delivery', 'household', 'member', 'transfer']);
 	});
 	it("so does one that is only 'tenant_scoped', and a shared one with the key as a field: either can be what makes it the tenant", () => {
-		expect(with_('note')).toEqual(['address', 'delivery', 'household', 'transfer']);
+		expect(with_('note')).toEqual(['address', 'delivery', 'household', 'member', 'transfer']);
 		expect(with_('member')).toEqual(['address', 'delivery', 'household', 'transfer']);
 	});
 	it('one with no say in it brings nothing, and neither does any when the tenant is outside the app', () => {

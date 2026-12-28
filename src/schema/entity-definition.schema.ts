@@ -632,6 +632,23 @@ const RelationshipsSchema = z.record(z.string(), RelationshipSchema).superRefine
     if (RELATIONSHIP_NAME.test(name)) continue;
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: [name], message: notARelationshipName(`relationship '${name}'`, name) });
   }
+  // One column holds one key: printed twice, the table has the column twice and the first target gets no foreign key.
+  const holders = new Map<string, string>();
+  for (const [name, rel] of Object.entries(relationships)) {
+    if (!holdsKey(rel) || typeof rel.foreign_key !== 'string') continue;
+    const first = holders.get(rel.foreign_key);
+    if (first === undefined) {
+      holders.set(rel.foreign_key, name);
+      continue;
+    }
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [name, 'foreign_key'],
+      message:
+        `'${rel.foreign_key}' already holds the key of relationship '${first}', and one column can only point at one entity: ` +
+        `give '${name}' a column of its own (foreign_key: ${name}_id)`,
+    });
+  }
 });
 
 // ============================================================================

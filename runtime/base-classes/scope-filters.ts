@@ -47,7 +47,8 @@ import type { SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 
 import { refuseOlderGeneratedCode } from './read-surface';
-import { column } from './table-columns';
+import { column, keyOf } from './table-columns';
+import type { DrizzleClient } from '../types/drizzle';
 import {
   CrossUserWriteError,
   getTenantId,
@@ -141,6 +142,11 @@ export interface LinkEnd {
   key: string;
   /** The end's scope, as the end's own reads apply it. */
   scope: ScopeConfig;
+  /**
+   * The property key of the column of the end that the key names, when it isn't `id`: only a checked reference
+   * (`behaviors.references`, REF-2) has one, a field's `foreign_key:`. A link's end is named by its `id`.
+   */
+  column?: string;
 }
 
 /**
@@ -438,6 +444,23 @@ export function scopeFilter(
   owner: string,
 ): SQL | undefined {
   return allOf(scopeConditions(table, cfg, owner));
+}
+
+/**
+ * Which values name a row `where` lets through, by its column `col`: the one statement behind every "may this write name
+ * that row" (a repository's keys, a custom field that points at a row). A value many rows name is asked about once. Compared
+ * as the database spells them ({@link keyOf}).
+ */
+export async function rowsNamed(
+  on: DrizzleClient,
+  table: PgTable,
+  col: PgColumn,
+  values: readonly unknown[],
+  where: SQL | undefined,
+): Promise<(value: unknown) => boolean> {
+  const rows = await on.select({ named: col }).from(table).where(and(inArray(col, [...new Set(values)]), where));
+  const there = new Set((rows as { named: unknown }[]).map((row) => keyOf(col, row.named)));
+  return (value) => there.has(keyOf(col, value));
 }
 
 // ============================================================================

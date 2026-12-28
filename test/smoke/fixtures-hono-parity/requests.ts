@@ -31,11 +31,13 @@ export interface Resident {
 export type Send = (step: string, method: string, path: string, body?: { json: unknown } | { raw: string; type?: string | null }, as?: Who | Resident, cookie?: string) => Promise<Answer>;
 
 const [A, B] = ['aaaaaaaa-0000-4000-8000-00000000000a', 'bbbbbbbb-0000-4000-8000-00000000000b'];
-const [ANN, BOB] = ['11111111-0000-4000-8000-000000000001', '22222222-0000-4000-8000-000000000002'];
+const [ANN, BOB, CY] = ['11111111-0000-4000-8000-000000000001', '22222222-0000-4000-8000-000000000002', '33333333-0000-4000-8000-000000000003'];
 /** The keys the app knows (ACCESS-2b-2): the maker, the workspace it acts in, its role, and whether it is its maker's own. */
 const PEOPLE = {
 	ann: { maker: ANN, actsIn: A, role: 'owner', forItsMaker: true },
 	bob: { maker: BOB, actsIn: B, role: 'member', forItsMaker: true },
+	// In Ann's workspace, where Bob isn't.
+	cy: { maker: CY, actsIn: A, role: 'member', forItsMaker: true },
 	'ann in no workspace': { maker: ANN, actsIn: null, role: null, forItsMaker: true },
 	'a key with no person': { maker: ANN, actsIn: A, role: 'member', forItsMaker: false },
 	'a key with no person and no workspace': { maker: ANN, actsIn: null, role: 'member', forItsMaker: false },
@@ -101,7 +103,7 @@ const documents = ({ body }: Answer): void => {
 async function whoIsAsking(send: Send, { recorded, sql }: AppDatabase): Promise<void> {
 	await sql(`INSERT INTO tickets (household_id, title) VALUES ('${A}', 'in A'), ('${B}', 'in B')`);
 	await sql(`INSERT INTO memos (user_id, title) VALUES ('${ANN}', 'of Ann'), ('${BOB}', 'of Bob')`);
-	const titles = (answer: Answer) => (answer.body as { items: { title: string }[] }).items.map((row) => row.title).join();
+	const titles = (answer: Answer) => (answer.body as { items: { title?: string; name?: string }[] }).items.map((row) => row.title ?? row.name).join();
 	const held = async (step: string, path: string, as: Who, status: number, said: string) => {
 		const answer = await send(step, 'GET', path, undefined, as);
 		answers(status, answer, step);
@@ -117,12 +119,15 @@ async function whoIsAsking(send: Send, { recorded, sql }: AppDatabase): Promise<
 		await held(`memos for somebody who claims the app's own role${where}`, `${prefix}/memos`, "a role of the app's own", 403, 'not_granted');
 		await held(`tickets in no workspace${where}`, `${prefix}/tickets`, 'ann in no workspace', 400, 'workspace_required');
 		await held(`memos in no workspace${where}`, `${prefix}/memos`, 'ann in no workspace', 400, 'workspace_required');
-		await held(`tickets for a key with no person${where}`, `${prefix}/tickets`, 'a key with no person', 200, 'in A');
+		// A ticket's list brings its memo, and a memo is one person's.
+		await held(`tickets for a key with no person${where}`, `${prefix}/tickets`, 'a key with no person', 403, 'person_required');
 		await held(`memos for a key with no person${where}`, `${prefix}/memos`, 'a key with no person', 403, 'person_required');
 		await held(`tickets for a key with no person and no workspace${where}`, `${prefix}/tickets`, 'a key with no person and no workspace', 400, 'workspace_required');
 		await held(`tickets for nobody${where}`, `${prefix}/tickets`, null, 401, 'unauthenticated');
 		await held(`memos for nobody${where}`, `${prefix}/memos`, null, 401, 'unauthenticated');
 	}
+	// The workspace's own rows are the key's to read: those of A that `custom-fields.ts` made, and not Bob's.
+	await held('warehouses for a key with no person', '/warehouses?sort_by=name&sort_order=asc', 'a key with no person', 200, 'North,South');
 	// Nobody, on every other kind of route.
 	await held('a list nobody owns, for nobody', '/accounts', null, 401, 'unauthenticated');
 	for (const [step, method, path, status, body] of [
@@ -145,6 +150,65 @@ async function whoIsAsking(send: Send, { recorded, sql }: AppDatabase): Promise<
 	answers(201, household, founded);
 	const [event] = await recorded('events: a household made in no workspace', ['household.created']);
 	if (event!.tenant_id !== idOf(household, founded)) throw new Error(`requests: the event of '${founded}' is in ${String(event!.tenant_id)}`);
+}
+
+/**
+ * A write names only a row its writer can read (REF-2). Cy, in Ann's workspace, and Bob, in another, each point a row of
+ * their own at one they can't see: Ann's, another workspace's, a deleted one. Each is answered as an id that names nothing
+ * is, nothing is written, and Ann can still delete hers. Bob does it from a row that is in no workspace.
+ */
+async function namingAnothersRow(send: Send, { recorded, sql }: AppDatabase): Promise<void> {
+	const ask = async (status: number, step: string, method: string, path: string, json: object | undefined, as: Who): Promise<Answer> => {
+		const at = `naming a row: ${step}`;
+		const answer = await send(at, method, path, json && { json }, as);
+		answers(status, answer, at);
+		return answer;
+	};
+	const make = async (step: string, path: string, json: object, as: Who) => idOf(await ask(201, step, 'POST', path, json, as), step);
+	const memo = await make('Ann makes a memo', '/memos', { title: 'for Ann alone' }, 'ann');
+	const hers = await make('Ann makes a plan', '/plans', { title: 'for Ann alone' }, 'ann');
+	const elsewhere = await make('Bob makes a plan', '/plans', { title: 'in B' }, 'bob');
+	const deleted = await make('Cy makes a plan', '/plans', { title: 'dropped' }, 'cy');
+	await ask(204, 'Cy deletes a plan of their own', 'DELETE', `/plans/${deleted}`, undefined, 'cy');
+	const ticket = await make('Cy makes a ticket', '/tickets', { title: 'of Cy' }, 'cy');
+	const reminder = await make('Bob makes a reminder', '/reminders', { title: 'of Bob' }, 'bob');
+	await recorded('events: the rows somebody will point at another', [
+		'memo.created',
+		'plan.created',
+		'plan.created',
+		'plan.created',
+		'plan.deleted',
+		'ticket.created',
+		'reminder.created',
+	]);
+
+	for (const [who, path, row, key, hidden] of [
+		['cy', '/tickets', ticket, 'memoId', [["Ann's memo", memo]]],
+		['cy', '/tickets', ticket, 'planId', [["Ann's plan", hers], ["another workspace's plan", elsewhere], ['a deleted plan', deleted]]],
+		['bob', '/reminders', reminder, 'memoId', [["Ann's memo", memo]]],
+	] as const) {
+		for (const [does, method, at, more] of [['makes', 'POST', path, { title: 'x' }], ['points', 'PATCH', `${path}/${row}`, {}]] as const) {
+			const refused = async (what: string, named: string) => {
+				const { body } = await ask(422, `${who} ${does} ${path} at ${what} by ${key}`, method, at, { ...more, [key]: named }, who);
+				if (JSON.stringify(body).includes(named)) throw new Error(`requests: ${who} is told the id of ${what}: ${JSON.stringify(body)}`);
+				return JSON.stringify(body);
+			};
+			const unknown = await refused('a row that is not there', MISSING);
+			if (!unknown.includes('foreign_key_violation')) throw new Error(`requests: an unknown ${key} was refused as something else: ${unknown}`);
+			for (const [what, named] of hidden) {
+				const said = await refused(what, named);
+				if (said !== unknown) throw new Error(`requests: ${what} was answered ${said}, and an id that names nothing ${unknown}`);
+			}
+		}
+	}
+	await recorded('events: none for a row that could not be named', []);
+	const [pointing] = await sql(
+		'SELECT (SELECT count(*) FROM tickets WHERE memo_id IS NOT NULL OR plan_id IS NOT NULL) + (SELECT count(*) FROM reminders WHERE memo_id IS NOT NULL) AS n',
+	);
+	if (Number(pointing!.n) !== 0) throw new Error(`requests: ${String(pointing!.n)} rows point at one their writer can't read`);
+
+	await ask(204, 'Ann deletes her memo', 'DELETE', `/memos/${memo}`, undefined, 'ann');
+	await recorded('events: Ann could delete her memo', ['memo.deleted']);
 }
 
 /**
@@ -543,6 +607,8 @@ export async function requests(send: Send, database: AppDatabase): Promise<void>
 	await customFields(send, database);
 
 	await whoIsAsking(send, database);
+
+	await namingAnothersRow(send, database);
 
 	await connecting(send, database);
 

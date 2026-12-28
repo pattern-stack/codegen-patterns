@@ -122,7 +122,7 @@ describe('relations golden manifest', () => {
 	it('imports hopScope and emits one EXPORTED scope constant per SCOPED table', () => {
 		// UNSCOPED too: `SCOPES` names every unscoped entity table explicitly (READ-1 §5.1).
 		expect(emitted).toContain(
-			"import { hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig } from '@pattern-stack/codegen/runtime/base-classes/scope-filters';",
+			"import { hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig, type LinkEnd } from '@pattern-stack/codegen/runtime/base-classes/scope-filters';",
 		);
 		// saved_view: tenant_scoped + soft_delete + user_tracking every axis on.
 		expect(emitted).toContain(

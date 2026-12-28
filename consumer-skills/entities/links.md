@@ -131,7 +131,7 @@ Write the first line. A link that is part of something shares its owner's tenant
 already have need their tenant before you push: fill it from that end, as "The table can stay" below does.
 
 With `cross_tenant: true` nothing holds that end to any tenant. A reader still gets `null` for an end that isn't theirs, but its
-id is in the link.
+id is in the link. Whose row it is is still asked: only somebody who can read a private end may link it.
 
 **A link that can only name its maker.**
 

@@ -12,3 +12,9 @@ sourced: false
 expose_on_parent:
   left: false
   right: false
+# REF-2: a key in the payload onto one person's row (`checked-references-generated.test.ts`).
+fields:
+  scanner_id:
+    type: uuid
+    nullable: true
+    foreign_key: scanners.id

@@ -132,7 +132,8 @@ follow it. `codegen project access` says which entity it is, or that the tenant 
 - **Anybody with the `create` permission can make one,** with a tenant or without. It is a 404 to them until a request names it as its tenant.
 - **Code that reads several of them says so:** `withAllTenants(() => households.findByIds(ids))`. It can't change them that way,
   nor write a part of one that has no tenant column: act in each with `withTenantScope(id, fn)`.
-- **A key onto it that isn't the tenant column** (`to_household_id`) reads back as `null` when it names another tenant, and is typed so.
+- **A key onto it that isn't the tenant column** (`to_household_id`) may name only your own tenant: a write that names another is a 422. With
+  `cross_tenant: true` it may name any, reads back as `null` when it names another tenant, and is typed so.
 - **It can't point at a row of its own** (`main_account_id` on `household`), and that is refused: it has no tenant column, so no key can
   hold the two together. Say it on the other row (`is_main` on `account`), or write `cross_tenant: true`, and it can name any tenant's.
 - **A unique on it holds over all tenants.** With a unique `slug`, a create answered with 409 tells that another tenant has that value.
@@ -413,6 +414,14 @@ relationships:
   name says its columns too (`notes_order_customer_id_tenant_id_fk`), so adding or removing one later makes a new key. So does
   another `foreign_key:`: a column that isn't `<relationship>_id` is in the name (`notes_order_placed_order_id_fk`).
 - **A junction (`pattern: Junction`) is not held** (`links.md`, "Not a junction"). A link written as an entity is, at both ends.
+
+**A write may name a row only if its writer can read it.** This holds for a `belongs_to`, a `cardinality: one` role, a field's `foreign_key:` and a junction's
+`foreign_key:` field, when the target can drop a row from a read: it has `user_tracking` or `soft_delete`, or it is a part or a kind of such a row. It also holds
+where the target is a tenant's row and the key can't hold it to yours, as a junction's field can't. Naming another
+user's private row or a deleted one gets the same 422 `foreign_key_violation` as an id that names nothing. An upsert or a sync may name a deleted row, but not
+another user's. An update that sends back the key the row already has passes. A write that names a private row with no requester throws; a job (`systemActor`)
+may name anyone's. A junction's `integrationUpsertOne` checks none of this, and
+neither does SQL or `db.insert()` written by hand.
 
 ### What happens when the parent is deleted
 

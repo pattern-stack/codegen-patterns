@@ -9,7 +9,7 @@
 import { defineRelations } from 'drizzle-orm';
 import type { BuildQueryResult, DBQueryConfig } from 'drizzle-orm';
 
-import { hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig } from '@shared/base-classes/scope-filters';
+import { hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig, type LinkEnd } from '@shared/base-classes/scope-filters';
 import { versionIs, type VersionTree } from '@shared/base-classes/versions';
 import * as schema from './entities-schema';
 
@@ -29,6 +29,22 @@ export const NOTES_SCOPE = tableScope(schema.notes, { tenantScoped: true, tenant
 export const ORDERS_SCOPE = tableScope(schema.orders, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
 export const TENANTS_SCOPE = tableScope(schema.tenants, { tenantScoped: true, tenantColumn: 'id', softDelete: false, userTracking: false });
 export const WAREHOUSES_SCOPE = tableScope(schema.warehouses, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
+
+export const DEAL_STATES_REFERENCES: readonly LinkEnd[] = [
+	{ table: schema.tenants, key: 'tenantId', scope: TENANTS_SCOPE },
+];
+export const OPPORTUNITIES_REFERENCES: readonly LinkEnd[] = [
+	{ table: schema.tenants, key: 'tenantId', scope: TENANTS_SCOPE },
+];
+export const ORGANIZATIONS_REFERENCES: readonly LinkEnd[] = [
+	{ table: schema.tenants, key: 'tenantId', scope: TENANTS_SCOPE },
+];
+export const PERSONS_REFERENCES: readonly LinkEnd[] = [
+	{ table: schema.tenants, key: 'tenantId', scope: TENANTS_SCOPE },
+];
+export const USERS_REFERENCES: readonly LinkEnd[] = [
+	{ table: schema.tenants, key: 'tenantId', scope: TENANTS_SCOPE },
+];
 
 /** price_list_version is a version of price_list: what freezes with it, and what a new draft copies. */
 export const PRICE_LIST_VERSIONS_TREE: VersionTree = {

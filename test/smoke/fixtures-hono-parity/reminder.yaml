@@ -1,0 +1,18 @@
+# Hono parity (REF-2): one person's row, in no workspace, that names another. No tenant key covers it, so only whose the memo is does.
+entity:
+  name: reminder
+  plural: reminders
+  context: crm
+
+fields:
+  title: { type: string, required: true, max_length: 255 }
+
+behaviors:
+  - user_tracking
+
+relationships:
+  memo:
+    type: belongs_to
+    target: memo
+    foreign_key: memo_id
+    nullable: true

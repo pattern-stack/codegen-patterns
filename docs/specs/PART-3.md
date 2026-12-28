@@ -260,7 +260,7 @@ smoke's own set gains `tag_link`, a self-link.
 | LK-8 | the pair is unique per tenant and the other end has its index, read back from `pg_indexes` | one index, with no tenant in it |
 | LK-9 | the page's own SQL, over the old kind's table with an ended link, one that ended before its planned end, a planned end, two undated rows of one pair and a link between two tenants: its queries find the last three, a clash leaves the table as it was, the old unique index is gone after it, and the generated table takes every row | not on the page |
 | LK-10 | the page's lines for a memo shared with a user: the user it was shared with is on `with_user_id`, and its owner on `user_id` | the owner was written over the user |
-| LK-11 | an end its reader may not see reads back `null`, by the repository and by hand, and the link is its maker's alone | no edge |
+| LK-11 | an end its reader may not see can't be named (REF-2); one that is reads back `null`, by the repository and by hand, and the link is its maker's alone | no edge |
 | `cli/hono-routes-sign-in.test.ts`, `cli/search-columns.test.ts`, `derived/answers.test.ts` | on a link as on any entity: a stranger is a 401 over REST, tRPC and MCP; a column no answer holds is in none, and is refused as a sort, a filter and a search; an open `_encrypted` column stops the run | entities only |
 | `derived/sync/feeds.test.ts`, `derived/service-writes.test.ts` | a link that is one user's own is refused as a feed; with `writes: false` its service has no write | entities only |
 | `fixtures-pattern-stack-usage/crud-check.ts` | a self-link is created, upserted on its key and read from both ends under pattern-stack wiring | refused |

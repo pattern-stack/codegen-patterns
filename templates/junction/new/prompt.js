@@ -30,6 +30,7 @@ import {
   projectEntityLookup,
   relativeModuleDir,
 } from "../../_shared/entity-naming.mjs";
+import { checkedReferencesOfPayload, referencesConstName } from "../../../src/emitters/relations/scope.js";
 import { loadRuntimeMode, runtimeImport } from "../../../src/config/runtime-mode.mjs";
 import { assertDistinctConstraints, indexRecord, processFieldFeatures, processFields } from "../../entity/new/backend/entity-locals.js";
 import { columnIndex, defaultIndexName, lookupOn, referencesToIndex } from "../../../src/derived/constraints/declared.js";
@@ -268,6 +269,17 @@ export default {
       { columns, constraints },
     );
     const processedCustomFields = payload.processed;
+    // REF-2: a payload key is checked as an entity's is, over the same derivation; the manifest prints the list.
+    const checksPayload = checkedReferencesOfPayload(otherFields, {
+      definitions: () => entityLookup.definitions(),
+      definitionOf: (name) => entityLookup.definition(name),
+      pluralOf: (name) => {
+        const block = entityLookup(name);
+        return block ? entityModuleNaming(block, modulesDir).plural : undefined;
+      },
+      tenancyColumn: config_.tenancy.column,
+      tablePrefix: config_.tables.prefix,
+    }) !== null;
     const hasCustomFields = processedCustomFields.length > 0;
     // The primary key starts with the left end's column, so the right end's needs an index of its own.
     const pair = targetPairRow(config_.target);
@@ -594,6 +606,7 @@ export default {
 
       // REL-2 (#587): the relation manifest specifier for this repository file.
       relationsImport,
+      references: checksPayload ? referencesConstName(tableVarName) : null,
       permissionsImport,
       linkAccess,
 

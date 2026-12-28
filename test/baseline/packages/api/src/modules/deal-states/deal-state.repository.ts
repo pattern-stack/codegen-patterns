@@ -9,8 +9,10 @@ import type { DrizzleClient } from '@shared/types/drizzle';
 // typed. Generated code reaching a generated manifest — the runtime package never
 // sees it (REL-1 §4).
 import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/relations';
+// The keys a write of this table may name only for a row its writer can read (REF-2).
+import { DEAL_STATES_REFERENCES } from '../../generated/relations';
 import { BaseRepository } from '@shared/base-classes/base-repository';
-import type { ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
+import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { deal_states, type DealState } from './deal-state.entity';
 // SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
 import type { DealStateShapes, DealStateResultOfRead } from './deal-state.shapes';
@@ -83,6 +85,16 @@ export type DealStateApiSummary = DealStateApiShape<
 @Injectable()
 export class DealStateRepository extends BaseRepository<DealState, typeof deal_states, Relations> {
   readonly table = deal_states;
+
+  // Behaviors declared in YAML -> generated as config object
+  protected override readonly behaviors: BehaviorConfig = {
+    timestamps: false,
+    softDelete: false,
+    userTracking: false,
+    tenantScoped: false,
+    // REF-2: a write naming a row the caller can't read is refused like one naming no row.
+    references: DEAL_STATES_REFERENCES,
+  };
 
   constructor(@Inject(DRIZZLE) db: DrizzleClient<Relations>) {
     super(db);

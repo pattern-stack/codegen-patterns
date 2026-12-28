@@ -33,6 +33,27 @@ Spec: `docs/specs/ENUM-1.md`. Adding a choice or a kind no longer fails at `migr
 
 - A `checks:` entry or an index's `where:` that compares an `enum` column with a value that isn't one of its choices.
 - A `default:` that isn't one of the choices, or an element of an array's default that isn't.
+### A write can only name a row its writer can read
+
+A `belongs_to`, a to-one role, a field's `foreign_key:` or a junction's `foreign_key:` field could name another user's private row, or a deleted one, by its id.
+Now that write is a 422 `foreign_key_violation`, the same answer as for an id that names nothing. It applies when the target can drop a row from a read
+(`user_tracking`, `soft_delete`, or a part or kind of such a row), and to a key onto a tenant's row that the database can't hold to your tenant (a second key
+onto the tenant, a part of it with no tenant column, a junction's field). For these keys the body of an unknown id changes too: `constraint` is now `null`. An update that sends back the key the row already has
+passes, and leaves that key as it is; for `updateLink`, every link of the pair must have it. An
+upsert or a sync may still name a deleted row, and a junction's `integrationUpsertOne` checks nothing. No migration, and nothing already stored is changed.
+
+#### Upgrading
+
+- With `runtime: vendored` run `codegen project update` first. Then run `codegen entity new --all` and `codegen junction new --all`. With the new runtime alone,
+  nothing is checked yet.
+- Code that names a private row and runs with no requester, or for no tenant, now throws. Wrap it (`systemActor(tenantId)`, or the person): it has to name the tenant.
+- No person can refer to a synced row whose owner isn't known. `select count(*) from accounts where user_id is null;` says how many there are.
+- Creating a row that names a deleted one, or moving a row onto one, is a 422. Before, it was written and read back `null`.
+- To find old rows that name another user's, where the referring row has a user too:
+  `select n.id from notes n join diaries d on d.id = n.diary_id where n.user_id <> d.user_id;`. Where it has none, the data doesn't say who wrote it.
+- Where the key is `restrict`, the owner still gets a 409 while such a row is there. Clear the key, or delete the row, as the app's own work.
+- A second key onto the tenant, or a key onto a part of it, that is meant to name another tenant's row says `cross_tenant: true`.
+- Two relationships of one entity that hold their key in one column (`foreign_key:` twice the same) no longer generate: the table came out broken. Give each its own.
 
 ### Live feeds are asked for by name, and a page holds one session's rows (breaking)
 
@@ -69,6 +90,7 @@ before it is frozen. What your app shows itself, such as a name, is yours to ask
 An entity read over REST has one collection for all its hooks, and that collection asks for the first page by itself. Each
 time that answer came, every other row went: a record opened by its id, and the second page of a list, which stayed empty.
 Now a row stays while something on the page reads it.
+
 ### The tenant's own table is no longer open
 
 The entity your tenant column points at (`household`, for `household_id`) is read and changed only by its own tenant. Before,

@@ -9,7 +9,7 @@
 import { ENTITIES_SCHEMA_MODULE } from '../../config/schema-modules';
 import { versionTreeConstName } from '../../schema/versions.js';
 import { buildRelationGraph, type RelationGraph, type VersionTreeLiteral } from './build-graph';
-import { scopeConstName } from './scope.js';
+import { referencesConstName, scopeConstName } from './scope.js';
 import type {
 	ColumnRef,
 	RelationEdge,
@@ -160,6 +160,23 @@ function scopeConstants(graph: RelationGraph): string[] {
 }
 
 /**
+ * The keys a write is checked over (REF-2), per table: the repository reads them as `behaviors.references`. After every
+ * scope constant, which an entry names, so that two tables can refer to each other.
+ */
+function referenceConstants(graph: RelationGraph): string {
+	return graph.references
+		.map(({ table, entries }) => {
+			const rows = entries.map(({ table: target, key, column, scope, whole }) => {
+				const named = column === undefined ? '' : `, column: '${column}'`;
+				return `\t{ table: schema.${target}, key: '${key}'${named}, scope: ${whole ? scopeConstName(target) : renderScopeLiteral(scope)} },`;
+			});
+			const list = rows.length === 0 ? '[]' : `[\n${rows.join('\n')}\n]`;
+			return `export const ${referencesConstName(table)}: readonly LinkEnd[] = ${list};\n`;
+		})
+		.join('');
+}
+
+/**
  * `SCOPES` — every table's scope, keyed by its schema export, ALWAYS
  * emitted (READ-1 §5.1): a table that has none maps to the runtime's
  * `UNSCOPED`, bound to its table and named explicitly, so an ABSENT key never
@@ -290,6 +307,7 @@ export function buildRelationsManifest(
 		...(hasEntities ? ['scopeSql', 'tableScope'] : []),
 		...(needsUnscoped ? ['UNSCOPED'] : []),
 		'type ScopeConfig',
+		...(graph.references.length > 0 ? ['type LinkEnd'] : []),
 	];
 	const scopeHead = hasEntities
 		? `import { ${scopeImports.join(', ')} } from '${scopeFiltersImport}';\n`
@@ -302,11 +320,13 @@ export function buildRelationsManifest(
 	];
 	const versionHead = versionImports.length > 0 ? `import { ${versionImports.join(', ')} } from '${versionsImport}';\n` : '';
 	const trees = versionTreeConstants(graph.versionTrees);
+	const references = referenceConstants(graph);
 	const head =
 		`${BANNER}import { ${needsAnd ? 'and, ' : ''}defineRelations } from 'drizzle-orm';\n` +
 		`import type { BuildQueryResult, DBQueryConfig } from 'drizzle-orm';\n\n` +
 		`${scopeHead}${versionHead}import * as schema from '${schemaImport}';\n\n` +
 		(constants.length > 0 ? `${constants.join('\n')}\n\n` : '') +
+		(references === '' ? '' : `${references}\n`) +
 		(trees === '' ? '' : `${trees}\n`) +
 		`${scopesMap(graph)}\n${inScopeMap(graph)}\n${cascadesMap(graph)}\n`;
 
@@ -343,5 +363,5 @@ export function buildRelationsManifestFromContext(
 
 /** The manifest a project with no entities gets (`project init`). */
 export function emptyRelationsManifest(schemaImport = ENTITIES_SCHEMA_IMPORT): string {
-	return buildRelationsManifest({ tables: [], warnings: [], tableScopes: [], versionTrees: [], cascades: [] }, schemaImport);
+	return buildRelationsManifest({ tables: [], warnings: [], tableScopes: [], references: [], versionTrees: [], cascades: [] }, schemaImport);
 }

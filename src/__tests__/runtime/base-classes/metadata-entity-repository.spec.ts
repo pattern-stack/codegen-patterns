@@ -38,7 +38,7 @@ function makeDb() {
 				}),
 			}),
 		}),
-		select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ id: 'e' }] }) }) }),
+		select: () => ({ from: () => ({ where: async () => [{ named: 'e' }] }) }),
 	};
 	return { db, statements };
 }

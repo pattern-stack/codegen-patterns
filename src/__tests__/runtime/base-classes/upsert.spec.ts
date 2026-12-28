@@ -53,8 +53,11 @@ interface Statement {
 const dialect = new PgDialect();
 const render = (value: unknown): string => dialect.sqlToQuery(value as SQL).sql;
 
+/** What the client answers a read with: the same rows for all, or by the read's text. */
+type Kinds = Row[] | ((read: string) => Row[]);
+
 /** A client that records each statement. `returned` answers one: by default, each row it was given. */
-function client(on: string, statements: Statement[], returned: (values: Row[], n: number) => Row[], kinds: Row[] = [], reads: SQL[] = []): any {
+function client(on: string, statements: Statement[], returned: (values: Row[], n: number) => Row[], kinds: Kinds = [], reads: SQL[] = []): any {
 	return {
 		insert: () => ({
 			values: (values: Row[]) => ({
@@ -68,12 +71,12 @@ function client(on: string, statements: Statement[], returned: (values: Row[], n
 		}),
 		select: () => ({
 			from: () => ({
-				where: (where: SQL) => ({
-					limit: async () => {
-						reads.push(where);
-						return kinds;
-					},
-				}),
+				// A read, with a `limit` or without one: awaited as it is, or through `limit()`.
+				where: (where: SQL) => {
+					reads.push(where);
+					const rows = typeof kinds === 'function' ? kinds(render(where)) : kinds;
+					return Object.assign(Promise.resolve(rows), { limit: async () => rows });
+				},
 			}),
 		}),
 		transaction: async (run: (tx: unknown) => Promise<unknown>) =>
@@ -118,7 +121,7 @@ class Things extends BaseRepository<Row, typeof things, never> {
 function setup(
 	over: ConstructorParameters<typeof Things>[1] = {},
 	returned: (values: Row[], n: number) => Row[] = (values, n) => values.map((v, i) => ({ id: `${n}.${i}`, ...v })),
-	kinds: Row[] = [],
+	kinds: Kinds = [],
 ) {
 	const statements: Statement[] = [];
 	const reads: SQL[] = [];
@@ -343,9 +346,11 @@ describe('upsertRows: whose rows (USER-1)', () => {
 	const batch = [{ code: 'a', listId: 'l' }, { code: 'b', listId: 'l' }, { code: 'c', listId: 'm' }];
 
 	it("a part's owner is one the caller can read, each read once, and a soft-deleted one counts, as an update has it", async () => {
-		const { repo, reads, statements } = setup(part, undefined, [{ id: 'l' }]);
+		const { repo, reads, statements } = setup(part, undefined, [{ named: 'l' }, { named: 'm' }]);
 		await as(() => repo.upsert(batch));
-		expect(reads.map(render)).toEqual(Array(2).fill('(("lists"."id" = $1) and ("lists"."user_id" = $2))'));
+		expect(reads.map((read) => dialect.sqlToQuery(read)).map(({ sql, params }) => [sql, params])).toEqual([
+			['(("lists"."id" in ($1, $2)) and ("lists"."user_id" = $3))', ['l', 'm', 'u']],
+		]);
 		expect(render(statements[0]!.conflict.setWhere)).toContain('exists (select 1 from "lists"');
 	});
 
@@ -363,11 +368,15 @@ describe('upsertRows: whose rows (USER-1)', () => {
 	});
 
 	it("an owner the caller can't read is an id that names no row, and nothing is written", async () => {
-		const { repo, statements } = setup(part);
-		const error = await thrown(as(() => repo.upsert(batch)));
-		expect(error).toBeInstanceOf(MissingReferenceError);
-		expect(error.message).toBe('Key (list_id)=(l) is not present in table "lists".');
-		expect(statements).toEqual([]);
+		for (const [readable, refused] of [[[], 'l'], [[{ named: 'l' }], 'm']] as Array<[Row[], string]>) {
+			// The second read is of the row the upsert would update, for the key it has: there is none.
+			const { repo, statements, reads } = setup(part, undefined, (read) => (read.startsWith('(("lists"."id" in') ? readable : []));
+			const error = await thrown(as(() => repo.upsert(batch)));
+			expect(error).toBeInstanceOf(MissingReferenceError);
+			expect(error.message).toBe(`Key (list_id)=(${refused}) is not present in table "lists".`);
+			expect(reads).toHaveLength(2);
+			expect(statements).toEqual([]);
+		}
 	});
 });
 

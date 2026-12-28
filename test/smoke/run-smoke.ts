@@ -687,7 +687,7 @@ function assertRelationshipEmission(tmpDir: string): void {
 	// ── REL-2 (#587): the per-hop scope predicate + the typed-include helpers ──
 	assertContains(
 		manifest,
-		/import \{ hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig \} from '@shared\/base-classes\/scope-filters';/,
+		/import \{ hopScope, scopeSql, tableScope, UNSCOPED, type ScopeConfig, type LinkEnd \} from '@shared\/base-classes\/scope-filters';/,
 		'generated/relations.ts imports the hop predicate (and tableScope / UNSCOPED, for SCOPES) from the runtime',
 	);
 	assertContains(

@@ -160,6 +160,9 @@ Anything but read committed is refused, because an older snapshot would place a 
 
 **A definition** is what an author writes and what every read gives back. The array's order is the rank, a tier with no `id` is new, and a leaf is its kind's own `input`, whole: a condition that is not finished is not saved. A key nobody knows is refused, never dropped: `condition:` for `conditions:` would let everyone in.
 
+**What a condition names is not checked for its writer** (REF-2). `save` inserts a leaf's `input` into the app's own table directly, so an app that gives a
+condition a key onto a private or deleted row checks it itself.
+
 ```ts
 { description: 'Interviews need a scorecard', tiers: [
     { id: '…', name: 'Screening', conditions: { kind: 'all_of', of: [{ kind: 'field', field: 'reviewed', operator: 'eq', value: true }, { kind: 'tier', tier: '…', asks: 'conditions_hold' }] } },

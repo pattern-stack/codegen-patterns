@@ -10,6 +10,7 @@
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
+import { MissingReferenceError } from '../../../runtime/db-constraint-errors';
 import { SHOULD_RUN_SCAFFOLD, d } from './_skip-guard';
 import { accessStep, as, signIn } from './sign-in';
 
@@ -310,7 +311,12 @@ d('a column beside the reference: a note about a customer names only that custom
     const wish = (listId: string) => inTenant(A, () => repo('wish').create({ name: 'w', listId }));
     expect(await wish(await mine!)).toMatchObject({ userId: USER, tenantId: A });
     for (const list of [await theirs!, NO_SUCH_ID]) {
-      expect(await refused(() => wish(list))).toMatchObject({ code: '23503', constraint: 'wishes_list_user_id_tenant_id_fk' });
+      // The repository says no first, because a list is one user's own (REF-2), and the key does past it.
+      expect(await refused(() => wish(list))).toBeInstanceOf(MissingReferenceError);
+      expect(await refused(() => insert('wishes', { name: 'w', list_id: list, user_id: USER, tenant_id: A }))).toMatchObject({
+        code: '23503',
+        constraint: 'wishes_list_user_id_tenant_id_fk',
+      });
     }
   });
 

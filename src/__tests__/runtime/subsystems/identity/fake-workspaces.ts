@@ -4,6 +4,7 @@
  */
 import { WorkspaceService, type MembershipRecord, type MembershipRows } from '../../../../../runtime/subsystems/identity/core';
 import { requireRequester, withRequester } from '../../../../../runtime/base-classes/tenant-context';
+import { MissingReferenceError } from '../../../../../runtime/db-constraint-errors';
 
 export const W = '11111111-1111-4111-8111-111111111111';
 /** The second workspace made. */
@@ -32,6 +33,9 @@ export function fakeWorkspaces() {
   const rows: MembershipRows = {
     create: async (input) => {
       if (failCreate) throw failCreate;
+      // As the repository asks (REF-2): a membership names a workspace only for somebody who can read it, inside the one they name.
+      const { tenantScope, tenantId } = requireRequester();
+      if (tenantScope !== 'all' && input.workspaceId !== tenantId) throw new MissingReferenceError('workspace_id', String(input.workspaceId), 'workspaces');
       const m = { id: `m${++n}`, ...input } as MembershipRecord;
       memberships.push(m);
       return m;
