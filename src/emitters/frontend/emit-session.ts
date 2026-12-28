@@ -28,6 +28,9 @@ const mounted = new globalThis.Set<Mounted>();
 /** Which of them said the session of now, or null for \`setSession\`. */
 let sayer: Mounted | null = null;
 
+/** What was said when the browser froze the page, until anybody says anything else. */
+let frozen: { of: string; by: Mounted | null } | null = null;
+
 /** Lets go of all it holds of the session that ends. What it answers runs once everybody has: there it may start anew. */
 type LetGo = () => void | (() => void);
 const holders = new globalThis.Set<LetGo>();
@@ -53,10 +56,12 @@ export function onSession(letGo: LetGo): () => void {
 	};
 }
 
-function say(of: string | null, by: Mounted | null): void {
+/** Undefined says nothing, as at first: everybody lets go, and nobody asks for anything until somebody is said, or nobody. */
+function say(of: string | null | undefined, by: Mounted | null): void {
 	if (onServer) return;
+	frozen = null;
 	sayer = by;
-	const next = of || null;
+	const next = of === undefined ? undefined : of || null;
 	if (said === next) return;
 	said = next;
 	changes += 1;
@@ -74,7 +79,7 @@ function say(of: string | null, by: Mounted | null): void {
 		// Said again meanwhile, by what heard of this one: everybody has let go for that one already.
 		if (changes !== now) return;
 	}
-	for (const start of startAnew) {
+	for (const start of next === undefined ? [] : startAnew) {
 		start();
 		if (changes !== now) return;
 	}
@@ -90,6 +95,27 @@ function say(of: string | null, by: Mounted | null): void {
 export function setSession(of: string | null): void {
 	say(of, null);
 }
+
+/** What a page hears of being left and shown. The browser's own types aren't there in a project that has a server too. */
+interface Page {
+	addEventListener?: (event: string, hear: (said: { persisted?: boolean }) => void, options?: { once: boolean }) => void;
+}
+
+/**
+ * A browser may freeze a page that is left and bring it back as it was: by the Back button, hours later, whoever has signed in
+ * since. So a page lets go of its rows before it is frozen, and asks for them anew when it is back, with the sign-in of then.
+ */
+function letGoWhenFrozen(page: Page | undefined): void {
+	page?.addEventListener?.('pagehide', (left) => {
+		if (!left.persisted || !said) return;
+		const before = { of: said, by: sayer };
+		say(undefined, null);
+		frozen = before;
+		// Heard after the app's own listeners, which may say who it is.
+		page.addEventListener?.('pageshow', () => frozen && say(frozen.of, frozen.by), { once: true });
+	});
+}
+letGoWhenFrozen((globalThis as { window?: Page }).window);
 
 /** What a request made in one session ends with when the session has changed since. A write may have been made all the same. */
 export class SessionOver extends globalThis.Error {
