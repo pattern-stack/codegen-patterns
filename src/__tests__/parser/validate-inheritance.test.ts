@@ -273,6 +273,12 @@ describe('R4 — no name on both tables', () => {
 		expect(behavior).toContain("'timestamps' behavior");
 	});
 
+	it("R4: a child's name that becomes the key of the base's", () => {
+		const msg = errorMessages({ meeting: (r) => (r.fields.createdAt = { type: 'datetime', nullable: true }) });
+		expect(msg).toContain("'meeting' declares field 'createdAt'");
+		expect(msg).toContain("'timestamps' behavior");
+	});
+
 	it('R4: the reverse — a base declaring what a child declares', () => {
 		const msg = errorMessages({ communication: (r) => (r.fields.title = { type: 'string', nullable: true }) });
 		expect(msg).toContain("'meeting' declares field 'title'");

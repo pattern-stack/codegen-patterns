@@ -230,9 +230,7 @@ const IN_OUTPUT: Readonly<Record<ColumnOrigin, (name: string) => string | null>>
  * live feed carries. Both read this, so a feed never sends a browser a column the schema leaves out.
  */
 export function outputColumns(columns: readonly ColumnFact[]): ColumnFact[] {
-	// By name: a declared field a behavior also adds (`provider`) is the behavior's column, and hidden with it.
-	const inside = new Set(columns.filter((c) => IN_OUTPUT[c.origin](c.name) !== null).map((c) => c.name));
-	return columns.filter((c) => !inside.has(c.name));
+	return columns.filter((c) => IN_OUTPUT[c.origin](c.name) === null);
 }
 
 /**
@@ -269,8 +267,8 @@ const IN_INPUT: Readonly<Record<ColumnOrigin, (name: string) => boolean>> = {
  * repository fills from the requester, declared or not.
  */
 export function inputColumns(columns: readonly ColumnFact[], stamped: readonly (string | null | undefined)[]): ColumnFact[] {
-	// By name, as `outputColumns`: a declared field a behavior also adds is the behavior's. One no behavior adds is the
-	// author's, whatever it is called (`is_active`, `created_at` without `timestamps`).
+	// By name, for the stamped ones, which may be declared. A field no behavior adds is the author's, whatever it is called
+	// (`is_active`, `created_at` without `timestamps`).
 	const serverOwn = new Set([...stamped, ...columns.filter((c) => !IN_INPUT[c.origin](c.name)).map((c) => c.name)]);
 	return columns.filter((c) => !serverOwn.has(c.name));
 }
@@ -287,7 +285,8 @@ export function hiddenColumns(columns: readonly ColumnFact[]): string[] {
 	return columns.map((c) => c.prop).filter((prop) => !shown.has(prop));
 }
 
-/** Why a column `outputColumns` leaves out stays inside. By name, as there: a declared `provider` is the behavior's. */
+/** Why a column `outputColumns` leaves out stays inside. */
 export function whyHidden(columns: readonly ColumnFact[], prop: string): string | null {
-	return columns.filter((c) => c.prop === prop).reduce<string | null>((why, c) => why ?? IN_OUTPUT[c.origin](c.name), null);
+	const column = columns.find((c) => c.prop === prop);
+	return column === undefined ? null : IN_OUTPUT[column.origin](column.name);
 }

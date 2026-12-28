@@ -76,6 +76,11 @@ interface Fault {
 }
 
 const FAULTS: Record<string, Fault> = {
+	'a column a behavior adds, declared as a field': {
+		project: { files: { 'entities/note.yaml': entity('note', 'notes', `${TITLE}  updated_at: { type: datetime }\nbehaviors: [timestamps]\n`) } },
+		names: 'note.yaml',
+		why: "'updated_at' would be on the table twice",
+	},
 	'an unknown `emits:` event': {
 		project: { files: { 'entities/note.yaml': entity('note', 'notes', `${TITLE}emits: [note_exploded]\n`) } },
 		names: 'note.yaml',

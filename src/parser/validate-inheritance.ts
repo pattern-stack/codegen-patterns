@@ -25,6 +25,7 @@
 
 import type { AnalysisIssue, ParsedEntity, ParsedRelationship } from '../analyzer/types.js';
 import { getBehavior } from '../behaviors/index.js';
+import { camelCase } from '../config/file-naming.js';
 import { declaredPatternNames } from '../patterns/compose.js';
 import { getPattern } from '../patterns/registry.js';
 import { resolveImpliedBehaviors } from '../patterns/implied-behaviors.js';
@@ -345,7 +346,9 @@ export function validateInheritance(
 		const baseImplicit = implicitColumns(base, tenancyColumn);
 		const childOwn = ownNames(e);
 		for (const [n, what] of childOwn) {
-			const baseHas = baseOwn.get(n) ?? baseImplicit.get(n);
+			// By the key, which the flat row has one of: `updatedAt` here is `updated_at` there.
+			const twin = [...baseOwn, ...baseImplicit].find(([name]) => camelCase(name) === camelCase(n));
+			const baseHas = baseOwn.get(n) ?? baseImplicit.get(n) ?? twin?.[1];
 			// A `match:` on the base's column. On its tenant column, the child has a copy, and the key uses it.
 			const matching = [...e.relationships.values()].find((r) => holdsKey(r) && r.foreignKey !== n && matchPairsOf(r).some(([local]) => local === n));
 			if (matching && !e.fields.has(n) && baseHas !== undefined) {

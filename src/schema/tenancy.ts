@@ -22,7 +22,7 @@
  * The column may not be `id`, nor any column a behavior the entity carries (its
  * `behaviors:` plus the ones its pattern implies — `Integrated` implies
  * `external_id_tracking`) already emits: the table would declare it twice. The
- * names come from `src/behaviors/` and `src/patterns/`, never a list kept here.
+ * list is `addedColumns` (`doubled-columns.ts`), never one kept here.
  *
  * Readers — every place that needs the tenant column of an entity: the entity
  * hygen prompt (`backend/entity-locals.js`, imported as
@@ -37,7 +37,7 @@
  * hygen prompts import it from there.
  */
 
-import { getBehavior, normalizeBehaviorConfig } from '../behaviors/index.js';
+import { normalizeBehaviorConfig } from '../behaviors/index.js';
 import type { BehaviorConfig } from '../behaviors/types.js';
 import { camelCase } from '../config/file-naming.js';
 import { resolveImpliedBehaviors } from '../patterns/implied-behaviors.js';
@@ -46,6 +46,7 @@ import {
 	foreignKeyColumnNullable,
 	type FieldNullabilityDeclaration,
 } from './field-nullability.js';
+import { addedColumns, declaredColumns } from './doubled-columns.js';
 import { holdsKey } from './relationship-kinds.js';
 
 /** A tenant column name: snake_case. The config schema and the entity schema both validate against it. */
@@ -135,27 +136,6 @@ export function memberTenantColumn(
 }
 
 /**
- * What already owns `column` on this entity's table — `id`, or a column a
- * behavior contributes — or `null` when nothing does. Names come from the
- * behavior definitions, so a new behavior column is covered without an edit here.
- */
-function reservedColumnOwner(def: TenancyEntityInput, column: string): string | null {
-	if (column === 'id') return "the primary key 'id'";
-	const explicit = (def.behaviors ?? []).map((b) => normalizeBehaviorConfig(b).name);
-	const implied = resolveImpliedBehaviors(def.entity ?? {}).filter((b) => !explicit.includes(b));
-	for (const name of [...explicit, ...implied]) {
-		const behavior = getBehavior(name);
-		if (behavior?.fields.some((f) => f.name === column)) {
-			const via = implied.includes(name)
-				? ` (implied by pattern: ${def.entity?.pattern ?? def.entity?.patterns?.join(', ')})`
-				: '';
-			return `the '${column}' column of the '${name}' behavior${via}`;
-		}
-	}
-	return null;
-}
-
-/**
  * Whether the tenant column can be NULL — THE rule (#868, KEY-1). A column codegen emits is NOT NULL unless the entity
  * says `tenant_scoped: { nullable: true }`. A declared one follows its own declaration, by the rules every field and
  * foreign key has (`field-nullability.ts`), except that a tenant FIELD must say which it is: "neither" means nullable for
@@ -205,8 +185,9 @@ export function resolveTenancy(
 	if (column === null) return null;
 	const prop = camelCase(column);
 
-	const collision = reservedColumnOwner(def, column);
-	if (collision !== null) {
+	// A declared `user_id` or `id` is taken by the column that owns it, so the tenant cannot be it either.
+	const collision = addedColumns(def).find((added) => added.column === column)?.owner;
+	if (collision !== undefined) {
 		throw new Error(
 			`[codegen] '${entityName}': the tenant column '${column}' collides with ${collision}, ` +
 				`which the table already declares. Name another column with ` +
@@ -233,6 +214,15 @@ export function resolveTenancy(
 		}
 		const adopted = { kind: 'field' } as const;
 		return { column, prop, adopted, nullable: tenantColumnNullable(entityName, def, column, adopted) };
+	}
+
+	// Codegen adds the column, so another name for its key would be replaced by it.
+	const twin = declaredColumns(def).find((declared) => declared.column !== column && camelCase(declared.column) === prop);
+	if (twin !== undefined) {
+		throw new Error(
+			`[codegen] '${entityName}': '${column}' and '${twin.column}' both become the key '${prop}': ${twin.what} declares ` +
+				`one, and tenant_scoped adds the other. Rename it '${column}', which the tenant column adopts, or remove it.`,
+		);
 	}
 
 	return { column, prop, adopted: null, nullable: tenantColumnNullable(entityName, def, column, null) };

@@ -73,11 +73,8 @@ export function searchIssues({ relations, ways, commands }: SearchInput): Search
 	const { definitions, tenancyColumn } = relations;
 	const columnsOf = (definition: EntityDefinition) =>
 		entityTableColumns({ definition, definitionOf: (of) => definitions.get(of)!, tenancyColumn, behaviorsTimezone: true });
-	/** Whether a caller can read a column of another entity: it has a way in, and its answer holds the column. */
-	const readable = (entity: string, column: string) => {
-		const definition = definitions.get(entity)!;
-		return ways.some((way) => exposure(definition, way).exposed) && outputColumns(columnsOf(definition)).some((c) => c.name === column);
-	};
+	/** Whether a caller can read another entity: it has a way in. Its answer then holds every column a `match:` can copy, a declared one. */
+	const readable = (entity: string) => ways.some((way) => exposure(definitions.get(entity)!, way).exposed);
 	return projectEntityApiInputs(relations).flatMap((input): SearchIssue[] => {
 		const { name } = input.definition.entity;
 		const definition = definitions.get(name)!;
@@ -130,7 +127,7 @@ export function searchIssues({ relations, ways, commands }: SearchInput): Search
 					entity: name,
 					message: `${says}, which no answer of '${name}' holds: ${why}. Whoever can search by a value finds it out. What to do instead:`,
 					instead: [
-						...(copy !== null && readable(copy.parent, copy.column)
+						...(copy !== null && readable(copy.parent)
 							? [`read it on the parent, as '${copy.column}' of '${copy.parent}'`, `to find rows by it, ${route}`]
 							: [choose, `or ${route}`]),
 						own,
