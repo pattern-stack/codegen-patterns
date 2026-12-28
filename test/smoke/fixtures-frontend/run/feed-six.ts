@@ -1,13 +1,14 @@
 /**
- * Over HTTP/1.1 a browser holds six connections to one address, and a feed that waits for a change takes one: a page that
- * holds six says so, once, in the console. The generated collections over a made-up server and a made-up record of the
- * browser's requests, which says what each answer came over.
+ * Over HTTP/1.1 a browser holds six connections to one address, and a feed that waits for a change takes one. Over TLS a page
+ * knows which protocol it is from what the browser says, and the browser may not say: a page that holds six feeds then says
+ * once, in the console, that its requests may wait. The generated collections over a made-up server and a made-up record of
+ * the browser's requests. What a page does that knows it is on HTTP/1.1 is in `feed-turns.ts`.
  *
- * The page is warned once in its life, so each way of being told is a page of its own: this file again, with `PAGE` set.
+ * The page is told once in its life, so each way of being told is a page of its own: this file again, with `PAGE` set.
  */
 import { Window } from 'happy-dom';
 
-const window = new Window({ url: 'http://app.test/' });
+const window = new Window({ url: 'https://app.test/' });
 for (const name of ['document', 'navigator', 'localStorage', 'HTMLElement', 'Element', 'Node', 'MutationObserver', 'Event', 'CustomEvent'] as const) {
 	Object.defineProperty(globalThis, name, { value: window[name], configurable: true, writable: true });
 }
@@ -40,7 +41,7 @@ Object.defineProperty(globalThis, 'PerformanceObserver', { value, configurable: 
 // ---- The server: every feed has its rows, none of which ever changes, but `price_lists`, which it refuses.
 let answered = 0;
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-	const url = new URL(String(input), 'http://app.test');
+	const url = new URL(String(input), 'https://app.test');
 	// A change is waited for, and none comes.
 	if (url.searchParams.get('live') === 'true') {
 		return new Promise<never>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
@@ -111,23 +112,30 @@ if (!page) {
 		await silent(`seven feeds over ${protocol}`);
 		await close(...names);
 	}
+	for (const other of ['unsaid', 'no entry', 'no observer']) {
+		const ran = Bun.spawnSync([process.execPath, '--tsconfig-override=tsconfig.frontend.json', import.meta.path], { env: { ...process.env, PAGE: other }, stdout: 'inherit', stderr: 'inherit', timeout: 30_000 });
+		same(`the page where the browser says: ${other}`, ran.exitCode, 0);
+	}
+	console.log("feed six OK: a page that holds six feeds and can't tell the protocol says once that requests may wait");
+} else {
+	// ---- Not knowing is not silence.
+	cameOver = page === 'unsaid' ? '' : null;
 
-	cameOver = 'http/1.1';
-	// ---- A feed that was closed is out of the count.
+	// A feed that was closed is out of the count.
 	for (const feed of names) {
 		await open(feed);
 		await close(feed);
 	}
 	await silent('seven feeds opened and closed one after another');
 
-	// ---- So is one that was refused, and has stopped.
+	// So is one that was refused, and has stopped.
 	const refused = generated.priceListCollection.subscribeChanges(() => {});
 	await until('the refusal', () => generated.feedProblem('price_lists')?.reason === 'not_granted');
 	const five = names.slice(0, 5);
 	await open(...five);
-	await silent('five feeds, and one the server refused');
+	await silent(`five feeds, and one the server refused, protocol ${page}`);
 
-	// ---- And one of a session that is over: each of these is opened anew.
+	// And one of a session that is over: each of these is opened anew.
 	const loadedAgain = () => until('the five feeds, anew', () => five.every((feed) => !generated.feedProblem(feed) && collections[feed].status === 'ready'));
 	for (const who of ['bo', null, 'cy']) {
 		refused.unsubscribe();
@@ -137,34 +145,18 @@ if (!page) {
 		await wait(30);
 	}
 	await silent('five feeds after changes of session');
-	same('the requests still watched: the five that wait, and none that are done with', Observer.watching.size, 5);
+	if (page === 'unsaid') same('the requests still watched: the five that wait, and none that are done with', Observer.watching.size, 5);
 
-	// ---- The sixth.
+	// The sixth.
 	await open(names[5]!);
 	await until('the warning', () => warnings.length > 0);
-	same('the warning at the sixth over HTTP/1.1', warnings, [
-		'This page holds 6 live feeds open (account_notes, accounts, audit_entries, communications, email_threads, emails), and they come over HTTP/1.1, where a browser holds only six connections to one address. So every other request of the page waits, saves too, for up to 20 seconds. Two ways out: serve the app with HTTP/2 in front of it, or put `load: on_demand` on a big table.',
+	same(`the warnings, protocol ${page}`, warnings, [
+		"This page holds 6 live feeds open (account_notes, accounts, audit_entries, communications, email_threads, emails), and the browser doesn't say over which protocol. Over HTTP/1.1 it holds only six connections to one address, so every other request of the page may wait, for up to 20 seconds. Over HTTP/2 every change comes at once: serve the app with HTTP/2 in front of it, or put `load: on_demand` on a big table.",
 	]);
 	await open(names[6]!);
 	await close(names[0]!);
 	await open(names[0]!);
 	await wait(30);
 	same('warnings after a seventh, and one opened anew: still one', warnings.length, 1);
-
-	for (const other of ['unsaid', 'no entry', 'no observer']) {
-		const ran = Bun.spawnSync([process.execPath, '--tsconfig-override=tsconfig.frontend.json', import.meta.path], { env: { ...process.env, PAGE: other }, stdout: 'inherit', stderr: 'inherit', timeout: 30_000 });
-		same(`the page where the browser says: ${other}`, ran.exitCode, 0);
-	}
-	console.log("feed six OK: a page that holds six feeds over HTTP/1.1, or can't tell, says so once");
-} else {
-	// ---- Not knowing is not silence.
-	cameOver = page === 'unsaid' ? '' : null;
-	await open(...names.slice(0, 5));
-	await silent(`five feeds, protocol ${page}`);
-	await open(names[5]!);
-	await wait(30);
-	same(`the warnings, protocol ${page}`, warnings, [
-		"This page holds 6 live feeds open (account_notes, accounts, audit_entries, communications, email_threads, emails), and the browser doesn't say over which protocol. Over HTTP/1.1 it holds only six connections to one address, so every other request of the page may wait, saves too, for up to 20 seconds. Two ways out: serve the app with HTTP/2 in front of it, or put `load: on_demand` on a big table.",
-	]);
 }
 process.exit(0);

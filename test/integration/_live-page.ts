@@ -39,7 +39,9 @@ export interface Asked {
 	readonly waits: boolean;
 	readonly signIn: string;
 	readonly from: number;
+	/** When it was over: answered, or ended by the page. */
 	to?: number;
+	/** Of an answer. */
 	status?: number;
 }
 export type Command =
@@ -53,6 +55,8 @@ export interface Said {
 	/** Every render since the page began that differs from the one before it in the same place. */
 	readonly renders: readonly Render[];
 	readonly asked: readonly Asked[];
+	/** When the page was last told who it is. */
+	readonly became: number;
 	/** The rows of each live collection now, whatever shows them. */
 	readonly collections: Rows;
 	/** For each change of person that came on an answer: whether the answer's rows were on the page by then. */
@@ -61,9 +65,10 @@ export interface Said {
 	readonly unheard: readonly string[];
 }
 
-const { url } = JSON.parse(process.argv[2]!) as { url: string };
+/** `origin`: the page's own. The generated code takes an `https:` one for HTTP/2, and has the feeds of an `http:` one take turns. */
+const { url, origin } = JSON.parse(process.argv[2]!) as { url: string; origin: string };
 
-const browser = new Window({ url: 'http://app.test/' });
+const browser = new Window({ url: `${origin}/` });
 for (const name of ['document', 'navigator', 'localStorage', 'HTMLElement', 'Element', 'Node', 'MutationObserver', 'Event', 'CustomEvent'] as const) {
 	Object.defineProperty(globalThis, name, { value: browser[name], configurable: true, writable: true });
 }
@@ -76,17 +81,23 @@ let whenAnswered: { feed: string; run: () => void } | null = null;
 /** The app's own server is reached at `/api` of the page's origin, as behind a proxy. */
 const network = globalThis.fetch;
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-	const at = new URL(String(input), 'http://app.test');
+	const at = new URL(String(input), origin);
 	if (!at.pathname.startsWith('/api/')) throw new Error(`the page asked for ${at}, which is no request of the app's`);
 	const path = at.pathname.slice('/api'.length);
 	const feed = at.searchParams.get('feed');
 	const waits = at.searchParams.get('live') === 'true';
 	const one: Asked = { path, feed, waits, signIn: new Headers(init?.headers).get('authorization') ?? '', from: Date.now() };
 	asked.push(one);
-	const answer = await network(`${url}${path}${at.search}`, init);
-	// All of it is here before the page hears of it, so what comes next is counted from the answer's last byte.
-	const body = await answer.arrayBuffer();
-	Object.assign(one, { to: Date.now(), status: answer.status });
+	let answer: Response;
+	let body: ArrayBuffer;
+	try {
+		answer = await network(`${url}${path}${at.search}`, init);
+		// All of it is here before the page hears of it, so what comes next is counted from the answer's last byte.
+		body = await answer.arrayBuffer();
+		one.status = answer.status;
+	} finally {
+		one.to = Date.now();
+	}
 	if (waits && answer.status === 200 && whenAnswered?.feed === feed) {
 		const { run } = whenAnswered!;
 		whenAnswered = null;
@@ -116,6 +127,7 @@ const COLLECTIONS = {
 
 const landed: boolean[] = [];
 let now: Person = { signIn: '', of: null, notes: [], topic: '', line: '' };
+let became = 0;
 const renders: Render[] = [];
 const last = new Map<string, string>();
 
@@ -176,6 +188,7 @@ function become(person: Person): void {
 	// The sign-in first, then whose rows the page holds, as the guide says.
 	auth.signIn(person.signIn);
 	now = person;
+	became = Date.now();
 	root.render(
 		createElement(
 			StrictMode,
@@ -215,6 +228,7 @@ process.on('message', (command: Command) => {
 	process.send!({
 		renders,
 		asked,
+		became,
 		collections: Object.fromEntries(Object.entries(COLLECTIONS).map(([name, rows]) => [name, names(rows.values() as Iterable<Row>)])),
 		landed,
 		unheard,

@@ -9,7 +9,8 @@
  */
 import { Window } from 'happy-dom';
 
-const page = new Window({ url: 'http://app.test/' });
+// Over TLS every feed waits: the made-up Electric gives a change only to a request that does. `feed-turns.ts` is HTTP/1.1.
+const page = new Window({ url: 'https://app.test/' });
 for (const name of ['document', 'navigator', 'localStorage', 'HTMLElement', 'Element', 'Node', 'MutationObserver', 'Event', 'CustomEvent'] as const) {
 	Object.defineProperty(globalThis, name, { value: page[name], configurable: true, writable: true });
 }

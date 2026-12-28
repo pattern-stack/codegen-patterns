@@ -119,14 +119,23 @@ new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: 
 ### How many feeds a page holds
 
 A page holds one feed for each live table it reads, however many hooks and queries read it, and a feed that is up to date waits for the next change in a request of up to 20 seconds. Over HTTP/1.1 a browser holds six
-connections to one address, so with six feeds waiting every other request of the page waits for one of them to end, saves too: up to 20 seconds, and nothing fails. Measured: a write took 18.2 s, and 13 ms over
-HTTP/2. Tabs of the same address share the six.
+connections to one address, so there **at most four of them wait at once.** Each of the others pauses 5 seconds, asks without waiting, gets what is new, and pauses again. The two connections left are for lists, saves and those
+short questions.
 
-- **Serve the app over HTTP/2,** with a proxy or a load balancer in front of it. This is the way out for a page that reads many tables.
+- A change shows at once in a waiting feed, and within about 5 seconds in one of the others. A place that comes free goes to whichever feed asks next.
+- **Your own save waits the same way,** since no write is shown early: a created or changed row of a feed that takes turns shows up to about 5 seconds after the server said yes. A deleted one leaves `use<Entity>List` when
+  that asks its list anew, and leaves a query over the collection when the feed says.
+- Only a feed that is up to date takes turns: the first loading is as it was, six requests at a time, and a save made then waits for it.
+- A page knows it is on HTTP/1.1 when the server's address is `http:`, and over TLS when the browser says so. The windows of an address share the four places through the browser's locks (`navigator.locks`).
+- **Over a plain `http:` address that isn't `localhost`** the browser has no locks and a window can't see the others, so it takes two places. Two windows are fine; with three that show different tables, every request waits as it did without turns.
+
+The ways out, where a change should always come at once:
+
+- **Serve the app over HTTP/2,** which needs TLS, with a proxy or a load balancer in front of it. There every feed waits.
 - **Or write `load: on_demand` on a big table.** Its entity is then read over REST, so it holds no feed.
 
-A page says so itself, once, in the browser's console: when six or more feeds are open and they came over HTTP/1.1, naming them. Where the browser doesn't say which protocol it was, as for another address that sends no
-`Timing-Allow-Origin`, it says that requests *may* wait.
+A page says once, in the browser's console, which feeds are asked every 5 seconds. Over TLS, where the browser doesn't say which protocol it was, as for another address that sends no `Timing-Allow-Origin`, it is taken for
+HTTP/2: no feed takes turns, and with six or more feeds open the console says that requests *may* wait.
 
 ### When somebody else signs in
 
@@ -160,6 +169,9 @@ Until the page says whose rows it holds the problem is `no_session`. An answer t
 The columns of the entity's output schema, the one your API's document shows, under their SQL names. A column that schema
 leaves out is not in the feed, and a subset can't name it: `provider` and `provider_metadata` of an entity another system fills, and a tenant column codegen
 added (one you declare in the YAML is a field, and is there).
+
+**The feed of a kind (`inherits:`) has the kind's own columns:** its `id`, its kind, the workspace, and the fields and foreign keys its YAML declares. What the base declares, its dates too, is in your API's answer for the kind but not in this feed: it comes
+with the base's own feed, on the row with the same `id`. Whoever may not open the base's feed doesn't get those columns live.
 
 **A junction's feed sends its whole table.** A junction has no output schema, so nothing is left out: both ids, its role, its
 dates, where the link came from and how sure that was (`sourced_from`, `confidence`), and every field you declare on it. If one

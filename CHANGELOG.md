@@ -63,8 +63,9 @@ upsert or a sync may still name a deleted row, and a junction's `integrationUpse
 ### Live feeds are asked for by name, and a page holds one session's rows (breaking)
 
 A generated collection of a live entity now asks your app for its feed by name, at the address and with the sign-in of
-every other request, and names no table. A page that holds six feeds over HTTP/1.1, where its other requests then wait,
-says so once in the console. And every
+every other request, and names no table. Over HTTP/1.1, where a browser holds six connections to one address, at most
+four of a page's feeds wait for a change at once: each of the others is asked every 5 seconds, and the console says which.
+And every
 generated frontend, live or not, is told whose rows its page holds: when that changes, the collections, lists, lookups,
 hooks and graph let go of what they hold and ask anew, and what was asked for before is dropped.
 
