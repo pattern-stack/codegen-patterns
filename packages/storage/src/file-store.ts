@@ -24,8 +24,11 @@ export interface StoredFile {
 export interface PutOptions {
   /** `application/octet-stream` when absent. */
   contentType?: string;
-  /** Refuse with `FileExistsError` when the key is taken. Of any number of writers at once, one wins. */
-  onlyIfNew?: boolean;
+  /**
+   * Write over the file that is there. Without it, a taken key is refused with `FileExistsError`, and of any number of
+   * writers of a new key at once, one wins.
+   */
+  overwrite?: boolean;
 }
 
 /** Bytes from `offset` on (the first is 0): `length` of them, or all that follow. */
@@ -69,7 +72,10 @@ export interface FilePage {
  * because the rest is gone (S3). Never a mix of the two.
  */
 export interface FileStore {
-  /** Keeps a file. The source is used up, also when this fails; an error of the source is thrown on as it is. */
+  /**
+   * Keeps a file. Throws `FileExistsError` when the key is taken, unless you ask to `overwrite`. The source is used up, also
+   * when this fails; an error of the source is thrown on as it is.
+   */
   put(key: string, body: FileBody, options?: PutOptions): Promise<StoredFile>;
   /** Opens a file. Throws `FileNotFoundError`, or `RangeNotSatisfiableError` when the range begins at or after its end. */
   get(key: string, options?: GetOptions): Promise<OpenFile>;

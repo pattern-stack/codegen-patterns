@@ -50,11 +50,11 @@ async function contentOf(store: FileStore): Promise<Record<string, string>> {
 
 /**
  * Files of one part and of several, an empty one, and types that a store might change. Under a new name each time: where
- * `a/b` was deleted, SeaweedFS goes on refusing a new `a`.
+ * `a/b` is or was, SeaweedFS refuses a new `a`; so `a` goes first, too.
  */
 async function filled(store: FileStore): Promise<FileStore> {
   const under = randomUUID();
-  const sizes = { 'parts/1': 5 * MB, 'parts/2': 5 * MB + 1, 'parts/3': 12 * MB + 7, empty: 0, 'a/b': 3, a: 3, A: 4, 'page.html': 5 };
+  const sizes = { 'parts/1': 5 * MB, 'parts/2': 5 * MB + 1, 'parts/3': 12 * MB + 7, empty: 0, a: 3, 'a/b': 3, A: 4, 'page.html': 5 };
   for (const [key, size] of Object.entries(sizes)) {
     const bytes = new Uint8Array(size);
     for (let i = 0; i < size; i += 999) bytes[i] = i / 999 + size;
@@ -100,7 +100,7 @@ test('both ways, a report spares the reading, and a wrong byte is found', async 
     wrong[11 * MB] = (wrong[11 * MB] ?? 0) ^ 1;
     // Within the second of the copy's own write, the time would not show it, and a run with a report would miss it.
     await pause(1500);
-    await to.put(key, wrong);
+    await to.put(key, wrong, { overwrite: true });
     for (const options of [{ report }, {}]) {
       const { ok, findings } = await copyFiles({ from, to, ...options });
       assert.deepEqual([ok, findings.different], [false, [{ outcome: 'different', key, why: 'other bytes' }]]);

@@ -296,7 +296,7 @@ class Copy {
     opened.source = source.facts;
     const { contentType } = source.facts;
     try {
-      await this.#options.to.put(key, source.pieces(), { contentType, onlyIfNew: !overwrite });
+      await this.#options.to.put(key, source.pieces(), { contentType, overwrite });
       this.#refused = 0;
     } catch (error) {
       // An error of the source comes through as it was thrown.

@@ -14,7 +14,7 @@ const works: Record<string, () => Promise<void>> = {
     const won: number[] = [];
     for (let i = 0; i < Number(count); i++) {
       try {
-        await store.put(`race/${i}`, Buffer.from(name), { contentType: `text/${name}`, onlyIfNew: true });
+        await store.put(`race/${i}`, Buffer.from(name), { contentType: `text/${name}` });
         won.push(i);
       } catch (error) {
         if (!(error instanceof FileExistsError)) throw error;
@@ -24,7 +24,8 @@ const works: Record<string, () => Promise<void>> = {
   },
   async churn() {
     for (let i = 0; i < Number(count); i++) {
-      await store.put(`churn/deep/er/${name}`, Buffer.from(name));
+      // A new file is linked into its folder, and one that may write over is renamed: either can find the folder gone.
+      await store.put(`churn/deep/er/${name}`, Buffer.from(name), { overwrite: i % 2 === 0 });
       await store.delete(`churn/deep/er/${name}`);
     }
     await store.put(`churn/deep/er/${name}`, Buffer.from(name));
@@ -36,7 +37,7 @@ const works: Record<string, () => Promise<void>> = {
       process.stdout.write('begun');
       await new Promise((done) => setTimeout(done, 60_000));
     };
-    await store.put(name, body());
+    await store.put(name, body(), { overwrite: true });
   },
 };
 await works[work]?.();

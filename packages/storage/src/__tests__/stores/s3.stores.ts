@@ -50,9 +50,9 @@ const unfinished = async () => {
 
 test(`${name}: a file written over while it is read: the old one if it is short, else an error, never both`, async () => {
   for (const size of [2 * MB, 2 * MB + 1]) {
-    await store.put('own/changed', bytes(size, 1));
+    await store.put('own/changed', bytes(size, 1), { overwrite: true });
     const { body } = await store.get('own/changed');
-    await store.put('own/changed', bytes(size, 2));
+    await store.put('own/changed', bytes(size, 2), { overwrite: true });
     const read = new Response(body).arrayBuffer();
     if (size === 2 * MB) assert.equal(Buffer.compare(new Uint8Array(await read), bytes(size, 1)), 0);
     else await assert.rejects(read, (error) => error instanceof StoreUnavailableError && /was changed/.test(error.reason));
@@ -62,7 +62,7 @@ test(`${name}: a file written over while it is read: the old one if it is short,
 
 test(`${name}: files as long as one part, or two, or a byte more or less`, async () => {
   for (const size of [5 * MB - 1, 5 * MB, 5 * MB + 1, 10 * MB, 10 * MB + 1]) {
-    await store.put('own/sizes', streamed(bytes(size)));
+    await store.put('own/sizes', streamed(bytes(size)), { overwrite: true });
     assert.equal(Buffer.compare(await contentOf(store, 'own/sizes'), bytes(size)), 0, `${size} bytes`);
   }
   await store.delete('own/sizes');
@@ -72,7 +72,7 @@ test(`${name}: a write in parts that fails leaves no parts behind`, async () => 
   const broke = new Error('the sender hung up');
   await assert.rejects(store.put('own/broken', streamed(bytes(12 * MB), broke)), (error) => error === broke);
   // Two at once, so that the loser has sent all its parts when it is refused.
-  const both = [store.put('own/two', streamed(bytes(11 * MB)), { onlyIfNew: true }), store.put('own/two', streamed(bytes(11 * MB)), { onlyIfNew: true })];
+  const both = [store.put('own/two', streamed(bytes(11 * MB))), store.put('own/two', streamed(bytes(11 * MB)))];
   const refused = (await Promise.allSettled(both)).filter((result) => result.status === 'rejected');
   assert.equal(refused.length, 1);
   assert.ok(refused[0]?.reason instanceof FileExistsError);
@@ -131,16 +131,16 @@ test(`${name}: a write whose answer is lost is no failure, and is not taken for 
     const putting = (line: string) => line.startsWith('PUT');
     const completing = (line: string) => line.startsWith('POST') && line.includes('uploadId=');
     for (const [size, decides] of [[10, putting], [6 * MB, completing]] as const) {
-      for (const onlyIfNew of [true, false]) {
+      for (const overwrite of [false, true]) {
         // Once: the client's own retry meets the file. Three times: it never hears that it is there.
         for (const times of [1, 3]) {
           lost = 0;
           lose = (line) => lost < times && decides(line);
-          const key = `own/lost-${size}-${onlyIfNew}-${times}`;
-          await through.put(key, streamed(bytes(size)), { onlyIfNew });
+          const key = `own/lost-${size}-${overwrite}-${times}`;
+          await through.put(key, streamed(bytes(size)), { overwrite });
           assert.equal(lost, times);
           assert.equal((await store.head(key))?.size, size);
-          await assert.rejects(through.put(key, streamed(bytes(size)), { onlyIfNew: true }), FileExistsError);
+          await assert.rejects(through.put(key, streamed(bytes(size))), FileExistsError);
           await store.delete(key);
         }
       }
@@ -161,15 +161,15 @@ test(`${name}: a new file beside a folder of its name, and where that folder was
       const key = `own/beside-${randomUUID()}`;
       await store.put(`${key}/b`, bytes(3));
       if (deleted) await store.delete(`${key}/b`);
-      const writing = store.put(key, streamed(bytes(size)), { onlyIfNew: true });
+      const writing = store.put(key, streamed(bytes(size)));
       if (refuses) {
         await assert.rejects(writing, (error) => error instanceof StoreUnavailableError && error.reason === 'it calls the key taken, though no file is there');
         assert.equal(await store.head(key), null);
-        await store.put(key, streamed(bytes(size)));
+        await store.put(key, streamed(bytes(size)), { overwrite: true });
       } else {
         await writing;
       }
-      await assert.rejects(store.put(key, bytes(3), { onlyIfNew: true }), FileExistsError);
+      await assert.rejects(store.put(key, bytes(3)), FileExistsError);
       assert.equal((await store.head(key))?.size, size);
       for (const each of [key, `${key}/b`]) await store.delete(each);
     }
@@ -188,7 +188,9 @@ test(`${name}: what the key may not do is an error without secrets, never 'not t
     const refusing = await s3Store(others);
     const calls = {
       put: () => refusing.put('own/a', bytes(3)),
-      putInParts: () => refusing.put('own/a', bytes(6 * MB), { onlyIfNew: true }),
+      putOver: () => refusing.put('own/a', bytes(3), { overwrite: true }),
+      putInParts: () => refusing.put('own/a', bytes(6 * MB)),
+      putInPartsOver: () => refusing.put('own/a', bytes(6 * MB), { overwrite: true }),
       get: () => refusing.get('own/a'),
       head: () => refusing.head('own/a'),
       delete: () => refusing.delete('own/a'),
@@ -231,7 +233,7 @@ test(`${name}: a store that hangs is an error in good time, also in the middle o
     get: () => impatient.get('own/hang'),
     list: () => impatient.list(),
     delete: () => impatient.delete('own/none'),
-    put: () => impatient.put('own/new', bytes(3), { onlyIfNew: true }),
+    put: () => impatient.put('own/new', bytes(3)),
     'the rest of a file': async () => {
       while (!(await reader.read()).done);
     },

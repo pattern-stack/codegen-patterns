@@ -60,16 +60,16 @@ class LocalDriver implements StoreDriver {
     }
   }
 
-  async write(key: FileKey, body: AsyncIterable<Uint8Array>, { contentType, onlyIfNew }: WriteOptions): Promise<void> {
+  async write(key: FileKey, body: AsyncIterable<Uint8Array>, { contentType, overwrite }: WriteOptions): Promise<void> {
     const path = this.#pathOf(key);
     // Only spares the upload. What decides is the `link` below.
-    if (onlyIfNew && (await unlessMissing(stat(path)))) throw new FileExistsError(key);
+    if (!overwrite && (await unlessMissing(stat(path)))) throw new FileExistsError(key);
     this.#tidyOnce();
     await mkdir(this.#unfinished, { recursive: true });
     const unfinished = join(this.#unfinished, randomUUID());
     try {
       await fill(unfinished, contentType, body);
-      await moveIntoPlace(unfinished, path, onlyIfNew ? key : null);
+      await moveIntoPlace(unfinished, path, overwrite ? null : key);
     } catch (error) {
       await rm(unfinished, { force: true }).catch(() => {});
       throw error;

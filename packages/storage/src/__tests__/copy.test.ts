@@ -127,7 +127,7 @@ test('a target that lies is found out', async () => {
       async put(key, body, options) {
         const all = new Uint8Array(await new Response(body as ReadableStream).arrayBuffer());
         const stored = await good.put(key, all, options);
-        await good.put(key, flipped(all), { contentType: options?.contentType ?? '' });
+        await good.put(key, flipped(all), { contentType: options?.contentType ?? '', overwrite: true });
         return stored;
       },
     }),
@@ -137,7 +137,7 @@ test('a target that lies is found out', async () => {
       ...good,
       async put(key, body, options) {
         const stored = await good.put(key, body, options);
-        await good.put(key, bytes('o'));
+        await good.put(key, bytes('o'), { overwrite: true });
         return stored;
       },
     }),
@@ -183,13 +183,13 @@ test('a source in use: what is deleted or changed during the run is told as such
       const file = await good.get(key);
       if (key !== 'middle') return file;
       // As S3 does: the rest of the old file is gone.
-      await good.put(key, bytes('longer'));
+      await good.put(key, bytes('longer'), { overwrite: true });
       return { ...file, body: new ReadableStream({ pull: () => Promise.reject(new StoreUnavailableError('the file was changed')) }) };
     },
     async head(key) {
       looked++;
       if (key === 'after') await good.delete(key);
-      if (key === 'changed') await good.put(key, bytes('longer'));
+      if (key === 'changed') await good.put(key, bytes('longer'), { overwrite: true });
       return good.head(key);
     },
   };
@@ -238,7 +238,7 @@ test('a target that takes the folder `a` for a file: `a` goes first, and later o
     ...good,
     async put(key, body, options) {
       await new Promise((done) => setTimeout(done, key === 'a' ? 20 : 0));
-      if (options?.onlyIfNew && (await good.list({ prefix: `${key}/` })).files.length > 0) throw new StoreUnavailableError('no');
+      if (!options?.overwrite && (await good.list({ prefix: `${key}/` })).files.length > 0) throw new StoreUnavailableError('no');
       return good.put(key, body, options);
     },
   };
@@ -406,8 +406,8 @@ test('with a report, what is proved is not read again, and what changed since is
   assert.deepEqual([again.ok, again.counts, again.bytesRead], [true, { already: 4 }, 0]);
 
   await new Promise((done) => setTimeout(done, 5));
-  await plain.put('a', bytes('ONE'));
-  await to.put('b', bytes('TWO'));
+  await plain.put('a', bytes('ONE'), { overwrite: true });
+  await to.put('b', bytes('TWO'), { overwrite: true });
   await to.delete('c');
   const third = await copy({ from, to, report });
   assert.deepEqual([third.told, third.counts], [['different a', 'different b'], { copied: 1, already: 1, different: 2 }]);

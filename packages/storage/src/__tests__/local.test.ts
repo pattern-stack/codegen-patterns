@@ -39,6 +39,16 @@ test('how the files lie on disk', async () => {
   assert.equal(raw.slice(512), '2026/report.pdf');
 });
 
+test('a new file beside a folder of its name, and where that folder was', async () => {
+  const store = localStore({ folder: await newFolder() });
+  await store.put('a/b/c', bytes('c'));
+  await store.put('a', bytes('a'));
+  await store.delete('a/b/c');
+  await store.put('a/b', bytes('b'));
+  for (const key of ['a', 'a/b']) await assert.rejects(store.put(key, bytes('again')), FileExistsError);
+  assert.deepEqual([await textOf(store, 'a'), await textOf(store, 'a/b')], ['a', 'b']);
+});
+
 test('deleting the last file of a folder takes the folder away, and no other', async () => {
   const folder = await newFolder();
   const store = localStore({ folder });
@@ -76,7 +86,7 @@ test('an opened file is read to its end, whatever becomes of its key', async () 
   const old = new Uint8Array(3 * 1024 * 1024).fill(1);
   await store.put('file', old, { contentType: 'text/old' });
   const [first, second] = [await store.get('file'), await store.get('file')];
-  await store.put('file', bytes('new'));
+  await store.put('file', bytes('new'), { overwrite: true });
   const readFirst = new Uint8Array(await new Response(first.body).arrayBuffer());
   await store.delete('file');
   const readSecond = new Uint8Array(await new Response(second.body).arrayBuffer());
@@ -84,7 +94,7 @@ test('an opened file is read to its end, whatever becomes of its key', async () 
   assert.equal(Buffer.compare(readSecond, old), 0);
 });
 
-test('between processes, onlyIfNew has one winner for each key', async () => {
+test('between processes, a new key has one winner', async () => {
   const folder = await newFolder();
   const names = ['a', 'b', 'c', 'd'];
   const keys = 40;
@@ -140,7 +150,7 @@ test('a process killed while it writes leaves the old file, and nothing a list s
   assert.ok((await stat(path)).size > 0);
   const old = new Date(Date.now() - 48 * 60 * 60 * 1000);
   await utimes(path, old, old);
-  await localStore({ folder }).put('other', bytes('x'));
+  await localStore({ folder }).put('another', bytes('x'));
   for (let tries = 0; (await readdir(join(folder, 'tmp'))).length > 0; tries++) {
     assert.ok(tries < 100, 'the leftover is still there');
     await new Promise((done) => setTimeout(done, 20));
@@ -196,14 +206,13 @@ for (const code of ['EINVAL', 'ENOTSUP']) {
     const folder = await newFolder();
     const store = localStore({ folder });
     await whileFolderSyncFails(code, async () => {
-      await store.put('a/plain', bytes('1'));
-      await store.put('a/plain', bytes('2'));
-      await store.put('b/new', bytes('3'), { onlyIfNew: true });
-      await assert.rejects(store.put('b/new', bytes('4'), { onlyIfNew: true }), FileExistsError);
-      assert.equal(await textOf(store, 'a/plain'), '2');
+      for (const text of ['1', '2']) await store.put('a/over', bytes(text), { overwrite: true });
+      await store.put('b/new', bytes('3'));
+      await assert.rejects(store.put('b/new', bytes('4')), FileExistsError);
+      assert.equal(await textOf(store, 'a/over'), '2');
       assert.equal(await textOf(store, 'b/new'), '3');
       assert.deepEqual(await readdir(join(folder, 'tmp')), []);
-      await store.delete('a/plain');
+      await store.delete('a/over');
       assert.deepEqual(await readdir(join(folder, 'files')), ['b']);
     });
   });
@@ -215,8 +224,8 @@ test('a folder sync that really fails is told, as what it is', async () => {
   await store.put('old', bytes('x'));
   const isDiskError = (error: unknown) => error instanceof StoreUnavailableError && error.reason === 'EIO';
   await whileFolderSyncFails('EIO', async () => {
-    await assert.rejects(store.put('a/plain', bytes('1')), isDiskError);
-    await assert.rejects(store.put('a/new', bytes('1'), { onlyIfNew: true }), isDiskError);
+    await assert.rejects(store.put('a/over', bytes('1'), { overwrite: true }), isDiskError);
+    await assert.rejects(store.put('a/new', bytes('1')), isDiskError);
     await assert.rejects(store.delete('old'), isDiskError);
   });
   assert.deepEqual(await readdir(join(folder, 'tmp')), []);
@@ -232,7 +241,7 @@ test('a temporary name that stays behind does not make a saved file an error', {
     await chmod(unfinished, 0o555);
   }
   try {
-    await store.put('file', body(), { onlyIfNew: true });
+    await store.put('file', body());
     assert.equal((await readdir(unfinished)).length, 1);
   } finally {
     await chmod(unfinished, 0o755);
