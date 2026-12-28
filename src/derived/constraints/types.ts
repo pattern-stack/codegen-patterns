@@ -123,9 +123,12 @@ export interface CheckFact {
 	readonly expression: readonly PredicateSegment[];
 }
 
-/** A numeric field's `min:` / `max:` (DDL-1). At least one bound is set; both are inclusive. */
+/**
+ * What a numeric column is held to (`./range.ts`): a decimal is a number (NUM-1) within its `min:` / `max:` (DDL-1); an
+ * integer has at least one bound. Both bounds are inclusive.
+ */
 export interface RangeFact {
-	/** The constraint name (`<table>_<column>_range_check`). */
+	/** The constraint name (`rangeCheckName`). */
 	readonly name: string;
 	readonly column: string;
 	readonly prop: string;

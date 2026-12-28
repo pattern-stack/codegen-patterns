@@ -306,7 +306,7 @@ const page = await purchases.search({ amount: { over: '100' }, boughtOn: { from:
   refused, so "in March" is `createdAt.from=2027-03-01T00:00:00-05:00&createdAt.under=2027-04-01T00:00:00-04:00`. With `timezone: false` it takes a
   time with no zone, `2027-03-12T09:30:00`. A moment's year in UTC is 100 to 9999.
 - **A moment in a column is its whole millisecond,** as an answer shows it: `to` the moment a row showed keeps that row, and `over` it leaves it out.
-- **A decimal** is text of at most 100 digits, or a number. A JSON number with more than 15 digits is refused: send it as text.
+- **A decimal** is what a body sends for one (`yaml-reference.md`): a text of at most 100 digits, or a number. A JSON number that may have been rounded on the way is refused: send it as text.
 - **A 400 by name:** another word, an empty range, `from` with `over`, a value and a range on one filter, an end the type can't read, `amount[over]=1`. A filter named
   `__proto__` is one too, except under Nest, where Express drops the name.
 - **Custom fields take the same words,** as `fields.budget.over=100` (`custom-fields.md`).

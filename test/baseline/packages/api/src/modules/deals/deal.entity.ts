@@ -57,6 +57,7 @@ export const deals = pgTable(
     // external_id_tracking behavior — ON CONFLICT target for integrationUpsert
     uniqueIndex('uq_deals_provider_external_id').on(tCols.provider, tCols.externalId),
     check('deals_stage_in', sql`${tCols.stage} IN ('prospecting', 'qualification', 'proposal', 'negotiation', 'closed_won', 'closed_lost')`),
+    check('deals_amount_range_check', sql`${tCols.amount} not in ('NaN', 'Infinity', '-Infinity')`),
   ],
 );
 

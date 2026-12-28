@@ -54,7 +54,7 @@ export const invoices = pgTable(
     uniqueIndex('invoices_share_slug_uniq').on(tCols.shareSlug).where(sql`${tCols.deletedAt} IS NULL`),
     check('invoices_status_in', sql`${tCols.status} IN ('open', 'paid')`),
     check('invoices_line_count_range_check', sql`${tCols.lineCount} >= 1`),
-    check('invoices_discount_percent_range_check', sql`${tCols.discountPercent} >= 0 AND ${tCols.discountPercent} <= 100`),
+    check('invoices_discount_percent_range_check', sql`${tCols.discountPercent} not in ('NaN', 'Infinity', '-Infinity') AND ${tCols.discountPercent} >= 0 AND ${tCols.discountPercent} <= 100`),
     check('invoices_paid_has_a_date', sql`${tCols.status} <> 'paid' OR ${tCols.paidAt} IS NOT NULL`),
     check('invoices_due_not_before_issued', sql`${tCols.dueAt} IS NULL OR ${tCols.dueAt} >= ${tCols.issuedAt}`),
   ],

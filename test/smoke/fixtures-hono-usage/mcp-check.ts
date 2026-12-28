@@ -32,7 +32,7 @@ interface Answer {
   readonly reason: string;
   readonly detail: string;
   readonly instead: string;
-  readonly issues: readonly { path: string; message: string }[];
+  readonly issues: readonly { path: string; code?: string; message: string }[];
 }
 
 interface Related {
@@ -288,6 +288,35 @@ export async function mcpCheck(url: string): Promise<void> {
         const { issues } = await asAda.refused('invalid-input', tool, args);
         same(issues.map((i) => i.path), Object.keys(more), 'which field it was');
       }
+    }
+
+    // A number is a number (NUM-1): what a decimal or an integer can't hold is refused by the field, and nothing is written.
+    for (const more of [{ price: 'NaN' }, { price: 'Infinity' }, { price: '12,50' }, { price: '' }, { price: '0x10' }, { price: ['1'] }, { price: true }, { size: 1.5 }, { size: 3000000000 }, { size: '7' }, { size: null }]) {
+      for (const [tool, args] of [
+        ['create_record', { entity: 'widget', values: { title: 'x', size: 1, active: true, ...more } }],
+        ['update_record', { entity: 'widget', id: some.id, values: more }],
+      ] as const) {
+        const { issues } = await asAda.refused('invalid-input', tool, args);
+        same(issues.map((i) => i.path), Object.keys(more), `which field it was: ${JSON.stringify(more)}`);
+      }
+    }
+    // What a client is told: the field and the words, the whole answer printed.
+    for (const [entity, values, path, code, message] of [
+      ['widget', { title: 'x', size: 1, active: true, price: 'NaN' }, 'price', 'custom', 'expected a number, as 12.50'],
+      ['widget', { title: 'x', size: 3000000000, active: true }, 'size', 'too_big', 'expected a whole number from -2147483648 to 2147483647'],
+      ['customer', { name: 'x', visits: -1 }, 'visits', 'too_small', 'Too small: expected number to be >=0'],
+    ] as const) {
+      const answer = await asAda.refused('invalid-input', 'create_record', { entity, values });
+      console.log(`mcp-check: ${JSON.stringify(values)} was answered ${JSON.stringify(answer)}`);
+      same(answer.issues, [{ path, code, message }], `what ${path} is told`);
+    }
+    same((await asAda.call('update_record', { entity: 'widget', id: some.id, values: { price: 1e-7 } })).record['price'], '0.0000001', 'a small number, which JSON writes with an exponent');
+    // A NUL is found by Postgres, in a write and in a search.
+    for (const [tool, args] of [
+      ['create_record', { entity: 'widget', values: { title: 'a\u0000b', size: 1, active: true } }],
+      ['find_records', { entity: 'widget', query: 'a\u0000' }],
+    ] as const) {
+      assert((await asAda.refused('bad-request', tool, args)).detail.includes('such as NUL'), `a NUL is named: ${tool}`);
     }
 
     // A page has fewer fields than a record, and the description says which.

@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'bun:test';
 import { z } from 'zod';
 
-import { includeQuerySchema, isJsonBody, noQuerySchema, requestDecimal, requestDay, requestMoment, requestSchema, requestWallClock } from '../../../../runtime/http/request';
+import { includeQuerySchema, isJsonBody, noQuerySchema, requestDecimal, requestDay, requestInteger, requestMoment, requestSchema, requestWallClock } from '../../../../runtime/http/request';
+import { inputJsonSchema } from '../../../../runtime/shared/openapi/registry';
 
 /** Every problem a schema has with a value, in its words. */
 const said = (schema: z.ZodType, value: unknown): string[] => schema.safeParse(value).error?.issues.map((i) => i.message) ?? [];
@@ -194,27 +195,67 @@ describe('what each time type takes', () => {
 	});
 });
 
-describe("a decimal's filter", () => {
-	const read = (sent: unknown) => {
-		const got = requestDecimal.safeParse(sent);
+describe('a number a request sends (NUM-1)', () => {
+	const read = (schema: z.ZodType, sent: unknown) => {
+		const got = schema.safeParse(sent);
 		return got.success ? got.data : got.error.issues.map((issue) => issue.message).join();
 	};
+	const decimal = (sent: unknown) => read(requestDecimal, sent);
+	const NUMBER = 'expected a number, as 12.50';
 
-	it('takes text of up to 100 digits and a number a double holds', () => {
-		const long = '12345678901234567890.123456789';
-		expect(read(`-0.${'1'.repeat(99)}`)).toBe(`-0.${'1'.repeat(99)}`);
-		for (const sent of ['1'.repeat(101), `0.${'1'.repeat(16_400)}`]) expect(read(sent)).toBe('expected a number of at most 100 digits');
-		expect([long, '-0.5', 5, 1200.5, 123456789012345, 1e3].map(read)).toEqual([long, '-0.5', '5', '1200.5', '123456789012345', '1000']);
+	it('a decimal is text or a JSON number, and its text comes out', () => {
+		const long = '12345678901234567890.12';
+		expect(['12.50', 12.5, 0.0000005, long, '-0.5', 5, 1200.5, 123456789012345, '007'].map(decimal)).toEqual([
+			'12.50', '12.5', '5e-7', long, '-0.5', '5', '1200.5', '123456789012345', '007',
+		]);
 	});
 
-	it('refuses a number a double may have rounded', () => {
-		for (const sent of [JSON.parse('12345678901234567999'), 1234567890.1234567, 1e21, 1e-7]) {
-			expect(read(sent)).toBe('expected a number; one this long or this large goes as text, "1200.50"');
+	it('a decimal takes an exponent, in a text and in a JSON number', () => {
+		expect(['1e3', '1E-3', '-1.5e+300', 1e-7, 1e3, -2.5e-9].map(decimal)).toEqual(['1e3', '1E-3', '-1.5e+300', '1e-7', '1000', '-2.5e-9']);
+	});
+
+	it('a decimal is nothing else', () => {
+		const not = ['NaN', 'Infinity', '-Infinity', '0x10', '1_000', ['1'], [1], '12,50', '', ' 1', '1 ', '+1', '.5', '1.', '1e', 'e5', '1e1000', 'ten', null, true, {}, Number.NaN, Number.POSITIVE_INFINITY];
+		for (const sent of not) expect(`${JSON.stringify(sent)}: ${decimal(sent)}`).toBe(`${JSON.stringify(sent)}: ${NUMBER}`);
+	});
+
+	it('a decimal text has at most 100 digits, the exponent not counted', () => {
+		expect(decimal(`-0.${'1'.repeat(99)}`)).toBe(`-0.${'1'.repeat(99)}`);
+		expect(decimal(`${'1'.repeat(100)}e999`)).toBe(`${'1'.repeat(100)}e999`);
+		for (const sent of ['1'.repeat(101), `0.${'1'.repeat(16_400)}`, `${'1'.repeat(101)}e1`]) expect(decimal(sent)).toBe('expected a number of at most 100 digits');
+	});
+
+	it('refuses a JSON number a double may have rounded, whatever its size', () => {
+		// The last four are doubles whose text ends in zeros: past the safe integers that text says nothing of what was sent.
+		const zeros = ['100000000000000001', '-9007199254740993', '999999999999999999999999', '1e20'].map((text) => JSON.parse(text));
+		for (const sent of [...zeros, JSON.parse('12345678901234567999'), 1234567890.1234567, 1.234567890123456e21, 1.234567890123456e-7]) {
+			expect(decimal(sent)).toBe('expected a number; one this long or this large goes as text, "1200.50"');
 		}
 	});
 
-	it('is never a list, nor anything else', () => {
-		for (const sent of [['5'], [5], true, null, {}, '', 'ten', '1e3', Number.NaN]) expect(read(sent)).toBe('expected a number');
+	it('a whole number is a JSON number a 32-bit column holds', () => {
+		expect([0, -2147483648, 2147483647].map((v) => read(requestInteger, v))).toEqual([0, -2147483648, 2147483647]);
+		for (const sent of [1.5, 3e9, -2147483649, '7', '', null, true, ['1'], {}, Number.NaN]) {
+			expect(`${JSON.stringify(sent)}: ${read(requestInteger, sent)}`).toContain('expected a whole number from -2147483648 to 2147483647');
+		}
+	});
+
+	it('keeps the words of a bound that was declared, which name it', () => {
+		const seats = requestInteger.min(0).max(5);
+		expect(said(seats, -1)).toEqual(['Too small: expected number to be >=0']);
+		expect(said(seats, 9)).toEqual(['Too big: expected number to be <=5']);
+		expect(said(requestInteger.gt(0), 0)).toEqual(['Too small: expected number to be >0']);
+		const ours = 'expected a whole number from -2147483648 to 2147483647';
+		expect(said(seats, 1.5)).toEqual([ours]);
+		expect(said(seats, 3e9)).toEqual([ours, 'Too big: expected number to be <=5']);
+		expect(said(seats, -3e9)).toEqual([ours, 'Too small: expected number to be >=0']);
+		expect(said(requestInteger, 1e300)).toEqual([ours]);
+	});
+
+	it('is documented as its text with the pattern, and a whole number with its limits', () => {
+		expect(inputJsonSchema(requestDecimal.nullable().optional(), 'openapi-3.0')).toEqual({ type: 'string', pattern: '^-?\\d+(\\.\\d+)?([eE][+-]?\\d{1,3})?$', nullable: true });
+		expect(inputJsonSchema(requestDecimal.refine((v) => Number(v) >= 0).meta({ description: 'A number of at least 0.' }), 'openapi-3.0')).toMatchObject({ type: 'string', description: 'A number of at least 0.' });
+		expect(inputJsonSchema(requestInteger.min(0), 'openapi-3.0')).toEqual({ type: 'integer', minimum: 0, maximum: 2147483647 });
 	});
 });
 

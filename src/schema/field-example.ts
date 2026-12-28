@@ -9,7 +9,7 @@
  */
 
 import * as request from '../../runtime/http/request.js';
-import { DECIMAL_TEXT, rangeProblem } from './field-range.js';
+import { rangeProblem } from './field-range.js';
 import { TIME_VALUES, type TimeValue } from './field-time.js';
 
 /** Any 8-4-4-4-12 hex id — what the DTOs' `z.guid()` accepts. */
@@ -47,12 +47,9 @@ function scalarFits(type: string, value: unknown, field: ExampleFieldShape): boo
 			return true;
 		}
 		case 'integer':
-			return typeof value === 'number' && Number.isInteger(value) && rangeProblem('value', field, value) === null;
+			return request.requestInteger.safeParse(value).success && rangeProblem('value', field, value) === null;
 		case 'decimal':
-			return (
-				((typeof value === 'string' && DECIMAL_TEXT.test(value)) || (typeof value === 'number' && Number.isFinite(value))) &&
-				rangeProblem('value', field, value) === null
-			);
+			return request.requestDecimal.safeParse(value).success && rangeProblem('value', field, value) === null;
 		case 'boolean':
 			return typeof value === 'boolean';
 		case 'uuid':

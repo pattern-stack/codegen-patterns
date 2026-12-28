@@ -111,6 +111,20 @@ describe('a SQLite project, generated', () => {
 		expect(db.query("SELECT count(*) FROM sqlite_master WHERE type = 'table'").values()[0]![0]).toBe(entityNames.length);
 	});
 
+	it('a decimal takes a number as text, and refuses what is none (NUM-1)', () => {
+		const db = new Database(':memory:');
+		db.exec(ddl);
+		let n = 0;
+		const put = (amount: string | null) =>
+			db
+				.query("INSERT INTO deals (id, name, stage, owner_id, account_id, amount) VALUES (?, 'n', 'proposal', 'o', 'a', ?)")
+				.run(`d${(n += 1)}`, amount);
+		for (const amount of ['12.50', '-1e-7', '12345678901234567890.12', null]) put(amount);
+		for (const amount of ['NaN', 'Infinity', '-Infinity', 'abc', '12,50', '0x10', '']) {
+			expect(() => put(amount), `'${amount}'`).toThrow(/CHECK constraint failed: deals_amount_range_check/);
+		}
+	});
+
 	it('the generated modules read and write the applied schema through sqlite-proxy', async () => {
 		const raw = new Database(':memory:');
 		raw.exec(ddl);

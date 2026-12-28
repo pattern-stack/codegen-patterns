@@ -9,25 +9,30 @@
  * Names are `<table>_<column>_in`, `<table>_<column>_len` and `<table>_<column>_date`; none collides with the RFC-0006 `_check` /
  * `_match_check` names.
  *
- * And a decimal's range (`sqliteRangeCheck`, DDL-1): a decimal is TEXT here, so an uncast `<= 100` would compare text and
- * refuse `'50.00'`. Hygen-safe: it imports only shipped modules.
+ * And a numeric column's (`sqliteRangeCheck`, DDL-1, NUM-1): a decimal is TEXT here, so an uncast `<= 100` would compare text
+ * and refuse `'50.00'`. Hygen-safe: it imports only shipped modules.
  */
 
 import { deriveChoiceChecks } from '../../derived/constraints/choices.js';
-import type { PredicateSegment } from '../../derived/constraints/predicate.js';
-import { rangeCheck } from '../../derived/constraints/range.js';
+import { rangeCheck, type RangeWordsByType } from '../../derived/constraints/range.js';
 import type { CheckFact, RangeFact } from '../../derived/constraints/types.js';
 import type { ColumnFact } from '../../derived/tables/types.js';
 
-/** How a column is compared as a number, by its field type. */
-const NUMERIC_OPERAND: Readonly<Record<RangeFact['type'], (column: PredicateSegment) => PredicateSegment[]>> = {
-	integer: (column) => [column],
-	decimal: (column) => [{ text: 'CAST(' }, column, { text: ' AS REAL)' }],
+/**
+ * A decimal is TEXT here, so that it is a number is said of the text, not of the CAST, which reads `abc` as 0. Refuses
+ * `NaN`, `Infinity`, `12,50`, `0x10` and empty text, and nothing a request may send; it lets `1.2.3` by.
+ */
+const SQLITE_RANGE_WORDS: RangeWordsByType = {
+	integer: { compared: (column) => [column], isNumber: null },
+	decimal: {
+		compared: (column) => [{ text: 'CAST(' }, column, { text: ' AS REAL)' }],
+		isNumber: (column) => [column, { text: " NOT GLOB '*[^0-9.eE+-]*' AND " }, column, { text: " GLOB '*[0-9]*'" }],
+	},
 };
 
-/** A numeric field's range as SQLite has to compare it. */
+/** A numeric column's CHECK as SQLite has to write it. */
 export function sqliteRangeCheck(range: RangeFact): CheckFact {
-	return rangeCheck(range, NUMERIC_OPERAND[range.type]({ column: range.column, prop: range.prop }));
+	return rangeCheck(range, SQLITE_RANGE_WORDS);
 }
 
 export function sqliteStorageChecks(table: string, columns: readonly ColumnFact[]): CheckFact[] {

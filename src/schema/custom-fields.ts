@@ -6,6 +6,7 @@
  */
 
 import type { PredicateSegment } from '../derived/constraints/predicate.js';
+import { postgresIsNumber } from '../derived/constraints/range.js';
 import type { KeyTarget } from '../derived/constraints/types.js';
 import { holdsKey } from './relationship-kinds.js';
 import type { ColumnKind } from '../derived/tables/types.js';
@@ -53,7 +54,7 @@ const finite = (column: PredicateSegment): readonly PredicateSegment[] => [{ tex
 /** One row per type, in the order every list of types is written. */
 const TYPES = {
 	text: { valueColumn: 'text_value', kind: 'string', rule: (c) => [c, { text: " <> ''" }], index: byFieldAndStart },
-	number: { valueColumn: 'number_value', kind: 'decimal', rule: (c) => [c, { text: " not in ('NaN', 'Infinity', '-Infinity')" }], index: byField },
+	number: { valueColumn: 'number_value', kind: 'decimal', rule: postgresIsNumber, index: byField },
 	boolean: { valueColumn: 'boolean_value', kind: 'boolean', rule: null, index: byField },
 	date: { valueColumn: 'date_value', kind: 'date', rule: finite, index: byField },
 	moment: { valueColumn: 'moment_value', kind: 'instant', rule: finite, index: byField },

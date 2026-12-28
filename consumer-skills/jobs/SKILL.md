@@ -48,6 +48,9 @@ covers the app side codegen generates.
   is refused: the job runs with the app's own rights.
 - **A step names its pool as a limiter**: `step({ limiter: 'batch', run })`. `interactive` (20) and `batch` (5)
   always exist; a step naming a pool the config doesn't declare stops the boot.
+- **A number or a time in an input is read by the request's own schema** where it is one: `requestDecimal`, `requestInteger`,
+  `requestDay`, `requestMoment` and `requestWallClock` of the runtime's `http/request`. A moment comes out as a `Date`, which
+  a run can't keep, so take `z.string()` there.
 - **Every value is plain JSON** (input, step outputs, item results), at most 1 MB: no `Date`, `Map`, class
   instances. Send a time as an ISO string.
 - **A step's code runs as the app itself**, the role `system`, in the run's tenant: every entity-repository read and

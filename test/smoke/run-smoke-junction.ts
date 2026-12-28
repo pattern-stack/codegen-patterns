@@ -238,12 +238,11 @@ function assertJunctionEmission(
   );
   assertContains(
     entityFile,
-    // `sql` comes with the role's CHECK; without choices the import is types only.
-    hasRole
-      ? /import \{ sql, type InferSelectModel \} from 'drizzle-orm';/
-      : /import \{ type InferSelectModel \} from 'drizzle-orm';/,
+    // `sql` comes with the CHECK of `confidence`, which every sourced junction has (NUM-1), and with a role's.
+    /import \{ sql, type InferSelectModel \} from 'drizzle-orm';/,
     'entity: drizzle-orm root import',
   );
+  assertContains(entityFile, /check\('\w+_confidence_range_check', sql`/, 'entity: confidence CHECK');
 
   if (hasRole) {
     // Role choices declared in the fixture: a text column typed by them, held by a CHECK.

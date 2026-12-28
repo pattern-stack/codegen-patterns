@@ -17,6 +17,11 @@ fields:
   # A column with an order, so its filter takes a range (`visits.over`).
   visits:
     type: integer
+    # A declared bound, whose refusal keeps the words that name it (NUM-1).
+    min: 0
+  # A decimal, which a client sends as its text or a number (NUM-1).
+  spend:
+    type: decimal
 
 behaviors:
   - timestamps

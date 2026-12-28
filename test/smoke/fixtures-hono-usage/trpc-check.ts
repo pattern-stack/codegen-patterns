@@ -45,6 +45,14 @@ export async function types(trpc: Client): Promise<void> {
 
   // Custom fields go in and come back by key, and the list of them is a read.
   const customer = await trpc.customers.create.mutate({ name: 'a', fields: { budget: '1', tags: ['x'], vip: true, note: null } });
+  // A decimal is sent as its text or a number, and comes back as text; an integer is a number (NUM-1).
+  await trpc.customers.update.mutate({ id: customer.id, spend: '12.50', visits: 3 });
+  await trpc.customers.update.mutate({ id: customer.id, spend: 12.5 });
+  const spent: string | null = customer.spend;
+  // @ts-expect-error: a decimal is no boolean.
+  await trpc.customers.update.mutate({ id: customer.id, spend: true });
+  // @ts-expect-error: an integer is no text.
+  await trpc.customers.update.mutate({ id: customer.id, visits: '3' });
   // A field with no value isn't there, and the type says so.
   const held: Record<string, string | boolean | string[] | undefined> = customer.fields;
   await trpc.customers.update.mutate({ id: customer.id, fields: { budget: 2 } });
@@ -400,6 +408,26 @@ export async function trpcCheck(url: string): Promise<void> {
     const titles = async (client: Client) => (await client.projects.list.query()).items.map((p) => p.title);
     same([await titles(asAda), await titles(as(ben, south))], [['roof'], ['garden']], "each workspace's projects");
     await refused('NOT_FOUND', asAda.projects.find.query({ id: garden.id }), rest('GET', `/projects/${garden.id}`, { who: ada, workspace: north }), "the other workspace's project");
+
+    // A number is a number (NUM-1): the same refusal as REST's, and a NUL, which Postgres finds.
+    const payer = await asAda.customers.create.mutate({ name: 'counted', spend: 1e-7 });
+    same(payer.spend, '0.0000001', 'a small number, which JSON writes with an exponent');
+    for (const more of [{ spend: 'NaN' }, { spend: '12,50' }, { spend: '' }, { spend: ['1'] }, { visits: 1.5 }, { visits: 3000000000 }, { visits: '7' }, { name: 'a\u0000b' }]) {
+      const what = JSON.stringify(more);
+      await refused('BAD_REQUEST', asAda.customers.create.mutate({ name: 'x', ...more } as never), rest('POST', '/customers', { who: ada, workspace: north, body: { name: 'x', ...more } }), `a create with ${what}`);
+      await refused('BAD_REQUEST', asAda.customers.update.mutate({ id: payer.id, ...more } as never), rest('PATCH', `/customers/${payer.id}`, { who: ada, workspace: north, body: more }), `an update with ${what}`);
+    }
+    // What a client is told: the field and the words, the whole answer printed.
+    for (const [more, path, code, message] of [
+      [{ spend: 'NaN' }, 'spend', 'custom', 'expected a number, as 12.50'],
+      [{ visits: 3000000000 }, 'visits', 'too_big', 'expected a whole number from -2147483648 to 2147483647'],
+      [{ visits: -1 }, 'visits', 'too_small', 'Too small: expected number to be >=0'],
+    ] as const) {
+      const error = await asAda.customers.create.mutate({ name: 'x', ...more }).then(() => null, (err: TRPCClientError<AppRouter>) => err);
+      console.log(`trpc-check: ${JSON.stringify(more)} was answered ${JSON.stringify({ message: error?.message, data: error?.data })}`);
+      same((error?.data?.refusal?.body as { issues?: unknown } | undefined)?.issues, [{ path, code, message }], `what ${JSON.stringify(more)} names`);
+    }
+    await asAda.customers.delete.mutate({ id: payer.id });
 
     await anotherWorkspaceOverTrpc(asAda, as(ben, south), south, garden.id);
 

@@ -77,7 +77,7 @@ GET   /purchases/<id>  → { "shop": …, "fields": { "tags": ["food"] } }
 | `type` | Send | Get back |
 |---|---|---|
 | `text` | text, 10,000 characters at most | the same |
-| `number` | `"1200.50"`, or a JSON number of 15 digits at most | text, `"1200.50"`: don't do sums on it as a float |
+| `number` | `"1200.50"`, or a JSON number of 15 digits at most (send an amount as text) | text, `"1200.50"`: don't do sums on it as a float |
 | `boolean` | `true` or `false` | the same |
 | `date` | `"2027-03-12"` | the same |
 | `moment` | `"2027-03-12T09:30:00+02:00"`, always with its zone; the seconds may be left out | in UTC, to the millisecond, `"2027-03-12T07:30:00.000Z"` |

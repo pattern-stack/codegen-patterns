@@ -228,6 +228,16 @@ export function choiceCheckName(table: string, column: string, maxBytes: number 
 }
 
 /**
+ * The CHECK a numeric column is held to (`./range.ts`). Codegen adds it to every decimal, so a long name must not stop an app:
+ * first the column becomes eight hex characters, then the table too.
+ */
+export function rangeCheckName(table: string, column: string, maxBytes: number | null): string {
+	const name = (t: string, c: string) => `${t}_${c}_range_check`;
+	const short = () => fitting(name(table, shortHash(column)), () => name(shortHash(table), shortHash(column)), maxBytes);
+	return fitting(name(table, column), short, maxBytes);
+}
+
+/**
  * The CHECK that keeps a set reference from skipping its key over one column that can be NULL. Named for the reference, so the
  * answer to a refused write names it, and for the column: drizzle-kit doesn't notice a CHECK whose text changed, so two
  * columns must never share one name.

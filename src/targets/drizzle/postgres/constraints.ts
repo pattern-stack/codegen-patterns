@@ -10,7 +10,7 @@
 
 import { deriveChoiceChecks } from '../../../derived/constraints/choices.js';
 import type { IndexMethod, NullsOrder } from '../../../derived/constraints/index-methods.js';
-import { rangeCheck } from '../../../derived/constraints/range.js';
+import { POSTGRES_RANGE_WORDS, rangeCheck } from '../../../derived/constraints/range.js';
 import type { ColumnReferenceFact, IndexFact, IndexKey, RangeFact, UniqueFact } from '../../../derived/constraints/types.js';
 import { rowFor } from '../../../utils/keyed-row.js';
 import type { ConstraintRenderer, RenderedConstraint } from '../../constraints.js';
@@ -60,7 +60,7 @@ function index(fact: IndexFact, tableParam: string): string {
 	return `index('${fact.name}')${call(fact.keys.map((k) => indexKey(k, tableParam)).join(', '))}${partial(fact, tableParam)}`;
 }
 
-const range = (fact: RangeFact, tableParam: string) => check(rangeCheck(fact, [{ column: fact.column, prop: fact.prop }]), tableParam);
+const range = (fact: RangeFact, tableParam: string) => check(rangeCheck(fact, POSTGRES_RANGE_WORDS), tableParam);
 
 /**
  * - partial (`where`) → `uniqueIndex(name).on(…).where(sql\`…\`)`. A partial index cannot be NULLS NOT DISTINCT on

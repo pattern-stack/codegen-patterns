@@ -596,12 +596,12 @@ d('search by range', () => {
 		['balance.eq=1', 'balance', "A range has no 'eq': it takes from, to, over and under."],
 		['balance.over.x=1', 'balance', "A range has no 'over.x': it takes from, to, over and under."],
 		['balance.__proto__=1', 'balance', "A range has no '__proto__': it takes from, to, over and under."],
-		['balance.over=ten', 'balance', 'expected a number'],
-		['balance.over=', 'balance', 'expected a number'],
-		['balance.over=1&balance.over=2', 'balance', 'expected a number'],
+		['balance.over=ten', 'balance', 'expected a number, as 12.50'],
+		['balance.over=', 'balance', 'expected a number, as 12.50'],
+		['balance.over=1&balance.over=2', 'balance', 'expected a number, as 12.50'],
 		['visits.over=1.5', 'visits', 'expected a whole number'],
-		['balance[]=5', 'balance', 'expected a number'],
-		['balance.over[]=6', 'balance', 'expected a number'],
+		['balance[]=5', 'balance', 'expected a number, as 12.50'],
+		['balance.over[]=6', 'balance', 'expected a number, as 12.50'],
 		['joinedOn.from=March', 'joinedOn', 'expected a day, as 2027-03-12'],
 		['seenAt.from=2027-03-01', 'seenAt', 'expected a moment with its zone, as 2027-03-01T00:00:00-05:00, in a year from 100 to 9999'],
 		['opensAt.from=2027-03-01T09%3A00%3A00Z%2B1', 'opensAt', 'expected a time with no zone, as 2027-03-12T09:30:00'],
@@ -622,7 +622,7 @@ d('search by range', () => {
 	test('an exact filter answers and refuses as before', async () => {
 		await names('balance=200', ['high']);
 		await names('visits=10&status=open', ['edge']);
-		expect(await no('balance=ten')).toEqual([['balance', 'expected a number']]);
+		expect(await no('balance=ten')).toEqual([['balance', 'expected a number, as 12.50']]);
 		expect(await no('seenAt=2027-03-01')).toEqual([['seenAt', 'expected a moment with its zone, as 2027-03-12T09:30:00Z']]);
 	});
 

@@ -80,7 +80,7 @@ function localsFor({ hasRole }: { hasRole: boolean }): Record<string, unknown> {
     rightReference: ".references((): AnyPgColumn => contacts.id, { onDelete: 'restrict' })",
     hasRole,
     roleChain: hasRole ? textChoicesColumn('role', ['champion', 'decision_maker', 'influencer']) : null,
-    choiceChecks: [],
+    checks: [],
     drizzleOrmImports: [],
     temporal: true,
     sourced: true,

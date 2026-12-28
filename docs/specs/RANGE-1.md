@@ -45,7 +45,7 @@ The type says whether it has an order, and nothing else does:
 | `amount.eq=1` | `A range has no 'eq': it takes from, to, over and under.` |
 | `amount.from=1&amount.over=2` | `A range takes 'from' or 'over', not both.` (`to` and `under` alike) |
 | `amount=1&amount.over=2` | `Give this filter a value to match or a range, not both.` (a custom field: `this field`) |
-| `amount.over=ten`, or a list | the value's own words: `expected a number` |
+| `amount.over=ten`, or a list | the value's own words: `expected a number, as 12.50` |
 | a decimal's text of more than 100 digits | `expected a number of at most 100 digits` |
 | a decimal as a JSON number with more digits than a double keeps | `expected a number; one this long or this large goes as text, "1200.50"` |
 | `createdAt.to=9999-12-31T23:59:59-05:00`, a year in UTC outside 100 to 9999 | the moment's words, as below |

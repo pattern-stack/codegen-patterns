@@ -213,18 +213,32 @@ fields:
 value the field does not accept (an enum example outside its choices, a string over `max_length`, a number outside
 `min` / `max`) is a validation error on the field.
 
+**What a request may send for a number,** with or without `min:` / `max:`, on every way in. Anything else is a 400 that names the field.
+- **`decimal`:** a text (`"12.50"`, `"1e-7"`) of at most 100 digits before its exponent, or a JSON number. It is saved and answered as text.
+  A JSON number with more than 15 digits, or past 9007199254740991, is refused, since it may have been rounded on the way. **Send an
+  amount as text:** digits past the 15th of a JSON fraction can be lost before anybody sees them (`12.3000000000000000001` arrives as `12.3`). No `"NaN"`,
+  `"Infinity"`, `"0x10"`, `"1_000"`, `"12,50"`, `""`, `".5"` or space around it.
+- **`integer`:** a JSON number, whole, from -2147483648 to 2147483647. A text (`"7"`) is taken by a search's filter only.
+- `null` only where the column is nullable.
+
+**In the database a decimal is a number.** Every `decimal` column, a junction's `confidence` among them, has the CHECK
+`<table>_<column>_range_check`, which refuses `NaN`, `Infinity` and `-Infinity` from whatever writes it: a sync, an import, a
+repository. NULL passes. On SQLite it also refuses text such as `12,50`, `0x10` or an empty string. A decimal with `choices:`
+is held to its choices. Where the name is over 63 bytes, the column in it is eight hex characters, and the table too if need be.
+
 `min` / `max` — on `integer` and `decimal` only, both inclusive, either alone:
-- **In the database** they are one CHECK, `<table>_<column>_range_check`. Adding them to a table that has rows needs those
-  rows to fit first: the migration fails on one that doesn't. NULL always passes.
-- **On create and update** a value outside is a 400. A decimal is sent and kept as a string, and must then read as a number
-  (`12.50`, `5e-7`; not `0x10` or `Infinity`). An integer with only one bound also gets the column's own limit as the other.
+- **In the database** they are one CHECK, `<table>_<column>_range_check` (a decimal's is the one above, with its bounds).
+  Adding them to a table that has rows needs those rows to fit first: the migration fails on one that doesn't. NULL always
+  passes.
+- **On create and update** a value outside is a 400.
 - **The API docs** give an integer's bounds as `minimum` / `maximum`. A decimal is text, so its range is a sentence in the
   create and update fields' description, after your `description:`.
 - **A synced row skips the DTO**, so an out-of-range value from a provider is refused by the database: that record fails,
   and the run goes on.
 - "Greater than 0" on a decimal is a `checks:` entry: `sql: "rate > 0"`.
 - Generation errors: `min` above `max`; a fractional bound on an integer, or one no Postgres `integer` holds; a `default:`
-  or `example:` outside the range; either key on another type, on an enum or on the key of a reference.
+  or `example:` outside the range; either key on another type, on an enum or on the key of a reference. A `default:` of a
+  number field that a request couldn't send (`abc`, `"NaN"`, `1.5` on an integer) is one too, range or not.
 
 Nullability — `required` is the create contract, `nullable` the column:
 
@@ -1345,7 +1359,7 @@ above, and an unknown key is an error (it's `choices:`, not `values:`). `max_len
 `varchar(n)` column; a junction has no DTOs (`LinkInput` is a TypeScript type, not a Zod schema), so
 on a junction the limit is enforced by the database only. Keys that nothing on a junction reads are
 refused rather than ignored: `choices_from`, `type: entity_ref`, `unique` (a row is unique by its
-composite key), `min` / `max` (a junction prints no CHECK and has no DTOs), `min_length` (no column form) and the
+composite key), `min` / `max` (a junction has no DTOs, and its CHECK says only that a decimal is a number), `min_length` (no column form) and the
 analytics tags (`role` / `agg` / `aggs` / `additivity` / `time`). A field can't be named `id` or
 after an endpoint column (`opportunity_id`). A `role` **without** `choices:` is an ordinary
 column of its declared type. With `choices:` it's the identity enum and can't be `nullable: true`.

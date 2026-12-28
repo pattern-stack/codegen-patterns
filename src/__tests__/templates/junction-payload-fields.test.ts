@@ -129,3 +129,31 @@ describe('junction base-column opt-outs (#740)', () => {
 		expect(render('repository', locals)).toContain('timestamps: true,');
 	});
 });
+
+describe("a junction's numbers in the database (DDL-1, NUM-1)", () => {
+	const checks = async (body: string) =>
+		[...render('entity', await junctionLocals(body)).matchAll(/check\('(\w+)_range_check', sql`(.*)`\)/g)].map((m) => [m[1], m[2]]);
+	const number = (prop: string) => `\${tCols.${prop}} not in ('NaN', 'Infinity', '-Infinity')`;
+
+	it('every decimal is a number, `confidence` among them', async () => {
+		const body = 'fields:\n  share: { type: decimal }\n  rank: { type: integer }\n  grade: { type: decimal, choices: ["1.0", "2.0"] }\n';
+		expect(await checks(body)).toEqual([
+			['opportunity_meetings_confidence', number('confidence')],
+			['opportunity_meetings_share', number('share')],
+		]);
+	});
+
+	it('imports what a check needs, and has none where there is no number', async () => {
+		const out = render('entity', await junctionLocals('sourced: false\nfields:\n  share: { type: decimal }'));
+		expect(out).toMatch(/\n {2}check,\n/);
+		expect(out).toContain('sql');
+		expect(await checks('sourced: false\n')).toEqual([]);
+	});
+
+	it('a long name stops no app: the column in it is shortened', async () => {
+		const long = 'a_field_whose_name_goes_on_and_on';
+		expect(await checks(`sourced: false\nfields:\n  ${long}: { type: decimal }`)).toEqual([
+			[expect.stringMatching(/^opportunity_meetings_[0-9a-f]{8}$/), number('aFieldWhoseNameGoesOnAndOn')],
+		]);
+	});
+});

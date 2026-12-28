@@ -37,6 +37,13 @@ fields:
     type: date
     nullable: false
     default: now
+  # A decimal and a JSON value with no rule of their own (NUM-1): what is refused is refused by their types.
+  amount:
+    type: decimal
+    nullable: false
+    default: '0'
+  extra:
+    type: json
 
 checks:
   - name: accounts_inactive_has_no_seats
@@ -64,5 +71,5 @@ behaviors:
 
 queries:
   - name: search
-    filters: [status, created_at, opens_at, opened_on]
+    filters: [status, created_at, opens_at, opened_on, amount]
     search: name

@@ -239,7 +239,7 @@ export async function customFields(send: Send, { sql, recorded }: AppDatabase): 
 	// Zod drops this one from a body before anything can refuse it, and no field can have it: it asks for nothing.
 	same((await ask(200, 'the key __proto__', 'PATCH', at, { raw: '{"fields":{"__proto__":"x"}}' })).body, before, 'the key __proto__');
 	await refused('text in a number', { budget: 'twelve-thousand' }, ['budget'], ['twelve-thousand']);
-	await refused('a number with an exponent', { budget: '1e5' }, ['budget']);
+	await refused('a number past every decimal', { budget: '1e1000' }, ['budget'], ['1e1000']);
 	await refused('text in a boolean', { vip: 'yes' }, ['vip']);
 	await refused('a number in a text', { note: 5 }, ['note']);
 	await refused('a text too long', { note: 'n'.repeat(10_001) }, ['note'], ['nnnnnnnnnn']);
