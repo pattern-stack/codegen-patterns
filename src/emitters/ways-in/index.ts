@@ -9,7 +9,7 @@
  */
 import type { DayMap } from '../../../runtime/days.js';
 import type { EntityDescription } from '../../derived/api/describe.js';
-import type { EntityCommand } from '../../derived/api/types.js';
+import type { EntityCommand, CreatePart } from '../../derived/api/types.js';
 import type { RenderedWayIn } from '../../targets/ways-in.js';
 import { mcpRenderer } from './mcp.js';
 import { trpcRenderer } from './trpc.js';
@@ -25,6 +25,8 @@ export interface WayInEntity {
 	readonly commandsConst: string;
 	readonly commandsImport: string;
 	readonly commands: readonly EntityCommand[];
+	/** The lists of parts its create takes (`createPartsOf`, PART-4), as the derived surface has them. */
+	readonly createParts: readonly CreatePart[];
 	/** What it holds, naming no entity this way in does not have (`describeEntities`). */
 	readonly description: EntityDescription;
 }

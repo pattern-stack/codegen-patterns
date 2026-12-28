@@ -88,7 +88,7 @@ export class OpportunityService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  async create(input: CreateOpportunityDto & globalThis.Partial<Opportunity>, tx?: DrizzleTx): Promise<Opportunity> {
+  async create(input: globalThis.Omit<CreateOpportunityDto, 'lineItems'> & globalThis.Partial<Opportunity>, tx?: DrizzleTx): Promise<Opportunity> {
     this.access.require('opportunity.create');
     return this.createRow(input, tx);
   }

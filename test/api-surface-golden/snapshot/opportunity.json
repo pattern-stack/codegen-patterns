@@ -489,6 +489,15 @@
 			}
 		}
 	],
+	"createParts": [
+		{
+			"entity": "opportunity_line_item",
+			"relationship": "opportunity",
+			"key": "lineItems",
+			"property": "lineItemsService",
+			"serviceClass": "OpportunityLineItemService"
+		}
+	],
 	"commands": [
 		{
 			"name": "opportunity find",

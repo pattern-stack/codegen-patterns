@@ -61,11 +61,11 @@ import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
 <%_ /* Aliased, as is the include's type: an entity named `page` declares a class `Page`, imported below */ _%>
 import type { Page as RuntimePage } from '<%= paginationImport %>';
 import { includeQuerySchema, <% if (_listWithFields || _customFields) { %>noQuerySchema, <% } %>type IncludeQuery as RuntimeIncludeQuery } from '<%= requestImport %>';
-<% if (answers.picks && _wholeRows) { -%>
+<% if ((answers.picks && _wholeRows) || (createAnswers.picks && _create)) { -%>
 <%_ // The types are a write's and a row with its fields': a child's reads name `<Entity>ApiResult`. _%>
 <%_ const _typesRow = _body || _listWithFields; _%>
 import { <%= _publicName %><% if (_typesRow) { %>, type Public<%= classNames.entity %> as RuntimePublicRow<% } %> } from '<%= publicImport %>';
-<% if (isInheritanceChild) { -%>
+<% if (isInheritanceChild && answers.picks) { -%>
 import { publicPage } from '<%= outputImport %>';
 <% } -%>
 <% } -%>
@@ -250,6 +250,8 @@ export class <%= _list.controller %> {
   }
 <% } %>
 <%_ const _W = answers.type(savedRow.type); _%>
+<%_ // PART-4: a create that takes parts answers with the row and its lists. _%>
+<%_ const _C = created ? createAnswers.type(`globalThis.Awaited<globalThis.ReturnType<${classNames.createUseCase}['execute']>>`) : _W; _%>
 <% if (_body) { %>
 <%_ if (_create) { _%>
 <%- _docs('create') %>
@@ -257,8 +259,8 @@ export class <%= _list.controller %> {
   @UseGuards(JsonBodyGuard)
   async <%= _create.handler %>(
     @Body(new ZodValidationPipe(<%= classNames.createSchema %>)) dto: <%= classNames.createDto %>,
-  ): Promise<<%- _W %>> {
-    return <%- answers.row('this.createUseCase.execute(dto)') %>;
+  ): Promise<<%- _C %>> {
+    return <%- createAnswers.row('this.createUseCase.execute(dto)') %>;
   }
 <% } %>
 <%_ if (_changes) { _%>

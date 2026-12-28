@@ -9,6 +9,10 @@ fields:
   text:
     type: string
     required: true
+  # PART-4: a value one line has (the unique below), so a second is a 409 inside a note's create.
+  code:
+    type: string
+    max_length: 32
 
 relationships:
   note:
@@ -16,3 +20,13 @@ relationships:
     target: note
     foreign_key: note_id
     inverse: lines
+  # PART-4: a row a line may name, so one that isn't there is a 422 inside a note's create.
+  contact:
+    type: belongs_to
+    target: contact
+    foreign_key: contact_id
+    nullable: true
+
+# A line is deleted only with its note, so the rule says what a deleted one's value does (UNIQUE-1).
+unique_indexes:
+  - { fields: [code], after_delete: taken }

@@ -21,7 +21,7 @@ import {
 	type EntityDefinitionInput,
 	type JunctionInput,
 } from '../../derived/api/entity';
-import { inOwnersCreate } from '../../derived/api/parts-in-create';
+import { createPartsOf, inOwnersCreate } from '../../derived/api/parts-in-create';
 import type { EntityApiSurface } from '../../derived/api/types';
 import { asksRowKind } from '../../derived/access/requirements';
 import { withCustomFieldColumns } from '../../schema/custom-fields';
@@ -53,6 +53,10 @@ export function deriveSet(set: DefinitionSet): Map<string, EntityApiSurface> {
 				inheritanceChildren: inheritanceChildrenOf(definition.entity.name, set.entities),
 				parts: partsOf(definition.entity.name, set.entities),
 				inOwnersCreate: inOwnersCreate(definition.entity.name, {
+					definitions: set.entities,
+					tenancyColumn: TenancyConfigSchema.parse({}).column,
+				}),
+				createParts: createPartsOf(definition.entity.name, {
 					definitions: set.entities,
 					tenancyColumn: TenancyConfigSchema.parse({}).column,
 				}),

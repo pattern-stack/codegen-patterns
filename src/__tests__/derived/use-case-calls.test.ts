@@ -7,6 +7,7 @@
  * the update of an entity with custom fields was handed a fourth argument that the service's `update` didn't have. Only a
  * smoke compiles such an entity. This reads the text; `tsc` in the smokes still holds the types.
  */
+import { join } from 'node:path';
 import { describe, expect, it } from 'bun:test';
 import { Node, Project, SyntaxKind, type ClassDeclaration } from 'ts-morph';
 
@@ -24,6 +25,11 @@ interface Checked {
 	calls: string[];
 	problems: string[];
 }
+
+/** The class every generated service extends, read from the runtime. */
+const baseService = new Project({ skipAddingFilesFromTsConfig: true })
+	.addSourceFileAtPath(join(import.meta.dir, '../../../runtime/base-classes/base-service.ts'))
+	.getClassOrThrow('BaseService');
 
 function checkCalls(files: ReadonlyMap<string, string>): Checked {
 	const project = new Project({ useInMemoryFileSystem: true, skipFileDependencyResolution: true, compilerOptions: { noResolve: true } });
@@ -47,7 +53,8 @@ function checkCalls(files: ReadonlyMap<string, string>): Checked {
 			const args = call.getArguments();
 			const at = `${cls.getName()}: ${member}.${name}/${args.length}`;
 			out.calls.push(at);
-			const method = service.getMethod(name!);
+			// The service's own, or its base's (`inTransaction`, which a create with parts opens).
+			const method = service.getMethod(name!) ?? baseService.getMethod(name!);
 			if (method === undefined) {
 				out.problems.push(`${at}: ${service.getName()} declares no ${name}`);
 				continue;

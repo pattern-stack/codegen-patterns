@@ -28,6 +28,8 @@ export type ClassEdgeReason =
 	| 'eav_field_values'
 	/** An `eav_value_table: true` entity's service takes its definition entity's repository. */
 	| 'eav_definition'
+	/** An owner's create use case takes the service of each part its body takes (PART-4). */
+	| 'parts'
 	/** A controller takes the use cases its routes call. */
 	| 'route';
 
@@ -60,7 +62,7 @@ export interface ClassGraph {
 }
 
 /** Why one module imports another: the reasons that cross a module boundary. */
-export type ModuleImportReason = 'inherits' | 'junction_fan_out' | 'junction_end' | 'eav_field_values' | 'eav_definition';
+export type ModuleImportReason = 'inherits' | 'parts' | 'junction_fan_out' | 'junction_end' | 'eav_field_values' | 'eav_definition';
 
 /** One module another module imports, and the reason it is filed under (`moduleImports`). */
 export interface ModuleImport {

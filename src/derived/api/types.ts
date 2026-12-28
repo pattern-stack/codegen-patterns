@@ -67,6 +67,21 @@ export interface PartInCreate {
 	/** The property of the user the part takes from its owner's row when it names none, or `null`. */
 	userProperty: string | null;
 	ways: Record<WayIn, { taken: boolean; at: YamlRef }>;
+	/** Whether the owner's create body has the part: every way in the owner is open to takes it. */
+	inBody: boolean;
+}
+
+/** One list of parts an owner's create takes (PART-4): the body's key and whose service saves its rows. */
+export interface CreatePart {
+	/** The part entity. */
+	entity: string;
+	/** The part's `part_of` relationship. */
+	relationship: string;
+	/** The body's key, and the answer's: the owner's name for its parts, camelCased. */
+	key: string;
+	/** The owner's create use case holds the part's service in this property. */
+	property: string;
+	serviceClass: string;
 }
 
 /** A method on a generated class, by entity, layer and name. */
@@ -335,6 +350,8 @@ export interface EntityApiSurface {
 	useCases: UseCase[];
 	/** A part's place in its owner's create (PART-4). Present exactly on a part. */
 	inOwnersCreate?: PartInCreate;
+	/** The parts its create takes (PART-4). Present exactly on an owner that takes some. */
+	createParts?: CreatePart[];
 	/** One per use case but a declarative query (H-1). */
 	commands: EntityCommand[];
 	/** The export in `<entity>.commands.ts` that lists them. */

@@ -113,6 +113,17 @@ describe('the generated MCP server', () => {
 		expect(text).not.toContain('field_definition');
 	});
 
+	it('says which lists a create takes, and none for an owner without parts or with a part closed to MCP (PART-4)', () => {
+		const line = (lines = '') =>
+			entity('line', 'lines', { rest: `${lines}relationships:\n  invoice:\n    type: part_of\n    target: invoice\n    foreign_key: invoice_id\n    inverse: line_items\n` });
+		const text = generated([entity('invoice', 'invoices'), line()]).get('mcp.ts')!;
+		expect(text).toContain("takes_parts: [{ name: 'lineItems', entity: 'line', at_most: 100 }],");
+		expect(text.match(/takes_parts/g)!.length).toBe(1);
+		// A part with no way in: no list, and no word of it. (One closed to MCP alone, under an owner that is open to it, stops the run.)
+		expect(generated([entity('invoice', 'invoices'), line('api: false\n')]).get('mcp.ts')).not.toContain('takes_parts');
+		expect(generated([entity('invoice', 'invoices')]).get('mcp.ts')).not.toContain('takes_parts');
+	});
+
 	it('names the command it means at each place, so a list from another run stops the app', () => {
 		expect(generated(SET).get('mcp.ts')).toContain("delete: expectCommand('project delete', projectCommands[4]),");
 	});

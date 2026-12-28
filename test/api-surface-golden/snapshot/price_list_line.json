@@ -594,7 +594,8 @@
 					]
 				}
 			}
-		}
+		},
+		"inBody": true
 	},
 	"commands": [
 		{

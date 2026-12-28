@@ -8,6 +8,10 @@ fields:
   text:
     type: string
     required: true
+  # PART-4: a value one note of a draft has (the unique below), so a second is refused by the database inside a draft's create.
+  code:
+    type: string
+    max_length: 32
 
 relationships:
   draft:
@@ -15,3 +19,7 @@ relationships:
     target: draft
     foreign_key: draft_id
     inverse: notes
+
+# The notes are one person's by their draft, so the rule names the draft: one per draft (UNIQUE-1).
+unique_indexes:
+  - { fields: [draft_id, code] }

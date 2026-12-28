@@ -39,6 +39,7 @@ write: when a statement of the subscriber's own is given up, the write and every
 | `createRow`, `updateRow`, `deleteRow`; the generated upserts, version operations, a junction's attach, detach, set-primary | `writing`: a transaction when there are events, else the repository's own | **retry**: they pass `{ again: true }` to `writing` |
 | `writing` called by an app; `BaseService.inTransaction`; `BaseRepository.transaction` | `db.transaction`, with the app's callback | **409**. `again` is false unless asked for |
 | The `eav` create and update use cases | `this.db.transaction` around `service.create`, where an app's `createRow` override runs | **409** |
+| The create use case of an owner with parts (PART-4) | `service.inTransaction` around `create` and each part's `createWithOwner`, where an app's overrides run | **409**, naming no part |
 | An app's own `db.transaction` (a sink, a use case) | its own | **409**; it may call `onceMore` itself |
 | Identity's `change` and `createWorkspace` | `db.transaction`; repositories and `pg_notify` only, the eviction after the commit | **retry**: they call `inTransactionAgain` |
 | Ladders' `within` | its own, read committed, three tries | **the same**, by `onceMore(…, 3)`; `isDeadlock` goes |

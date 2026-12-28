@@ -13,6 +13,9 @@ import { <%= familyChild.baseOutputSchema %> } from '<%= familyChild.baseOutputI
 <% if (customFieldStore) { -%>
 import { customFieldsOutputSchema } from '<%= customFieldsBodyImport %>';
 <% } -%>
+<%_ createParts.forEach(p => { _%>
+import { <%= p.outputSchema %> } from '<%= p.outputImportPath %>';
+<%_ }) _%>
 
 <% if (familyChild) { -%>
 // RFC-0006 §5: the columns THIS table owns, alone. `<%= familyChild.baseClass %>OfKindSchema` nests it under the kind key.
@@ -55,3 +58,14 @@ export const <%= classNames.outputSchema %> = <%= familyChild.baseOutputSchema %
 <% } -%>
 
 export type <%= classNames.outputDto %> = z.infer<typeof <%= classNames.outputSchema %>>;
+<% if (created) { -%>
+
+// What a create answers with (PART-4): the row, and each list of parts in the order sent.
+export const <%= created.schema %> = <%= classNames.outputSchema %>.extend({
+<%_ createParts.forEach(p => { _%>
+  <%= p.key %>: z.array(<%= p.outputSchema %>),
+<%_ }) _%>
+}).meta({ example: { ...exampleOf(<%= classNames.outputSchema %>), <%- dtoExamples.partOutputs %> }<%- descriptionMeta %> });
+
+export type <%= created.dto %> = z.infer<typeof <%= created.schema %>>;
+<% } -%>

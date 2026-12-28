@@ -4,11 +4,12 @@
  */
 import { describe, expect, it } from 'bun:test';
 
-import { inOwnersCreate, partsInCreate, takenByAWayIn } from '../../derived/api/parts-in-create';
+import { inOwnersCreate, partsInCreate } from '../../derived/api/parts-in-create';
 import { requirementsFor } from '../../derived/access';
+import { evaluate } from './_evaluate';
 import type { DefinitionSet } from './_inputs';
 import { deriveSet } from './_inputs';
-import { renderEntities } from './_render';
+import { renderAllBackendFiles, renderEntities } from './_render';
 import { accessOf, type Doc } from './access/_access';
 
 const NAME = { name: { type: 'string', required: true } };
@@ -62,9 +63,9 @@ describe("the parts an owner's create takes", () => {
 		const kind = { entity: { name: 'order', plural: 'orders' }, inherits: 'purchase', fields: {} } as Doc;
 		const set = setOf(base, kind, part('line', 'purchase'), part('note', 'order'));
 		const listed = partsInCreate('order', set);
-		expect(listed.map((p) => [p.part, takenByAWayIn(p)])).toEqual([['note', true], ['line', false]]);
+		expect(listed.map((p) => [p.part, p.inBody])).toEqual([['note', true], ['line', false]]);
 		expect(listed[1]!.ways.rest.at).toEqual({ doc: { kind: 'entity', name: 'order' }, path: ['inherits'] });
-		expect(partsInCreate('purchase', set).map((p) => [p.part, takenByAWayIn(p)])).toEqual([['line', true]]);
+		expect(partsInCreate('purchase', set).map((p) => [p.part, p.inBody])).toEqual([['line', true]]);
 	});
 
 	it('a part takes the user of its owner only when both have one', () => {
@@ -127,5 +128,30 @@ describe("the part's service", () => {
 		const { methods, text } = service(part('line', 'purchase', { api: false }));
 		expect(methods.filter((m) => /CreateWithOwner|createWithOwner/.test(m))).toEqual([]);
 		expect(text).not.toContain('createWithOwner');
+	});
+});
+
+describe("a part the owner's create doesn't take is refused by name in its body", () => {
+	async function refusedIn(line: Doc, body: object, more: Doc[] = []): Promise<unknown> {
+		const docs = [purchase, line, ...more];
+		const names = docs.map((d) => (d.entity as { name: string }).name);
+		const files = renderAllBackendFiles({ entities: docs, junctions: [] } as unknown as DefinitionSet, names);
+		const schema = (await evaluate(files, 'src/modules/purchases/dto/create-purchase.dto.ts'))['CreatePurchaseSchema'] as { safeParse(v: unknown): { error?: { issues: { code: string; path: PropertyKey[]; keys?: string[] }[] } } };
+		return schema.safeParse(body).error?.issues.map((i) => [i.code, i.path.join('.'), i.keys]);
+	}
+	const unknown = (path: string, key: string) => [['unrecognized_keys', path, [key]]];
+	const CASES: [string, Doc][] = [
+		['off the network (`api: false`)', part('line', 'purchase', { api: false })],
+		['of rows only ever added', part('line', 'purchase', { insert_only: true })],
+		['with writes off', part('line', 'purchase', { generate: { writes: false } })],
+		['a version', part('line', 'purchase', {}, 'version_of')],
+	];
+	for (const [title, line] of CASES) {
+		it(title, async () => expect(await refusedIn(line, { name: 'p', lines: [] })).toEqual(unknown('', 'lines')));
+	}
+
+	it("a line's own parts", async () => {
+		const body = { name: 'p', lines: [{ name: 'l', notes: [] }] };
+		expect(await refusedIn(part('line', 'purchase'), body, [part('note', 'line')])).toEqual(unknown('lines.0', 'notes'));
 	});
 });

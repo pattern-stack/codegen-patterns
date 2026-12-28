@@ -411,6 +411,11 @@ export * from '@gen/modules/warehouses/warehouse.entity';
 export * from '@gen/modules/warehouses/warehouse.custom-fields';
 export * from '@gen/modules/field-definitions/field-definition.entity';
 export * from '@gen/modules/field-options/field-option.entity';
+// PART-4: an owner saved with its parts in one request (`tests/create-with-parts.test.ts`).
+export * from '@gen/modules/receipts/receipt.entity';
+export * from '@gen/modules/receipt-lines/receipt-line.entity';
+export * from '@gen/modules/receipt-lines/receipt-line.custom-fields';
+export * from '@gen/modules/receipt-categories/receipt-category.entity';
 // UNIQUE-1: a unique per person, with the tenant and the person each empty or not.
 export * from '@gen/modules/tasks/task.entity';
 export * from '@gen/modules/todos/todo.entity';

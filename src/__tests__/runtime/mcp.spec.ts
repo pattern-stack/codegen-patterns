@@ -547,6 +547,92 @@ describe('an entity as the generator writes one', () => {
   });
 });
 
+/**
+ * An owner whose create takes its parts (PART-4), as the generator writes one: a strict body whose list holds the part's own body, with the
+ * REST route's words for a key, a choice that names a kind this client does not have, and an example with placeholder ids.
+ */
+const Line = z.strictObject({
+  text: z.string(),
+  kind: z.enum(['goods', 'fee', 'lost']),
+  vaultId: z.guid().nullable().optional().meta({ description: ROUTE }),
+  projectId: z.guid().optional().meta({ description: ROUTE.replaceAll('vault', 'project') }),
+}).meta({ example: { text: 'bread', kind: 'goods', vaultId: ID, projectId: ID }, description: 'One thing bought.' });
+const Receipt = z.strictObject({ shop: z.string(), lines: z.array(Line).max(100).optional(), marks: z.array(Line).max(100).optional() }).meta({
+  example: { shop: 'bakery', lines: [{ text: 'bread', kind: 'goods', vaultId: ID, projectId: ID }] },
+});
+const lineFields: McpEntity<unknown>['fields'] = [
+  { name: 'id', type: 'id' },
+  { name: 'text', type: 'text' },
+  { name: 'kind', type: 'choice', one_of: ['goods', 'fee'] },
+  { name: 'vaultId', type: 'id', may_be_empty: true },
+  { name: 'projectId', type: 'id', points_at: 'project' },
+  { name: 'receiptId', type: 'id', points_at: 'receipt' },
+];
+const PARTS: McpApp<unknown> = {
+  ...APP,
+  entities: {
+    receipt: {
+      fields: [{ name: 'id', type: 'id' }, { name: 'shop', type: 'text' }],
+      takes_parts: [{ name: 'lines', entity: 'line', at_most: 100 }, { name: 'marks', entity: 'line', at_most: 100 }],
+      includes: {},
+      table: 'receipts',
+      operations: { find_by_id: project.find, create: defineCommand({ ...project.create, input: Receipt }) },
+      apis,
+    },
+    line: { fields: lineFields, includes: {}, table: 'lines', operations: { find_by_id: project.find, create: defineCommand({ ...project.create, input: Line }) }, apis },
+    project: APP.entities.project!,
+  },
+};
+
+describe('a list of parts in a create (PART-4)', () => {
+  type Shown = { create_record: { takes_parts?: unknown; values: { properties: Record<string, { description?: string; maxItems?: number; items: { properties: Record<string, Record<string, unknown>>; required: string[] } }>; example: unknown } } };
+  const described = async (entity: string) => (await call('describe_entities', { entity }, await connected(PARTS))).answer.tools as unknown as Shown;
+  const create = async (values: Record<string, unknown>) => (await call('create_record', { entity: 'receipt', values }, await connected(PARTS))).answer;
+  const line = { text: 'bread', kind: 'goods' };
+
+  it("describes each row with the part's own fields: whose id a key is, and no kind this client does not have", async () => {
+    const { values, takes_parts } = (await described('receipt')).create_record;
+    expect(takes_parts).toEqual(PARTS.entities.receipt!.takes_parts);
+    const lines = values.properties.lines!;
+    expect(lines.description).toBe('Its line records, saved with it: all or nothing, at most 100. describe_entities says what each field means.');
+    expect(lines.maxItems).toBe(100);
+    expect(lines.items.properties.projectId!.description).toBe('The id of one project. find_records lists them.');
+    expect(lines.items.properties.vaultId!.description).toBeUndefined();
+    expect(lines.items.properties.kind!.enum).toEqual(['goods', 'fee']);
+    expect(lines.items.required).toEqual(['text', 'kind']);
+    // The example's ids are placeholders, in a row too.
+    expect(values.example).toEqual({ shop: 'bakery', lines: [{ text: 'bread', kind: 'goods' }] });
+    for (const hidden of ['vault ', 'vaults', 'GET ', 'lost', 'One thing bought']) expect(JSON.stringify(values)).not.toContain(hidden);
+    expect((await described('line')).create_record.takes_parts).toBeUndefined();
+  });
+
+  it('refuses a name no part has, with the row it is in, and nothing runs', async () => {
+    expect(await create({ shop: 's', lines: [line, { ...line, colour: 'red' }] })).toEqual({ reason: 'unknown-value', detail: "lines.1: line has no value 'colour'", instead: 'use only these: text, kind, vaultId, projectId' });
+    expect(ran).toEqual([]);
+  });
+
+  it('refuses a wrong or missing choice in a row, with its place and only the choices this client has', async () => {
+    expect(await create({ shop: 's', lines: [line, line, { text: 'x', kind: 'lost' }] })).toEqual({ reason: 'no-such-choice', detail: `lines.2.kind: 'kind' of line can't be "lost"`, instead: 'use one of: goods, fee' });
+    expect(await create({ shop: 's', lines: [line], marks: [{ text: 'x' }] })).toEqual({ reason: 'missing-choice', detail: "marks.0.kind: line needs 'kind'", instead: 'use one of: goods, fee' });
+    expect(ran).toEqual([]);
+  });
+
+  it('answers with one refusal, the first, in the order of the lists', async () => {
+    expect((await create({ shop: 's', marks: [{ ...line, kind: 'lost' }], lines: [line, { ...line, colour: 'red' }] })).detail).toBe("lines.1: line has no value 'colour'");
+    expect(ran).toEqual([]);
+  });
+
+  it("leaves a list that is no list, and a row that is no object, to the command's own refusal", async () => {
+    for (const [lines, path] of [['bread', 'lines'], [{ kind: 'lost' }, 'lines'], [['bread'], 'lines.0'], [[null], 'lines.0']] as const) {
+      const answer = await create({ shop: 's', lines });
+      expect([answer.reason, answer.issues]).toEqual(['invalid-input', [expect.objectContaining({ path })]] as never);
+    }
+    expect(ran).toEqual([]);
+    expect((await call('create_record', { entity: 'receipt', values: { shop: 's', lines: [line] } }, await connected(PARTS))).refused).toBe(false);
+    expect(ran.map((r) => r.input)).toEqual([{ shop: 's', lines: [line] }]);
+  });
+});
+
 describe('custom fields that people have added (FIELDS-2)', () => {
   const task = commandsOf('task');
   const recorded = (name: string, input: z.ZodType, result: (given: unknown) => unknown) =>

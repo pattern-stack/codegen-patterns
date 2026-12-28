@@ -3,6 +3,7 @@
  * hand-written commands that name a tool. What a tool is, and how it calls a command, is `runtime/mcp.ts`'s alone.
  */
 import type { McpCommandKind, McpField, McpRelated, McpToolName, NOT_OFFERED } from '../../../runtime/mcp.js';
+import { MAX_PARTS_PER_LIST } from '../../derived/api/parts-in-create.js';
 import type { EntityCommand } from '../../derived/api/types.js';
 import type { WayInEntity, WayInInput, WayInRenderer } from './index.js';
 
@@ -59,6 +60,7 @@ function entity(e: WayInEntity): string {
 		return paths.length === 0 ? [] : [`${c.kind}: ${strings(paths)}`];
 	});
 	const has = (...kinds: McpCommandKind[]) => e.commands.some((c) => (kinds as string[]).includes(c.kind));
+	const parts = e.createParts.map((p) => `{ name: ${quoted(p.key)}, entity: ${quoted(p.entity)}, at_most: ${MAX_PARTS_PER_LIST} }`);
 	// `list` stands for a page however it is found: a search reads the same shape.
 	const unasked = [
 		{ kind: 'find_by_id', hops: has('find_by_id') ? comesWith.one : [] },
@@ -75,6 +77,7 @@ ${[
 	...(baseFields.length === 0 ? [] : [`base_fields: ${strings(baseFields)},`]),
 	...(queryField === null ? [] : [`query_field: ${quoted(queryField)},`]),
 	...(unasked.length === 0 ? [] : [`comes_with: {\n${unasked.join('\n')}\n    },`]),
+	...(parts.length === 0 ? [] : [`takes_parts: [${parts.join(', ')}],`]),
 	`includes: {${included.length > 0 ? ` ${included.join(', ')} ` : ''}},`,
 	`table: ${quoted(e.plural)},`,
 	`operations: {\n${e.commands.map((c, index) => `      ${c.kind}: expectCommand('${c.name}', ${e.commandsConst}[${index}]),`).join('\n')}\n    },`,

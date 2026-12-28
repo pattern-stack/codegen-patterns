@@ -53,6 +53,13 @@ returns no related record. Where the entity's `api.includes` allows it, naming a
 `describe_entities` lists the related records for each tool under `comes_with`: the name in the record, the entity, the fields it has there (`all` for a part, but
 for a part that is a kind of a base), and whether it can be empty or is a list. A kind asked for by its own name has none.
 
+## An owner and its parts in one create
+
+Where an entity's create [takes its parts](../specs/PART-4.md), `create_record` takes each list in `values`, and saves
+the record and its rows together or not at all. `describe_entities` names the lists under `takes_parts` and says what a
+row takes. A refused row is named by its place, counted from 0: `lines.1`. An update takes no lists. A date inside a row
+is not checked for how it is written yet.
+
 ## Which entities
 
 Every entity with a way in, unless its YAML says otherwise:

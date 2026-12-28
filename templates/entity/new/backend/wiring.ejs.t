@@ -22,6 +22,9 @@ import type { <%= familyChild.baseRepositoryClass %> } from '<%= familyChild.bas
 <%_ patternStackWiringParts.junctionServices.forEach((j) => { _%>
 import type { <%= j.serviceClass %> } from '<%= j.importPath %>';
 <%_ }) _%>
+<%_ patternStackWiringParts.partServices.forEach((p) => { _%>
+import type { <%= p.serviceClass %> } from '<%= p.importPath %>';
+<%_ }) _%>
 <%_ const _eav = patternStackWiringParts.eav; const _eavDef = patternStackWiringParts.eavDefinition; _%>
 <%_ if (_eav) { _%>
 import type { <%= _eav.serviceClass %> } from '<%= _eav.importPath %>';
@@ -84,6 +87,10 @@ export interface <%= classNames.entity %>ServiceDeps {
 <%_ } _%>
 <%_ patternStackWiringParts.junctionServices.forEach((j) => { _%>
   <%= j.property %>: <%= j.serviceClass %>;
+<%_ }) _%>
+<%_ patternStackWiringParts.partServices.forEach((p) => { _%>
+  /** Its create saves these parts with it (PART-4). */
+  <%= p.property %>: <%= p.serviceClass %>;
 <%_ }) _%>
 }
 

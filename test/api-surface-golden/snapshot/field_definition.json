@@ -417,6 +417,15 @@
 			}
 		}
 	],
+	"createParts": [
+		{
+			"entity": "field_option",
+			"relationship": "field",
+			"key": "options",
+			"property": "optionsService",
+			"serviceClass": "FieldOptionService"
+		}
+	],
 	"commands": [
 		{
 			"name": "field-definition find",

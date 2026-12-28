@@ -2,7 +2,8 @@
 import { z } from 'zod';
 import { CreateFieldDefinitionSchema } from './create-field-definition.dto';
 
-export const UpdateFieldDefinitionSchema = CreateFieldDefinitionSchema.partial()
+// PART-4: only a create takes parts. A list in an update is refused by name (HTTP-1).
+export const UpdateFieldDefinitionSchema = CreateFieldDefinitionSchema.omit({ options: true }).partial()
   // A minimal PATCH is what Swagger's "Try it out" prefills (src/derived/examples/).
   .meta({ example: { label: 'Example label', entityType: 'customer' } });
 

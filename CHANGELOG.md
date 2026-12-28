@@ -56,6 +56,19 @@ under one name, as they do a changed CHECK. drizzle-kit leaves both as they were
 and the push fails with the query that lists the values. `--json` has them in
 `indexesChanged` and `rulesLeft`.
 
+### An owner and its parts, saved in one request (PART-4)
+
+Spec: `docs/specs/PART-4.md`. Nothing in the YAML changes: a `part_of` is enough.
+
+- **An owner's create takes its parts** as lists under their `inverse` names, at most 100 rows each, and saves all of it or
+  nothing. What is wrong in a row is answered with its place (`lines.1.categoryId`). An update takes no parts.
+- **A create's answer has those lists,** `[]` when none were sent. A body without them does what it did.
+- **Who may:** creating the owner is enough. A part that declares its own `create` permission asks for that as well.
+- **MCP says what a row of a list takes** (`describe_entities`, `takes_parts`) and refuses a wrong name or choice in one
+  by its place.
+- Not yet: the browser client's create doesn't send parts, and MCP doesn't check how a date inside a part is written.
+- Run `codegen entity new --all`; with a vendored runtime, `codegen project update` first.
+
 ### Two writes in each other's way (RETRY-1)
 
 Spec: `docs/specs/RETRY-1.md`. A write that Postgres ends to break a deadlock (`40P01`), or for a serialization failure

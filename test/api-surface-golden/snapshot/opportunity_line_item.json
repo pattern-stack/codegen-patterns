@@ -532,7 +532,8 @@
 					]
 				}
 			}
-		}
+		},
+		"inBody": true
 	},
 	"commands": [
 		{

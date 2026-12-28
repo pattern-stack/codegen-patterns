@@ -291,18 +291,26 @@ test.each(['feeds', 'sync'])("%s: a feed's columns are the output schema's field
 	const entities = sync.feeds.filter((f) => f.primaryKey.join() === 'id');
 	expect(entities.length).toBeGreaterThan(2);
 	const camel = (name: string) => name.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
+	// Each list of parts some entity's create answers with (PART-4).
+	const listed: string[] = [];
 	for (const feed of entities) {
 		const kebab = (name: string) => name.replaceAll('_', '-');
 		const module = (await import(path.join(root, `src/modules/${kebab(feed.id)}/dto/${kebab(feed.entity)}-output.dto.ts`))) as Record<string, { shape: object }>;
-		const schemas = Object.keys(module).filter((name) => name.endsWith('Schema'));
+		// `<Entity>CreatedSchema` is what a create answers with (PART-4): the row and its parts, which no feed carries.
+		const created = `${feed.entity.replace(/(^|_)(\w)/g, (_, __, c: string) => c.toUpperCase())}CreatedSchema`;
+		const schemas = Object.keys(module).filter((name) => name.endsWith('Schema') && name !== created);
 		const fieldsOf = (own: boolean) => schemas.filter((name) => own === name.includes('Own')).flatMap((name) => Object.keys(module[name]!.shape));
 		const [own, flat] = [fieldsOf(true), fieldsOf(false)];
 		const streamed = feed.columns.map(camel);
+		const lists = Object.keys(module[created]?.shape ?? {}).filter((name) => !flat.includes(name));
+		listed.push(...lists);
+		expect([feed.id, streamed.filter((name) => lists.includes(name))]).toEqual([feed.id, []]);
 		expect([feed.id, streamed.filter((name) => !flat.includes(name))]).toEqual([feed.id, []]);
 		expect([feed.id, (own.length > 0 ? own : flat).filter((name) => !streamed.includes(name))]).toEqual([feed.id, []]);
 	}
 	const columnsOf = (id: string) => sync.feeds.find((f) => f.id === id)?.columns;
-	// What makes the test able to fail: a table with more columns than its feed.
+	// What makes the tests able to fail: an entity whose create answers with parts, and a table with more columns than its feed.
+	expect(listed.length).toBeGreaterThan(0);
 	if (fixture === 'feeds') {
 		expect(columnsOf('notes')).toEqual(['id', 'workspace_id', 'title', 'stage', 'external_id', 'created_at', 'updated_at', 'deleted_at']);
 		expect(columnsOf('topics')).toEqual(['id', 'name']);

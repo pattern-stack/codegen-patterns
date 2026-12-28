@@ -9,6 +9,9 @@ import type { Command } from '@pattern-stack/wiring/commands';
 import yaml from 'yaml';
 import type { z } from 'zod';
 
+import { camelCase } from '../../config/file-naming';
+import { createPartsOf } from '../../derived/api/parts-in-create';
+
 import { invokeCommand } from '../../../runtime/commands';
 import { entityRoutes, writeInputs } from '../../emitters/frontend/emit-utils';
 import type { FrontendEmitContext } from '../../emitters/frontend/types';
@@ -25,6 +28,10 @@ const FAMILY_DIR = join(REPO_ROOT, 'test/fixtures/inheritance/entities');
 const FAMILY = { entities: readdirSync(FAMILY_DIR).sort().map((f) => yaml.parse(readFileSync(join(FAMILY_DIR, f), 'utf8'))), junctions: [] } as DefinitionSet;
 const SETS: [string, DefinitionSet][] = [['baseline', baselineSet()], ['family', FAMILY], ...RENDER_MATRIX.map((m): [string, DefinitionSet] => [m.id, m])];
 
+/** The keys a create body takes that the browser client doesn't type: one list for each part the body takes. */
+const partLists = (set: DefinitionSet, owner: string): string[] =>
+	createPartsOf(owner, { definitions: set.entities, tenancyColumn: 'tenant_id' }).map((part) => camelCase(part.inverse));
+
 describe("the browser client's input types", () => {
 	for (const [id, set] of SETS) {
 		it(`${id}: take the keys the create and update DTOs take, and no other`, async () => {
@@ -40,7 +47,9 @@ describe("the browser client's input types", () => {
 					const path = dto(files, verb, e.name);
 					if (!path) continue;
 					const schema = Object.entries(await evaluate(files, path)).find(([name]) => /^(Create|Update)\w+Schema$/.test(name) && !name.includes('Own'))![1] as z.ZodObject;
-					expect([e.name, verb, [...inputs[verb].keys].sort()]).toEqual([e.name, verb, Object.keys(schema.shape).sort()]);
+					// The browser client sends no parts yet (PART-4, step 5). Only a create takes them.
+					const unsent = verb === 'create' ? partLists(set, e.name) : [];
+					expect([e.name, verb, [...inputs[verb].keys, ...unsent].sort()]).toEqual([e.name, verb, Object.keys(schema.shape).sort()]);
 					// And the example its document prefills is a body it takes. (A base whose every kind has a child has no create.)
 					if (verb === 'create' && !entityRoutes(e, frontend).create) continue;
 					expect([e.name, verb, schema.safeParse(schema.meta()!.example).error?.issues ?? []]).toEqual([e.name, verb, []]);

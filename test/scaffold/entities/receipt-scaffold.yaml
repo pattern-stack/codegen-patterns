@@ -1,0 +1,8 @@
+# PART-4: an owner saved with its parts in one request, for `tests/create-with-parts.test.ts`. One person's, and it names
+# that person on each line.
+entity: { name: receipt, plural: receipts }
+tenant_scoped: true
+behaviors: [timestamps, soft_delete, user_tracking]
+fields:
+  tenant_id: { type: uuid, required: true }
+  title: { type: string, required: true, max_length: 255 }

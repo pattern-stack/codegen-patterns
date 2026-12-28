@@ -333,6 +333,7 @@ await trpc.workOrders.create.mutate({ title: 'fix the roof' });   // the router 
 - With `workspace_from: path`, the client's url is `/w/<workspace id>/trpc`. At the root, only what needs no workspace answers.
 - A refusal: `error.data.refusal` is `{ reason, detail, instead, body }`, `body` being what REST sends.
 - Dates arrive as strings: a `datetime` as an ISO moment, a `date` as `2027-03-12`.
+- A create takes an owner's parts here too, as over REST (`part_of` in the entities skill).
 - **MCP** is turned on the same way, with `bun add @modelcontextprotocol/server@2`, and mounts at `/mcp`. It has six tools
   (`describe_entities`, `get_record`, `find_records`, `create_record`, `update_record`, `delete_record`) with the entity as
   a parameter, each running one command, so never write a tool per entity. Identity adds `create_workspace` and

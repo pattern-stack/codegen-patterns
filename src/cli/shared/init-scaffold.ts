@@ -281,6 +281,9 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'commands.ts', target: 'commands.ts', wirings: ['pattern-stack'] },
 	// ACCESS-2a: every error the runtime knows and its answer, which the commands' refusals and Nest's filter both read.
 	{ runtime: 'known-errors.ts', target: 'known-errors.ts' },
+	// PART-4: a list of rows saved one by one, and where a failing one was. known-errors.ts and a generated create of an
+	// owner with its parts import it.
+	{ runtime: 'each-at.ts', target: 'each-at.ts' },
 	// ACCESS-2a: what an actor may do (`Access`), and the step that resolves it. `names.ts` is in tenant-context's closure.
 	{ runtime: 'access/names.ts', target: 'access/names.ts' },
 	{ runtime: 'access/access.ts', target: 'access/access.ts' },

@@ -68,7 +68,7 @@ d('VERSION-1 over HTTP (Nest)', () => {
 		const list = (await request.post('/price_lists').send({ name: 'Retail' }).expect(201)).body;
 		// A version's number and times are the operations' own: a body that names one is refused, and a new version is a draft.
 		const owned = await request.post('/price_list_versions').send({ priceListId: list.id, currency: 'EUR', number: 9, liveFrom: '2026-01-01T00:00:00Z' }).expect(400);
-		expect(owned.body.issues[0].message).toBe("Unknown 'number', 'liveFrom'. This request takes priceListId, currency, label.");
+		expect(owned.body.issues[0].message).toBe("Unknown 'number', 'liveFrom'. This request takes priceListId, currency, label, lines, sections.");
 		const draft = (await request.post('/price_list_versions').send({ priceListId: list.id, currency: 'EUR' }).expect(201)).body;
 		expect(draft).toMatchObject({ number: null, frozenAt: null, liveFrom: null, liveUntil: null });
 		const line = (await request.post('/price_lines').send({ priceListVersionId: draft.id, code: 'A1', price: '10' }).expect(201)).body;

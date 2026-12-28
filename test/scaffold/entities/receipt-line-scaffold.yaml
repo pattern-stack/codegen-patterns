@@ -1,0 +1,26 @@
+# PART-4: the part. It has a person of its own (the owner's, unless a job says whose), columns that stay on the server
+# (the tenant codegen adds, and where `external_id_tracking` says it came from), custom fields, a value that may be taken
+# only once, and a category.
+entity: { name: receipt_line, plural: receipt_lines }
+tenant_scoped: true
+behaviors: [timestamps, user_tracking, external_id_tracking]
+fields:
+  label: { type: string, required: true, max_length: 255 }
+  amount: { type: integer, required: true }
+  code: { type: string, max_length: 32 }
+  bought_on: { type: date }
+# A line is deleted only with its receipt, so the rule says what a deleted one's value does (UNIQUE-1).
+unique_indexes:
+  - { fields: [code], after_delete: taken }
+custom_fields: true
+relationships:
+  receipt:
+    type: part_of
+    target: receipt
+    foreign_key: receipt_id
+    inverse: lines
+  category:
+    type: belongs_to
+    target: receipt_category
+    foreign_key: category_id
+    nullable: true

@@ -147,7 +147,7 @@ in the same file, and the name check reads it too.
 - **Saved with its owner** (PART-4, `docs/specs/PART-4.md`): which parts an owner's create takes is derived in
   `src/derived/api/parts-in-create.ts`, each yes and no with its YAML line. Such a part's service has
   `createWithOwner(owner, input, tx)`, which takes only the row the owner's create returned on that `tx` and asks what
-  creating the owner asks (`ACTIONS.create.asOwner`). No route takes parts in a body yet.
+  creating the owner asks (`ACTIONS.create.asOwner`).
 - **A part is in scope exactly when its owner is** (PART-2, `docs/specs/PART-2.md`). A part of an owner that can drop
   a row (soft delete, user tracking, a family base, an owner of its own) carries `ownerScope` in its scope: one
   `EXISTS` on the owner row under the owner's own scope, nested for a chain. It rides `scopeFilter`, so every root read,
