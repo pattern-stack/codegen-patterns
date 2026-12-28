@@ -12,6 +12,8 @@ export interface App {
   key?: string;
   send?: SendOptions;
   receive?: Partial<ReceiveOptions>;
+  /** What the app does before it sends the file, such as looking who asks. */
+  before?: () => Promise<void>;
   /** Hears how each PUT went. */
   received?: (outcome: ReceivedFile | Error) => void;
 }
@@ -35,7 +37,10 @@ async function overBun(app: App): Promise<string> {
     hostname: '127.0.0.1',
     maxRequestBodySize: GB,
     async fetch(request) {
-      if (request.method !== 'PUT') return sendFile(app.store, keyOf(app), request, app.send);
+      if (request.method !== 'PUT') {
+        await app.before?.();
+        return sendFile(app.store, keyOf(app), request, app.send);
+      }
       try {
         const received = await receiveFile(app.store, keyOf(app), request, receiving(app));
         app.received?.(received);
@@ -53,7 +58,10 @@ async function overBun(app: App): Promise<string> {
 
 async function overNode(app: App): Promise<string> {
   const answer = async (request: IncomingMessage, response: ServerResponse) => {
-    if (request.method !== 'PUT') return node.sendFile(app.store, keyOf(app), request, response, app.send);
+    if (request.method !== 'PUT') {
+      await app.before?.();
+      return node.sendFile(app.store, keyOf(app), request, response, app.send);
+    }
     try {
       const received = await node.receiveFile(app.store, keyOf(app), request, receiving(app));
       app.received?.(received);

@@ -40,9 +40,17 @@ export function receiveFile(
  */
 export async function sendResponse(from: Response, to: ServerResponse): Promise<void> {
   to.statusCode = from.status;
-  for (const [name, value] of from.headers) to.setHeader(name, value);
+  for (const [name, value] of from.headers) if (name !== 'set-cookie') to.setHeader(name, value);
+  // Each its own header, and `setHeader` keeps only the last of a name.
+  const cookies = from.headers.getSetCookie();
+  if (cookies.length > 0) to.setHeader('set-cookie', cookies);
   if (!from.body) {
     to.end();
+    return;
+  }
+  // Gone while the file was being opened: nothing below would hear of it any more, and the file would stay open.
+  if (to.destroyed || to.closed || !to.socket || to.socket.destroyed) {
+    await from.body.cancel().catch(() => {});
     return;
   }
   // It waits for the reader, and closes the file when they go. When the file fails, the status is out already, so all that
@@ -57,12 +65,13 @@ function webRequest(request: IncomingMessage): FileRequest {
   const body = new ReadableStream<Uint8Array<ArrayBuffer>>(
     {
       async pull(controller) {
-        // Not `Readable.toWeb`: letting go of that closes the connection, and the sender would never hear why.
         pieces ??= request.iterator({ destroyOnReturn: false });
         const { done, value } = await pieces.next();
         if (done) controller.close();
         else controller.enqueue(value as Uint8Array<ArrayBuffer>);
       },
+      // `receive` does this to a sender who was refused and doesn't stop.
+      cancel: () => void request.destroy(),
     },
     { highWaterMark: 0 },
   );
