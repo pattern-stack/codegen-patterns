@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, readdir, readFile, stat, truncate, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, open, readdir, readFile, stat, truncate, utimes, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { BadSettingsError, type FileStore, StoreUnavailableError } from '@pattern-stack/storage';
+import { BadSettingsError, FileExistsError, type FileStore, StoreUnavailableError } from '@pattern-stack/storage';
 import { localStore } from '@pattern-stack/storage/local';
 import { newFolder } from './_folder.ts';
 
@@ -169,6 +169,76 @@ test('an error says what is wrong, never where the folder is', async () => {
       return true;
     });
   }
+});
+
+/** Runs `work` while the system answers every sync of a folder with this error. */
+async function whileFolderSyncFails(code: string, work: () => Promise<void>): Promise<void> {
+  const handle = await open(fileURLToPath(import.meta.url), 'r');
+  const prototype = Object.getPrototypeOf(handle) as typeof handle;
+  await handle.close();
+  const real = prototype.sync;
+  let refused = 0;
+  prototype.sync = async function (this: typeof handle) {
+    if (!(await this.stat()).isDirectory()) return real.call(this);
+    refused++;
+    throw Object.assign(new Error(`${code}: fsync`), { code });
+  };
+  try {
+    await work();
+  } finally {
+    prototype.sync = real;
+  }
+  assert.ok(refused > 0, 'no folder was synced, so nothing was tested');
+}
+
+for (const code of ['EINVAL', 'ENOTSUP']) {
+  test(`a file system that can't sync a folder (${code}) keeps files all the same`, async () => {
+    const folder = await newFolder();
+    const store = localStore({ folder });
+    await whileFolderSyncFails(code, async () => {
+      await store.put('a/plain', bytes('1'));
+      await store.put('a/plain', bytes('2'));
+      await store.put('b/new', bytes('3'), { onlyIfNew: true });
+      await assert.rejects(store.put('b/new', bytes('4'), { onlyIfNew: true }), FileExistsError);
+      assert.equal(await textOf(store, 'a/plain'), '2');
+      assert.equal(await textOf(store, 'b/new'), '3');
+      assert.deepEqual(await readdir(join(folder, 'tmp')), []);
+      await store.delete('a/plain');
+      assert.deepEqual(await readdir(join(folder, 'files')), ['b']);
+    });
+  });
+}
+
+test('a folder sync that really fails is told, as what it is', async () => {
+  const folder = await newFolder();
+  const store = localStore({ folder });
+  await store.put('old', bytes('x'));
+  const isDiskError = (error: unknown) => error instanceof StoreUnavailableError && error.reason === 'EIO';
+  await whileFolderSyncFails('EIO', async () => {
+    await assert.rejects(store.put('a/plain', bytes('1')), isDiskError);
+    await assert.rejects(store.put('a/new', bytes('1'), { onlyIfNew: true }), isDiskError);
+    await assert.rejects(store.delete('old'), isDiskError);
+  });
+  assert.deepEqual(await readdir(join(folder, 'tmp')), []);
+});
+
+// Root may delete anywhere, so there the system can't be made to refuse.
+test('a temporary name that stays behind does not make a saved file an error', { skip: process.getuid?.() === 0 }, async () => {
+  const folder = await newFolder();
+  const store = localStore({ folder });
+  const unfinished = join(folder, 'tmp');
+  async function* body() {
+    yield bytes('saved');
+    await chmod(unfinished, 0o555);
+  }
+  try {
+    await store.put('file', body(), { onlyIfNew: true });
+    assert.equal((await readdir(unfinished)).length, 1);
+  } finally {
+    await chmod(unfinished, 0o755);
+  }
+  assert.equal(await textOf(store, 'file'), 'saved');
+  assert.deepEqual(await keysOf(store), ['file']);
 });
 
 test('a damaged file is an error, not wrong bytes', async () => {

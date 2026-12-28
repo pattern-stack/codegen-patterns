@@ -34,6 +34,11 @@ const TRIES = 100;
  * ENOENT; EEXIST from a `mkdir` when it happens between its own two looks; EINVAL from macOS in the middle of it.
  */
 const FOLDER_WENT_AWAY: ReadonlySet<unknown> = new Set(['ENOENT', 'EEXIST', 'EINVAL']);
+/**
+ * What the system says when a folder is gone (ENOENT; EINVAL from macOS while it goes), or when its file system can't
+ * sync a folder, as some network and FUSE ones can't.
+ */
+const NOTHING_TO_SYNC: ReadonlySet<unknown> = new Set(['ENOENT', 'EINVAL', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS']);
 
 /** Files in a folder of this machine. How they lie there: `local/layout.ts`. */
 export function localStore(options: LocalStoreOptions): FileStore {
@@ -97,7 +102,7 @@ class LocalDriver implements StoreDriver {
   async delete(key: FileKey): Promise<void> {
     const path = this.#pathOf(key);
     if ((await unlessMissing(unlink(path).then(() => true))) === null) return;
-    await unlessMissing(syncFolder(dirname(path)));
+    await syncFolder(dirname(path));
     // Folders that became empty go too, or a list would walk through them for ever. `rmdir` refuses one with something
     // in it, and a writer who finds theirs gone makes it again.
     for (let folder = dirname(path); folder !== this.#files; folder = dirname(folder)) {
@@ -174,24 +179,30 @@ async function writeAll(handle: FileHandle, bytes: Uint8Array): Promise<void> {
 /**
  * The one step that makes a file be there. `rename` replaces the old one; `link` fails when there is one, also when two
  * processes try at once. `newKey` is the key when it has to be new.
+ *
+ * Only that step is tried again. Once it worked the file is there, and a second try would trip over the first: no
+ * temporary file to rename, or our own file in the way of a new one.
  */
 async function moveIntoPlace(from: string, to: string, newKey: string | null): Promise<void> {
   const folder = dirname(to);
+  // The highest folder whose list of names we changed, over all the tries.
+  let top = folder;
   for (let tries = 1; ; tries++) {
     try {
       const firstMade = await mkdir(folder, { recursive: true });
+      if (firstMade && dirname(firstMade).length < top.length) top = dirname(firstMade);
       await (newKey === null ? rename(from, to) : linkNew(from, to, newKey));
-      // A name is kept by its folder, and a new folder's name by the one above.
-      const top = firstMade ? dirname(firstMade) : folder;
-      for (let at = folder; ; at = dirname(at)) {
-        await unlessMissing(syncFolder(at));
-        if (at === top || at === dirname(at)) break;
-      }
-      if (newKey !== null) await rm(from, { force: true });
-      return;
+      break;
     } catch (error) {
       if (!FOLDER_WENT_AWAY.has(codeOf(error)) || tries === TRIES) throw error;
     }
+  }
+  // The second name of a file that is in place. Left behind, it is a leftover like a crash's.
+  if (newKey !== null) await rm(from, { force: true }).catch(() => {});
+  // A name is kept by its folder, and a new folder's name by the one above.
+  for (let at = folder; ; at = dirname(at)) {
+    await syncFolder(at);
+    if (at === top || at === dirname(at)) break;
   }
 }
 
@@ -203,12 +214,20 @@ async function linkNew(from: string, to: string, key: string): Promise<void> {
   }
 }
 
+/**
+ * Has the disk keep a folder's names. Nothing to do for a folder that is gone, nor where the file system has no such
+ * call; any other failure is thrown, because then the names may not outlive a power cut.
+ */
 async function syncFolder(path: string): Promise<void> {
-  const handle = await open(path, 'r');
   try {
-    await handle.sync();
-  } finally {
-    await handle.close();
+    const handle = await open(path, 'r');
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    if (!NOTHING_TO_SYNC.has(codeOf(error))) throw error;
   }
 }
 
