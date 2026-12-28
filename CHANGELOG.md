@@ -12,6 +12,12 @@ A batch had no limit. One request with 60 heavy lists, by somebody who could onl
 **Upgrading:** set `maxItems: 20` on your tRPC client's `httpBatchLink`, or a page that asks for more at once is refused. It needs `@trpc/server` 11.15.0 or newer: `bun add '@trpc/server@^11.15.0'`. `entity new` says so when an
 older one is installed. With a vendored runtime, `codegen project update`.
 
+### Big first loads of a live feed take turns by person
+
+A big answer of a live feed with custom fields waits for its turn. All of them stood in one queue, so somebody who asked for forty at once held up
+everybody else's for as long as those took. The turns go round by person now: anybody else waits for the one that is being made, and for one of
+each other person who waits. With a vendored runtime, run `codegen project update`.
+
 ### The first ten minutes: the version, the secrets, and what to install
 
 - **`codegen --version` said `0.0.0`** in every installed package. It reads the package's own `package.json` now.
