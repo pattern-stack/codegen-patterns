@@ -1,4 +1,4 @@
-# PART-4: a part read over REST, with a moment inside it.
+# PART-4: a part read over REST, with a moment and a day inside it.
 entity:
   name: receipt_line
   plural: receipt_lines
@@ -10,6 +10,9 @@ fields:
     required: true
   used_at:
     type: datetime
+    nullable: true
+  best_before:
+    type: date
     nullable: true
 
 relationships:

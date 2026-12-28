@@ -142,7 +142,7 @@ The owner's saved row, plus each list in the body's schema, always present: a re
 ## The browser client
 
 The create's type has the lists, typed from the same derivation as the DTO (`createPartsOf`); the update's has none. The
-`api` client's answer is the row with its lists, and the dates inside them are `Date`s. TanStack DB's `$` props are taken
+`api` client's answer is the row with its lists, and the moments inside them are `Date`s; a day stays its text (DATE-1). TanStack DB's `$` props are taken
 off a list's rows as off the row.
 
 The hooks give `createEntityHooks` a create of their own (`savedWithParts`, `session-holders.ts`):

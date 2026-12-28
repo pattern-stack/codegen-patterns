@@ -13,6 +13,7 @@ Object.defineProperty(globalThis, 'window', { value: page, configurable: true, w
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 const at = '2027-01-02T03:04:05.000Z';
+const day = '2027-03-12';
 const bodies: unknown[] = [];
 const asked: string[] = [];
 let made = 0;
@@ -32,7 +33,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 	await wait(slow);
 	const id = `r${++made}`;
 	const { lines: sent = [], notes = [], ...own } = body;
-	const added = sent.map((line, i) => ({ usedAt: null, ...line, id: `${id}-l${i}`, receiptId: id }));
+	const added = sent.map((line, i) => ({ usedAt: null, bestBefore: null, ...line, id: `${id}-l${i}`, receiptId: id }));
 	lines.push(...added);
 	return Response.json({ ...own, id, lines: added, notes: notes.map((note, i) => ({ ...note, id: `${id}-n${i}`, receiptId: id })) }, { status: 201 });
 }) as typeof fetch;
@@ -88,7 +89,10 @@ check('nothing is written to the parts no screen shows', receiptLineCollection.s
 const { $synced: _, ...copied } = { $synced: true, description: 'milk' };
 const answer = await receiptApi.create({ ...receipt, lines: [{ ...copied, $synced: true, $key: 'l1' } as typeof copied] });
 check('the query props are off the lines', JSON.stringify(bodies.at(-1)) === JSON.stringify({ merchant: 'Corner shop', boughtAt: at, lines: [{ description: 'milk' }] }));
-check('moments in the answer’s lines are Dates', (await receiptApi.create({ ...receipt, lines: [{ description: 'jam', usedAt: new Date(at) }] })).lines[0]!.usedAt instanceof Date);
+const jam = (await receiptApi.create({ ...receipt, lines: [{ description: 'jam', usedAt: new Date(at), bestBefore: day }] })).lines[0]!;
+check('a line’s moment and its day are sent as their text', JSON.stringify((bodies.at(-1) as { lines: unknown[] }).lines) === JSON.stringify([{ description: 'jam', usedAt: at, bestBefore: day }]));
+const promised: string | null = jam.bestBefore;
+check('in the answer’s lines a moment is a Date, and a day is the day that was sent', jam.usedAt instanceof Date && promised === day);
 check('the receipt’s own too', answer.boughtAt instanceof Date);
 
 // ---- A screen that shows lines has them right after the save: before the part is asked again.
@@ -99,8 +103,8 @@ let seen = false;
 const watching = receiptLineCollection.subscribeChanges((changes) => {
 	if (changes.some((change) => (change.value as { description: string }).description === 'eggs')) seen ||= asked.filter((name) => name === 'receipt_lines').length === before;
 });
-await create!.mutateAsync({ ...receipt, lines: [{ description: 'eggs', usedAt: new Date(at) }] });
-check('the line is in its collection', [...receiptLineCollection.values()].some((line) => line.description === 'eggs' && line.usedAt instanceof Date));
+await create!.mutateAsync({ ...receipt, lines: [{ description: 'eggs', usedAt: new Date(at), bestBefore: day }] });
+check('the line is in its collection', [...receiptLineCollection.values()].some((line) => line.description === 'eggs' && line.usedAt instanceof Date && line.bestBefore === day));
 check('and was there before the server was asked for lines again', seen);
 await until('the list of lines is asked again, and shows it', () => asked.filter((name) => name === 'receipt_lines').length > before && listed.includes('eggs'));
 watching.unsubscribe();
