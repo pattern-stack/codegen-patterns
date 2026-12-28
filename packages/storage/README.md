@@ -29,7 +29,7 @@ It runs on Bun 1.4 or later and on Node 20 or later, and depends on nothing but,
 | `get(key, { range: { offset, length } })` | Opens a file: its facts, `range` (the bytes you get) and `body`, a web stream. |
 | `head(key)` | `key`, `size`, `contentType`, `modifiedAt`; `null` when it isn't there. |
 | `delete(key)` | Silent when it isn't there. |
-| `list({ prefix, after, limit })` | One page: `files` (without their types) and `next`, to hand on as `after`. |
+| `list({ prefix, after, limit })` | One page: `files` (without their types), `next`, to hand on as `after`, and `passedOver`. |
 
 - **Whole or not at all.** Until a new file is complete, whoever opens the key gets the old one; if the source breaks, it stays.
 - **In the middle of a file** that is written over or deleted, a reader gets the rest of the old one, or a
@@ -37,7 +37,10 @@ It runs on Bun 1.4 or later and on Node 20 or later, and depends on nothing but,
 - **A taken key is refused** with `FileExistsError`, and its file stays as it is. Of many writers of a new key at once, one wins and
   the others get that error. `overwrite: true` writes over the file; of many of those at once, the last one stays.
 - **Read `body` to its end or `cancel()` it.** Until then the store holds a file or a connection open.
-- **`put` uses its stream up**, also when it fails.
+- **`put` uses its stream up**, also when it fails or refuses the key or the type. A Node stream's error reaches you from `put`, and only there.
+- **`passedOver: { count, names }`** is what a page of a list met and can't give: somebody else's file under a name that is no key, or a
+  damaged one. `count` is all of them, `names` the first 20. **Somebody else chose those names:** they are for the person who looks
+  after the store or runs a copy, not for an app's users or its log.
 - **Keys** have only `A-Z a-z 0-9 . _ - /`, at most 400 characters and 200 between two slashes. No slash at either end, no two
   together, and no part that is `.` or `..`. `A` and `a` are two files; `a` and `a/b` can both be files.
 - **Order** is by the bytes of the keys: `B` before `a`, `a-b` before `a/b`.
@@ -84,7 +87,15 @@ If the source of a `put` fails, you get the source's own error.
 
 `src/local/layout.ts` says how the files lie on disk. Each begins with 512 bytes that hold its type, so read them through the
 store, or with `tail -c +513`. The file system must know hard links (a `put` without `overwrite` needs them); exFAT doesn't. What a
-crash leaves behind lies in `tmp/`, is never listed, and goes a day later.
+crash leaves behind lies in `tmp/` and is never listed. A write takes it away once it is a day old; a store looks for that at its
+first write, and then once an hour at most.
+
+**Listing:** each page reads all the names of the folder it is in, wherever it begins, because a file system gives them in no order.
+Measured on a Mac's SSD, 100,000 files in one folder: 0.15 s a page, 100 pages in 15 s (Node 25; Bun 1.5.0: 12 s). Twice the files in one
+folder take four times as long, so a million would take about 25 minutes (worked out, not run). Files spread over folders
+(`invoices/0042/…`) cost less: a page reads only the folders it passes through.
+
+What isn't the store's own below `files/` is in `passedOver`, a `.DS_Store` from the Finder too.
 
 ## S3
 
@@ -113,8 +124,12 @@ const seaweedfs = { backend: 's3', bucket: 'files', region: 'us-east-1', endpoin
 - **Refusing a taken key** is S3's `If-None-Match: *`, on the last request of an upload in parts too. `overwrite` leaves it out.
 - **A lost answer.** When the request that makes a file fails, the adapter looks whether its own file is there, by an id it writes
   beside it (`x-amz-meta-write-id`). So a retry never takes its own file for somebody else's.
-- **Waiting.** A request is tried three times, and given up after 60 seconds in all; putting parts together, after 5 minutes.
-- **Others' files** in the bucket are passed over by `list` when no key could name them (`a b`, `folder/`).
+- **Waiting.** A request is tried three times, 20 seconds each, and given up after 60 seconds in all; putting parts together, after 5 minutes.
+- **A slow line.** An upload has more time for its bytes, at 32 KB a second: 3 minutes for each try of a 5 MB part, 9 in all. **A line
+  slower than that for one file can't upload large ones**, and files copied at once share the line (`--at-once 1`). The client can't tell
+  a slow upload from one that stands still (on Bun it doesn't see the bytes go), so a store that hangs in the middle of a part is
+  noticed only after that time.
+- **Others' files** in the bucket are in a list's `passedOver` when no key could name them (`a b`, `folder/`).
 
 What the stores do differently, as seen in RustFS 1.1.0 and SeaweedFS 4.59. The adapter does the same for all, and evens it out:
 
@@ -150,6 +165,7 @@ Every file is copied with its type, then read back from the target; its SHA-256,
 | different | The target has another file under this key. It is left alone; `--overwrite` writes over it. | no |
 | changed | Written over in the source during the run. The next run compares it. | no |
 | failed | With what the store said. The other files go on. | no |
+| passed over | The source holds it and it can't be copied: its name is no key here (`My invoice (1).pdf`), or the file is damaged. Every one is counted, and the first 20 on each page of 1000 files are named. | no |
 | deleted | Deleted from the source during the run. | yes |
 | only in the target | Not touched. | yes |
 
@@ -161,6 +177,8 @@ means wrong settings. Then, too, the exit code is 1; it is 2 when the command it
   report for one run at a time.
 - **What a report can't see:** S3 tells times by the second. A file in the target that somebody else writes over with as many bytes
   in the second after its copy passes for proved. A run without a report reads everything, and finds it.
+- **Files passed over** stay behind until you take care of them: copy them with the store's own tools under a name that is a key, or
+  delete them from the source. Even an empty `folder/` that a store's web page made, or a `.DS_Store`, counts; nobody else can know that it doesn't matter.
 - **`--overwrite`** writes over a file whoever put it there. `--at-once <number>` is how many files pass at a time (8).
 
 **To move an app without losing a write:**
@@ -181,7 +199,7 @@ import { copyFiles } from '@pattern-stack/storage/copy';
 const { ok, numbers, findings, stopped } = await copyFiles({ from, to, report: 'copy.report', onFinding: console.log });
 ```
 
-`findings` keeps the first 1000 of each kind; `onFinding` hears every one.
+`findings` keeps the first 1000 of each kind; `onFinding` hears every one, but of those passed over only the named ones.
 
 ## Over HTTP
 
@@ -308,7 +326,7 @@ Whoever is slow is waited for, and nothing piles up. The most memory a server to
 1. Write a `StoreDriver` (`src/driver.ts`): `write`, `read`, `head`, `delete`, `list`. `createFileStore(driver)` makes the store. It
    checks keys and options, hashes, copies, and makes the streams. A driver takes only a `FileKey`, which only that check makes.
 2. Throw the errors above. An error of the system with a `code` becomes a `StoreUnavailableError`; translate any other yourself,
-   or its message goes to the caller as it is.
+   or its message goes to the caller as it is. In `list`, tell what you leave out with `passOver`; never drop it.
 3. Add a row to `STORAGE_BACKENDS` (`src/backends.ts`) and import the adapter inside its `open`, so that only apps that use it load it.
 4. Pass the contract:
 
@@ -316,17 +334,18 @@ Whoever is slow is waited for, and nothing piles up. The most memory a server to
 import { test } from 'node:test'; // or any other runner
 import { fileStoreContract } from '@pattern-stack/storage/testing';
 
-for (const { name, run, slow } of fileStoreContract(() => ({ store }))) {
+for (const { name, run, slow } of fileStoreContract(() => ({ store, layOther }))) {
   test(name, { timeout: slow ? 300_000 : 60_000 }, run);
 }
 ```
 
-The store needn't be empty: each case works under a prefix of its own and clears it.
+`layOther(name)` puts something into the store past the package, under a name that is no key, and answers how to take it away; without
+it, nothing tests that the list tells of such files. The store needn't be empty: each case works under a prefix of its own and clears it.
 
 ## Tests
 
 `bun run test` runs them on Bun, from `src`, and on Node, from the built `dist`. `contract-can-fail.test.ts` has a store with one
-fault for each case of the contract, and asks that the case finds it. A new case needs a new fault.
+fault for each case of the contract, and asks that the case finds it, and that it passes without the fault. A new case needs a new fault.
 
 `bun run test:stores` needs Docker, and fails without it. It starts RustFS and SeaweedFS, pinned, runs the contract and what is
 S3's own against each on Bun and on Node, with a key for one bucket, copies between them, and takes the containers away.
