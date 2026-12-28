@@ -1,0 +1,93 @@
+{
+  "name": "@pattern-stack/storage",
+  "version": "0.1.0",
+  "private": true,
+  "description": "One interface for keeping files, with swappable stores: memory, a local folder, S3, and a contract every store passes.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pattern-stack/codegen-patterns.git",
+    "directory": "packages/storage"
+  },
+  "exports": {
+    ".": {
+      "bun": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./memory": {
+      "bun": "./src/memory.ts",
+      "types": "./dist/memory.d.ts",
+      "default": "./dist/memory.js"
+    },
+    "./local": {
+      "bun": "./src/local.ts",
+      "types": "./dist/local.d.ts",
+      "default": "./dist/local.js"
+    },
+    "./s3": {
+      "bun": "./src/s3.ts",
+      "types": "./dist/s3.d.ts",
+      "default": "./dist/s3.js"
+    },
+    "./copy": {
+      "bun": "./src/copy.ts",
+      "types": "./dist/copy.d.ts",
+      "default": "./dist/copy.js"
+    },
+    "./http": {
+      "bun": "./src/http.ts",
+      "types": "./dist/http.d.ts",
+      "default": "./dist/http.js"
+    },
+    "./http/node": {
+      "bun": "./src/http/node.ts",
+      "types": "./dist/http/node.d.ts",
+      "default": "./dist/http/node.js"
+    },
+    "./testing": {
+      "bun": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "bin": {
+    "pattern-stack-storage": "./dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/__tests__",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20",
+    "bun": ">=1.4.0"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "test": "bun run test:bun && bun run test:node",
+    "test:bun": "bun test --timeout 120000 src",
+    "test:node": "bun run build && rm -rf build && tsc -p tsconfig.node-tests.json && node --test --test-timeout=120000 build/tests/__tests__/*.test.js",
+    "test:stores": "bun run build && rm -rf build && tsc -p tsconfig.node-tests.json && bun src/__tests__/stores/run.ts",
+    "test:browser": "bun run build && rm -rf build && tsc -p tsconfig.node-tests.json && bun src/__tests__/browser/run.ts && node build/tests/__tests__/browser/run.js",
+    "prepublishOnly": "bun run build"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0"
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-s3": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  // The tests as JavaScript, for Node: 20 can't strip types. They import the package by its name, so what they test is
+  // dist, as an app gets it. Build dist first.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./build/tests",
+    "rewriteRelativeImportExtensions": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/__tests__/**/*"]
+}
