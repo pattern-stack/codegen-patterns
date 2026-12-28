@@ -1,0 +1,17 @@
+# PART-4: a part that is live, so only its feed brings its rows.
+entity:
+  name: receipt_note
+  plural: receipt_notes
+  sync: electric
+
+fields:
+  body:
+    type: string
+    required: true
+
+relationships:
+  receipt:
+    type: part_of
+    target: receipt
+    foreign_key: receipt_id
+    inverse: notes

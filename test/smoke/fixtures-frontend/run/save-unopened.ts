@@ -1,7 +1,7 @@
 /**
  * A page with no list on it: a form for a new contact, or one contact opened by its id. The library behind a collection read over
  * REST throws when a hook puts a row into one that nothing has opened, so a hook said that a save failed which the server had
- * made, and a person would save twice. Here a create, an update and a delete end as the server answered, a page with one record
+ * made, and a person would save twice. Here a create, an update, a delete and a receipt with its lines end as the server answered, a page with one record
  * draws it, and a list opened afterwards has the rows. A live account is written the same way, and its hooks never
  * touch the collection. An error that isn't this one still reaches the page.
  */
@@ -15,12 +15,15 @@ Object.defineProperty(globalThis, 'window', { value: page, configurable: true, w
 
 const contacts: Record<string, unknown>[] = [];
 const accounts: Record<string, unknown>[] = [];
+const receipts: Record<string, unknown>[] = [];
+const lines: Record<string, unknown>[] = [];
+const tables: Record<string, Record<string, unknown>[]> = { contacts, accounts, receipts, receipt_lines: lines };
 const asked: string[] = [];
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
 	const url = new URL(input instanceof Request ? input.url : String(input), 'http://app.test');
 	if (url.pathname.endsWith('/shape')) return new Promise<Response>(() => {});
-	const [, , table, id] = url.pathname.split('/');
-	const rows = table === 'accounts' ? accounts : contacts;
+	const [, , table = '', id] = url.pathname.split('/');
+	const rows = tables[table]!;
 	const method = init?.method ?? 'GET';
 	if (method === 'GET') {
 		asked.push(id ?? 'the list');
@@ -31,11 +34,14 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 		rows.splice(rows.findIndex((row) => row.id === id), 1);
 		return new Response(null, { status: 204 });
 	}
-	const body = JSON.parse(String(init!.body)) as object;
+	const { lines: sent = [], ...body } = JSON.parse(String(init!.body)) as { lines?: object[] };
 	if (method === 'PATCH') return Response.json(Object.assign(rows.find((row) => row.id === id)!, body));
-	const row = { ...body, id: `${table![0]}${rows.length + 1}` };
+	const row = { ...body, id: `${table[0]}${rows.length + 1}` };
 	rows.push(row);
-	return Response.json(row, { status: 201 });
+	if (table !== 'receipts') return Response.json(row, { status: 201 });
+	const saved = sent.map((line, i) => ({ ...line, id: `l${i + 1}`, receiptId: row.id }));
+	lines.push(...saved);
+	return Response.json({ ...row, lines: saved, notes: [] }, { status: 201 });
 }) as typeof fetch;
 
 const errors: unknown[] = [];
@@ -46,14 +52,17 @@ const {
 	contactCollection,
 	contactKeys,
 	queryClient,
+	receiptLineCollection,
 	Session,
 	setSession,
 	useContact,
 	useContactList,
 	useCreateAccount,
 	useCreateContact,
+	useCreateReceipt,
 	useDeleteAccount,
 	useDeleteContact,
+	useReceiptLineList,
 	useUpdateAccount,
 	useUpdateContact,
 } = await import('../apps/frontend/src/generated/index');
@@ -69,7 +78,7 @@ async function until(what: string, holds: () => boolean): Promise<void> {
 	if (!holds()) throw new Error(`${what}: never; errors: ${errors.join(' ')}`);
 }
 
-const write = () => ({ create: useCreateContact(), change: useUpdateContact(), remove: useDeleteContact() });
+const write = () => ({ create: useCreateContact(), change: useUpdateContact(), remove: useDeleteContact(), receipt: useCreateReceipt() });
 const writeLive = () => ({ create: useCreateAccount(), change: useUpdateAccount(), remove: useDeleteAccount() });
 let hooks: ReturnType<typeof write> | undefined;
 let live: ReturnType<typeof writeLive> | undefined;
@@ -85,7 +94,7 @@ const One = (): null => {
 };
 let listed = '';
 const List = (): null => {
-	listed = useContactList().data.map((row) => row.name).join(' ');
+	listed = [...useContactList().data.map((row) => row.name), ...useReceiptLineList().data.map((row) => row.description)].join(' ');
 	return null;
 };
 const thrown: unknown[] = [];
@@ -100,11 +109,12 @@ same('a create', await said(hooks!.create.mutateAsync({ name: 'one' })), 'saved 
 same('an update', await said(hooks!.change.mutateAsync({ id: 'c1', data: { name: 'two' } })), 'saved c1');
 await hooks!.create.mutateAsync({ name: 'not for long' });
 same('a delete', await hooks!.remove.mutateAsync('c2').then(() => contacts.length, String), 1);
-await until('no hook says that it failed', () => hooks!.create.isSuccess && hooks!.change.isSuccess && hooks!.remove.isSuccess);
+same('a create with its parts', await said(hooks!.receipt.mutateAsync({ merchant: 'shop', boughtAt: new Date(0), lines: [{ description: 'bread' }] })), 'saved r1');
+await until('no hook says that it failed', () => Object.values(hooks!).every((hook) => hook.isSuccess));
 same('a live create', await said(live!.create.mutateAsync({ name: 'one' })), 'saved a1');
 same('a live update', await said(live!.change.mutateAsync({ id: 'a1', data: { name: 'two' } })), 'saved a1');
 same('a live delete', await live!.remove.mutateAsync('a1').then(() => accounts.length, String), 0);
-same('nothing was opened, or asked for', [contactCollection.status, accountCollection.status, asked], ['idle', 'idle', []]);
+same('nothing was opened, or asked for', [contactCollection.status, accountCollection.status, receiptLineCollection.status, asked], ['idle', 'idle', 'idle', []]);
 
 // ---- One record, and no list. Its hook opens the collection as it draws, so this never failed: read before, or asked for now.
 const open = async (what: string): Promise<void> => {
@@ -122,7 +132,7 @@ queryClient.removeQueries({ queryKey: contactKeys.all });
 await open('a record that is asked for');
 
 show(h(Form), h(List));
-await until('a list opened afterwards has the rows', () => listed === 'two');
+await until('a list opened afterwards has the rows', () => listed === 'two bread');
 
 // ---- Another error of the collection's is the page's to hear of.
 const writeUpsert = (): void => {

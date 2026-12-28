@@ -1,0 +1,20 @@
+# PART-4: a part read over REST, with a moment inside it.
+entity:
+  name: receipt_line
+  plural: receipt_lines
+  sync: api
+
+fields:
+  description:
+    type: string
+    required: true
+  used_at:
+    type: datetime
+    nullable: true
+
+relationships:
+  receipt:
+    type: part_of
+    target: receipt
+    foreign_key: receipt_id
+    inverse: lines

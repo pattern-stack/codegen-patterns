@@ -7,6 +7,9 @@
  * Entities:
  * - DealState
  * - Person
+ * - Receipt
+ * - ReceiptLine
+ * - ReceiptNote
  * - User
  *
  * Version pairing — the emitted imports require these package ranges in the

@@ -1,0 +1,14 @@
+# PART-4: an owner whose create takes its parts, one read over REST (`receipt_line`) and one live (`receipt_note`).
+entity:
+  name: receipt
+  plural: receipts
+  sync: api
+
+fields:
+  merchant:
+    type: string
+    required: true
+    max_length: 100
+  bought_at:
+    type: datetime
+    required: true

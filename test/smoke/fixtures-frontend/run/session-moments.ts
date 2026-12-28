@@ -1,6 +1,6 @@
 /**
  * The session changes at any moment while an answer is being read, a list's second page is about to be asked for, or a row is
- * on its way into the page's cache: whoever is here from then on gets nothing of the one before.
+ * on its way into the page's cache, or the lines of a saved receipt into theirs: whoever is here from then on gets nothing of the one before.
  *
  * Between an answer and the page lie some steps of the JavaScript queue, and an app may change the session in each. So the same
  * reads are made again and again, and each time the change comes one step later.
@@ -35,7 +35,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 		});
 	}
 	const page = Number(url.searchParams.get('page') ?? 1);
-	const said = JSON.stringify(/\/\w+$/.test(url.pathname) && url.pathname.endsWith('/1') ? row('1', who) : { items: [row(String(page), who)], page, pageCount: 2, total: 2, pageSize: 1, nextCursor: null });
+	const said = JSON.stringify(init?.method === 'POST' ? { ...row('9', who), lines: [{ id: '9', receiptId: '9', description: who }] } : /\/\w+$/.test(url.pathname) && url.pathname.endsWith('/1') ? row('1', who) : { items: [row(String(page), who)], page, pageCount: 2, total: 2, pageSize: 1, nextCursor: null });
 	return {
 		ok: true,
 		status: 200,
@@ -56,6 +56,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 const { contactApi, contactCollection, contactHooks, createResolvers, emptyWithSession, hydrateResolverCache, partyCollection, queryClient, setSession } = await import(
 	'../apps/frontend/src/generated/index'
 );
+const { receiptApi, receiptLineCollection, receiptLineKeys } = await import('../apps/frontend/src/generated/index');
+const { savedWithParts } = await import('../apps/frontend/src/generated/session-holders');
 const { currentSession } = await import('../apps/frontend/src/generated/session');
 const { createLookups } = await import('../apps/frontend/src/generated/store/lookups');
 
@@ -69,7 +71,7 @@ emptyWithSession(client);
 const query = new QueryObserver(client, { queryKey: contactHooks.keys.detail('1'), queryFn: () => contactApi.get('1') });
 const onGenerated = new QueryObserver(queryClient, { queryKey: ['me'], queryFn: () => contactApi.get('1') });
 const watching = [query.subscribe(() => {}), onGenerated.subscribe(() => {})];
-const rows = [contactCollection, partyCollection].map((collection) => collection.subscribeChanges(() => {}));
+const rows = [contactCollection, partyCollection, receiptLineCollection].map((collection) => collection.subscribeChanges(() => {}));
 const lookups = createLookups();
 const resolvers = createResolvers();
 /** Its second row is on no page: it comes from what reads every page. */
@@ -77,6 +79,7 @@ const places = (): Record<string, unknown> => ({
 	'the query': query.getCurrentResult().data,
 	"a query on the generated client, of the app's own": onGenerated.getCurrentResult().data,
 	'the collection': [...contactCollection.values()],
+	'the lines of receipts': [...receiptLineCollection.values()],
 	'the lookups': [...(lookups.current?.contacts.values() ?? [])],
 	'the resolver cache': resolvers.contact('2'),
 });
@@ -87,6 +90,10 @@ for (const [what, read] of Object.entries({
 	'every page of a list': async () => JSON.stringify(await contactApi.listAll()),
 	'a query': () => query.refetch(),
 	"a query of the app's own": () => onGenerated.refetch(),
+	'a receipt saved with its lines': () =>
+		savedWithParts(receiptApi.create({ merchant: 'shop', boughtAt: new Date(0), lines: [{ description: 'bread' }] }), {
+			lines: { lists: receiptLineKeys.lists(), collection: receiptLineCollection },
+		}),
 	'a collection': () => contactCollection.utils.refetch(),
 	'the lookups': () => {
 		lookups.clear();
@@ -154,7 +161,7 @@ for (const [when, whenever] of Object.entries({
 	signedIn = 'di';
 	setSession(`di ${when}`);
 	await wait(30);
-	same(`after somebody was said ${when}`, [asked.sort(), names()], [['/contacts', 'parties'], [['di'], ['di']]]);
+	same(`after somebody was said ${when}`, [asked.sort(), names()], [['/contacts', '/receipt_lines', 'parties'], [['di'], ['di']]]);
 }
 
 // ---- What an app does as the rows go fails: it hears of it, and the rest is the next person's.

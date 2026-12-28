@@ -3,4 +3,7 @@
 
 export type * from './deal-state';
 export type * from './person';
+export type * from './receipt';
+export type * from './receipt-line';
+export type * from './receipt-note';
 export type * from './user';

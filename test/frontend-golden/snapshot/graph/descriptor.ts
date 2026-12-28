@@ -7,14 +7,27 @@
  * collections (ADR-044 §5).
  *
  * Collection keys are `entity.plural`; relation keys are the YAML relationship
- * names camelCased. Both match the server manifest exactly, so one name works
+ * names camelCased. A name here is the server manifest's, so one name works
  * on both sides of the wire. Nothing here is re-pluralized — every name is
  * resolved through the cross-entity registry.
  *
+ * Relations of the server manifest left out, their target not being live:
+ *   - receipt_note.receipt: 'receipt' is not live
+ *
  * Accessors deliberately NOT emitted (the edges below are still declared):
+ *   - receipt_line: sync: api — accessors compile to REL-2's allowlisted `?include=` request (FE-REL §4.3), which is not in this unit
+ *   - receipt: sync: api — accessors compile to REL-2's allowlisted `?include=` request (FE-REL §4.3), which is not in this unit
  *   - user: sync: api — accessors compile to REL-2's allowlisted `?include=` request (FE-REL §4.3), which is not in this unit
  */
 export const graph = {
+	receipt_lines: {
+		receipt: { kind: 'one', target: 'receipts', from: 'receiptId', to: 'id', optional: false },
+	},
+	receipt_notes: {},
+	receipts: {
+		lines: { kind: 'many', target: 'receipt_lines', from: 'id', to: 'receiptId' },
+		notes: { kind: 'many', target: 'receipt_notes', from: 'id', to: 'receiptId' },
+	},
 	users: {
 		person: { kind: 'one', target: 'persons', from: 'personId', to: 'id', optional: true },
 	},

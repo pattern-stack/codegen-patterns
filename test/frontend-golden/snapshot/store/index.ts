@@ -5,14 +5,23 @@ import { createStore } from '@pattern-stack/frontend-patterns';
 
 import { dealStateHooks } from '../entities/deal-state';
 import { personHooks } from '../entities/person';
+import { receiptHooks } from '../entities/receipt';
+import { receiptLineHooks } from '../entities/receipt-line';
+import { receiptNoteHooks } from '../entities/receipt-note';
 import { userHooks } from '../entities/user';
 
 import { dealStateCollection } from '../collections/deal-state';
 import { personCollection } from '../collections/person';
+import { receiptCollection } from '../collections/receipt';
+import { receiptLineCollection } from '../collections/receipt-line';
+import { receiptNoteCollection } from '../collections/receipt-note';
 import { userCollection } from '../collections/user';
 
 import { dealStateFields } from '../fields/deal-state';
 import { personFields } from '../fields/person';
+import { receiptFields } from '../fields/receipt';
+import { receiptLineFields } from '../fields/receipt-line';
+import { receiptNoteFields } from '../fields/receipt-note';
 import { userFields } from '../fields/user';
 
 import { onSession } from '../session';
@@ -36,16 +45,25 @@ export const store = createStore({
 	entities: {
 		deal_states: dealStateHooks,
 		persons: personHooks,
+		receipts: receiptHooks,
+		receipt_lines: receiptLineHooks,
+		receipt_notes: receiptNoteHooks,
 		users: userHooks,
 	},
 	collections: {
 		deal_states: dealStateCollection,
 		persons: personCollection,
+		receipts: receiptCollection,
+		receipt_lines: receiptLineCollection,
+		receipt_notes: receiptNoteCollection,
 		users: userCollection,
 	},
 	fields: {
 		deal_states: dealStateFields,
 		persons: personFields,
+		receipts: receiptFields,
+		receipt_lines: receiptLineFields,
+		receipt_notes: receiptNoteFields,
 		users: userFields,
 	},
 	lookups: createLookups(),

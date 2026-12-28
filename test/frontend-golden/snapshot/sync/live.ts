@@ -15,7 +15,8 @@ import { eachSession } from '../session-holders';
 
 /** A live feed, by the name the server gives it. */
 export type FeedId =
-	| 'persons';
+	| 'persons'
+	| 'receipt_notes';
 
 /**
  * Why a feed's rows are missing or may be old. It is an Error, so a hook's `error` can be it.

@@ -3,14 +3,21 @@
 
 import { dealStateCollection } from '../collections/deal-state';
 import { personCollection } from '../collections/person';
+import { receiptCollection } from '../collections/receipt';
+import { receiptLineCollection } from '../collections/receipt-line';
+import { receiptNoteCollection } from '../collections/receipt-note';
 import { userCollection } from '../collections/user';
 import { dealStateApi } from '../api/deal-state';
 import { personApi } from '../api/person';
+import { receiptApi } from '../api/receipt';
 import { userApi } from '../api/user';
 import { currentSession, onServer, onSession, sessionNumber } from '../session';
 import { feedRows } from '../sync/live';
 import type { DealStateCached } from '../rows/deal-state';
 import type { PersonCached } from '../rows/person';
+import type { ReceiptCached } from '../rows/receipt';
+import type { ReceiptLineCached, ReceiptLine } from '../rows/receipt-line';
+import type { ReceiptNote } from '../rows/receipt-note';
 import type { UserCached, User } from '../rows/user';
 
 /**
@@ -25,6 +32,9 @@ import type { UserCached, User } from '../rows/user';
 const hydrationCache = {
 	dealState: new globalThis.Map<string, DealStateCached>(),
 	person: feedRows(personCollection, new globalThis.Map<string, PersonCached>()),
+	receipt: new globalThis.Map<string, ReceiptCached>(),
+	receiptLine: new globalThis.Map<string, ReceiptLineCached>(),
+	receiptNote: feedRows(receiptNoteCollection, new globalThis.Map<string, ReceiptNote>()),
 	user: new globalThis.Map<string, UserCached>(),
 };
 
@@ -45,6 +55,9 @@ export async function hydrateResolverCache(): Promise<void> {
 		}),
 		personApi.listAll().then((rows) => {
 			if (sessionNumber() === asked) hydrationCache.person = feedRows(personCollection, new globalThis.Map<string, PersonCached>(rows.map((r) => [r.id, r])));
+		}),
+		receiptApi.listAll().then((rows) => {
+			if (sessionNumber() === asked) hydrationCache.receipt = new globalThis.Map<string, ReceiptCached>(rows.map((r) => [r.id, r]));
 		}),
 		userApi.listAll().then((rows) => {
 			if (sessionNumber() === asked) hydrationCache.user = new globalThis.Map<string, UserCached>(rows.map((r) => [r.id, r]));
@@ -72,6 +85,9 @@ onSession(() => {
 export interface Resolvers {
 	dealState: (id: string | null | undefined) => DealStateCached | undefined;
 	person: (id: string | null | undefined) => PersonCached | undefined;
+	receipt: (id: string | null | undefined) => ReceiptCached | undefined;
+	receiptLine: (id: string | null | undefined) => ReceiptLineCached | undefined;
+	receiptNote: (id: string | null | undefined) => ReceiptNote | undefined;
 	user: (id: string | null | undefined) => UserCached | undefined;
 }
 
@@ -86,6 +102,18 @@ export function createResolvers(): Resolvers {
 			if (!id) return undefined;
 			return hydrationCache.person.get(id);
 		},
+		receipt: (id) => {
+			if (!id) return undefined;
+			return receiptCollection.get(id) ?? hydrationCache.receipt.get(id);
+		},
+		receiptLine: (id) => {
+			if (!id) return undefined;
+			return receiptLineCollection.get(id) ?? hydrationCache.receiptLine.get(id);
+		},
+		receiptNote: (id) => {
+			if (!id) return undefined;
+			return hydrationCache.receiptNote.get(id);
+		},
 		user: (id) => {
 			if (!id) return undefined;
 			return userCollection.get(id) ?? hydrationCache.user.get(id);
@@ -96,6 +124,38 @@ export function createResolvers(): Resolvers {
 // =========================================================================
 // WithResolved helpers — hydrate entities with resolved FKs
 // =========================================================================
+
+/** Resolved FK references for ReceiptLine. */
+export interface ReceiptLineRefs {
+	receipt: ReceiptCached | undefined;
+}
+
+/** Hydrate a ReceiptLine with its resolved FK references. */
+export function resolveReceiptLineRefs<TRow extends globalThis.Pick<ReceiptLine, 'receiptId'>>(
+	entity: TRow,
+	resolvers: Resolvers,
+): TRow & ReceiptLineRefs {
+	return {
+		...entity,
+		receipt: resolvers.receipt(entity.receiptId),
+	};
+}
+
+/** Resolved FK references for ReceiptNote. */
+export interface ReceiptNoteRefs {
+	receipt: ReceiptCached | undefined;
+}
+
+/** Hydrate a ReceiptNote with its resolved FK references. */
+export function resolveReceiptNoteRefs<TRow extends globalThis.Pick<ReceiptNote, 'receiptId'>>(
+	entity: TRow,
+	resolvers: Resolvers,
+): TRow & ReceiptNoteRefs {
+	return {
+		...entity,
+		receipt: resolvers.receipt(entity.receiptId),
+	};
+}
 
 /** Resolved FK references for User. */
 export interface UserRefs {

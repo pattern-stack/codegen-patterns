@@ -5,4 +5,6 @@ export { store, type AppStore } from './index';
 export { createResolvers, hydrateResolverCache, type Resolvers } from './resolvers';
 export { buildLookups, buildLookupsAsync, createLookups, type EntityLookups } from './lookups';
 
+export { resolveReceiptLineRefs, type ReceiptLineRefs } from './resolvers';
+export { resolveReceiptNoteRefs, type ReceiptNoteRefs } from './resolvers';
 export { resolveUserRefs, type UserRefs } from './resolvers';

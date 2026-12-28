@@ -131,10 +131,11 @@ function revive(node: unknown, [key, ...rest]: readonly string[]): void {
 /** What TanStack DB adds to every row a query of the page's gives. None is a column, and the server refuses a body with one. */
 const QUERY_PROPS = ['$synced', '$origin', '$key', '$collectionId'];
 
-/** A write's body without them, for a page that spreads a row it read into one. */
-function columnsOf(body: unknown): unknown {
+/** A write's body without them, for a page that spreads a row it read into one. The keys in \`lists\` hold rows too. */
+function columnsOf(body: unknown, lists: readonly string[] = []): unknown {
 \tif (body === null || typeof body !== 'object' || Array.isArray(body)) return body;
-\treturn Object.fromEntries(Object.entries(body).filter(([key]) => !QUERY_PROPS.includes(key)));
+\tconst own = Object.entries(body).filter(([key]) => !QUERY_PROPS.includes(key));
+\treturn Object.fromEntries(own.map(([key, value]) => [key, lists.includes(key) && Array.isArray(value) ? value.map((row) => columnsOf(row)) : value]));
 }
 
 /**
@@ -147,18 +148,19 @@ export function request<T>(
 \tpath: string,
 \tbody?: unknown,
 \tdates: DatePaths = [],
+\tlists: readonly string[] = [],
 ): Promise<T> {
-\treturn inThisSession()(send<T>(method, path, body, dates));
+\treturn inThisSession()(send<T>(method, path, body, dates, lists));
 }
 
-async function send<T>(method: string, path: string, body: unknown, dates: DatePaths): Promise<T> {
+async function send<T>(method: string, path: string, body: unknown, dates: DatePaths, lists: readonly string[]): Promise<T> {
 \tconst { url, headers } = toServer(path);
 \tconst res = await fetch(url, {
 \t\tmethod,
 \t\t// An address answers each person with their own rows, and the Back button takes what the browser kept of the last one's.
 \t\tcache: 'no-store',
 \t\theaders: { 'Content-Type': 'application/json', ...headers },
-\t\tbody: body === undefined ? undefined : JSON.stringify(columnsOf(body)),
+\t\tbody: body === undefined ? undefined : JSON.stringify(columnsOf(body, lists)),
 \t});
 
 \tif (!res.ok) {
@@ -210,6 +212,29 @@ export function buildEntityApiFile(
 	const inputBody = (row: string, keys: string[]): string => `RuntimeInputOf<${row}, ${keys.length > 0 ? keys.map((k) => `'${k}'`).join(' | ') : 'never'}>`;
 	const rowInput = `globalThis.Partial<${className}>`;
 	const routes = entityRoutes(entity, ctx);
+	const rowDates = dates.row.length > 0 ? ', ROW_DATES' : '';
+	// PART-4: a create that takes parts sends rows inside its body, and answers with them.
+	const lists = routes.create ? (inputs?.create.lists ?? []) : [];
+	const listRows = lists.map((list) => ({
+		...list,
+		flat: flatChild(list.part, ctx),
+		custom: hasCustomFields(list.part, ctx),
+		dates: shapeDates(list.part, ctx).row,
+	}));
+	const rowName = (row: (typeof listRows)[number]): string => row.flat?.withBaseType ?? row.part.className;
+	const answered = listRows.map((row) => `${row.key}: ${rowName(row)}[]`);
+	const createdType = lists.length > 0 ? `${rowType} & { ${answered.join('; ')} }` : rowType;
+	const createPaths = [...dates.row, ...listRows.flatMap((row) => row.dates.map((path) => [row.key, '*', ...path]))];
+	const createDates = lists.length === 0 ? rowDates : `${createPaths.length > 0 ? ', CREATE_DATES' : ', undefined'}, [${lists.map((l) => `'${l.key}'`).join(', ')}]`;
+	const listFields = listRows.map((row) => {
+		const full = row.custom ? `globalThis.Omit<${rowName(row)}, 'fields'> & { fields: RuntimeCustomFieldsInput }` : rowName(row);
+		return `\t${row.key}?: ${inputBody(full, row.keys)}[];\n`;
+	});
+	const withLists = listFields.length > 0 ? ` & {\n${listFields.join('')}}` : '';
+	// A part's row type is in `rows/`; a child's flat one is in its client.
+	const partImports = listRows
+		.map((row) => `import type { ${rowName(row)} } from '${row.flat ? '.' : `../${ROWS_DIR}`}/${row.part.fileStem}';\n`)
+		.join('');
 	const flatTypes = flat
 		? `
 /** The backend's \`${className}Flat\`, on the client: the base's columns and the child's own (RFC-0006 §3.4). */
@@ -217,7 +242,7 @@ export type ${flat.withBaseType} = globalThis.Omit<${flat.base.className}, '${fl
 
 /** A flat create / update body: the base's fields and the child's, without the discriminator (the route is the kind). */
 export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.create.keys)};
-`
+${lists.length > 0 ? `\n/** A flat create body, with the parts saved with it. */\nexport type ${inputs!.create.type} = ${flat.flatInputType}${withLists};\n` : ''}`
 		: '';
 	// The row's `fields` is what is read: a write takes more kinds of value.
 	const inputRow = custom ? `globalThis.Omit<${className}, 'fields'> & { fields: RuntimeCustomFieldsInput }` : className;
@@ -225,7 +250,7 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 		flat || inputs === null
 			? ''
 			: [
-					...(routes.create ? [`\n/** A create's body: the columns a caller sets. */\nexport type ${inputs.create.type} = ${inputBody(inputRow, inputs.create.keys)};\n`] : []),
+					...(routes.create ? [`\n/** A create's body: the columns a caller sets${lists.length > 0 ? ', and the parts saved with it' : ''}. */\nexport type ${inputs.create.type} = ${inputBody(inputRow, inputs.create.keys)}${withLists};\n`] : []),
 					...(routes.update ? [`\n/** An update's body: the fields that change. */\nexport type ${inputs.update.type} = ${inputBody(inputRow, inputs.update.keys)};\n`] : []),
 				].join('');
 	const baseImport = flat ? `import type { ${flat.base.className} } from '../${ROWS_DIR}/${flat.base.fileStem}';\n` : '';
@@ -238,11 +263,10 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 	};
 	const reject = (key: string, why: string | undefined): string =>
 		`Promise.reject(new globalThis.Error(${JSON.stringify(`${name} has no ${key} route: ${why ?? 'not generated'}`)}))`;
-	const rowDates = dates.row.length > 0 ? ', ROW_DATES' : '';
 	const listDates = dates.summary.length > 0 ? ', undefined, LIST_DATES' : '';
 	const getDates = dates.detailed.length > 0 ? ', undefined, DETAIL_DATES' : '';
 	const createMethod = routes.create
-		? `\tcreate: (data: ${inputs?.create.type ?? rowInput}): Promise<${rowType}> =>\n\t\trequest<${rowType}>('POST', '/${plural}', data${rowDates}),\n\n`
+		? `\tcreate: (data: ${inputs?.create.type ?? rowInput}): Promise<${createdType}> =>\n\t\trequest<${createdType}>('POST', '/${plural}', data${createDates}),\n\n`
 		: `${missing('POST', `/${plural}`, routes.why.create)}\tcreate: (_data: never): Promise<${className}> =>\n\t\t${reject('create', routes.why.create)},\n\n`;
 	const updateMethod = routes.update
 		? `\tupdate: (id: string, data: ${inputs?.update.type ?? rowInput}): Promise<${rowType}> =>\n\t\trequest<${rowType}>('PATCH', \`/${plural}/\${id}\`, data${rowDates}),\n\n`
@@ -299,7 +323,8 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 			? `const ${constName}: RuntimeDatePaths = [\n${paths.map((p) => `\t[${[...prefix, ...p].map((k) => `'${k}'`).join(', ')}],`).join('\n')}\n];\n`
 			: '';
 	const constants = [
-		constant('ROW_DATES', dates.row, create || update),
+		constant('ROW_DATES', dates.row, (create && lists.length === 0) || update),
+		constant('CREATE_DATES', createPaths, create && lists.length > 0),
 		constant('LIST_DATES', dates.summary, list, ['items', '*']),
 		constant('DETAIL_DATES', dates.detailed, get),
 	].join('');
@@ -313,7 +338,7 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 		...(constants ? [clientType('DatePaths')] : []),
 		...(list ? ['MAX_PAGE_SIZE'] : []),
 		...(flatTypes.includes('RuntimeInputOf<') || inputTypes.includes('RuntimeInputOf<') ? [clientType('InputOf')] : []),
-		...(inputTypes.includes('RuntimeCustomFieldsInput') ? [clientType('CustomFieldsInput')] : []),
+		...(`${flatTypes}${inputTypes}`.includes('RuntimeCustomFieldsInput') ? [clientType('CustomFieldsInput')] : []),
 		clientType('ListQuery'),
 		clientType('Page'),
 		...(list || get || create || update || del ? ['request'] : []),
@@ -322,7 +347,7 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 
 	const body = `import { ${imports.join(', ')} } from './client';
 ${list ? `import { inThisSession } from '../${SESSION_MODULE}';\n` : ''}import type { ${own.join(', ')} } from '../${ROWS_DIR}/${entity.fileStem}';
-${baseImport}${flatTypes}${inputTypes}
+${baseImport}${partImports}${flatTypes}${inputTypes}
 ${constants ? `\n/** Which parts of each route's answer are dates. */\n${constants}` : ''}export const ${camelName}Api = {
 ${listMethod}${getMethod}${createMethod}${updateMethod}${deleteMethod}};
 `;
