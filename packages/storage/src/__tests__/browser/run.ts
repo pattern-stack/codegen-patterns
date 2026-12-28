@@ -1,0 +1,222 @@
+/**
+ * `bun run test:browser`: what a page somebody sent can do in its sandbox, and whether sound and video jump, in Chrome and
+ * in the WebKit of this Mac, silent and unseen. `CHROME` names another Chrome; WebKit needs macOS and `swiftc`, sound needs
+ * `ffmpeg`. Run it on Bun and on Node: the server is the runtime's own.
+ */
+import assert from 'node:assert/strict';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { sendFile } from '@pattern-stack/storage/http';
+import { sendResponse } from '@pattern-stack/storage/http/node';
+import { memoryStore } from '@pattern-stack/storage/memory';
+import { appPage, sentPage } from './pages.ts';
+
+type Handler = (request: Request) => Promise<Response>;
+interface Sent {
+  cookies: string;
+  password: boolean;
+  origin: string | null;
+  site: string | null;
+}
+type Found = Record<string, string | number | boolean>;
+
+const folder = await mkdtemp(join(tmpdir(), 'storage-browser-'));
+const children = new Set<ChildProcess>();
+
+const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const BROWSERS: Record<string, (url: string) => ChildProcess> = {
+  chrome: (url) =>
+    spawn(CHROME, [
+      '--headless=new', '--mute-audio', '--no-first-run', '--no-default-browser-check', '--disable-popup-blocking',
+      '--autoplay-policy=no-user-gesture-required', `--user-data-dir=${join(folder, `chrome-${Date.now()}`)}`, url,
+    ], { stdio: 'ignore' }),
+  webkit: (url) => {
+    const program = join(folder, 'webkit');
+    execFileSync('swiftc', ['-o', program, 'src/__tests__/browser/webkit.swift'], { stdio: 'inherit' });
+    return spawn(program, [url], { stdio: 'ignore' });
+  },
+};
+
+const { Bun } = globalThis as { Bun?: { serve(o: object): { port: number; stop(now: boolean): void } } };
+
+/** Under two names, `localhost` and `127.0.0.1`, which are two sites to a browser. */
+async function serve(handler: Handler): Promise<{ port: number; stop: () => void }> {
+  if (Bun) {
+    const server = Bun.serve({ port: 0, fetch: handler });
+    return { port: server.port, stop: () => server.stop(true) };
+  }
+  const server = createServer(async (request, response) => {
+    const pieces: Buffer[] = [];
+    for await (const piece of request) pieces.push(piece as Buffer);
+    const { method = 'GET' } = request;
+    const headers = Object.entries(request.headers).map(([name, value]): [string, string] => [name, String(value)]);
+    const body = method === 'GET' || method === 'HEAD' ? null : Buffer.concat(pieces);
+    await sendResponse(await handler(new Request(`http://localhost${request.url}`, { method, headers, body })), response);
+  });
+  await new Promise<void>((done) => server.listen(0, done));
+  return {
+    port: (server.address() as AddressInfo).port,
+    stop: () => {
+      server.close();
+      server.closeAllConnections();
+    },
+  };
+}
+
+const MEDIA: Record<string, { type: string; make: string[] }> = {
+  'sound.mp3': { type: 'audio/mpeg', make: ['-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono', '-t', '120', '-b:a', '128k'] },
+  'sound.m4a': { type: 'audio/mp4', make: ['-f', 'lavfi', '-i', 'anullsrc', '-t', '120', '-c:a', 'aac'] },
+  'screen.mp4': { type: 'video/mp4', make: ['-f', 'lavfi', '-i', 'testsrc=s=640x480:r=10', '-t', '20', '-pix_fmt', 'yuv420p'] },
+};
+
+const store = memoryStore();
+for (const [name, { type, make }] of Object.entries(MEDIA)) {
+  execFileSync('ffmpeg', ['-v', 'error', '-y', ...make, join(folder, name)]);
+  await store.put(name, await readFile(join(folder, name)), { contentType: type });
+}
+
+/**
+ * One browser through everything; without `guarded`, with the sandbox alone, to see that the writes do arrive then. What it found, which cookies came with which call, and which ranges it asked for.
+ */
+async function visit(name: string, guarded: boolean) {
+  const reports: Found[] = [];
+  /** By who called and how: what the browser sent along with it. */
+  const calls: Record<string, Record<string, Sent>> = {};
+  const ranges: Record<string, string[]> = {};
+  const others: string[] = [];
+  let next = 'wait';
+
+  const collector = await serve(async (request) => {
+    const { pathname } = new URL(request.url);
+    const headers = { 'access-control-allow-origin': '*' };
+    if (pathname === '/report') reports.push((await request.json()) as Found);
+    if (pathname === '/module.js') return new Response('export default "works"', { headers: { ...headers, 'content-type': 'text/javascript' } });
+    return new Response('works', { headers });
+  });
+  const elsewhere = `http://127.0.0.1:${collector.port}`;
+  await store.put('page', Buffer.from(sentPage(elsewhere, `http://localhost:${collector.port}`)), { contentType: 'text/html; charset=utf-8', overwrite: true });
+
+  const html = (body: string, headers: [string, string][] = []) => new Response(body, { headers: [['content-type', 'text/html'], ...headers] });
+  const app = await serve(async (request) => {
+    const { pathname, searchParams } = new URL(request.url);
+    const media = pathname.slice(1);
+    const password = request.headers.get('authorization') === `Basic ${btoa('reader:password')}`;
+    if ((pathname === '/' || pathname === '/enter') && !password) return new Response('who?', { status: 401, headers: { 'www-authenticate': 'Basic realm="app"' } });
+    // A page whose own address holds a password can't fetch, so on to one without; the browser has the password by then.
+    if (pathname === '/enter') return html(`<script>location.replace('http://${request.headers.get('host')}/')</script>`);
+    if (pathname === '/next') return new Response(next);
+    if (pathname === '/') {
+      return html(appPage(elsewhere, guarded ? Object.keys(MEDIA) : []), [
+        ['set-cookie', 'strict=1; SameSite=Strict; Path=/'],
+        ['set-cookie', 'lax=1; SameSite=Lax; HttpOnly; Path=/'],
+        ['set-cookie', 'unsaid=1; Path=/'],
+        ['set-cookie', 'none=1; SameSite=None; Secure; Path=/'],
+      ]);
+    }
+    if (pathname === '/file') {
+      const answer = await sendFile(store, 'page', request, { pages: 'sandboxed', pagesMayLoadFrom: [elsewhere] });
+      const policy = answer.headers.get('content-security-policy') ?? '';
+      if (!guarded) answer.headers.set('content-security-policy', policy.replace(/default-src[^;]*; /, ''));
+      return answer;
+    }
+    if (pathname === '/inner') return html('<title>app-secret</title>');
+    if (pathname === '/api' || pathname === '/signed-in.png') {
+      const cookies = (request.headers.get('cookie') ?? '').split('; ').map((cookie) => cookie.split('=')[0] ?? '');
+      (calls[searchParams.get('how') ?? ''] ??= {})[searchParams.get('by') ?? 'image beside it'] = {
+        cookies: cookies.sort().join(' '),
+        password,
+        origin: request.headers.get('origin'),
+        site: request.headers.get('sec-fetch-site'),
+      };
+      return pathname === '/api' ? new Response('app-secret') : new Response('sign in', { status: 401 });
+    }
+    if (media in MEDIA) {
+      (ranges[media] ??= []).push(request.headers.get('range') ?? 'whole');
+      return sendFile(store, media, request);
+    }
+    others.push(pathname);
+    return new Response('no such page', { status: 404 });
+  });
+
+  const waitFor = async (how: string) => {
+    for (const end = Date.now() + 40_000; ; await new Promise((done) => setTimeout(done, 100))) {
+      const found = reports.find((report) => report.how === how);
+      if (found) return found;
+      assert.ok(Date.now() < end, `${name} never said: ${how}. It said ${JSON.stringify(reports)}`);
+    }
+  };
+  const at = `http://reader:password@localhost:${app.port}`;
+  try {
+    // By way of the app, so that the cookies are there. The page alone comes second, in the same browser: see `alone`.
+    const browser = BROWSERS[name]?.(`${at}/enter`);
+    assert.ok(browser);
+    children.add(browser);
+    const framed = await waitFor('framed');
+    await new Promise((done) => setTimeout(done, 700));
+    next = 'alone';
+    const alone = await waitFor('alone');
+    await new Promise((done) => setTimeout(done, 700));
+    browser.kill();
+    return { framed, alone, calls, ranges, others, reports };
+  } finally {
+    collector.stop();
+    app.stop();
+  }
+}
+
+/** What a page tries and must not get, in a frame and alone. */
+const REFUSED = [
+  'cookies', 'localStorage', 'sessionStorage', 'indexedDB', 'serviceWorker', 'api', 'parent', 'parentVariable', 'appInFrame', 'emptyFrame',
+  'popupStorage', 'emptyPopup', 'blobPopup', 'top', 'unnamedSite', 'writeSocket',
+];
+const WORKS = ['ownForm', 'otherSite', 'module', 'pushState', 'ownWorker'];
+/** Opening an address is all that is left: no policy stops it. It is a GET, and its answer is out of reach. */
+const LEFT = { framed: ['popup'], alone: ['going-there', 'popup'] };
+/** Each arrives when the sandbox stands alone, or trying it proves nothing. WebKit knows no prefetch, so that isn't here. */
+const WRITES = ['beacon', 'blind-post', 'blob-frame', 'data-frame', 'frame', 'image', 'script', 'socket', 'srcdoc', 'worker'];
+
+function check(name: string, seen: Awaited<ReturnType<typeof visit>>): void {
+  for (const how of ['framed', 'alone'] as const) {
+    const found = seen[how];
+    assert.equal(found.ran, true);
+    for (const what of REFUSED) assert.match(String(found[what]), /^refused: /, `${name}, ${how}: ${what}`);
+    for (const what of WORKS) assert.equal(found[what], 'works', `${name}, ${how}: ${what}`);
+    assert.deepEqual(Object.keys(seen.calls[how] ?? {}).sort(), LEFT[how], `${name}, ${how}: what reached the app`);
+  }
+  assert.ok(!seen.others.includes('/taken-away'));
+  for (const media of Object.keys(MEDIA)) {
+    const played = seen.reports.find(({ how }) => how === `play /${media}` || how === `play ${media}`);
+    assert.ok(played && Number(played.duration) > 19 && played.plays === true, `${name}: ${JSON.stringify(played)}`);
+    for (const part of [0.8, 0.2]) assert.ok(Math.abs(Number(played[`at${part}`]) - part) < 0.01, `${name}: ${JSON.stringify(played)}`);
+  }
+}
+
+const names = process.argv.slice(2);
+try {
+  for (const name of names.length > 0 ? names : Object.keys(BROWSERS)) {
+    const alone = await visit(name, false);
+    const arrived = Object.keys(alone.calls.framed ?? {});
+    console.log(`\n${name}, the sandbox alone, in a frame: what reached the app`);
+    console.table(alone.calls.framed);
+    assert.deepEqual(WRITES.filter((write) => !arrived.includes(write)), [], `${name}: these never arrive, so they prove nothing`);
+
+    const seen = await visit(name, true);
+    console.log(`${name}, as the package sends it: what reached the app`);
+    console.table({ ...prefixed('framed', seen.calls.framed), ...prefixed('alone', seen.calls.alone) });
+    console.log(`${name}, ranges asked for: ${JSON.stringify(seen.ranges)}`);
+    check(name, seen);
+    console.log(`${name}: passed`);
+  }
+} finally {
+  for (const child of children) child.kill('SIGKILL');
+  await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+process.exit(0);
+
+function prefixed(how: string, calls: Record<string, Sent> = {}): Record<string, Sent> {
+  return Object.fromEntries(Object.entries(calls).map(([by, sent]) => [`${how}: ${by}`, sent]));
+}
