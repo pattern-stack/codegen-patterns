@@ -1,0 +1,80 @@
+/** What a file is made from: bytes, or anything that gives them piece by piece (a web stream, a Node one, a generator). */
+export type FileBody = Uint8Array | ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>;
+
+/** What a store keeps of a file beside its bytes. */
+export interface FileFacts {
+  key: string;
+  /** In bytes, the whole file. */
+  size: number;
+  contentType: string;
+  modifiedAt: Date;
+}
+
+/** What `list` says of a file. No type: an S3 list doesn't have it, so ask `head`. */
+export type ListedFile = Omit<FileFacts, 'contentType'>;
+
+/** What `put` answers, worked out while the bytes went by. */
+export interface StoredFile {
+  key: string;
+  size: number;
+  /** Hexadecimal, lower case. */
+  sha256: string;
+}
+
+export interface PutOptions {
+  /** `application/octet-stream` when absent. */
+  contentType?: string;
+  /** Refuse with `FileExistsError` when the key is taken. Of any number of writers at once, one wins. */
+  onlyIfNew?: boolean;
+}
+
+/** Bytes from `offset` on (the first is 0): `length` of them, or all that follow. */
+export interface ByteRange {
+  offset: number;
+  length?: number;
+}
+
+export interface GetOptions {
+  range?: ByteRange;
+}
+
+/** An open file. Read `body` to its end or cancel it: until then the store holds something open for it. */
+export interface OpenFile extends FileFacts {
+  /** The bytes `body` gives: the whole file, or the range asked for, cut where the file ends. */
+  range: Required<ByteRange>;
+  body: ReadableStream<Uint8Array<ArrayBuffer>>;
+}
+
+export interface ListOptions {
+  /** Only keys that begin with this. It need not end at a slash. */
+  prefix?: string;
+  /** Only keys that come after this one, whether or not it is there. */
+  after?: string;
+  /** 1 to 1000; 1000 when absent. */
+  limit?: number;
+}
+
+export interface FilePage {
+  /** In the order of the keys, by their bytes: `B` before `a`, `a-b` before `a/b`. */
+  files: ListedFile[];
+  /** Hand it on as `after` for the next page, which may turn out empty. `null`: there is no more. */
+  next: string | null;
+}
+
+/**
+ * Where an app keeps its files. Every store does exactly this; what one can't do isn't here.
+ *
+ * A file is there whole or not at all, and the old one stays readable until the new one is complete.
+ */
+export interface FileStore {
+  /** Keeps a file. The source is used up, also when this fails; an error of the source is thrown on as it is. */
+  put(key: string, body: FileBody, options?: PutOptions): Promise<StoredFile>;
+  /** Opens a file. Throws `FileNotFoundError`, or `RangeNotSatisfiableError` when the range begins at or after its end. */
+  get(key: string, options?: GetOptions): Promise<OpenFile>;
+  /** The facts without the bytes; `null` when it isn't there. */
+  head(key: string): Promise<FileFacts | null>;
+  /** Says nothing when it isn't there: S3 can't tell. */
+  delete(key: string): Promise<void>;
+  /** One page of what is there. */
+  list(options?: ListOptions): Promise<FilePage>;
+}
