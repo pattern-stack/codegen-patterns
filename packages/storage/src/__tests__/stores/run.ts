@@ -1,6 +1,7 @@
 /**
- * `bun run test:stores`: starts each store in a container, runs `s3.stores.ts` against it on Bun and on Node, and takes the
- * container away again, whatever happened. It needs Docker, and fails without it. Build first: Node tests `dist`.
+ * `bun run test:stores`: starts each store in a container, runs `s3.stores.ts` against it and `copy.stores.ts` between them,
+ * on Bun and on Node, and takes the containers away again, whatever happened. It needs Docker, and fails without it. Build
+ * first: Node tests `dist`.
  */
 import { execFile, spawn } from 'node:child_process';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
@@ -164,15 +165,15 @@ async function rustfsAdmin(endpoint: string, admin: Pair, call: string, query: R
 }
 
 const RUNTIMES = {
-  bun: ['bun', 'test', '--timeout', '300000', './src/__tests__/stores/s3.stores.ts'],
-  node: ['node', '--test', '--test-reporter=spec', 'build/tests/__tests__/stores/s3.stores.js'],
+  bun: (file: string) => ['bun', 'test', '--timeout', '300000', `./src/__tests__/stores/${file}.ts`],
+  node: (file: string) => ['node', '--test', '--test-reporter=spec', `build/tests/__tests__/stores/${file}.js`],
 };
 
 /** Prints a run when it is over, so that two side by side can be read. */
-async function suite(store: TestStore, runtime: keyof typeof RUNTIMES): Promise<boolean> {
-  const [command = '', ...args] = RUNTIMES[runtime];
+async function suite(name: string, file: string, runtime: keyof typeof RUNTIMES, env: Record<string, string>): Promise<boolean> {
+  const [command = '', ...args] = RUNTIMES[runtime](file);
   const began = Date.now();
-  const child = spawn(command, args, { env: { ...process.env, STORAGE_TEST_STORE: JSON.stringify(store) } });
+  const child = spawn(command, args, { env: { ...process.env, ...env } });
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (part) => (output += part));
   const code = await new Promise<number | null>((done) => {
@@ -183,19 +184,25 @@ async function suite(store: TestStore, runtime: keyof typeof RUNTIMES): Promise<
     child.on('close', done);
   });
   const seconds = Math.round((Date.now() - began) / 1000);
-  console.log(`\n===== ${store.name} on ${runtime}: ${code === 0 ? 'passed' : 'FAILED'} in ${seconds} s =====\n${output}`);
+  console.log(`\n===== ${name} on ${runtime}: ${code === 0 ? 'passed' : 'FAILED'} in ${seconds} s =====\n${output}`);
   return code === 0;
 }
 
-async function test(name: string, row: Row): Promise<boolean> {
-  const store = await start(name, row);
-  try {
-    // One after the other: a test stops the whole store for a moment.
-    const onBun = await suite(store, 'bun');
-    return (await suite(store, 'node')) && onBun;
-  } finally {
-    await stop(store.container);
-  }
+/** One after the other: a test stops a whole store for a moment, and a copy takes in all that is there. */
+async function onBoth(name: string, file: string, env: Record<string, string>): Promise<boolean> {
+  const onBun = await suite(name, file, 'bun', env);
+  return (await suite(name, file, 'node', env)) && onBun;
+}
+
+async function testAll(): Promise<boolean> {
+  const started = await Promise.allSettled(Object.entries(STORES).map(([name, row]) => start(name, row)));
+  const stores = started.map((result) => {
+    if (result.status === 'rejected') throw result.reason;
+    return result.value;
+  });
+  const each = await Promise.all(stores.map((store) => onBoth(store.name, 's3.stores', { STORAGE_TEST_STORE: JSON.stringify(store) })));
+  const between = await onBoth('copies', 'copy.stores', { STORAGE_TEST_STORES: JSON.stringify(stores) });
+  return between && each.every(Boolean);
 }
 
 if (import.meta.main) {
@@ -207,8 +214,11 @@ if (import.meta.main) {
   }
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => void stopAll().then(() => process.exit(1)));
 
-  const results = await Promise.allSettled(Object.entries(STORES).map(([name, row]) => test(name, row)));
-  await stopAll();
-  for (const result of results) if (result.status === 'rejected') console.error(result.reason);
-  process.exit(results.every((result) => result.status === 'fulfilled' && result.value) ? 0 : 1);
+  const passed = await testAll()
+    .catch((error) => {
+      console.error(error);
+      return false;
+    })
+    .finally(stopAll);
+  process.exit(passed ? 0 : 1);
 }
