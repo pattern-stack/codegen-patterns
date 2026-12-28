@@ -109,9 +109,17 @@ show?" Usually the id and a name. That is the entity's `reference`.
   is a use case, never one entity writing another.
 - **Counts and totals are not part of an entity.** They belong to `@pattern-stack/query-surface`. "Aggregate" means
   measures only.
-- **A read rule travels only if it is declared** (`tenant_scoped`, `soft_delete`). Ask who may see each entity. If the
-  answer needs more than those two, flag it: a rule written in a use case does not cover rows reached through an edge.
-  Declared access rules (an owner rule among them) are coming, not yet scheduled.
+- **A read rule travels only if it is declared** (`tenant_scoped`, `soft_delete`, `user_tracking`). Ask who may see each
+  entity. A rule written in a use case does not cover rows reached through an edge. Who may do what with an entity is a
+  permission (`access:`). There is no rule per row beyond those three.
+- **Some rows private, some shared, in one entity: there is no key for it.** Make two entities. The private one says
+  `user_tracking`, so only its owner reads its rows. It costs a second set of routes, a second feed, and nothing lists
+  the two together unless you write it.
+- **Assign to a `user`** ("assigned to"), never a `membership`: that key would stop a member who was ever assigned
+  anything from being removed. The page offers the people of `GET /memberships`, whose `user.id` is what the row stores.
+  The write takes any user's id, so
+  [check it against that list](https://github.com/pattern-stack/codegen-patterns/blob/main/docs/consumer/identity.md#a-row-that-points-at-a-person)
+  in your own code.
 
 ## Wrong turns to catch
 

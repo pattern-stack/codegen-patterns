@@ -9,7 +9,8 @@ Every block of an `entities/<name>.yaml` file and what it generates.
 ```yaml
 entity:
   name: contact            # REQUIRED. singular snake_case. Drives class names.
-  plural: contacts         # REQUIRED. snake_case; the Drizzle table export, db.query key, module folder
+  plural: contacts         # REQUIRED. snake_case; the Drizzle table export, db.query key and route. The module folder
+                           #   is its kebab-case: `private_tasks` is in `private-tasks/`, served at `/private_tasks`
   description: A person at an account.   # optional. what it is, in a sentence or two (below)
   table: crm_contacts      # optional. the literal SQL table name, used verbatim (no prefix)
   table_prefix: crm__      # optional. overrides codegen.config.yaml `tables.prefix`; '' opts out.
@@ -702,7 +703,9 @@ shapes:
   `<Entity>Summary` / `<Entity>Detailed`). A read is `repository.findById(id, AccountShapes.detailed)`: one statement,
   every hop scoped.
 - **Defaults live in the service's API reads** (LAYER-2). `service.get(id, read?)` reads `detailed` and throws
-  not-found; `service.page(query, { read?, where? })` reads a page of `summary`; the read use cases call them. A
+  not-found; `service.page(query, { read?, where? })` reads a page of `summary`; the read use cases call them.
+  `where` is a function of the table that gives one Drizzle condition, `(t) => eq(t.done, false)` (`and(…)!` for
+  several). It narrows the rows and `total`, within what the caller may see. Filter there, never the page you got back. A
   repository read with no options is still the plain row, and so are the service's `findById` / `list`, which return
   null for a missing row. `GET /:id` returns `detailed` and `GET /` a page of
   `summary` (and so does search), minus any hop to an `api: false` entity; `?include=` widens them through the route's `api.includes`

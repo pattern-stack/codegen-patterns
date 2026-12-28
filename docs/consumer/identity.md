@@ -48,6 +48,57 @@ Identity's three entities have no other routes.
 **Adding somebody by id does not ask them.** Whoever knows a user's id can add that user to a workspace of their own, and then sees their
 name in its member list. Invitations that the person accepts come later.
 
+## A row that points at a person
+
+"Assigned to" points at the `user`:
+
+```yaml
+relationships:
+  assignee: { type: belongs_to, target: user, foreign_key: assignee_id, nullable: true }
+```
+
+The page offers the people of the [member list](#the-member-list): `user.id` is what the row stores, and a task's read
+gives `assigneeId` alone, so the page takes the name from the same list. Don't point at `membership`: that key would stop
+a member who was ever assigned anything from being removed. Somebody who leaves stays on their rows, and is no longer in
+the list.
+
+**Today the write takes any user's id, a stranger's too,** so an app that takes the id from a request checks it against
+the member list first. On Hono, a service of your own ([your own code](../../consumer-skills/codegen/on-hono.md#your-own-code)):
+
+```ts
+// src/assign/assign.service.ts
+import { Access } from '@pattern-stack/codegen/runtime/access/index';
+import { MissingReferenceError } from '@pattern-stack/codegen/runtime/db-constraint-errors';
+import { pickOutput } from '@pattern-stack/codegen/runtime/http/output';
+import type { Permission } from '../generated/permissions';
+import type { WorkspacesModule } from '../generated/workspaces-module';
+import { TaskOutputSchema } from '../modules/work/tasks/dto/task-output.dto';
+import type { TaskService } from '../modules/work/tasks/task.service';
+
+export class AssignService {
+  private readonly access = new Access<Permission>();
+
+  constructor(
+    private readonly tasks: TaskService,
+    private readonly workspaces: WorkspacesModule['service'],
+  ) {}
+
+  /** Give a task to somebody in this household. Anybody else's id is refused as one that names nobody: a 422. */
+  async assign(taskId: string, userId: string) {
+    this.access.require('task.update');
+    const members = await this.workspaces.listMembers();
+    if (!members.some((member) => member.user.id === userId)) {
+      throw new MissingReferenceError('assignee_id', userId, 'users');
+    }
+    return pickOutput(TaskOutputSchema, await this.tasks.update(taskId, { assigneeId: userId }));
+  }
+}
+```
+
+Its module has `dependsOn: ['work', 'workspaces']` and is given `work.task.service` and `workspaces.service`; its route
+has `requesterStep` before it. **Only your own route checks.** The generated create and update routes, and the MCP tools,
+still take any id.
+
 ## An app that installed identity before the member list
 
 The vendored YAML is yours, so an upgrade doesn't change it. Until you add one line, everybody who asks for the member list gets a 403, and

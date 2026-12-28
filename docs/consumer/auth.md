@@ -142,7 +142,8 @@ For a Hono app on Postgres (`--wiring pattern-stack --http hono`). When you are 
 Google, and your code gets an access token to read their mail and calendar.
 
 You need a generated app with a sign-in that **the browser sends by itself, so a cookie**
-([Who is asking](../CONSUMER-SETUP.md#who-is-asking)). A browser that opens a link sends no header of yours.
+([Who is asking](../CONSUMER-SETUP.md#who-is-asking); with identity, [a cookie sign-in](../../consumer-skills/codegen/on-hono.md#who-is-asking)).
+A browser that opens a link sends no header of yours.
 
 This page is written for an app with households (`codegen subsystem install identity`, a household being a workspace): each
 connection, email and meeting belongs to one household. The link has to name the household, so set
@@ -431,6 +432,9 @@ bunx codegen project database --push
 `entity new` keeps your factory, and `<generated>/http.ts` now has the connect and callback routes. There is nothing to
 register.
 
+**To test without Google,** give the strategy a made-up `fetch`, its option of that name:
+`new GoogleStrategy({ …, fetch: madeUp })`. It answers in place of the token endpoint.
+
 ### 5. The link
 
 ```html
@@ -544,7 +548,13 @@ export async function saveMeetings(app: App, account: GoogleAccount, events: Rea
 ```
 
 Call `forEveryGoogleAccount(app, work)`. In `work`, read Google with `account.accessToken`, then hand what you read to
-`saveMeetings(app, account, events)`, each event as `{ id, title }`.
+`saveMeetings(app, account, events)`, each event as `{ id, title }`. When `meeting` has more columns of yours, pass them
+in that write too: its type asks for them, a nullable one as well (`startsAt: null`).
+
+**Which way to save.** A job of your own that calls `integrationUpsertOne`, as here, is right when reading and saving is
+all you need: the adapter and sink `entity new` scaffolded stay unused, and their "not implemented" never runs. Fill
+those in and start the generated `integrations` run instead when you want it to work out what changed, keep a cursor
+and keep a log of each run.
 
 **Save each thing from Google under the person's id and Google's id together**, as `saveMeetings` does. Google gives two
 people at one meeting the same event id, and two people of one household are two syncs into one household's rows.

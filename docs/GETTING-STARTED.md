@@ -191,7 +191,7 @@ Key config sections:
   (`frontendGenerated`, `frontendCollectionsAuth`)
 - **frontend.sync** — configure Electric SQL shape URLs and the REST base path. What the app writes for a generated
   frontend, and how the browser reaches it:
-  [the codegen skill](../consumer-skills/codegen/SKILL.md#from-the-browser-to-the-app)
+  [the codegen skill](../consumer-skills/codegen/browser.md#from-the-browser-to-the-app)
 
 The file is validated strictly: an unknown or removed key stops every `codegen` command
 with an error naming the key and the file. `naming:`, `database:` and `behaviors:` were
