@@ -83,21 +83,68 @@ subsystem's table is not on `db.query`: it has no scope there.
 
 ## drizzle-kit
 
-**A push is for a development database. Where you want to keep the rows, migrate:**
+Keep the rows with migrations, or push to a development database whose rows don't matter. The everyday order of a
+migration is in [CONSUMER-SETUP](../CONSUMER-SETUP.md#migrations). This section has the cases around it.
 
-```bash
-bunx drizzle-kit pull --init     # once, if the database has only ever been pushed to: writes it down as a migration already run
-bunx codegen entity new --all    # the upgrade, or your YAML change
-bunx drizzle-kit generate        # answer "create" for a constraint; read the SQL (after you renamed a table or a column,
-                                 # "rename" for the unique that only got another name: a foreign key may need it)
-bunx drizzle-kit migrate         # one transaction: a migration that a row refuses is undone whole
-bunx codegen project database --apply    # what the schema can't say
-bunx codegen project database --check
+`drizzle-kit generate` writes what the schema files say: tables, columns, indexes, uniques, checks, foreign keys (the
+composite ones too), and a `pgSequence` or `pgPolicy(…).link(table)` you declare in a file the config's `schema` reads
+(a linked policy brings `ENABLE ROW LEVEL SECURITY`). What no Drizzle text says is in
+[`database.sql`](#what-the-schema-cant-say).
+
+`drizzle-kit migrate` runs every pending migration **in one transaction**. One statement that is refused undoes all of
+them, and it exits 1. It has no command that takes a migration back.
+
+### A new enum choice that is used at once
+
+A new choice that is also made the default, or that a later migration writes, makes `migrate` exit 1: `unsafe use of new
+value`. `generate` writes `ALTER TYPE … ADD VALUE`, and Postgres won't use the value in the transaction that added it.
+A deploy of its own for the choice is not enough: a new database, CI's too, runs every migration in one transaction
+(seen on Postgres 16).
+
+Make the type again instead. In the `migration.sql` with the `ADD VALUE`, put this in place of that line and of any
+`SET DEFAULT` on the column:
+
+```sql
+ALTER TABLE "orders" ALTER COLUMN "status" DROP DEFAULT;--> statement-breakpoint
+ALTER TABLE "orders" ALTER COLUMN "status" SET DATA TYPE text;--> statement-breakpoint
+DROP TYPE "order_status";--> statement-breakpoint
+CREATE TYPE "order_status" AS ENUM('open', 'closed', 'draft');--> statement-breakpoint
+ALTER TABLE "orders" ALTER COLUMN "status" SET DATA TYPE "order_status" USING "status"::"order_status";--> statement-breakpoint
+ALTER TABLE "orders" ALTER COLUMN "status" SET DEFAULT 'draft'::"order_status";
 ```
 
-**An entity with rows that becomes `tenant_scoped`, or gains a required reference,** needs a value in every row that only you know.
-drizzle-kit writes one statement, `ADD COLUMN "tenant_id" uuid NOT NULL`, which every row refuses. Edit the generated file: add the
-column without `NOT NULL`, fill it, then set it, all before the statements that add the keys:
+- The last line is the column's default after this migration. With no default, leave out the first and last lines.
+- An index with `where:`, or a `checks:` rule, that names the column stops it (`operator does not exist`). Drop it above
+  these lines (`DROP INDEX`, or `ALTER TABLE … DROP CONSTRAINT`) and make it again below them, with the statement from the
+  migration that made it.
+- It rewrites the table, which is locked meanwhile.
+- A database that already ran the `ADD VALUE` doesn't run the changed file again.
+
+**A type that more than one column uses** (a new kind of an entity family: the kind's own table uses it at once) stops at
+`DROP TYPE`, and nothing stays. Instead, add the choice, at the same place, to the `CREATE TYPE` in the migration that made
+the type, and write `ADD VALUE IF NOT EXISTS` in the new one. On each database that exists, run that one `ALTER TYPE` with `psql` before
+`migrate`.
+
+### A renamed table or column
+
+`generate` can't tell a rename from a new column and a dropped one, so it asks. In a terminal it prints "Is
+orders.heading column created or renamed from another column?": choose with the arrow keys. **"rename" keeps the values.**
+"create" writes `ADD COLUMN` and `DROP COLUMN`. After a rename, answer "rename" too for a unique that only got another
+name: a foreign key may need it.
+
+With no terminal (CI, a script) it writes nothing, exits 2 and prints the answers it takes:
+
+```bash
+bunx drizzle-kit generate --hints '[{"type":"rename","kind":"column","from":["public","orders","title"],"to":["public","orders","heading"]}]'
+```
+
+### A change that rows refuse
+
+**An entity with rows that becomes `tenant_scoped`, or gains a required field or reference,** needs a value in every row
+that only you know. drizzle-kit writes one statement, `ADD COLUMN "tenant_id" uuid NOT NULL`, which every row refuses.
+Edit the generated file before it has run anywhere: add the column without `NOT NULL`, fill it, then set it, all before
+the statements that add the keys. Becoming `tenant_scoped` can also make `generate` ask whether a foreign key is new or
+renamed (exit 2 with no terminal). Either answer writes a right key.
 
 ```sql
 ALTER TABLE "notes" ADD COLUMN "tenant_id" uuid;--> statement-breakpoint
@@ -105,13 +152,140 @@ UPDATE "notes" SET "tenant_id" = (SELECT p."tenant_id" FROM "projects" p WHERE p
 ALTER TABLE "notes" ALTER COLUMN "tenant_id" SET NOT NULL;--> statement-breakpoint
 ```
 
-`pull` also writes a `schema.ts` and a `relations.ts` beside the migrations; delete both, codegen has its own. (With Atlas, see
-"Atlas migration workflow" in [CONSUMER-SETUP](../CONSUMER-SETUP.md).)
+### What the schema can't say
+
+Today that is one thing: a reference with `on_delete: set_null` whose key also carries a tenant or a `match:` column.
+Drizzle prints a key that empties both columns, and Postgres then refuses the parent's delete. When the project has one,
+codegen writes `<paths.generated>/database.sql`. `generate` doesn't write it.
+
+- **Put it in a migration of its own,** after the one that adds the key: `bunx drizzle-kit generate --custom --name
+  database_steps`, then paste the whole file into the empty `migration.sql`. It then reaches every database that
+  `migrate` reaches, a new one too. Every statement checks first, so running it again does nothing, and the next
+  `generate` finds nothing. Its locks are held until every pending migration is done.
+- **Or apply it in the deploy, after `migrate`:** `bunx codegen project database --apply`, or
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f src/generated/database.sql`, as the role that owns the tables. `--apply`
+  ends with the check. It needs no paste, but has to be there in every deploy.
+- A push needs neither: `codegen project database --push` does these steps.
+
+**`bunx codegen project database --check` ends a deploy** (`--database-url` when the shell has no `DATABASE_URL`). It only
+reads. It asks that each entity's table is there, that its tenant column is NOT NULL, and that each foreign key of more
+than one column is as generated, with the NOT NULL and CHECKs that keep a NULL out of it. It exits 1 and names what
+isn't: a migration that never ran, or `database.sql` not applied.
+
+- **It asks about nothing else:** not other columns, foreign keys of one column, uniques, indexes, `min:`, `max:` or
+  `checks:` rules, nor a subsystem's table (events, jobs) or a junction's. A migration that never ran can pass it.
+  `migrate`'s exit code is what says that the migrations ran. It does warn, with exit 0, when a required reference of one
+  column can be NULL.
+- **Run it where the YAML is,** for instance in the pipeline, not in an image that holds only the built app: it compares
+  the database with the project's YAML, and with no entity files it fails and says that nothing was checked. It needs the
+  same files and packages as generating does: the project's own pattern files, and what they import. It also stops when an
+  entity was added or removed, or a tenant, a reference or a key in the YAML has changed, since `codegen entity new --all`
+  last ran.
+- **The app asks the same questions when it starts,** and needs no YAML or CLI for it: they are built into it. It logs one
+  error line, `[database] not as generated: note.order (…)`, with the command. It never stops a start or fails a deploy;
+  it asks once; and it says nothing when it can't reach the database, or in an app that doesn't import the generated
+  modules.
+
+### From a pushed database
+
+Once, for a database that has only ever been pushed to. Commit first:
+
+```bash
+bunx drizzle-kit pull --init     # writes the database down as a first migration, marked as already run. Changes no table
+rm drizzle/schema.ts drizzle/relations.ts   # pull writes them; codegen has its own
+bunx drizzle-kit generate        # what your schema has that the database hasn't
+```
+
+- **Read what that `generate` writes.** With nothing changed since the push it may say "No schema changes". With a `min:`
+  or `max:`, a `checks:` entry, an index with `where:`, or the events or jobs subsystem it writes a long migration instead,
+  dozens of statements that drop constraints and indexes and make them again. Each `DROP CONSTRAINT` has its
+  `ADD CONSTRAINT` of the same name on the same line, and each `DROP INDEX` its `CREATE INDEX`.
+- **A drop with no such partner is real:** what was made by hand, and no file in `schema` names, goes. Tables, columns,
+  defaults, indexes, constraints, views, unused enums, schemas, sequences, row security and policies. The list below has
+  type changes too, which can cut stored values. An index or constraint made again with another definition isn't in it.
+
+  ```bash
+  f=$(ls -d drizzle/*/ | tail -1)migration.sql
+  # indexes and constraints dropped and not made again
+  comm -23 <(grep -oE 'DROP (INDEX|CONSTRAINT) "[^"]+"' $f | sed 's/^[^"]*//' | sort) \
+    <(grep -oE '(INDEX|ADD CONSTRAINT) "[^"]+" (ON|CHECK|FOREIGN|UNIQUE|PRIMARY)' $f | sed 's/^[^"]*\("[^"]*"\).*/\1/' | sort)
+  grep -E 'DROP (TABLE|COLUMN|DEFAULT|NOT NULL|IDENTITY|POLICY|SEQUENCE|TYPE|SCHEMA|VIEW|MATERIALIZED)|SET (DATA TYPE|DEFAULT)|DISABLE ROW LEVEL' $f
+  ```
+
+- **Functions, triggers and extensions aren't in the pulled migration.** A new database made from the migrations lacks them,
+  and one that a statement needs (an index with `gin_trgm_ops`) stops it. Add them to the pulled `migration.sql`:
+  `CREATE EXTENSION IF NOT EXISTS …;--> statement-breakpoint` at the top, functions and triggers at the end. The database
+  you pulled has that migration marked as run, so it doesn't run it again.
+- **`database.sql` isn't in the pulled migration,** which holds the plain keys. A new database made from the migrations
+  needs it too: give it a migration of its own, as above.
+- `pull --init` refuses a project that already has migrations.
+
+### A second pushed database (staging, production)
+
+On another database that was only ever pushed to, `migrate` exits 1 (it starts by creating what is there), and
+`pull --init` is refused, since the project has migrations now. Give it the first one's record of the pulled migration.
+`FIRST` is the URL of the database you ran `pull --init` on, `SECOND` the other one's.
+
+This holds only where both have the same schema. See that they do:
+
+```bash
+pg_dump "$FIRST" --schema-only --no-owner --no-privileges -N drizzle | grep -v '^\\' | sed 's/,$//' | awk '/^CREATE TABLE/{t=$3} {print t, $0} /;$/{t=""}' | sort > first.txt
+pg_dump "$SECOND" --schema-only --no-owner --no-privileges -N drizzle | grep -v '^\\' | sed 's/,$//' | awk '/^CREATE TABLE/{t=$3} {print t, $0} /;$/{t=""}' | sort > second.txt
+diff first.txt second.txt     # must print nothing. The lines are sorted: column order doesn't matter
+```
+
+- A second that is behind: push it with the YAML you ran `pull --init` with
+  (`DATABASE_URL="$SECOND" bunx codegen project database --push`), and compare again.
+- Something made by hand in one only: make it in the other, or drop it.
+- If the first has run more migrations since, the diff shows what they brought. Nothing else may differ.
+
+Then, only on a database that has never run a migration. This replaces its list of them: on one that has run some, they
+run again, data changes too (a backfill ran twice).
+
+```bash
+pg_dump "$FIRST" -n drizzle --clean --if-exists | psql "$SECOND"
+psql "$SECOND" -v ON_ERROR_STOP=1 -c 'DELETE FROM drizzle.__drizzle_migrations WHERE id > (SELECT min(id) FROM drizzle.__drizzle_migrations)'
+DATABASE_URL="$SECOND" bunx drizzle-kit migrate
+```
+
+A `pg_dump` newer than the server prints one error about `transaction_timeout`. It does no harm.
+
+### In review and in CI
+
+Read every `migration.sql` in review: drizzle-kit has no lint for a destructive change. Look for:
+
+- **`SET DATA TYPE … USING`: a narrower type changes stored values, and `migrate` exits 0.** A lowered `max_length` writes
+  `USING "title"::varchar(10)`, which cuts longer text. Count the longer rows first, on each database you keep:
+  `SELECT count(*) FROM "orders" WHERE length("title") > 10;`. A decimal made an integer (`::integer`) is rounded.
+- **`DROP COLUMN` and `DROP TABLE`: the values go.** A field you removed is a `DROP COLUMN`, written without a question.
+
+In CI, on a clean checkout, with an empty database for the last two:
+
+```bash
+set -e                                  # each line must stop the job
+bunx codegen entity new --all
+bunx drizzle-kit check                  # exits 1 when two branches' migrations change the same thing
+bunx drizzle-kit generate
+test -z "$(git status --porcelain)"     # fails when generated code or a migration isn't committed
+bunx drizzle-kit migrate                # every migration, from nothing
+bunx codegen project database --check
+```
+
+At a rename, `generate` exits 2 and writes nothing, and every later line passes: a job that goes on is green. GitHub's
+`run:` stops at the first failure; a script of your own needs the `set -e`.
+
+`check` only warns, and exits 0, when the schema has a change with no migration: the `git status` line is what fails
+then. (`generate --explain` exits 0 either way.)
+
+**When `check` names two migrations from two branches,** delete the folders your branch added (its `database_steps` one
+too) and generate again, then paste `database.sql` again, before it runs anywhere you keep; a database that already ran it
+has to be reset. The `--fix-conflicts` it offers deletes both folders, the one that is already on your main branch too.
+
+### Push
 
 **Push with `codegen project database --push`, never with `drizzle-kit push` alone.** It runs the project's own
 drizzle-kit (`bunx --no-install`, so install a kit that matches the ORM line) against the database `drizzle.config.ts`
-names, and then does what the schema can't say (`<generated>/database.sql`: see "Atlas migration workflow" in
-[CONSUMER-SETUP](../CONSUMER-SETUP.md)). With no terminal drizzle-kit can't ask whether a renamed constraint is a new
+names, and then does what the schema can't say ([`database.sql`](#what-the-schema-cant-say)). With no terminal drizzle-kit can't ask whether a renamed constraint is a new
 one; the command answers that a constraint or an index is new, since it has no data in it, and that a unique over the same
 columns under another name was renamed. Whether a column or a table was renamed is yours to say, so it stops, prints the
 question and pushes nothing.
@@ -148,9 +322,11 @@ over five minutes is stopped and nothing is put back, because drizzle-kit may st
 When it has ended, push again.
 
 `codegen dev up` and Studio push the same way. `dev up` pushes to the Postgres it started, so `drizzle.config.ts` has to
-read `DATABASE_URL`, and it doesn't start the app when the push failed. Migrations are yours to write and run.
+read `DATABASE_URL`, and it doesn't start the app when the push failed.
 
-`defineConfig` is unchanged. `codegen project init` writes this `drizzle.config.ts` (once; it is yours after):
+### The config
+
+`codegen project init` writes this `drizzle.config.ts` (once; it is yours after):
 
 ```ts
 import { defineConfig } from 'drizzle-kit';

@@ -423,7 +423,9 @@ Then:
 
 ```bash
 codegen entity new --all        # stops until your new entities are granted to a role, and prints the lines
-bunx drizzle-kit push           # adds `connections` and `auth_oauth_state`; or generate and apply a migration
+# adds `connections` and `auth_oauth_state` to a development database. Rows you keep: write a migration instead
+# (../CONSUMER-SETUP.md#migrations)
+bunx codegen project database --push
 ```
 
 `entity new` keeps your factory, and `<generated>/http.ts` now has the connect and callback routes. There is nothing to

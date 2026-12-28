@@ -342,8 +342,8 @@ Three changes when `multiTenant: true`:
    await this.execute.execute({ ..., tenantId: ctx.tenant.id });
    ```
 
-3. **Schema has `tenant_id` columns on all three integration tables.** Atlas
-   diff picks this up automatically when you flip
+3. **Schema has `tenant_id` columns on all three integration tables.**
+   `drizzle-kit generate` picks this up automatically when you flip
    `integration.multi_tenant: true` in `codegen.config.yaml` and re-run
    `subsystem install integration --force`. Apply the
    migration before flipping the module flag, or the Drizzle backends

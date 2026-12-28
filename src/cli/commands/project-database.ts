@@ -29,7 +29,7 @@ const line = (step: DatabaseStep): string => `${step.on}: ${step.missing}`;
 function cure(gaps: readonly DatabaseStep[], pushed: boolean): string | null {
 	const errors = gaps.filter((g) => g.severity === 'error');
 	if (errors.some((g) => g.run === null)) {
-		return pushed ? 'The push did not bring these: is the entity generated, and in the schema drizzle.config.ts reads?' : 'Push or migrate first: codegen project database --push';
+		return pushed ? 'The push did not bring these: is the entity generated, and in the schema drizzle.config.ts reads?' : 'Migrate first (drizzle-kit migrate), or push to a development database: codegen project database --push';
 	}
 	return errors.length > 0 ? 'Apply them: codegen project database --apply' : null;
 }
@@ -37,7 +37,7 @@ function cure(gaps: readonly DatabaseStep[], pushed: boolean): string | null {
 export class ProjectDatabaseCommand extends Command {
 	static paths = [['project', 'database']];
 	static usage = Command.Usage({
-		description: 'Push the schema, apply what Drizzle cannot print, and check that the database is as generated',
+		description: 'Push the schema, apply what Drizzle cannot print, and check tables, tenant columns and keys of several columns',
 		details: `
 			Some of what a generated app needs has no Drizzle text, such as an \`on_delete: set_null\` that empties one column of a
 			key and not all of them. Those are steps after the schema: \`<generated>/database.sql\` holds them for \`psql\`, and this
@@ -48,10 +48,14 @@ export class ProjectDatabaseCommand extends Command {
 			drops the old keys first and undoes nothing. It names what the push takes away before it goes, and stops at what the schema can't put back and that held data or
 			guarded it: a sequence, a policy, row security, a column's own numbering or values. \`--allow-loss\` says yes to those.
 			A push is for a development database: where the rows matter, migrate, then \`--apply\`.
-			\`--apply\` applies them alone, after a migration. \`--check\` exits 1 when the database isn't as generated: a step that
-			was not applied, a key a migration never brought, or a column of one that can be NULL, which switches the key off. A
-			key holds a row to its own tenant, so this is also the check that no reference between two tenant-scoped entities can
-			cross, except where the YAML says \`cross_tenant: true\`. It only reads.
+			\`--apply\` applies them alone, after a migration. \`--check\` only reads. It asks that each entity's table is there, that its
+			tenant column is NOT NULL, and that each foreign key of more than one column is as generated, with the NOT NULL and
+			CHECKs that keep a NULL out of it. It exits 1 at one that isn't, or a step that was not applied. A key holds a row to
+			its own tenant, so this is also the check that no reference between two tenant-scoped entities can cross, except
+			where the YAML says \`cross_tenant: true\`.
+
+			It asks about nothing else: not other columns, foreign keys of one column, uniques, indexes, \`min:\` / \`max:\` or
+			\`checks:\` rules, nor a subsystem's or a junction's table. A migration that never ran can pass it.
 
 			It compares the database with the project's YAML, so it runs where that is, with what generating needs: the project's
 			own pattern files and the packages they import. With no entity files it fails, and never says that all is
@@ -64,7 +68,7 @@ export class ProjectDatabaseCommand extends Command {
 		examples: [
 			['Push the schema and apply the steps', 'codegen project database --push'],
 			['Apply the steps after a migration', 'codegen project database --apply'],
-			['Fail a deploy whose database is not as generated', 'codegen project database --check --database-url "$DATABASE_URL"'],
+			['Fail a deploy on a missing table or tenant key', 'codegen project database --check --database-url "$DATABASE_URL"'],
 			['Print the steps, and which are not done', 'codegen project database'],
 		],
 	});
@@ -140,7 +144,12 @@ export class ProjectDatabaseCommand extends Command {
 		const help = cure(left, pushed);
 		if (help !== null) printInfo(help);
 		if (checks === 0) printSuccess(this.nothing);
-		else if (errors.length === 0) printSuccess(`Every table and key is as generated (${checks} ${checks === 1 ? 'check' : 'checks'}).`);
+		else if (errors.length === 0) {
+			printSuccess(
+				`As generated (${checks} ${checks === 1 ? 'check' : 'checks'}): the entity tables, tenant columns NOT NULL, and keys of more than one column. ` +
+					'Not asked about: other columns, one-column keys, uniques, indexes, range and `checks:` rules, subsystem and junction tables.',
+			);
+		}
 		return failed ? 1 : 0;
 	}
 

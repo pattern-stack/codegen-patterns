@@ -245,8 +245,8 @@ ADR-0003 rationale.
 
 Flip `integration.multi_tenant: true` in `codegen.config.yaml`, then re-run
 `subsystem install integration --force` to re-emit the schema
-with `tenant_id` columns on all three tables, and cut an Atlas migration
-(see [Atlas migration workflow](../CONSUMER-SETUP.md#atlas-migration-workflow)). Also pass
+with `tenant_id` columns on all three tables, and write a
+[migration](../CONSUMER-SETUP.md#migrations). Also pass
 `multiTenant: true` to `IntegrationModule.forRoot(...)` so the orchestrator and
 the Drizzle backends enforce the flag:
 

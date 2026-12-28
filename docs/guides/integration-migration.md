@@ -35,13 +35,13 @@ codegen subsystem install integration
 This lands the protocols (`IChangeSource<T>`, `IIntegrationSink<T>`,
 `ICursorStore`, `IFieldDiffer<T>`, `IIntegrationRunRecorder`), the Drizzle +
 Memory backends, the orchestrator, the default differ, and injects the
-`integration:` block into your config. Atlas will now see the three audit
+`integration:` block into your config. drizzle-kit will now see the three audit
 tables (`integration_subscriptions`, `integration_runs`, `integration_run_items`) as pending
 diffs; generate a migration:
 
 ```bash
-atlas migrate diff --env local --name add_integration_audit_tables
-atlas migrate apply --env local
+bunx drizzle-kit generate --name add_integration_audit_tables
+bunx drizzle-kit migrate
 ```
 
 At this point the subsystem is installed but nothing is using it. Your

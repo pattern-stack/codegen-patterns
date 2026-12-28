@@ -139,8 +139,8 @@ Three coordinated steps — never a runtime-only toggle:
    `codegen subsystem install <name> --force`.
    It writes over that subsystem's runtime files and its schema file and keeps your config block (commit first).
    (Not `--force-config`: it replaces your whole block with the default one.)
-3. Pass `multiTenant: true` to that subsystem's `forRoot(...)`, and cut an Atlas
-   migration for the new `tenant_id` column(s).
+3. Pass `multiTenant: true` to that subsystem's `forRoot(...)`, and migrate for
+   the new `tenant_id` column(s): `drizzle-kit generate`, read the SQL, `drizzle-kit migrate`.
 
 With `multiTenant: true`, the enforcement sites throw a `MissingTenantIdError`
 when a tenant id is required but absent (explicit `null` is allowed for
