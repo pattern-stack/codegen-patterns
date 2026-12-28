@@ -1,0 +1,10 @@
+slug: almanac
+display_name: Almanac
+auth:
+  type: oauth2
+  strategy: '@app/integrations/providers/almanac/almanac-oauth.strategy#AlmanacOAuthStrategy'
+  scopes: [read]
+client:
+  class: '@app/integrations/providers/almanac/almanac.client#AlmanacClient'
+  base_url: https://almanac.example
+surfaces: [calendar]

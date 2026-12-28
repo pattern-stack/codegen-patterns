@@ -6,7 +6,6 @@
  */
 import { describe, it, expect } from 'bun:test';
 import { COMPARISONS, DeepEqualDiffer } from '../../../../runtime/subsystems/integration/deep-equal.differ';
-import { UncomparedFieldError } from '../../../../runtime/subsystems/integration/integration-errors';
 import type { Comparison, Compares, DiffResult } from '../../../../runtime/subsystems/integration/integration-field-diff.protocol';
 
 type Rec = Record<string, unknown>;
@@ -59,13 +58,10 @@ describe('DeepEqualDiffer', () => {
       expect(diff({ stageName: 'Prospecting' }, { stageName: null })).toEqual({ stageName: { from: 'Prospecting', to: null } });
     });
 
-    it('stops at a key of the record that compares does not name, also an empty one and on a new record', () => {
+    it('leaves out a key of the record that compares does not name', () => {
       const differ = new DeepEqualDiffer<Rec>();
-      for (const existing of [null, {}]) {
-        expect(() => differ.diff(existing, { fullName: undefined }, {})).toThrow(UncomparedFieldError);
-      }
-      expect(() => differ.diff(null, { fullName: 'Ada' }, {})).toThrow("`fullName` is on the record and not in the sink's `compares`");
-      expect(new UncomparedFieldError('fullName').nonRetryable).toBe(true);
+      expect(differ.diff(null, { fullName: 'Ada', amount: 1 }, { amount: 'value' })).toEqual({ amount: { from: null, to: 1 } });
+      expect(differ.diff({ amount: 1 }, { fullName: 'Ada', amount: 1 }, { amount: 'value' })).toBe('noop');
     });
 
     it('refuses a comparison the table has no row for', () => {

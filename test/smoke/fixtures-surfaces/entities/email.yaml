@@ -1,0 +1,16 @@
+entity:
+  name: email
+  plural: emails
+  surface: mail
+  pattern: Integrated
+behaviors: [timestamps]
+fields:
+  subject: { type: string, required: true }
+  from_email: { type: string, nullable: true }
+  received_at: { type: datetime }
+  to_emails: { type: string_array, nullable: true }
+  labels: { type: string_array, nullable: true }
+  is_read: { type: boolean, nullable: true }
+integration:
+  sink:
+    emit_changes: true

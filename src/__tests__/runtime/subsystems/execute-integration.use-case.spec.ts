@@ -242,27 +242,37 @@ describe('ExecuteIntegrationUseCase', () => {
       }
     });
 
-    it('logs the stop at a key `compares` does not name as an error, with the sink and the way out', async () => {
-      const lines: [string, string][] = [];
+    it('goes on at keys `compares` does not name, and tells of each once a run, with the sink and what to write', async () => {
+      const warned: string[] = [];
       const before = getLoggerFactory();
-      setLoggerFactory((context) => ({
-        ...before(context),
-        warn: () => {},
-        error: (message: unknown) => void lines.push(['error', String(message)]),
-      }));
+      setLoggerFactory((context) => ({ ...before(context), warn: (message: unknown) => void warned.push(String(message)) }));
+      const told = () => warned.filter((line) => line.startsWith('not in '));
       try {
+        const record = (id: string, more: object) =>
+          ({ externalId: id, operation: 'created', record: { external_id: id, amount: 1, ...more }, cursor: id }) as never;
         const source = new ArrayChangeSource([
-          { externalId: 'a', operation: 'created', record: { external_id: 'a', nickname: 'x' }, cursor: 1 } as never,
+          record('a', { nickname: 'x', threadId: 't', left: undefined }),
+          record('b', { nickname: 'y', threadId: null }),
+          record('c', { nickname: 'z', late: 1 }),
         ]);
-        const result = await makeOrchestrator(source, new FakeSink(), recorder, cursors).execute(makeInput());
-        expect(result.status).toBe('failed');
+        const orch = makeOrchestrator(source, new FakeSink(), recorder, cursors);
+        expect(await orch.execute(makeInput())).toMatchObject({ status: 'success', recordsProcessed: 3 });
+        const says = (keys: string) =>
+          `not in FakeSink's \`compares\`: ${keys}. A change in these alone is not noticed: subscription=${makeInput().subscription.id}. ` +
+          "Name each there: how it is compared if FakeSink writes it, `not_compared` if it doesn't. " +
+          "FakeSink writes stageName, which the record doesn't have: is it there by another name?";
+        expect(told()).toEqual([says('nickname, threadId'), says('late')]);
+        // The next run says it again.
+        await orch.execute(makeInput());
+        expect(told()).toHaveLength(4);
+
+        // A synced parent's key, beside the sink's local one; and nothing more to say where every column is given.
+        const child = Object.assign(new FakeSink(), { compares: { external_id: 'not_compared', amount: 'value', accountId: 'not_compared', userId: 'if_empty' } });
+        await makeOrchestrator(new ArrayChangeSource([record('a', { accountExternalId: 'x' })]), child as never, recorder, cursors).execute(makeInput());
+        expect(told().at(-1)).toEndWith("if it doesn't. accountExternalId: the row's parent, which stays empty until `buildWrite` hands it on.");
       } finally {
         setLoggerFactory(before);
       }
-      const says =
-        "`nickname` is on the record and not in FakeSink's `compares`: name it there, `not_compared` if the sink doesn't write it, or leave it off the record";
-      expect(lines).toEqual([['error', `integration run stops at externalId=a: ${says}`]]);
-      expect(recorder.completions[0]!.input.error).toContain(says);
     });
   });
 

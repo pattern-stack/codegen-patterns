@@ -9,6 +9,8 @@ export type Leg = (typeof LEGS)[number];
 export const APP_GATES: readonly { says: string; script: string; minutes?: number }[] = [
   // PW-3a: a pattern-stack wiring project (no @nestjs) booted with @pattern-stack/wiring, CRUD through its composed use cases.
   { says: 'Pattern-stack wiring: compose + CRUD on Postgres', script: 'run-smoke-pattern-stack.ts' },
+  // The five surface packages: each one's whole canonical record through the generated sink and run.
+  { says: 'Surfaces: the five packages, their whole records synced on Postgres', script: 'run-smoke-surfaces.ts' },
   // H-1b: a pattern-stack + Hono project's request script: each status and body as Nest sends it.
   { says: 'Hono: routes over the commands on Postgres', script: 'run-smoke-hono.ts' },
   // H-1c: the same YAML as the Nest target and as pattern-stack + Hono: every answer and the OpenAPI document compared, held to

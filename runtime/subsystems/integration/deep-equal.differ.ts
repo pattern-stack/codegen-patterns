@@ -6,13 +6,11 @@
  * list of names decides what is left out.
  *
  * - A key the record leaves out (`undefined`) is not compared. `null` is a value.
- * - A key the record has and `compares` doesn't name stops the run (`UncomparedFieldError`), so nothing is left out in
- *   silence.
+ * - A key the record has and `compares` doesn't name is not compared. The runner tells of it, once a run.
  * - A record with no row here (`existing === null`) is always a change: the answer is a map, empty when every value is.
  */
 import { storableText } from '../../failure-reason';
 import { rowFor } from '../../keyed-row';
-import { UncomparedFieldError } from './integration-errors';
 import type {
   Comparison,
   Compares,
@@ -45,11 +43,11 @@ export class DeepEqualDiffer<T extends object>
   diff(existing: T | null, incoming: T, compares: Compares<T>): DiffResult {
     const named = compares as Readonly<Record<string, Comparison>>;
     const record = incoming as Record<string, unknown>;
-    const unnamed = Object.keys(record).find((key) => !Object.hasOwn(named, key));
-    if (unnamed !== undefined) throw new UncomparedFieldError(unnamed);
 
     const out: FieldDiff = {};
     for (const [key, after] of Object.entries(record)) {
+      // The runner tells of it, once a run.
+      if (!Object.hasOwn(named, key)) continue;
       const same = rowFor('comparison', COMPARISONS, named[key]!);
       if (same === null || after === undefined) continue;
       if (existing === null) {

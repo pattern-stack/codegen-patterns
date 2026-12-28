@@ -21,7 +21,8 @@ import type { Compares } from './integration-field-diff.protocol';
 export interface IIntegrationSink<TCanonical> {
   /**
    * How each key of the record is compared with the local state: what this sink writes is compared, the rest is
-   * `not_compared`. The differ reads it; a key the record has and this doesn't name stops the run.
+   * `not_compared`. The differ reads it. A key the record has and this doesn't name is not compared, and
+   * the log names it once a run.
    */
   readonly compares: Compares<TCanonical>;
 

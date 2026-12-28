@@ -162,7 +162,7 @@ export {
 } from './integration.tokens';
 
 // Errors + shared guards
-export { MissingTenantIdError, SubscriptionNotSavedError, SinkComparesError, UncomparedFieldError, assertTenantId } from './integration-errors';
+export { MissingTenantIdError, SubscriptionNotSavedError, SinkComparesError, assertTenantId } from './integration-errors';
 
 // What a generated sink asks of a day before it writes it (DATE-1)
 export { assertDays } from './assert-days';

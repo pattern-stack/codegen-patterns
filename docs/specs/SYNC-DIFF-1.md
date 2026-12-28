@@ -22,7 +22,7 @@ The differ leaves columns out by their name (`runtime/subsystems/integration/dee
 
 1. **What is compared is what is written.** The generator knows the columns a sync writes, and prints them on the sink. No list of names decides.
 2. **The sink says it, not the differ:** `IIntegrationSink.compares`, required. Both wirings hand the runner that sink already.
-3. **Every key of the record is named there,** also one that isn't compared. TypeScript asks for a missing key, and at run time an unnamed one stops the run, so nothing is left out in silence.
+3. **Every key of the record is named there,** also one that isn't compared. TypeScript asks for a missing key. At run time an unnamed one is not compared, and one warning a run names it, so nothing is left out in silence (changed 28 December, below).
 4. **A record with no row here is always a change,** even when all its values are empty.
 5. **`ignore`, `unignore` and the provider's hint go,** everywhere. A column the sync should leave alone goes in `integration.sink.exclude_fields`, which exists. The hint saved nothing: the row was read already.
 6. **Two names for one member are refused in the YAML,** by name.
@@ -46,8 +46,7 @@ The differ leaves columns out by their name (`runtime/subsystems/integration/dee
 
 - **Its keys are the record's, not the write's.** An author who widens the record (`ContactSinkBase<{ fullName: string }>`, seam 1) gets a type error at that line until `fullName` is in it. To keep
   the generated keys and add one: `{ ...defaultContactCompares, nickname: 'value' }`. The base has no value of its own, since that would compile for any record.
-- **A key the type doesn't have** (a cast, a spread) is found by the differ, at the first record that has it: `UncomparedFieldError`, "`fullName` is on the record and not in `ContactSink.compares`". It carries
-  `nonRetryable`, so the run stops before that record and passes over nothing.
+- **A key the type doesn't have** (a surface package's whole record, a cast, a spread) is not compared, and the run goes on. The runner names such keys in one warning a run, with the sink and what to write. It adds the columns the record has no key for, since one may be there by another name (`starts_at`, `startAt`), and a synced parent's key that `buildWrite` doesn't hand on: both stay empty.
 
 `Comparison` is a key of one table, `COMPARISONS` in the differ's file, read through `rowFor`:
 
@@ -115,7 +114,7 @@ Each has to fail when its rule is taken out.
 |---|---|
 | Every written column is compared | On Postgres, through the generated sink: for **each** column of an entity with fields `type`, `last_modified_at` and one of each field type, change only that one at the source. The row, the log's `changed_fields` and the event name it |
 | Compared is what is written | For every synced fixture entity, the keys of `compares` that aren't `not_compared` are the members of the write, less `externalId` and the parents' external ids |
-| A widened record | In `sink-widened-canonical.gate.test.ts` (tsc): `{ fullName }` with the default line is an error, with its own `compares` it isn't. A subclass without the line is an error. At run time an unnamed key stops the run at the first record, the cursor unmoved |
+| A widened record | In `sink-widened-canonical.gate.test.ts` (tsc): `{ fullName }` with the default line is an error, with its own `compares` it isn't. A subclass without the line is an error. At run time an unnamed key is written past, with a warning |
 | An unchanged row is unchanged | The same record read four times: one `created`, three `noop`, one event. With a decimal as `"10"`, `10`, `"10.00"` and `1e-7`, an upper-case uuid, `{x: 1, y: undefined}`, an owner |
 | JSON is strict | `{x: "10"}` to `{x: 10}` is a change |
 | A new record is always created | A record with a value only in `type`, and one with none at all |
@@ -158,7 +157,6 @@ An activated parent's key, which stays a change at every read until SYNC-PARENT-
 
 Where the build differs from the text above:
 
-- `UncomparedFieldError` says "not in the sink's `compares`": the differ doesn't know the sink's class.
 - `default<Entity>Compares` is printed with `satisfies`, without `as const`.
 - A `deletedAt` that `soft_delete` adds is not on the generated record, so `compares` has no key for it.
 - `value` compares a text as it is stored (`storableText`). The driver writes half a character as U+FFFD, so such a record
@@ -168,14 +166,19 @@ Where the build differs from the text above:
   (the forms Postgres takes that providers send), `moment` (the instant to the millisecond; a text with no offset is UTC;
   a text that is no moment is a change) and `parent_id` (`uuid`, and `''` is `null`). A value the column stores in
   another form than sent is still a change at every read; the guide lists them.
-- The runner checks its sink when it is made: `compares` is there and each word has a row (`SinkComparesError`). At a
-  key `compares` doesn't name it logs an error and names the sink. A differ of the app's own with the old third argument
+- The runner checks its sink when it is made: `compares` is there and each word has a row (`SinkComparesError`). A differ of the app's own with the old third argument
   can't be seen.
 - A declared `id` is not refused: the generator reads it and writes it once.
 - The refused names are in `src/parser/validate-synced-names.ts`, all of them, not in the entity's schema: whether an
   entity is synced is what its patterns compose to. The names are `fields` and `<relation>_external_id`.
   `external_id`, `created_at` and `updated_at` were refused already, as columns a behavior adds
   (`src/schema/doubled-columns.ts`).
+
+**Changed 28 December 2026, before any release.** As first built, a key `compares` doesn't name stopped the run
+(`UncomparedFieldError`). The adapters of the calendar, mail, transcript and messaging packages give their package's whole
+record, and a generated sink names only the entity's columns: `tsc` was clean, and those syncs wrote nothing. An upgrade
+trial found it; no test here ran a package's own record through a generated sink. Now one does, for each of the five. What
+the stop was for still holds: the sink's own type can't miss a key (`tsc`), and any other is named in the log.
 
 ## What was run, and what was only read
 

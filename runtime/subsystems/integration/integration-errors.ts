@@ -65,24 +65,6 @@ export class SinkComparesError extends Error {
 }
 
 /**
- * A key the record has and the sink's `compares` doesn't name (SYNC-DIFF-1). Leaving it out in silence would lose every
- * change to it, so the run stops before the record: it passes over nothing.
- */
-export class UncomparedFieldError extends Error {
-  override readonly name = 'UncomparedFieldError';
-  readonly nonRetryable = true;
-  constructor(
-    readonly field: string,
-    sink = 'the sink',
-  ) {
-    super(
-      `\`${field}\` is on the record and not in ${sink}'s \`compares\`: name it there, ` +
-        `\`not_compared\` if the sink doesn't write it, or leave it off the record`,
-    );
-  }
-}
-
-/**
  * Shared boundary guard — used at the orchestrator entry AND inside the
  * Drizzle backends. Keeping the check in one function guarantees every
  * `MissingTenantIdError` carries the same message shape regardless of the

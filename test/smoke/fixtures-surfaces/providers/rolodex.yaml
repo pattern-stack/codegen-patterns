@@ -1,0 +1,10 @@
+slug: rolodex
+display_name: Rolodex
+auth:
+  type: oauth2
+  strategy: '@app/integrations/providers/rolodex/rolodex-oauth.strategy#RolodexOAuthStrategy'
+  scopes: [read]
+client:
+  class: '@app/integrations/providers/rolodex/rolodex.client#RolodexClient'
+  base_url: https://rolodex.example
+surfaces: [crm]
