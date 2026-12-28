@@ -16,7 +16,7 @@ import { isEncrypted } from '../../../runtime/base-classes/encrypted.js';
 import type { ColumnKind } from '../../derived/tables/types.js';
 import { TIME_VALUES } from '../../schema/field-time.js';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
-import { entityRoutes, flatChild, withBanner, writeFile, type FlatChild, type WriteFile } from './emit-utils';
+import { REQUEST_MODULE, entityRoutes, flatChild, withBanner, writeFile, type FlatChild, type WriteFile } from './emit-utils';
 import type { ClientGraph } from './graph-model';
 
 export const ROWS_DIR = 'rows';
@@ -226,7 +226,7 @@ export function buildEntityRowsFile(entity: EntityRegistryEntry, ctx: FrontendEm
 
 	const body = types.join('\n\n');
 	// A type only, so no cycle: the api client imports no row file.
-	const client = body.includes(`: ${CUSTOM_FIELDS};`) ? `import type { CustomFields as ${CUSTOM_FIELDS} } from '../api/client';\n` : '';
+	const client = body.includes(`: ${CUSTOM_FIELDS};`) ? `import type { CustomFields as ${CUSTOM_FIELDS} } from '../${REQUEST_MODULE}';\n` : '';
 	const others = imports(uses, entity.fileStem);
 	const head = client && !others ? `${client}\n` : `${client}${others}`;
 

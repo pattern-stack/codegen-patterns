@@ -179,6 +179,14 @@ or two tabs of one person. The page was empty until Electric gave up on it, and 
   An answer that has begun is never cut, so a big table may take as long as it needs.
 - Generate again; with a vendored runtime, `codegen project update` first.
 
+### Two entities that lead to one name in the browser are refused, and an entity may be called `client`
+
+With `generate.frontend`, `task` and `task_list` both gave `useTaskList` (`create_task`, `task_summary` and others clash in the same way): everything was generated without a word, and the tree didn't compile. `entity new` and
+`entity validate` stop now, before anything is written, and name both entities and what they share. Rename one of them.
+
+An entity called `client` was written over the browser's own `api/client.ts`. That file is `request.ts` now, beside `server.ts`, where no entity has a file. **Generate again, then delete `api/client.ts`** where you have no
+entity of that name; an import from it reads the generated root.
+
 ### A refused request says why in the browser
 
 A generated hook's `error`, and what an api call rejects with, said `POST /receipts → 400 Bad Request` whatever the server had answered. It is a `RequestProblem` now, with the server's own words as its

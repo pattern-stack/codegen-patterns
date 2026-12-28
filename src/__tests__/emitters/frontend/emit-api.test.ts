@@ -1,7 +1,7 @@
 /**
  * Frontend emitter — REST api client tests (ADR-038, FE-2).
  *
- * Covers client.ts baseURL variants + auth on/off + empty answers, per-entity
+ * Covers request.ts baseURL variants + auth on/off + empty answers, per-entity
  * routes/verbs (clean → PUT, backend → PATCH), the plain entity-type
  * import, and the index barrel.
  */
@@ -38,7 +38,7 @@ describe('server.ts', () => {
 	});
 });
 
-describe('emit-api — client.ts', () => {
+describe('emit-api — request.ts', () => {
 	it('sends every request where `server.ts` says, with the headers it says', () => {
 		const out = buildClientFile(ctx([]));
 		expect(out).toContain('const { url, headers } = toServer(path);');
@@ -142,7 +142,7 @@ describe('emit-api — <entity>.ts routes + verbs', () => {
 	it('imports the Page/ListQuery contract + qs helper from the client', () => {
 		const out = buildEntityApiFile(entry('contact', 'contacts'), ctx([]));
 		expect(out).toContain(
-			"import { MAX_PAGE_SIZE, type ListQuery as RuntimeListQuery, type Page as RuntimePage, request, toListQueryString } from './client';",
+			"import { MAX_PAGE_SIZE, type ListQuery as RuntimeListQuery, type Page as RuntimePage, request, toListQueryString } from '../request';",
 		);
 	});
 
@@ -171,7 +171,7 @@ describe('emit-api — <entity>.ts routes + verbs', () => {
 describe('emit-api — index barrel', () => {
 	it('re-exports the client and each entity api, sorted', () => {
 		const out = buildApiIndexFile(ctx([entry('zeta', 'zetas'), entry('alpha', 'alphas')]));
-		const clientIdx = out.indexOf("export * from './client';");
+		const clientIdx = out.indexOf("export * from '../request';");
 		const alphaIdx = out.indexOf("export * from './alpha';");
 		const zetaIdx = out.indexOf("export * from './zeta';");
 		expect(clientIdx).toBeGreaterThan(-1);

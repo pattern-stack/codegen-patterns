@@ -46,6 +46,8 @@ would shadow the `Promise`, `Array` or `Date` global, which generated code uses 
 name shadows a TS global: `record`, `item`, `map` and `error` work, and no plural collides with a generated local
 (`items`, `options`, `conditions`). A name equal to a symbol the templates import (`page`, `post`, `patch`, `query`,
 `body`, `param`) still gives a duplicate-identifier error (#833). (#813)
+With a generated frontend, two entities can't lead to one name there: `task` has `useTaskList`, `useCreateTask` and the type `TaskSummary`, so there is no `task_list`, `create_task` or
+`task_summary` beside it (`checklist` is fine). `entity validate` names both.
 
 ## `sync:` — how rows reach the browser
 

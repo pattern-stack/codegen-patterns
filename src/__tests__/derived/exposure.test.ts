@@ -127,7 +127,7 @@ describe('the browser client of an entity that syncs and has no REST (TRPC-1)', 
 	it('requests nothing: each method rejects with the line that removed its route', () => {
 		const ctx = client();
 		const out = buildEntityApiFile(named(ctx, 'note'), ctx);
-		expect(out).not.toContain('request');
+		expect(out).not.toMatch(/\brequest[<(]/);
 		for (const [method, route] of [['list', 'list'], ['listAll', 'list'], ['get', 'get'], ['create', 'create'], ['update', 'update'], ['delete', 'delete']]) {
 			const at = out.indexOf(`\t${method}: `);
 			expect(out.slice(at, out.indexOf('),\n', at))).toContain(`"note has no ${route} route: note.generate.commands"`);

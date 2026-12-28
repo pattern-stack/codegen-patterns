@@ -123,7 +123,10 @@ export function withBanner(sourceDesc: string, body: string): string {
 	return `${generatedBanner(sourceDesc)}\n\n${body}`;
 }
 
-/** Takes one built file. Every emit step has one, so a dry run builds the same tree and keeps none of it. */
+/** The browser's REST transport, at the root of the generated folder: no entity has a file there. */
+export const REQUEST_MODULE = 'request';
+
+/** Takes one built file. Every emit step has one, so the whole tree can be built before any of it is written (`BuiltTree`). */
 export type WriteFile = (outPath: string, content: string) => void;
 
 /**
