@@ -47,13 +47,14 @@ Each is a `FileStoreError` with a `code` that doesn't change. A message may name
 | Class | `code` | |
 |---|---|---|
 | `FileNotFoundError` | `file_not_found` | only from `get` |
-| `FileExistsError` | `file_exists` | only with `onlyIfNew` |
+| `FileExistsError` | `file_exists` | only with `onlyIfNew`, and only when the file is there |
 | `RangeNotSatisfiableError` | `range_not_satisfiable` | the range begins at or after the end; `size` says where that is |
 | `BadKeyError` | `bad_key` | also for `prefix` and `after` |
 | `BadOptionError` | `bad_option` | |
 | `BadSettingsError` | `bad_settings` | names the setting, never its value |
 | `FileTooLargeError` | `file_too_large` | longer than this store takes; `limit` says how much that is |
 | `StoreUnavailableError` | `store_unavailable` | `reason` has the system's short name for it, such as `ENOSPC` |
+| `ReportFileError` | `report_file` | only from a copy |
 
 If the source of a `put` fails, you get the source's own error.
 
@@ -100,9 +101,65 @@ What the stores do differently, as seen in RustFS 1.1.0 and SeaweedFS 4.59. The 
 | A type of `application/octet-stream` | kept | replaced by what the key's ending suggests: `page.html` comes back as `text/html`. So the type is kept a second time (`x-amz-meta-file-type`). |
 | A list's prefix that ends in a part `.` or `..`, such as `a/.` | refused (`InvalidArgument`), so the adapter asks another way | taken |
 | A range behind the end (416) | doesn't say the file's size | says it |
+| `onlyIfNew` for `a` where `a/b` is, or was | written | **can't**: it takes the folder for a file. You get a `StoreUnavailableError` that says "it calls the key taken, though no file is there". Without `onlyIfNew` it is written. |
 | A bucket that isn't there | mostly 403 to a key for another bucket | 404 |
 
 **Amazon itself is not tested**, only these two; nor is anything over https.
+
+## From one store to another
+
+```sh
+npx pattern-stack-storage copy --from local.json --to s3.json --report copy.report
+```
+
+A settings file holds what `openStore` takes. Write a secret as `${NAME}`; it is read from the environment:
+
+```json
+{ "backend": "s3", "bucket": "files", "region": "us-east-1", "endpoint": "http://rustfs:9000", "pathStyle": true,
+  "accessKeyId": "${FILES_KEY_ID}", "secretAccessKey": "${FILES_SECRET}" }
+```
+
+Every file is copied with its type, then read back from the target; its SHA-256, size and type must be those that left the source.
+**Nothing is deleted, in either store.** Each file that isn't fine is a line on stdout, and the last line is the result:
+
+| | | Exit code 0? |
+|---|---|---|
+| copied, there already | The same bytes and type are in the target. | yes |
+| different | The target has another file under this key. It is left alone; `--overwrite` writes over it. | no |
+| changed | Written over in the source during the run. The next run compares it. | no |
+| failed | With what the store said. The other files go on. | no |
+| deleted | Deleted from the source during the run. | yes |
+| only in the target | Not touched. | yes |
+
+A store that is down, or a target that refuses 20 writes in a row, ends the run. So does a source without any file, which mostly
+means wrong settings. Then, too, the exit code is 1; it is 2 when the command itself was given wrongly.
+
+- **`--report <file>`** gets a line for each proved file: key, size, SHA-256, when. Run it again with the same file, and what is
+  proved isn't read again as long as size and time are the same in both stores. After a crash or a kill, just run it again. Use one
+  report for one run at a time.
+- **What a report can't see:** S3 tells times by the second. A file in the target that somebody else writes over with as many bytes
+  in the second after its copy passes for proved. A run without a report reads everything, and finds it.
+- **`--overwrite`** writes over a file whoever put it there. `--at-once <number>` is how many files pass at a time (8).
+
+**To move an app without losing a write:**
+
+1. Copy while the app runs. Nothing but the copy may write to the target.
+2. Stop the app's writes.
+3. Copy again with the same report, and with `--overwrite` if the app writes over its files. It must end with exit code 0.
+4. Switch the app's settings to the new store, and let it write again.
+
+What the app deleted between the two copies is still in the target, told as "only in the target". Keep the old store until you are
+sure. A last run without `--report` compares every byte.
+
+In code, for any two stores:
+
+```ts
+import { copyFiles } from '@pattern-stack/storage/copy';
+
+const { ok, numbers, findings, stopped } = await copyFiles({ from, to, report: 'copy.report', onFinding: console.log });
+```
+
+`findings` keeps the first 1000 of each kind; `onFinding` hears every one.
 
 ## Writing an adapter
 
@@ -130,4 +187,4 @@ The store needn't be empty: each case works under a prefix of its own and clears
 fault for each case of the contract, and asks that the case finds it. A new case needs a new fault.
 
 `bun run test:stores` needs Docker, and fails without it. It starts RustFS and SeaweedFS, pinned, runs the contract and what is
-S3's own against each on Bun and on Node, with a key for one bucket, and takes the containers away.
+S3's own against each on Bun and on Node, with a key for one bucket, copies between them, and takes the containers away.
