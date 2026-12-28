@@ -1,0 +1,72 @@
+import { BadSettingsError } from './errors.ts';
+import type { FileStore } from './file-store.ts';
+
+type RawSettings = Readonly<Record<string, unknown>>;
+
+/** A kind of store: how its settings are checked, and how it opens. */
+interface Backend<Settings> {
+  /** Throws `BadSettingsError` naming the setting, never its value: it may be a secret. */
+  check(raw: RawSettings): Settings;
+  /** Checks, then opens. What the store needs is imported here, so an app loads only the store it uses. */
+  open(raw: RawSettings): Promise<FileStore>;
+}
+
+function backend<Settings>(
+  check: (raw: RawSettings) => Settings,
+  open: (settings: Settings) => Promise<FileStore>,
+): Backend<Settings> {
+  return { check, open: async (raw) => open(check(raw)) };
+}
+
+/** Every store there is. A new one is a row here. */
+export const STORAGE_BACKENDS = {
+  memory: backend(
+    (raw) => {
+      onlySettings(raw, []);
+      return {};
+    },
+    async () => (await import('./memory.ts')).memoryStore(),
+  ),
+  local: backend(
+    (raw) => {
+      onlySettings(raw, ['folder']);
+      return { folder: requiredText(raw, 'folder') };
+    },
+    async (settings) => (await import('./local.ts')).localStore(settings),
+  ),
+} satisfies Record<string, Backend<object>>;
+
+export type StorageBackend = keyof typeof STORAGE_BACKENDS;
+
+/** What an app writes down: the store's name, and that store's own settings. */
+export type StorageSettings = {
+  [Name in StorageBackend]: { backend: Name } & ReturnType<(typeof STORAGE_BACKENDS)[Name]['check']>;
+}[StorageBackend];
+
+/** Opens the store the settings name. They are checked here too, because they mostly come from outside the program. */
+export async function openStore(settings: StorageSettings): Promise<FileStore> {
+  return rowOf(settings.backend).open(settings);
+}
+
+function rowOf(name: string): Backend<object> {
+  if (!Object.hasOwn(STORAGE_BACKENDS, name)) {
+    throw new BadSettingsError(`A store's 'backend' is one of: ${Object.keys(STORAGE_BACKENDS).join(', ')}.`);
+  }
+  return STORAGE_BACKENDS[name as StorageBackend];
+}
+
+function onlySettings(raw: RawSettings, allowed: readonly string[]): void {
+  const unknown = Object.keys(raw).filter((name) => name !== 'backend' && !allowed.includes(name));
+  if (unknown.length > 0) {
+    const has = allowed.length > 0 ? `it has: ${allowed.join(', ')}` : 'it has none';
+    throw new BadSettingsError(`The '${raw.backend}' store has no setting '${unknown.join("', '")}'; ${has}.`);
+  }
+}
+
+function requiredText(raw: RawSettings, name: string): string {
+  const value = raw[name];
+  if (typeof value !== 'string' || value === '') {
+    throw new BadSettingsError(`The '${raw.backend}' store needs the setting '${name}'.`);
+  }
+  return value;
+}

@@ -1,0 +1,85 @@
+# @pattern-stack/storage
+
+One interface for keeping files, whatever keeps them. An app writes down which store it uses; nothing else in it changes.
+
+```ts
+import { openStore } from '@pattern-stack/storage';
+
+const files = await openStore({ backend: 'local', folder: './data/files' });
+
+const { size, sha256 } = await files.put('invoices/2026/0042.pdf', body, { contentType: 'application/pdf' });
+const file = await files.get('invoices/2026/0042.pdf');
+return new Response(file.body, { headers: { 'content-type': file.contentType } });
+```
+
+| Backend | Settings | For |
+|---|---|---|
+| `memory` | none | Tests. Gone when the process ends. |
+| `local` | `folder` | One machine; several processes may share the folder. macOS and Linux. |
+
+It runs on Bun and on Node 20 or later, and depends on nothing.
+
+## The interface
+
+| Method | What it does |
+|---|---|
+| `put(key, body, { contentType, onlyIfNew })` | Keeps a file; `body` is bytes or a stream. Answers `key`, `size` and `sha256`. |
+| `get(key, { range: { offset, length } })` | Opens a file: its facts, `range` (the bytes you get) and `body`, a web stream. |
+| `head(key)` | `key`, `size`, `contentType`, `modifiedAt`; `null` when it isn't there. |
+| `delete(key)` | Silent when it isn't there. |
+| `list({ prefix, after, limit })` | One page: `files` (without their types) and `next`, to hand on as `after`. |
+
+- **Whole or not at all.** Until a new file is complete, the old one is there; if the source breaks, it stays.
+- **`onlyIfNew`** never writes over a file. Of many writers at once, one wins and the others get `FileExistsError`.
+- **Read `body` to its end or `cancel()` it.** Until then the store holds a file or a connection open.
+- **`put` uses its stream up**, also when it fails.
+- **Keys** have only `A-Z a-z 0-9 . _ - /`, at most 400 characters and 200 between two slashes. No slash at either end, no two
+  together, and no part that is `.` or `..`. `A` and `a` are two files; `a` and `a/b` can both be files.
+- **Order** is by the bytes of the keys: `B` before `a`, `a-b` before `a/b`.
+
+## Errors
+
+Each is a `FileStoreError` with a `code` that doesn't change. A message may name the key, never a secret or the folder.
+
+| Class | `code` | |
+|---|---|---|
+| `FileNotFoundError` | `file_not_found` | only from `get` |
+| `FileExistsError` | `file_exists` | only with `onlyIfNew` |
+| `RangeNotSatisfiableError` | `range_not_satisfiable` | the range begins at or after the end; `size` says where that is |
+| `BadKeyError` | `bad_key` | also for `prefix` and `after` |
+| `BadOptionError` | `bad_option` | |
+| `BadSettingsError` | `bad_settings` | names the setting, never its value |
+| `StoreUnavailableError` | `store_unavailable` | `reason` has the system's short name for it, such as `ENOSPC` |
+
+If the source of a `put` fails, you get the source's own error.
+
+## The local folder
+
+`src/local/layout.ts` says how the files lie on disk. Each begins with 512 bytes that hold its type, so read them through the
+store, or with `tail -c +513`. The file system must know hard links (`onlyIfNew` needs them); exFAT doesn't. What a crash leaves
+behind lies in `tmp/`, is never listed, and goes a day later.
+
+## Writing an adapter
+
+1. Write a `StoreDriver` (`src/driver.ts`): `write`, `read`, `head`, `delete`, `list`. `createFileStore(driver)` makes the store. It
+   checks keys and options, hashes, copies, and makes the streams. A driver takes only a `FileKey`, which only that check makes.
+2. Throw the errors above. An error of the system with a `code` becomes a `StoreUnavailableError`; translate any other yourself,
+   or its message goes to the caller as it is.
+3. Add a row to `STORAGE_BACKENDS` (`src/backends.ts`) and import the adapter inside its `open`, so that only apps that use it load it.
+4. Pass the contract:
+
+```ts
+import { test } from 'node:test'; // or any other runner
+import { fileStoreContract } from '@pattern-stack/storage/testing';
+
+for (const { name, run, slow } of fileStoreContract(() => ({ store }))) {
+  test(name, { timeout: slow ? 300_000 : 60_000 }, run);
+}
+```
+
+The store needn't be empty: each case works under a prefix of its own and clears it.
+
+## Tests
+
+`bun run test` runs them on Bun, from `src`, and on Node, from the built `dist`. `contract-can-fail.test.ts` has a store with one
+fault for each case of the contract, and asks that the case finds it. A new case needs a new fault.

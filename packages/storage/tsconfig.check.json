@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  // Type-checks the tests too. They import the package by its name, which `bun` resolves to src: no build is needed.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "customConditions": ["bun"],
+    "types": ["node"]
+  },
+  "include": ["src/**/*"]
+}

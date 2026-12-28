@@ -1,0 +1,42 @@
+/**
+ * Another process that uses the same folder: `<folder> race <name> <keys>` tries to be the first at each key and says at
+ * which it was; `<folder> churn <name> <rounds>` fills and empties one folder; `<folder> hang <key>` begins a file, says
+ * so, and never ends it.
+ */
+import { localStore } from '@pattern-stack/storage/local';
+import { FileExistsError } from '@pattern-stack/storage';
+
+const [folder = '', work = '', name = '', count = '0'] = process.argv.slice(2);
+const store = localStore({ folder });
+
+const works: Record<string, () => Promise<void>> = {
+  async race() {
+    const won: number[] = [];
+    for (let i = 0; i < Number(count); i++) {
+      try {
+        await store.put(`race/${i}`, Buffer.from(name), { contentType: `text/${name}`, onlyIfNew: true });
+        won.push(i);
+      } catch (error) {
+        if (!(error instanceof FileExistsError)) throw error;
+      }
+    }
+    process.stdout.write(JSON.stringify(won));
+  },
+  async churn() {
+    for (let i = 0; i < Number(count); i++) {
+      await store.put(`churn/deep/er/${name}`, Buffer.from(name));
+      await store.delete(`churn/deep/er/${name}`);
+    }
+    await store.put(`churn/deep/er/${name}`, Buffer.from(name));
+    process.stdout.write('done');
+  },
+  async hang() {
+    const body = async function* () {
+      yield new Uint8Array(1024 * 1024);
+      process.stdout.write('begun');
+      await new Promise((done) => setTimeout(done, 60_000));
+    };
+    await store.put(name, body());
+  },
+};
+await works[work]?.();
