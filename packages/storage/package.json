@@ -31,11 +31,19 @@
       "types": "./dist/s3.d.ts",
       "default": "./dist/s3.js"
     },
+    "./copy": {
+      "bun": "./src/copy.ts",
+      "types": "./dist/copy.d.ts",
+      "default": "./dist/copy.js"
+    },
     "./testing": {
       "bun": "./src/testing.ts",
       "types": "./dist/testing.d.ts",
       "default": "./dist/testing.js"
     }
+  },
+  "bin": {
+    "pattern-stack-storage": "./dist/bin.js"
   },
   "files": [
     "dist",
