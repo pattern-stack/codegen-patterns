@@ -19,7 +19,7 @@ return new Response(file.body, { headers: { 'content-type': file.contentType } }
 | `local` | `folder` | One machine; several processes may share the folder. macOS and Linux. |
 | `s3` | `bucket`, `region`, `accessKeyId`, `secretAccessKey`, and if needed `endpoint`, `pathStyle` | Amazon S3, RustFS, SeaweedFS. Install `@aws-sdk/client-s3` in your app. |
 
-It runs on Bun and on Node 20 or later, and depends on nothing but, for `s3`, Amazon's client, which is loaded when an S3 store opens.
+It runs on Bun 1.4 or later and on Node 20 or later, and depends on nothing but, for `s3`, Amazon's client, which is loaded when an S3 store opens.
 
 ## The interface
 
@@ -183,6 +183,126 @@ const { ok, numbers, findings, stopped } = await copyFiles({ from, to, report: '
 
 `findings` keeps the first 1000 of each kind; `onFinding` hears every one.
 
+## Over HTTP
+
+Every file goes through the app; the browser never talks to the store. Two functions on the web's own `Request` and `Response`:
+
+```ts
+import { errorResponse, receiveFile, sendFile } from '@pattern-stack/storage/http';
+
+app.get('/recordings/:id/sound', async (c) => {
+  const recording = await recordings.forReader(c.var.user, c.req.param('id')); // The app decides who may, …
+  if (!recording) return c.notFound();
+  return sendFile(files, recording.fileKey, c.req.raw, { etag: recording.sha256, fileName: recording.title }); // … and which key.
+});
+
+app.put('/recordings/:id/sound', async (c) => {
+  const recording = await recordings.forWriter(c.var.user, c.req.param('id'));
+  if (!recording) return c.notFound();
+  const fileKey = `recordings/${recording.id}/${crypto.randomUUID()}`;
+  try {
+    const { size, sha256, contentType } = await receiveFile(files, fileKey, c.req.raw, { maxSize: 500_000_000, allowedTypes: ['audio/*'] });
+    // Only now, as in "Saving a file again". It answers the key it had before.
+    const old = await recordings.setFile(recording.id, { fileKey, size, sha256, contentType });
+    if (old) await deleteLater(old);
+    return c.body(null, 204);
+  } catch (error) {
+    return errorResponse(error);
+  }
+});
+```
+
+**The app decides who may, before it calls them, and it chooses the key.** Neither looks at the request's address or takes a key out of
+it. In the page, a file is sent as the body itself, not in a form: `fetch(url, { method: 'PUT', body: file })`.
+
+`@pattern-stack/storage/http/node` has the same for Node's own request and response, as Express and Nest have them:
+`sendFile(store, key, req, res, options)`, `receiveFile(store, key, req, options)` and `sendResponse(errorResponse(error), res)`.
+
+### Sending
+
+GET and HEAD; one range (`206`, `416`), with `If-Range`; `304` for `If-None-Match` and `If-Modified-Since`. For several ranges at once, the whole file.
+
+| Option | |
+|---|---|
+| `etag` | What tells this content from any other: the SHA-256. Without it, only the date does, to the second. |
+| `fileName` | The name to save it under, any letters. |
+| `download` | Always save it, never show it. |
+| `pages` | What becomes of HTML and SVG: see below. |
+| `pagesMayLoadFrom` | The hosts such a page may load from. |
+| `cacheControl` | `private, no-cache` when absent: only the reader's own browser keeps it, and asks each time. A part also gets `no-transform`, so that nothing on the way packs it. |
+| `stalledAfter` | Milliseconds without taking anything after which the file is closed; 5 minutes. A player that was paused for longer asks for the rest by itself. |
+| `onError` | Hears every error of the store, for the app's log, also one in the middle of a file. |
+
+**What the browser shows:** the usual pictures, sound, video, plain text and PDF. Everything else is saved. A browser's own PDF viewer
+keeps a PDF's scripts away from the address it came from (known, not tested here); an app that draws PDFs itself, with pdf.js, is not covered by that.
+
+### Pages somebody sent
+
+A page of HTML or SVG shown at the app's address could do there all that its reader can. So there are three ways, by `pages`:
+
+- **`'download'`**, when the option is absent.
+- **`'sandboxed'`**: it opens and its scripts run, by itself or in an `<iframe>`, but the browser shuts it into an origin of its own.
+- **`'with-the-rights-of-this-address'`**: like a page of the app. Only for an address that has nothing else on it: no app, no cookies, no API.
+
+`bun run test:browser` tries it out in Chrome and in macOS's WebKit. In the sandbox a page **can't** read the app's cookies, storage
+or answers, reach the page around it, take the window elsewhere, send a form, or ask anything of the app or of a host that isn't in
+`pagesMayLoadFrom`, whether by `fetch`, a beacon, a socket, a picture, a frame, a worker or a window it opens.
+
+It **can** open an address, or go there itself: a GET, with the reader's cookies, whose answer it can't read. No header stops that. So:
+
+- **A GET must change nothing** in the app.
+- **What changes something refuses a request with `Sec-Fetch-Site: cross-site`,** and, when that header is missing, any `Origin` that isn't
+  the app's own. `SameSite` cookies don't do it alone: WebKit sends even `Strict` ones along from a page in a frame. Over plain http on a
+  private network browsers leave that header out (by the standard; not tested here).
+- **A page can carry off what it holds,** in the address it goes to. And it can look like anything, a sign-in form of the app too.
+- **Never name the app's own address in `pagesMayLoadFrom`:** that gives the page the way to write to it back.
+- **Nothing may replace the policy.** A middleware that sets `Content-Security-Policy` on every answer after the route takes the sandbox away.
+
+What ordinary pages miss in it: `localStorage`, cookies and IndexedDB (they throw), files beside them at the app's address, frames of
+other sites, and **everything from a CDN whose host isn't named**: libraries, fonts, pictures. A page with all it needs in it just works.
+
+### Taking
+
+- **`maxSize` is required.** What says that it is larger is refused before its first byte is read, the rest when the count passes it.
+- **`allowedTypes`** (`image/png`, `audio/*`) compares what the sender *says*. That is a claim: nobody looks into the file. `image/*` takes SVG too.
+- **Whole or not at all:** when the sender leaves, stalls (`stalledAfter`), or sends another number of bytes than it said, nothing is kept.
+- **A taken key is refused** with a 409, as `put` refuses it. `overwrite: true` writes over the file, for a key that has to stay the same.
+- **Something may have read the body before,** such as the JSON parser Express and Nest run first. Then you get a `BadOptionError`; let the route pass it by.
+
+### Errors
+
+`sendFile` answers them itself; `receiveFile` throws them, and `errorResponse(error)` makes the answer: one plain sentence, without key,
+address or reason. An error that isn't this package's is thrown on.
+
+| | |
+|---|---|
+| 400 | the sender left (`SenderGoneError`) |
+| 404 | `FileNotFoundError` |
+| 408 | the sender stalled (`SenderStalledError`) |
+| 409 | `FileExistsError` |
+| 413 | `FileTooLargeError` |
+| 415 | `TypeNotAllowedError`: also a form, or a packed body |
+| 416 | `RangeNotSatisfiableError` |
+| 500 | a key or an option no store takes: a mistake of the app |
+| 503 | `StoreUnavailableError` |
+
+### Slow readers and senders
+
+Whoever is slow is waited for, and nothing piles up. The most memory a server took, over what it had, with a file of 200 MB in the local folder:
+
+| | One reader at 10 MB/s | Ten who stopped | A fast sender, a slow store |
+|---|---|---|---|
+| Bun 1.5.0 | 4 MB | 7 MB | 10 MB |
+| Node 20 | 6 MB | 8 MB | 11 MB |
+| Bun 1.3.14 | 730 MB | 4,349 MB | 4,528 MB |
+
+**That is why this package needs Bun 1.4.0.** An older one takes files in whole, both ways, and doesn't notice a reader who has left.
+
+- **Bun drops the length** of a file it sends (`Content-Length`; seen up to 1.5.0), so a download shows no progress. Players don't mind: they
+  ask for a range, whose answer says the size. `node:http` sends it.
+- **The servers have limits of their own.** Bun refuses bodies over 128 MB unless `maxRequestBodySize` says more. Node ends a request
+  that takes longer than 5 minutes to arrive (`server.requestTimeout`).
+
 ## Writing an adapter
 
 1. Write a `StoreDriver` (`src/driver.ts`): `write`, `read`, `head`, `delete`, `list`. `createFileStore(driver)` makes the store. It
@@ -210,3 +330,7 @@ fault for each case of the contract, and asks that the case finds it. A new case
 
 `bun run test:stores` needs Docker, and fails without it. It starts RustFS and SeaweedFS, pinned, runs the contract and what is
 S3's own against each on Bun and on Node, with a key for one bucket, copies between them, and takes the containers away.
+
+`bun run test:browser` needs macOS, Chrome, `swiftc` and `ffmpeg`. It plays silence, muted, and opens no window. First it shows the
+page without the loading policy and asks that its writes *do* reach the app; then as the package sends it, and asks that none does.
+Then it jumps about in a sound of 1 GB and pauses it for longer than `stalledAfter`: it must play on, past all that the browser held.

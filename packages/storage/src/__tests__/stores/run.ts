@@ -1,7 +1,7 @@
 /**
- * `bun run test:stores`: starts each store in a container, runs `s3.stores.ts` against it and `copy.stores.ts` between them,
- * on Bun and on Node, and takes the containers away again, whatever happened. It needs Docker, and fails without it. Build
- * first: Node tests `dist`.
+ * `bun run test:stores`: starts each store in a container, runs `s3.stores.ts` and `http.stores.ts` against it and
+ * `copy.stores.ts` between them, on Bun and on Node, and takes the containers away again, whatever happened. It needs Docker,
+ * and fails without it. Build first: Node tests `dist`.
  */
 import { execFile, spawn } from 'node:child_process';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
@@ -200,7 +200,13 @@ async function testAll(): Promise<boolean> {
     if (result.status === 'rejected') throw result.reason;
     return result.value;
   });
-  const each = await Promise.all(stores.map((store) => onBoth(store.name, 's3.stores', { STORAGE_TEST_STORE: JSON.stringify(store) })));
+  const each = await Promise.all(
+    stores.map(async (store) => {
+      const env = { STORAGE_TEST_STORE: JSON.stringify(store) };
+      const alone = await onBoth(store.name, 's3.stores', env);
+      return (await onBoth(`${store.name} over HTTP`, 'http.stores', env)) && alone;
+    }),
+  );
   const between = await onBoth('copies', 'copy.stores', { STORAGE_TEST_STORES: JSON.stringify(stores) });
   return between && each.every(Boolean);
 }
