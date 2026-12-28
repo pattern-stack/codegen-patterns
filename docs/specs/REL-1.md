@@ -182,10 +182,9 @@ concrete: after this PR the manifest is load-bearing for compilation — `databa
 that continues past a collision is a project that does not build. A warning would be the quiet kind of gate this
 charter forbids (I9).
 
-A relation key that collides with a *column* key is Drizzle's own check (`processRelations` throws
-`relation name collides with column …`); it surfaces at boot and in the smoke's boot verifier. The emitter does not
-duplicate it — doing so would mean re-deriving the full emitted column set (behaviors included) in a second place,
-which is exactly the I1 violation this project exists to remove.
+A relation key that is also a *column* of its table is refused the same way, naming the column and the relation
+(`RelationNamesColumnError`, since 28 December): declared columns, the ones codegen adds, and a link's own. Until then it
+was left to Drizzle (`relation name collides with column …`), so the project generated and the app did not start.
 
 ### 4. Wiring
 

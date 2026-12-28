@@ -29,6 +29,7 @@ export { belongsToOptional, entityScope, hopCanDropTarget, scopeOfEntity };
 import {
 	camelCase,
 	RelationKeyCollisionError,
+	RelationNamesColumnError,
 	type ColumnRef,
 	type EntityRegistryEntry,
 	type RelationEdge,
@@ -36,6 +37,8 @@ import {
 	type ScopeConfigLiteral,
 } from './types';
 import { deriveCascades } from '../../derived/cascades/index.js';
+import { entityTableColumns } from '../../derived/tables/entity.js';
+import { junctionTable } from '../../derived/tables/junction.js';
 import { holdsKey, isVersionOf, ownsTarget, relationshipKind } from '../../schema/relationship-kinds.js';
 import { LIVE_VERSION, versionTreesOf } from '../../schema/versions.js';
 
@@ -167,7 +170,7 @@ function push(
  * Build the whole relation graph from the emit context.
  *
  * Throws {@link RelationKeyCollisionError} when two declarations claim the same
- * key on one table. Everything else that cannot be resolved (a `target:` with no
+ * key on one table, and {@link RelationNamesColumnError} when one has the name of a column of its table. Everything else that cannot be resolved (a `target:` with no
  * YAML, a junction endpoint with no YAML) is skipped with a warning — those
  * entities have no table in the schema barrel either, so an edge to them could
  * not compile.
@@ -527,6 +530,8 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 		}
 	}
 
+	refuseColumnNames(ctx, byTable);
+
 	const tables = [...byTable.entries()]
 		.sort((a, b) => a[0].localeCompare(b[0]))
 		.map(([table, edges]) => ({
@@ -546,6 +551,30 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 	references.sort((a, b) => a.table.localeCompare(b.table));
 
 	return { tables, warnings, tableScopes, references, versionTrees: versionTrees(ctx, registry), cascades: cascadesOf(ctx, registry) };
+}
+
+/** No relation has the name of a column of its own table, declared or added by codegen; the first that has one throws. */
+function refuseColumnNames(ctx: RelationsEmitContext, byTable: ReadonlyMap<string, ReadonlyMap<string, RelationEdge>>): void {
+	const refuse = (table: string, columns: readonly { prop: string; name: string }[]): void => {
+		const edges = byTable.get(table);
+		for (const { prop, name } of edges ? columns : []) {
+			const edge = edges!.get(prop);
+			if (edge) throw new RelationNamesColumnError(table, prop, name, edge.origin);
+		}
+	};
+	const definitionOf = (name: string, why: string) => {
+		const def = ctx.definitions.get(name);
+		if (!def) throw new Error(`relations: ${why}, which is not in the entity set.`);
+		return def;
+	};
+	for (const { name, plural } of ctx.entities) {
+		const definition = ctx.definitions.get(name);
+		// A time column's zone names no column, so the project's setting is not asked for.
+		if (definition) refuse(plural, entityTableColumns({ definition, definitionOf, tenancyColumn: ctx.tenancyColumn, behaviorsTimezone: true }));
+	}
+	for (const junction of ctx.junctions) {
+		refuse(junctionIdentity(junction).tableVar, junctionTable(junction).columns.map(({ name }) => ({ name, prop: camelCase(name) })));
+	}
 }
 
 /** `deriveCascades`, its entity names and columns turned into the schema exports and props the manifest prints. */

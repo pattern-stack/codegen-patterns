@@ -14,9 +14,14 @@ import {
 	CrossTenantWriteError,
 	enterRequest,
 	MissingTenantIdError,
+	SYSTEM_ACTOR_ID,
+	TenantRequiredError,
 	withAllTenants,
+	withTenantScope,
 	type RequesterContext,
 } from '../../../runtime/base-classes/tenant-context';
+import { OutOfScopeWriteError } from '../../../runtime/base-classes/inheritance';
+import { ownerOfNew } from '../../../runtime/base-classes/scope-filters';
 import { refusalOf } from '../../../runtime/commands';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from '../../../runtime/errors';
 import { IncludeNotAllowedError } from '../../../runtime/http/includes';
@@ -141,6 +146,61 @@ describe("a delete that another tenant's rows stop (FAM-1)", () => {
 	it('any other write across tenants is still a crash', async () => {
 		expect(refusalOf(thrown.get('cross-tenant-write'))).toBeNull();
 		expect((await ask('cross-tenant-write', { userId: 'u', tenantId: 't' })).status).toBe(500);
+	});
+});
+
+describe('a write the sign-in, or a key that is taken, leaves no room for', () => {
+	const failure = (fn: () => unknown): Error => {
+		try {
+			fn();
+		} catch (err) {
+			return err as Error;
+		}
+		throw new Error('nothing was thrown');
+	};
+	const answered = async (what: string, make: () => Error | Promise<Error>, as: RequesterContext) => {
+		thrown.set(what, make);
+		const { status, body } = await ask(what, as);
+		// The command's refusal is the same body, so Hono, tRPC and MCP say it too.
+		if (status !== 500) expect((await enterRequest(as, async () => refusalOf(await make())))!.data as object).toEqual(body);
+		return [status, body.code ?? null];
+	};
+
+	it('a row that must be in a workspace, for a sign-in that says "in none", is 400 workspace_required', async () => {
+		const make = () => new TenantRequiredError('MemberRepository', 'household_id');
+		expect(await answered('null-tenant', make, { userId: 'u', tenantId: null })).toEqual([400, 'workspace_required']);
+		expect(await answered('null-tenant', make, { roles: ['member'], tenantId: null })).toEqual([400, 'workspace_required']);
+		// The app's own code put it there: one that chose no tenant, and one whose request did name one.
+		expect(await answered('null-tenant', () => withTenantScope(null, make), { userId: 'u', tenantId: 't' })).toEqual([500, null]);
+		expect(await answered('null-tenant', make, { userId: 'u', tenantId: 't' })).toEqual([500, null]);
+	});
+
+	it("a new row of one's own under scope 'org' with no list of people is 403, and the log says what the sign-in forgot", async () => {
+		const warnings: string[] = [];
+		const original = getLoggerFactory();
+		const silent = () => {};
+		setLoggerFactory(() => ({ debug: silent, log: silent, error: silent, warn: (message) => void warnings.push(String(message)) }));
+		try {
+			const make = () => failure(() => ownerOfNew(undefined, 'ReminderRepository'));
+			for (const orgUserIds of [undefined, [], ['somebody else']]) {
+				expect(await answered('org-of-nobody', make, { userId: 'ann', scope: 'org', orgUserIds })).toEqual([403, 'row_of_somebody_else']);
+			}
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0]).toContain('orgUserIds');
+			expect(warnings[0]).not.toContain('ann');
+			// Naming somebody else is the same answer, and says nothing of whom; the app's own mark is the app's mistake.
+			expect(await answered('for-bob', () => failure(() => ownerOfNew('bob', 'ReminderRepository')), { userId: 'ann' })).toEqual([403, 'row_of_somebody_else']);
+			expect((await ask('for-bob', { userId: 'ann' })).body.message).not.toContain('bob');
+			expect(await answered('for-the-app', () => failure(() => ownerOfNew(SYSTEM_ACTOR_ID, 'ReminderRepository')), { userId: 'ann' })).toEqual([500, null]);
+		} finally {
+			setLoggerFactory(original);
+		}
+	});
+
+	it("an upsert onto a key of a row one can't change is 409 key_out_of_reach, and says nothing of whose it is", async () => {
+		expect(await answered('key-taken', () => new OutOfScopeWriteError('household'), { userId: 'u', tenantId: 't' })).toEqual([409, 'key_out_of_reach']);
+		const { body } = await ask('key-taken', { userId: 'u', tenantId: 't' });
+		expect(JSON.stringify(body)).not.toMatch(/tenant|user|household|scope/i);
 	});
 });
 

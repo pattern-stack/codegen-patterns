@@ -21,6 +21,7 @@ import {
 import { hasUserAxis } from '../../../emitters/relations/scope';
 import {
 	RelationKeyCollisionError,
+	RelationNamesColumnError,
 	type EntityRegistryEntry,
 	type RelationsEmitContext,
 } from '../../../emitters/relations/types';
@@ -561,6 +562,51 @@ describe('buildRelationGraph — collisions fail loudly', () => {
 			expect((err as Error).message).toContain('opportunity.relationships.contacts');
 			expect((err as Error).message).toContain('junction opportunity_contact');
 		}
+	});
+});
+
+describe('buildRelationGraph — no relation has the name of a column', () => {
+	const entity = (name: string, plural: string, ...rest: [Record<string, unknown>?, Record<string, unknown>?, Record<string, unknown>?]) => ({
+		entry: registryEntry(name, plural),
+		def: definition(name, plural, ...rest),
+	});
+	const TEXT = { type: 'string' };
+	const account = entity('account', 'accounts');
+	const link = (fields: Record<string, unknown>) =>
+		JunctionDefinitionSchema.parse({ pattern: 'Junction', between: ['note', 'account'], fields });
+	const refused = (ctx: RelationsEmitContext): string => {
+		try {
+			buildRelationGraph(ctx);
+		} catch (err) {
+			if (err instanceof RelationNamesColumnError) return err.message;
+			throw err;
+		}
+		return '';
+	};
+
+	it("a link's field named like one of its ends, and the link's own columns", () => {
+		const ends = [entity('note', 'notes'), account];
+		expect(refused(context(ends, [link({ note: TEXT })]))).toStartWith(
+			"'note' on table 'noteAccounts' would be both the column 'note' and the relation from junction note_account.",
+		);
+		expect(refused(context(ends, [link({ remark: TEXT })]))).toBe('');
+		// An end called like a column every link has.
+		const confidences = JunctionDefinitionSchema.parse({ pattern: 'Junction', between: ['confidence', 'account'] });
+		expect(refused(context([entity('confidence', 'confidences'), account], [confidences]))).toContain("the column 'confidence'");
+	});
+
+	it("an entity's field named like its relationship, in any spelling", () => {
+		const reference = { account: { type: 'belongs_to', target: 'account', foreign_key: 'account_id' } };
+		expect(refused(context([entity('note', 'notes', { account: TEXT }, reference), account]))).toContain('note.relationships.account');
+		const main = { main_account: { type: 'belongs_to', target: 'account', foreign_key: 'account_id' } };
+		expect(refused(context([entity('note', 'notes', { mainAccount: TEXT }, main), account]))).toContain("the column 'mainAccount'");
+		expect(refused(context([entity('note', 'notes', { title: TEXT }, reference), account]))).toBe('');
+	});
+
+	it("a field named like the rows a link brings, and a column codegen adds", () => {
+		expect(refused(context([entity('note', 'notes', { accounts: TEXT }), account], [link({})]))).toContain("the column 'accounts' and the relation from junction");
+		const created = { created_at: { type: 'has_many', target: 'account', foreign_key: 'note_id' } };
+		expect(refused(context([entity('note', 'notes', {}, created, { behaviors: ['timestamps'] }), account]))).toContain("the column 'created_at'");
 	});
 });
 

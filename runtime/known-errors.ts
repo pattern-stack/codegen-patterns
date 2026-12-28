@@ -3,11 +3,19 @@
  * refusal (`refusalOf`, `commands.ts`) and Nest's filter (`nest-error-filter.ts`) both read it, so the two targets answer
  * the same error with the same status and body. Each body is built by the error's own owner.
  */
-import { CrossTenantDeleteError, MissingTenantIdError, MissingUserIdError, type Caller } from './base-classes/tenant-context';
+import { OutOfScopeWriteError } from './base-classes/inheritance';
+import {
+  CrossTenantDeleteError,
+  CrossUserWriteError,
+  MissingTenantIdError,
+  MissingUserIdError,
+  TenantRequiredError,
+  type Caller,
+} from './base-classes/tenant-context';
 import { crashLine } from './database-steps';
 import { constraintViolationBody, constraintViolationOf, driverErrorOf, type ConstraintViolationCode } from './db-constraint-errors';
 import { placeOf } from './each-at';
-import { AppError, BadRequestError, ConflictError, errorBody, type AppErrorStatus, type ErrorBodyStatus } from './errors';
+import { AppError, BadRequestError, ConflictError, errorBody, ForbiddenError, type AppErrorStatus, type ErrorBodyStatus } from './errors';
 import { givenUpCauseOf, triesOf } from './given-up';
 import { IncludeNotAllowedError } from './http/includes';
 import { createLogger } from './logger';
@@ -51,19 +59,23 @@ const NO_USER_GIVEN: Readonly<Record<Caller, (() => AppError) | null>> = {
 };
 
 /**
- * What was logged of a missing tenant: a request that names no workspace is ordinary, so once for each repository and
- * each event type, which the message names.
+ * What was logged of a request whose sign-in may be the cause: such a request is ordinary, so each message once. It names
+ * the repository or the event type, and nobody.
  */
 const warned = new Set<string>();
+
+function warnOnce(message: string): void {
+  if (warned.has(message)) return;
+  warned.add(message);
+  logger.warn(message);
+}
 
 /**
  * From here, a caller who named no workspace and an app whose way in never sets a tenant look the same, and only the
  * first can fix it. So the caller is told to name one, and the log says what the app may have forgotten.
  */
-function warnOfMissingTenant(err: MissingTenantIdError | MissingEventTenantError): void {
-  if (warned.has(err.message)) return;
-  warned.add(err.message);
-  logger.warn(err.message);
+function warnOfMissingTenant(err: MissingTenantIdError | MissingEventTenantError | TenantRequiredError): void {
+  warnOnce(err.message);
 }
 
 /**
@@ -104,13 +116,26 @@ function answerOf(err: unknown): KnownErrorAnswer | null {
     return appErrorAnswer(new BadRequestError(err.message, { code: err.code, details: { path: err.path } }), err.code);
   }
   // The repositories' and the event bus's: a row of no workspace can still have an event that must be in one.
-  if ((err instanceof MissingTenantIdError || err instanceof MissingEventTenantError) && err.caller !== null) {
+  // `TenantRequiredError`: a sign-in that says "in no workspace" (`tenantId: null`), and a row that must be in one.
+  if ((err instanceof MissingTenantIdError || err instanceof MissingEventTenantError || err instanceof TenantRequiredError) && err.caller !== null) {
     if (err.caller !== 'nobody') warnOfMissingTenant(err);
     return appErrorAnswer(NO_TENANT_GIVEN[err.caller]());
   }
   if (err instanceof MissingUserIdError && err.caller !== null) {
     const told = NO_USER_GIVEN[err.caller];
     return told && appErrorAnswer(told());
+  }
+  if (err instanceof CrossUserWriteError && err.caller !== null) {
+    // The message names whose row it would be, so the log gets words of its own.
+    warnOnce(
+      `${err.owner}: a row that would belong to somebody outside the requester's scope was refused. A sign-in that says ` +
+        "scope 'org' lists the person themselves in orgUserIds too.",
+    );
+    return appErrorAnswer(new ForbiddenError("This row would belong to somebody whose rows you can't write.", { code: 'row_of_somebody_else' }));
+  }
+  if (err instanceof OutOfScopeWriteError) {
+    // An upsert onto a key that is there: 409 as a create of it is, and nothing about whose row has it.
+    return appErrorAnswer(new ConflictError("A row you can't change has this key already. Nothing was written.", { code: 'key_out_of_reach' }));
   }
   if (err instanceof CrossTenantDeleteError) {
     // The caller can't see the rows that stop it, so it is told that they exist and nothing about whose. The app's own way

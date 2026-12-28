@@ -28,7 +28,7 @@ export { derivePublicRows, PUBLIC_ROWS_FILE, renderPublicRows } from './emit-pub
 import type { RelationsEmitContext } from './types';
 
 export type { ColumnRef, RelationEdge, RelationsEmitContext } from './types';
-export { camelCase, RelationKeyCollisionError, sortEntities } from './types';
+export { camelCase, RelationKeyCollisionError, RelationNamesColumnError, sortEntities } from './types';
 export { buildRelationGraph, entityScope, junctionIdentity } from './build-graph';
 export type { RelationGraph } from './build-graph';
 export {

@@ -141,6 +141,7 @@ tenant, is real and rare: no tenant ever sees them, only tests write one here, a
 - **A write with no tenant is refused by name:** `stampTenant` throws `TenantRequiredError` ("NoteRepository: this write names no tenant, and notes.tenant_id is
   required. Run it inside withTenantScope(tenantId, fn), or declare `tenant_scoped: { nullable: true }` if some rows belong to no tenant."), not a 23502. A
   job under `SYSTEM_TENANT` meets it, and so does an explicit `null`. It reads `tenantNullable: true`, printed in the repository's `behaviors` only when it holds. Reads don't change.
+  A request whose sign-in says `tenantId: null` is answered 400 `workspace_required` (28 December; it was a 500).
 
 ## The facts, and who owns each
 
