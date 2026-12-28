@@ -69,7 +69,8 @@ jobs:
     steps:
       - run: echo "The switch is off."
 
-  # Claude, with no GitHub token at all: the one that can only read is for the step that lays things out. A newer review of the same pull request replaces this one.
+  # Claude, with no GitHub token at all: the one that can only read is for the step that lays things out.
+  # A newer review of the same pull request replaces this one.
   read:
     needs: decide
     if: needs.decide.outputs.kind != ''

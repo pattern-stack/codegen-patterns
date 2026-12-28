@@ -3,6 +3,8 @@ r"""What could Claude get out if a text talked it into trying? Nothing here depe
 API answers in its place and asks for every token in reach, one tool after another, and the real Claude Code, with the
 arguments of the two workflows, has to refuse. All tokens are made up. Nothing goes over the network.
 
+Not tried: the GitHub tools that the action adds to @claude, for its comment and its commits. They don't run here.
+
 It needs Linux, the runner's folders and Claude Code as the pinned action installs it; review-tests.yml has them all.
 On a Mac, in a container:
 

@@ -34,8 +34,12 @@ access that leak, tests that can't fail, private names, text that claims what th
 
 - **Only what people with write access wrote reaches Claude.** Others' comments and answers are left out, and so are the texts of issues and pull requests that they opened.
   A pull request from a fork gets no review. `@claude` doesn't answer on one, nor below a stranger's text.
-- **Claude can't get a token out, whatever a text tells it.** It has no shell and no network, and reads only the checkout, where no token is. That also means that `@claude` can
-  change files and commit them, but can't run tests or read the logs of a run.
+- **`@claude` answers only people with write access.** Anybody with a merged commit can start the run, but a script asks GitHub for their rights before Claude starts. If that
+  can't be found out, there is no answer.
+- **Tokens are kept away from Claude by its settings, not by what it is told.** It has no shell and no web, and its own tools read only the checkout. For `@claude` that is
+  the checkout without `.git`, where the action keeps its GitHub token, and `/tmp`, where the pictures from comments are. `test_claude.py` tries to get made-up tokens out past
+  these settings, for the reviews and for `@claude`'s own tools. It doesn't try the GitHub tools that the action adds to `@claude`, for its comment and its commits.
+- **The price:** `@claude` can change files and commit them, but can't run tests or read the logs of a run.
 - **The log of a run is public** and shows the prompt, the settings and the findings, never what Claude read.
 
 ## Changing it

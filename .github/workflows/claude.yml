@@ -1,9 +1,12 @@
 name: Claude Code
 
 # Answers `@claude`. This repository is public, so three things hold here that a private one could leave out:
-# - it starts only for somebody who belongs here, and `review.py ask` then checks for write access;
+# - `review.py ask` checks that the asker can write here, before the action and Claude's token come in. The `if` of
+#   the job only spares runs that would end there. CONTRIBUTOR is in it because GitHub says that of a member whose
+#   membership is private; anybody with one merged commit is one too, and gets a no from `ask`;
 # - Claude reads only what people with write access wrote. It doesn't answer below a stranger's text or on a fork;
-# - Claude has no shell and no network, and can't read outside the checkout, because the tokens are out there.
+# - Claude has no shell and no web, and its own tools read only the checkout, without .git, and /tmp, because the
+#   tokens are elsewhere. test_claude.py tries that, but not the GitHub tools that the action adds.
 on:
   issue_comment:
     types: [created]
@@ -20,13 +23,13 @@ jobs:
   claude:
     if: >-
       (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude') &&
-        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)) ||
+        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.comment.author_association)) ||
       (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude') &&
-        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)) ||
+        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.comment.author_association)) ||
       (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude') &&
-        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.review.author_association)) ||
+        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.review.author_association)) ||
       (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')) &&
-        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association))
+        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.issue.author_association))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -48,6 +51,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/review/review.py ask
 
+      # Skipped when `ask` said no, and also when it failed: then there is no answer, and no step runs after it.
       - name: Run Claude Code
         if: steps.ask.outputs.answer == 'true'
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298

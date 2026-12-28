@@ -144,9 +144,9 @@ class Workflow(unittest.TestCase):
             with self.subTest(event=event):
                 self.assertEqual(starts(*event), expected)
 
-    def test_claude_answers_only_people_who_belong_here(self):
+    def test_who_can_start_the_run_in_which_we_ask(self):
         for name, thing in [("issue_comment", "comment"), ("pull_request_review_comment", "comment"), ("pull_request_review", "review"), ("issues", "issue")]:
-            for who, expected in [("OWNER", True), ("MEMBER", True), ("COLLABORATOR", True), ("CONTRIBUTOR", False), ("FIRST_TIMER", False), ("NONE", False)]:
+            for who, expected in [("OWNER", True), ("MEMBER", True), ("COLLABORATOR", True), ("CONTRIBUTOR", True), ("FIRST_TIME_CONTRIBUTOR", False), ("FIRST_TIMER", False), ("NONE", False)]:
                 for text in ("@claude look", "hello"):
                     with self.subTest(name=name, who=who, text=text):
                         event = {thing: {"body": text, "author_association": who}}
@@ -156,9 +156,18 @@ class Workflow(unittest.TestCase):
         self.assertFalse(starts("issue_comment", event, "claude", ASK))
 
     def test_the_action_runs_only_after_our_own_check_and_with_its_list(self):
-        asked, action = ASK.index("review.py ask"), ASK.index("anthropics/claude-code-action")
-        self.assertLess(asked, action)
-        self.assertIn("if: steps.ask.outputs.answer == 'true'", ASK[asked:action])
+        # Anybody with a merged commit starts the job, so this is what keeps them out. A step whose `if` has no
+        # always() or failure() in it is also skipped when an earlier one failed.
+        steps = re.split(r"^      - ", ASK, flags=re.M)[1:]
+        [ask] = [i for i, step in enumerate(steps) if "review.py ask" in step]
+        [action] = [i for i, step in enumerate(steps) if "anthropics/" in step]
+        self.assertLess(ask, action)
+        self.assertEqual(re.findall(r"^ +if: (.*)", steps[action], re.M), ["steps.ask.outputs.answer == 'true'"])
+        self.assertIn("\n        id: ask\n", steps[ask])
+        self.assertIn("\n        run: python3 .github/review/review.py ask\n", steps[ask])  # nothing after it that hides a failure
+        self.assertNotIn("continue-on-error", ASK)
+        self.assertEqual([i for i, step in enumerate(steps) if "secrets." in step], [action])
+        self.assertEqual(ASK.count("secrets."), 1)
         self.assertIn("include_comments_by_actor: ${{ steps.ask.outputs.people }}", ASK)
         self.assertIn('allow_fork_prs: "false"', ASK)
         self.assertNotIn("allowed_non_write_users", ASK)
@@ -822,6 +831,39 @@ class Asking(WithGitHub):
             github = FakeGitHub()
             github.pr["head"]["repo"] = repo
             self.assertEqual(self.ask(github)["answer"], "")
+
+    def test_a_contributor_who_cannot_write_gets_a_no(self):
+        event = {"repository": {"full_name": REPO}, "sender": {"login": "stranger"}, "issue": {"number": 7},
+                 "comment": {"body": "@claude", "author_association": "CONTRIBUTOR"}}
+        self.assertTrue(starts("issue_comment", event, "claude", ASK))  # so it is `ask` that says it
+        self.use(FakeGitHub())
+        self.assertEqual(run_command(review.command_ask, "issue_comment", event), {"answer": "", "people": ""})
+        event["sender"]["login"] = "someone"  # the same word from GitHub, but may write
+        self.assertEqual(run_command(review.command_ask, "issue_comment", event)["answer"], "true")
+
+    def test_without_a_clear_yes_from_github_there_is_no_answer(self):
+        for permission in ("read", "none", "", None):
+            github = FakeGitHub()
+            github.permission = permission
+            self.assertEqual(self.ask(github)["answer"], "", permission)
+
+        def broken(status, at):
+            github = FakeGitHub()
+
+            def call(path, *more):
+                if at in path:
+                    raise GitHubError(status, "broken")
+                return github(path, *more)
+            return call
+
+        self.assertEqual(self.ask(broken(404, "/collaborators/"))["answer"], "")  # GitHub doesn't know them here
+        said = []
+        real, review.output = review.output, lambda **values: said.append(values)
+        self.addCleanup(setattr, review, "output", real)
+        for status, at in [(0, "/collaborators/"), (403, "/collaborators/"), (500, "/collaborators/"), (500, "/issues/7"), (500, "/pulls/7"), (500, "/issues/7/comments")]:
+            with self.subTest(status=status, at=at), self.assertRaises(GitHubError):  # the step fails
+                self.ask(broken(status, at))
+        self.assertEqual(said, [])
 
 
 class Claude(unittest.TestCase):
