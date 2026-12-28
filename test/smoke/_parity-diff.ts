@@ -10,6 +10,8 @@ export interface Answer {
 	status: number;
 	/** The `content-type` header (absent: null). */
 	contentType: string | null;
+	/** The `cache-control` header (absent: null): who may keep the answer. */
+	cacheControl: string | null;
 	/** The body, parsed when it is JSON, else its text; an empty body is null. */
 	body: unknown;
 	/** Where a redirect sends the browser: the `location` header (absent: null). No redirect is followed. */
@@ -81,6 +83,7 @@ export function normalise(transcript: Transcript): Transcript {
 		answer: {
 			status: answer.status,
 			contentType: answer.contentType,
+			cacheControl: answer.cacheControl,
 			body: mask(canonicalDocument(answer.body)),
 			location: answer.location === null ? null : secrets(answer.location),
 			setCookie: answer.setCookie.map(secrets),
@@ -148,6 +151,7 @@ export function diffTranscripts(nest: Transcript, hono: Transcript): Difference[
 		return [
 			...diffValues(`${step} › status`, answer.status, other.status),
 			...diffValues(`${step} › content-type`, answer.contentType, other.contentType),
+			...diffValues(`${step} › cache-control`, answer.cacheControl, other.cacheControl),
 			...diffValues(`${step} › body`, answer.body, other.body),
 			...diffValues(`${step} › location`, answer.location, other.location),
 			...diffValues(`${step} › set-cookie`, answer.setCookie, other.setCookie),

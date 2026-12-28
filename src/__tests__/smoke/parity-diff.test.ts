@@ -13,7 +13,7 @@ import {
 	type Transcript,
 } from '../../../test/smoke/_parity-diff';
 
-const json = (status: number, body: unknown): Answer => ({ status, contentType: 'application/json; charset=utf-8', body, location: null, setCookie: [] });
+const json = (status: number, body: unknown): Answer => ({ status, contentType: 'application/json; charset=utf-8', cacheControl: 'no-store', body, location: null, setCookie: [] });
 const ID_A = '0b6f1c52-4a3e-4c1a-9d8e-2f9c7a1b3e01';
 const ID_B = '7d2e9a10-5b4c-4e2f-8a1d-6c3b9e0f2a17';
 
@@ -50,10 +50,10 @@ describe('diffValues', () => {
 });
 
 describe('diffTranscripts', () => {
-	it('compares status, content type and the masked body, step by step', () => {
+	it('compares status, content type, who may keep it and the masked body, step by step', () => {
 		const nest: Transcript = [{ step: 'create', answer: json(201, { id: ID_A }) }];
-		const hono: Transcript = [{ step: 'create', answer: { status: 200, contentType: 'application/json', body: { id: ID_B }, location: null, setCookie: [] } }];
-		expect(diffTranscripts(nest, hono).map((d) => d.at)).toEqual(['create › status', 'create › content-type']);
+		const hono: Transcript = [{ step: 'create', answer: { status: 200, contentType: 'application/json', cacheControl: null, body: { id: ID_B }, location: null, setCookie: [] } }];
+		expect(diffTranscripts(nest, hono).map((d) => d.at)).toEqual(['create › status', 'create › content-type', 'create › cache-control']);
 	});
 
 	it('refuses two runs that answered different steps', () => {
@@ -66,7 +66,7 @@ describe('a redirect and its cookie', () => {
 	// What one run makes at random: a state and a key (32 bytes, base64url), and the hex that ends the cookie's name.
 	const run = (letter: string, hex: string) => ({ state: letter.repeat(43), key: letter.toUpperCase().repeat(43), name: `__Host-oauth-connect-${hex.repeat(16)}` });
 	type Run = ReturnType<typeof run>;
-	const redirect = (location: string, setCookie: string[]): Answer => ({ status: 302, contentType: null, body: null, location, setCookie });
+	const redirect = (location: string, setCookie: string[]): Answer => ({ status: 302, contentType: null, cacheControl: 'no-store', body: null, location, setCookie });
 	const attributes = '; Path=/; HttpOnly; SameSite=Lax; Max-Age=600; Secure';
 	/** A connect and its callback, whose answer removes the cookie. */
 	const connect = ({ state, key, name }: Run, removed = name): Transcript => [

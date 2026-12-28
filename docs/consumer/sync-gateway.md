@@ -137,7 +137,10 @@ between a new sign-in and the change of session is sent as the new person.
 
 **The Back button.** A browser may freeze a page that is left and bring it back as it was, whoever has signed in since. The generated code lets go of its rows before that, and what is inside `<Session>` is mounted anew and asks with the
 sign-in of now. What your app keeps in memory comes back as it was: a name in the header, and a sign-in too, so with a token held in a variable the page asks as the last person again. Ask who is signed in anew, or load the page anew, `addEventListener('pageshow', (event) => event.persisted && location.reload())`. A write that waits to
-be sent (a page that is offline) is dropped as the page is frozen, for the same person too. The generated REST client keeps no answer in the browser's cache. A request of your own to the same routes should say `cache: 'no-store'` too.
+be sent (a page that is offline) is dropped as the page is frozen, for the same person too. No browser and no cache in between keeps an answer: your server says `cache-control: no-store` on each one, on Nest and on Hono, a refusal included, and the generated REST client asks for the same.
+
+**An answer that may be kept says so itself:** a `cache-control` of your own on a route stands. Only give it to what is the same for everybody. The page's own files that Nest serves (`express.static`, `ServeStaticModule`) keep Express's header, or your `maxAge`.
+Hono's `serveStatic` sets none, so files it serves from the same app are fetched anew each time, until you give them one: `app.use('/assets/*', async (c, next) => { await next(); c.header('cache-control', 'public, max-age=3600'); })`, before the `serveStatic`.
 
 **When somebody loses a right on an open page,** the rows of live entities go with the feed's next request. What was read over REST stays as it was answered until the page asks for it again. If the
 server refuses it then, a record goes, and so does a later page of a list; the list's first page stays, with the records on it, until it is answered again, the session changes or the page is loaded anew. A name you look up by its id (`createResolvers()`, `store.lookups.current`) is right when it is drawn, and isn't drawn again by itself: draw it inside `<Session>`, in a component that reads the rows it belongs to.

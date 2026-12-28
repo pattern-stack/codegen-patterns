@@ -98,7 +98,13 @@ function createRequesterOf(access: GrantResolver, find: FindSignIn): (request: u
 type Next = (err?: unknown) => void;
 /** A request and its response, as far as Express's and Fastify's middleware agree. */
 type AnyRequest = { readonly url?: string; readonly headers?: { cookie?: string }; readonly rawHeaders?: readonly string[] };
-type AnyResponse = { once(event: 'close', told: () => void): unknown };
+type AnyResponse = {
+  once(event: 'close', told: () => void): unknown;
+  readonly headersSent: boolean;
+  hasHeader(name: string): boolean;
+  setHeader(name: string, value: string): unknown;
+  writeHead(...args: unknown[]): unknown;
+};
 type Step = (request: AnyRequest, response: AnyResponse, next: Next) => void;
 
 /**
@@ -110,6 +116,21 @@ function joinCookieLines({ headers, rawHeaders }: AnyRequest): void {
   if (!headers || !rawHeaders) return;
   const lines = rawHeaders.filter((_, i) => i % 2 === 1 && rawHeaders[i - 1]!.toLowerCase() === 'cookie');
   if (lines.length > 1) headers.cookie = lines.join('; ');
+}
+
+/**
+ * Nothing keeps an answer: what it says depends on who asked, and a browser's Back button would show it to whoever is signed in
+ * by then. Said as the answer goes out, a refusal and a crash included, and only where nothing else has said it: a
+ * `cache-control` of the app's own, or of the files it serves (`express.static`), stands. Set any earlier, those would find ours
+ * and leave out their own.
+ */
+function keepNoAnswer(response: AnyResponse): void {
+  const writeHead = response.writeHead;
+  response.writeHead = function (this: AnyResponse, ...args) {
+    // A header handed to `writeHead` itself goes over one that is set.
+    if (!this.headersSent && !this.hasHeader('cache-control')) this.setHeader('cache-control', 'no-store');
+    return writeHead.apply(this, args);
+  };
 }
 
 /**
@@ -128,6 +149,7 @@ function requestBoundary(requesterOf: ReturnType<typeof createRequesterOf>): { f
   return {
     first: (request, response, next) => {
       joinCookieLines(request);
+      keepNoAnswer(response);
       if (!warned && tryGetRequester()) {
         warned = true;
         logger.warn(
