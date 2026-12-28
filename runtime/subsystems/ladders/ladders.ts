@@ -6,7 +6,8 @@
  * that is queued for the ladder, while another evaluation that got the ladder before it wants that subject. Postgres ends
  * one of them (40P01), and an operation in a transaction of its own is then tried again.
  *
- * **In a caller's transaction** a ladder stays held until the caller commits, and a 40P01 is the caller's to try again.
+ * **In a caller's transaction** a ladder stays held until the caller commits, and a 40P01 is a `GivenUpError`: the whole
+ * transaction is the caller's to try again.
  * `evaluate` and `forget` come after the caller's writes to the subjects, as the last thing it does. `save`, `withdraw`,
  * `retire` and `delete` don't share a transaction with writes to subjects at all, in either order.
  */
@@ -14,6 +15,7 @@ import { requireRequester, MissingTenantIdError } from '../../base-classes/tenan
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors';
 import type { DrizzleClient, DrizzleTx } from '../../types/drizzle';
 import { constraintViolationOf } from '../../db-constraint-errors';
+import { onceMore } from '../../given-up';
 import { leavesIn, problemsOf, readsTier } from './check';
 import type { ConditionKinds, VersionInForce } from './condition-kinds';
 import { conditionInput, readDefinition, type Definition, type DefinitionInput, type LadderProblem } from './definition';
@@ -74,6 +76,8 @@ export class LadderNotReadyError extends ConflictError {
 /** The version is live, and ladders that read this one were not evaluated again: they are behind until they are rebuilt. */
 export class LaddersBehindError extends Error {
   override readonly name = 'LaddersBehindError';
+  /** The version is: whatever stopped the rest, the request must not be sent again (`givenUpCauseOf`, RETRY-1). */
+  readonly saved = true;
   constructor(
     readonly versionId: string,
     readonly ladderIds: readonly string[],
@@ -98,20 +102,16 @@ export function createLadders({ db, tables, kinds, registry, versions, tenantCol
   };
   const storeOf = (tx: DrizzleTx) => new LadderStore(tx, tables, tenant());
 
-  /** In the caller's transaction; or in one of its own, tried again when Postgres ends it to break a deadlock. */
+  /** In the caller's transaction; or in one of its own, run up to three times when Postgres gives it up (`onceMore`). */
   const within = async <T>(tx: DrizzleTx | undefined, work: (store: LadderStore, tx: DrizzleTx) => Promise<T>): Promise<T> => {
     if (tx) {
       const store = storeOf(tx);
       await store.refuseOldSnapshots();
-      return work(store, tx);
+      return onceMore(tx, () => work(store, tx));
     }
-    for (let left = 3; ; left--) {
-      try {
-        return await db.transaction((own) => work(storeOf(own as unknown as DrizzleTx), own as unknown as DrizzleTx), { isolationLevel: 'read committed' });
-      } catch (error) {
-        if (left === 1 || !isDeadlock(error)) throw error;
-      }
-    }
+    const inOneOfItsOwn = () =>
+      db.transaction((own) => work(storeOf(own as unknown as DrizzleTx), own as unknown as DrizzleTx), { isolationLevel: 'read committed' });
+    return onceMore(undefined, inOneOfItsOwn, 3);
   };
 
   const ladderOf = async (store: LadderStore, ladderId: string): Promise<LadderRow> => {
@@ -585,11 +585,4 @@ async function* pagesOf(list: (after: string | null) => Promise<readonly string[
     if (ids.length < size) return;
     after = ids.at(-1) as string;
   }
-}
-
-function isDeadlock(error: unknown): boolean {
-  for (let at = error; typeof at === 'object' && at !== null; at = (at as { cause?: unknown }).cause) {
-    if ((at as { code?: unknown }).code === '40P01') return true;
-  }
-  return false;
 }

@@ -28,6 +28,7 @@
 
 import { Access } from '../access/access';
 import { NotFoundError } from '../errors';
+import { onceMore } from '../given-up';
 import type { DomainEvent, DrizzleTransaction, IEventBus } from '../subsystems/events/event-bus.protocol';
 import type { DrizzleTx } from '../types/drizzle';
 import { entitySnapshot, diffSnapshots, diffWithCustomFields, buildLifecycleEvent, buildChangeEvents } from './lifecycle-events';
@@ -82,6 +83,9 @@ export interface IBaseRepository<TEntity> {
 export type CreateInput<TRepo extends IBaseRepository<any>> = Parameters<TRepo['create']>[0];
 export type UpdateInput<TRepo extends IBaseRepository<any>> = Parameters<TRepo['update']>[1];
 export type WrittenRow<TRepo extends IBaseRepository<any>> = Awaited<ReturnType<TRepo['create']>>;
+
+/** The generated writes' word to {@link BaseService.writing}: what they run may run twice. */
+const AGAIN = { again: true } as const;
 
 /** What writes, or says that something was written, and asks for nothing: a method that calls one asks first. */
 type Unasked = 'createRow' | 'updateRow' | 'deleteRow' | 'writing' | 'recordWrite' | 'emitUpserted' | 'repository';
@@ -187,7 +191,10 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
    */
   protected readonly hasCustomFields: boolean = false;
 
-  /** The typed event each write publishes. Empty unless the entity's `emits:` names one. */
+  /**
+   * The typed event each write publishes. Empty unless the entity's `emits:` names one. A row of it only publishes, on the
+   * transaction it is given: it runs again with a write that Postgres gave up (RETRY-1), so a mail in it would go out twice.
+   */
   protected readonly typedWriteEvents: TypedWriteEvents<TEntity> = {};
 
   /** What whoever is asking may do. A generated service narrows it to the app's own permissions. */
@@ -339,6 +346,7 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
         return row as WrittenRow<TRepo>;
       },
       'created',
+      AGAIN,
     );
   }
 
@@ -375,6 +383,7 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
         return row as WrittenRow<TRepo>;
       },
       'updated',
+      AGAIN,
     );
   }
 
@@ -392,6 +401,7 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
         await this.recordWrite('deleted', row, undefined, handle);
       },
       'deleted',
+      AGAIN,
     );
   }
 
@@ -438,15 +448,33 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
    * Run a write: in the caller's transaction when it passed one; in one this opens when there is an event to record
    * beside it; else with none. `write` names the write a typed event could be declared for; an upsert has none. A `null`
    * `tx` is none, as it is to the repositories and the buses.
+   *
+   * `again` says `fn` holds repository writes and this service's events only, so the transaction opened here may run a
+   * second time when Postgres gives it up (RETRY-1). The generated writes say it; leave it out for anything that sends or
+   * calls something. It is not heeded on a service that overrides what `fn` calls to record ({@link recordsAsTheBaseDoes}).
+   * With no transaction opened here `fn` runs once, and each repository write in it sees to itself.
    */
   protected writing<T, TTx = unknown>(
     tx: TTx | null | undefined,
     fn: (handle: TTx | undefined) => Promise<T>,
     write?: WriteEvent,
+    { again = false }: { again?: boolean } = {},
   ): Promise<T> {
+    if (tx) return onceMore(tx, () => fn(tx));
     const records = this.recordsLifecycle() || (write !== undefined && this.typedWriteEvents[write] !== undefined);
-    if (tx || !records) return fn(tx ?? undefined);
-    return this.repository.transaction((handle) => fn(handle as TTx));
+    if (!records) return fn(undefined);
+    const run = () => this.repository.transaction((handle) => fn(handle as TTx));
+    return again && this.recordsAsTheBaseDoes() ? onceMore(undefined, run) : run();
+  }
+
+  /**
+   * Whether what a generated write runs inside its transaction is still the library's. An override of one of these is
+   * code of the app's for a service, which never runs twice: that service's writes are answered 409 without a retry.
+   */
+  private recordsAsTheBaseDoes(): boolean {
+    const base = BaseService.prototype as unknown as Record<string, unknown>;
+    const mine = this as unknown as Record<string, unknown>;
+    return ['writing', 'recordWrite', 'emitUpserted'].every((name) => mine[name] === base[name]);
   }
 
   /**

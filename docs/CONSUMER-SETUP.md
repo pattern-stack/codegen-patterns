@@ -883,6 +883,11 @@ Then:
 - **The OAuth starter:** copy the two checks in `ConnectionsService`, and `permissions: [disconnect]` in `connection.yaml`; then grant
   `connection.read` and `connection.disconnect` to whoever uses that page.
 
+### To the release where a write is tried again (RETRY-1)
+
+A custom-fields save that deadlocks is **409** `try_again`, no longer `custom_field_changed`
+([two writes in each other's way](#two-writes-in-each-others-way)).
+
 ## Agent skills
 
 `codegen project init` (and `codegen update`) vendor a set of consumer-facing
@@ -1056,6 +1061,33 @@ answers every error the runtime knows with its own status instead of a 500.
   The last three are the caller's to fix, so they are answered only where the request itself lacks it. In work your code starts
   as somebody else (`runAs`, `withOrgScope`, `withAllTenants`) the same error is your code's mistake: a 500, in the log.
 - An include outside a route's allowlist: **400** `include_not_allowed`.
+- Another write was in the way (a deadlock, or a serialization failure): **409** `try_again`. Send the same request again,
+  as it is. See [Two writes in each other's way](#two-writes-in-each-others-way).
+
+#### Two writes in each other's way
+
+Postgres ends one of two transactions that wait for each other (`40P01`), and under repeatable read or serializable one that
+lost a race (`40001`). A write of a generated service is run a second time before anybody sees that, so the 409 means it was
+tried twice.
+
+In your own transaction (`db.transaction`, `writing`, `inTransaction` or `inSavepoint`, the `eav` create and update use cases) it is tried
+once, and you get a `GivenUpError`. Let it go up. Don't catch it inside: the transaction is gone, and Postgres answers its
+`COMMIT` with a rollback and no error, so you would be told it saved. To try yours again, wrap it, and keep mails and calls
+to others out of it:
+
+```ts
+import { onceMore } from '@shared/given-up';
+
+await onceMore(null, () => db.transaction(async (tx) => { /* statements only */ }));
+```
+
+An override in a repository may run twice, so it only reads and writes; so may a row of `typedWriteEvents`, so it only publishes. A service base that overrides `writing`,
+`recordWrite` or `emitUpserted` is not retried: its writes answer the 409 after one try. If one operation of yours commits
+two transactions, the first stays saved. An error you throw then says so with `saved = true` on its class: it is answered as
+the error it is, never with "send it again".
+
+On the Redis and the memory bus an event is sent before the commit, so a write that is tried again after its commit failed
+sends it twice.
 
 Every other error keeps Nest's own handling. The list is framework-free (`runtime/known-errors.ts`), and the Hono layer
 answers from it too, so both send the same body. Nest runs one filter per exception, the last registered first: a

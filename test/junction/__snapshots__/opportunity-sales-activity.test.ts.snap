@@ -171,10 +171,12 @@ export class OpportunitySalesActivityRepository extends JunctionIntegrationRepos
    */
   async deleteLink(opportunityId: string, salesActivityId: string, tx?: DrizzleTx): Promise<OpportunitySalesActivity[]> {
     this.assertTenantWritable('delete');
-    const rows = await this.runner(tx)
-      .delete(this.table)
-      .where(this.scopeAnd(and(eq(this.table.opportunityId, opportunityId), eq(this.table.salesActivityId, salesActivityId))!))
-      .returning();
+    const rows = await this.retried(tx, () =>
+      this.runner(tx)
+        .delete(this.table)
+        .where(this.scopeAnd(and(eq(this.table.opportunityId, opportunityId), eq(this.table.salesActivityId, salesActivityId))!))
+        .returning(),
+    );
     return rows as OpportunitySalesActivity[];
   }
 
@@ -196,11 +198,13 @@ export class OpportunitySalesActivityRepository extends JunctionIntegrationRepos
       { ...this.guardScopeOnUpdate(this.withTimestamps(input as globalThis.Record<string, unknown>, 'update')), ...kept },
       'update',
     );
-    const rows = await this.runner(tx)
-      .update(this.table)
-      .set(data)
-      .where(matched)
-      .returning();
+    const rows = await this.retried(tx, () =>
+      this.runner(tx)
+        .update(this.table)
+        .set(data)
+        .where(matched)
+        .returning(),
+    );
     return rows as OpportunitySalesActivity[];
   }
 
@@ -350,7 +354,7 @@ export class OpportunitySalesActivityService extends WithAnalytics(
     await this.writing(tx, async (handle) => {
       const [removed] = await this.repository.deleteLink(opportunityId, salesActivityId, handle);
       if (removed) await this.recordWrite('deleted', removed, undefined, handle);
-    });
+    }, undefined, { again: true });
   }
 
   /**
@@ -409,7 +413,7 @@ export class OpportunitySalesActivityService extends WithAnalytics(
         handle,
       );
       for (const row of rows) await this.recordWrite('updated', row, undefined, handle);
-    });
+    }, undefined, { again: true });
   }
 
   // Inherited from BaseService:

@@ -14,7 +14,7 @@ import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
 import { InvalidInputError, type ValidationIssueInput } from '../validation-error';
 import { clearsField, CUSTOM_FIELD_VALUES, type CustomFieldValueRow, isStorable, MAX_CHOICES, MAX_MATCHES, MAX_OPTION_KEY, referenceValue } from './custom-field-values';
 import type { RowFilter, RowValue } from './base-repository';
-import { inTransaction } from './inheritance';
+import { inTransactionAgain } from './inheritance';
 import { rowsNamed, type ScopeConfig, scopeFilter } from './scope-filters';
 import { column, hasColumn } from './table-columns';
 
@@ -153,7 +153,7 @@ export class CustomFieldStore {
   ): Promise<WithCustomFields<TRow>> {
     const { row, fields } = split(input);
     if (!sendsFields(fields)) return write.insert(row, tx).then((made) => ({ ...made, fields: {} }));
-    return inTransaction(db, tx, async (on) => {
+    return inTransactionAgain(db, tx, async (on) => {
       const tenant = write.tenantOf(row);
       const writes = await this.check(on, tenant, fields, null);
       const made = await write.insert(row, on);
@@ -175,7 +175,7 @@ export class CustomFieldStore {
   ): Promise<WithCustomFields<TRow> | null> {
     const { row, fields } = split(input);
     if (!sendsFields(fields)) return write.update(row, tx).then((saved) => this.withFields(tx ?? db, saved, write.tenantOf));
-    return inTransaction(db, tx, async (on) => {
+    return inTransactionAgain(db, tx, async (on) => {
       const before = await write.lock(row, on);
       if (before === null) return null;
       const tenant = write.tenantOf(before);
@@ -452,9 +452,8 @@ export class CustomFieldStore {
       }
     } catch (err) {
       // Everything was looked up a moment ago, on this connection. What a key or a rule of the two tables refuses now, somebody
-      // changed meanwhile: the field's type, its option, or the row it points at. Or is deleting that row, and each waited for
-      // the other until Postgres ended this one.
-      if (driverErrorOf(err, ['23503', '23514', '40P01']) === null) throw err;
+      // changed meanwhile: the field's type, its option, or the row it points at.
+      if (driverErrorOf(err, ['23503', '23514']) === null) throw err;
       throw new ConflictError('A custom field changed while this was being saved. Send it again.', { code: 'custom_field_changed', cause: err });
     }
   }

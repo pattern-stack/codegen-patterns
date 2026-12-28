@@ -51,6 +51,8 @@ const ENTRIES = [
   'requester.ts',
   // DATABASE-1: what an app asks of its database at start.
   'database-steps.ts',
+  // RETRY-1: a write Postgres gave up.
+  'given-up.ts',
   // H-1b: the Hono view of the commands.
   'http/hono.ts',
   // AUTH-2: the routes that connect an outside account.

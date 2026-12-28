@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Two writes in each other's way (RETRY-1)
+
+Spec: `docs/specs/RETRY-1.md`. A write that Postgres ends to break a deadlock (`40P01`), or for a serialization failure
+(`40001`), is run once more; if that fails too the answer is **409** `try_again`, not a 500. In a transaction of yours
+nothing is retried: you get a `GivenUpError`; let it go up. Generate again: services generated before don't ask for the
+retry, so with events on they answer the 409 after one try.
+
+- **Breaking:** a save of custom fields that deadlocks is `try_again`, not `custom_field_changed`.
+
 ### A service's `get` and `page` give public columns, and `public<Entity>(row)` does it for any other row (breaking)
 
 A route of your own that returned `service.get(id)` gave out every column, what the vendor sent among them. Now `get`,
@@ -66,6 +75,7 @@ that says so. On SQLite, drop each unique index of a `user_tracking` entity befo
 say `IF NOT EXISTS` under the same name, so the old rule would stay. Migrate and deploy together: until the new code runs,
 `upsertByNaturalKey` on a `user_tracking` entity fails and writes nothing, so stop its jobs over the deploy. Migrating back
 fails once two people hold one value, or once a key made by hand points at an old unique.
+
 ### The event queue goes on while there is work
 
 The Drizzle event bus took 50 events and then waited a second, so an event behind an import's audit events waited

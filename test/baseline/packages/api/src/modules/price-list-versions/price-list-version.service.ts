@@ -123,6 +123,7 @@ export class PriceListVersionService extends WithAnalytics(
         return version;
       },
       'created',
+      { again: true },
     );
   }
 
@@ -137,6 +138,7 @@ export class PriceListVersionService extends WithAnalytics(
         return version;
       },
       'updated',
+      { again: true },
     );
   }
 
@@ -152,6 +154,7 @@ export class PriceListVersionService extends WithAnalytics(
         return version;
       },
       'updated',
+      { again: true },
     );
   }
 
@@ -167,6 +170,7 @@ export class PriceListVersionService extends WithAnalytics(
         return version;
       },
       'updated',
+      { again: true },
     );
   }
 
@@ -181,6 +185,7 @@ export class PriceListVersionService extends WithAnalytics(
         return version;
       },
       'updated',
+      { again: true },
     );
   }
 
@@ -195,6 +200,7 @@ export class PriceListVersionService extends WithAnalytics(
         return version;
       },
       'updated',
+      { again: true },
     );
   }
 

@@ -19,6 +19,8 @@
  * link a row the caller can't read. A sync follows the tenant alone: it finds, writes
  * and deletes a link whoever owns the rows it joins, a soft-deleted one included.
  */
+import { onceMore } from '../given-up';
+import { inTransactionAgain } from './inheritance';
 import { and, eq } from 'drizzle-orm';
 import type { AnyRelations } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
@@ -142,7 +144,7 @@ export abstract class JunctionIntegrationRepository<
       return this.toProjection(saved as TEntity, w, provider);
     };
 
-    return tx ? run(tx) : this.db.transaction((t) => run(t));
+    return inTransactionAgain(this.db, tx, run);
   }
 
   /**
@@ -203,10 +205,12 @@ export abstract class JunctionIntegrationRepository<
     const rightId = await this.resolveLoose(db, cfg.right, parsed.right, provider);
     if (rightId === null) return null;
 
-    const rows = await db
-      .delete(this.tableRef)
-      .where(this.identityWhere(leftId, rightId, parsed.role))
-      .returning({ id: this.col(cfg.left.column) });
+    const rows = await onceMore(tx, () =>
+      db
+        .delete(this.tableRef)
+        .where(this.identityWhere(leftId, rightId, parsed.role))
+        .returning({ id: this.col(cfg.left.column) }),
+    );
     return rows[0] ? { id: externalId } : null;
   }
 

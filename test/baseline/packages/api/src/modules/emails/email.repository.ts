@@ -11,7 +11,7 @@ import type { DrizzleClient, DrizzleTx } from '@shared/types/drizzle';
 import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/relations';
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
-import { flattenBase, inSavepoint, inTransaction, KindImmutableError, KindMismatchError, PAIR_WRITE, splitByOwner, type Flattened } from '@shared/base-classes/inheritance';
+import { flattenBase, inSavepointAgain, inTransactionAgain, KindImmutableError, KindMismatchError, PAIR_WRITE, splitByOwner, type Flattened } from '@shared/base-classes/inheritance';
 import type { ChangeById } from '@shared/base-classes/versions';
 import { emails, type Email } from './email.entity';
 import { communications, type Communication } from '../communications/communication.entity';
@@ -278,7 +278,7 @@ export class EmailRepository extends BaseRepository<Email, typeof emails, Relati
   override async create(input: EmailCreate, tx?: DrizzleTx): Promise<EmailFlat> {
     const { base, own } = splitByOwner(input, EMAIL_BASE_KEYS);
     this.assertOwnKind(base);
-    return inSavepoint(this.db, tx, async (txClient) => {
+    return inSavepointAgain(this.db, tx, async (txClient) => {
       const baseRow = await this.baseRepo.create({ ...base, kind: 'email' }, txClient, PAIR_WRITE);
       const [childRow] = await this.runner(txClient)
         .insert(this.table)
@@ -314,7 +314,7 @@ export class EmailRepository extends BaseRepository<Email, typeof emails, Relati
     }
     this.assertTenantWritable('update');
     const { base, own } = splitByOwner(patch, EMAIL_BASE_KEYS);
-    return inSavepoint(this.db, tx, async (txClient) => {
+    return inSavepointAgain(this.db, tx, async (txClient) => {
       const before = await this.findForWrite(id, patch, txClient);
       if (before === null) return null;
       // Both halves behind one question, asked while the pair is in the caller's scope: the base's half may take it out (a
@@ -342,7 +342,7 @@ export class EmailRepository extends BaseRepository<Email, typeof emails, Relati
    */
   override async delete(id: string, tx?: DrizzleTx): Promise<EmailFlat | null> {
     this.assertTenantWritable('delete');
-    return inTransaction(this.db, tx, async (txClient) => {
+    return inTransactionAgain(this.db, tx, async (txClient) => {
       const row = await this.lockedFlat({ kind: 'delete', id }, 'update', txClient);
       if (row === null) return null;
       const baseRow = await this.baseRepo.delete(id, txClient);
@@ -353,7 +353,7 @@ export class EmailRepository extends BaseRepository<Email, typeof emails, Relati
   /** Bring back a email whose base row was soft-deleted (`CommunicationRepository.restore`), and return it flat; `null` when there is none. */
   override async restore(id: string, tx?: DrizzleTx): Promise<EmailFlat | null> {
     this.assertTenantWritable('restore');
-    return inTransaction(this.db, tx, async (txClient) => {
+    return inTransactionAgain(this.db, tx, async (txClient) => {
       const [own] = await this.runner(txClient)
         .select()
         .from(this.table)
@@ -405,7 +405,7 @@ export class EmailRepository extends BaseRepository<Email, typeof emails, Relati
     this.assertOwnKind(base);
     // A key that is no column is refused here, before any statement.
     const set = this.conflictSet(own, ['id']);
-    return inSavepoint(this.db, tx, async (txClient) => {
+    return inSavepointAgain(this.db, tx, async (txClient) => {
       const { row: baseRow, created: baseCreated } = await this.baseRepo.upsertByNaturalKey(
         { ...base, kind: 'email' },
         txClient,

@@ -14,6 +14,7 @@ import { Wait } from 'testcontainers';
 
 import { type CustomFieldInputs, type CustomFieldSearch, CustomFieldStore, type CustomFieldTables, explainTypeChange } from '../../runtime/base-classes/custom-fields';
 import { MissingTenantIdError, systemActor, withAllTenants, withRequester } from '../../runtime/base-classes/tenant-context';
+import { knownErrorAnswer } from '../../runtime/known-errors';
 import type { DrizzleClient, DrizzleTx } from '../../runtime/types/drizzle';
 import { relations, SCOPES } from '../baseline/packages/api/src/generated/relations';
 import { catalog_entries } from '../baseline/packages/api/src/modules/catalog-entries/catalog-entry.entity';
@@ -352,12 +353,14 @@ describe("a field that points at one person's own row", () => {
 });
 
 describe('a definition that changes', () => {
-  test('a save that Postgres ends because the row it points at is being deleted is told to go again', async () => {
+  test('a save that Postgres ends, and ends again, because the row it points at is being deleted is told to go again', async () => {
     // What a deadlock ends with. A real one needs the delete to stand between two statements of the save.
     await pool.query("create function ended() returns trigger language plpgsql as $$ begin raise exception 'deadlock detected' using errcode = '40P01'; end $$");
     await pool.query('create trigger ended before insert on customer_field_values execute function ended()');
     try {
-      expect(await create({ main_warehouse: WAREHOUSE_A }).catch((e: unknown) => e)).toMatchObject({ status: 409, code: 'custom_field_changed' });
+      const err = await create({ main_warehouse: WAREHOUSE_A }).catch((e: unknown) => e);
+      expect(err).toMatchObject({ name: 'GivenUpError', tries: 2 });
+      expect(knownErrorAnswer(err)).toMatchObject({ status: 409, key: 'try_again' });
     } finally {
       await pool.query('drop function ended cascade');
     }

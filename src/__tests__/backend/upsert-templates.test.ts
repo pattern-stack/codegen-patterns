@@ -207,12 +207,12 @@ describe('a joined-table family', () => {
 
 	it('the child writes both rows or neither, on a savepoint of the caller`s transaction', () => {
 		const letter = of('letter');
-		expect(letter.match(/return in(Savepoint|Transaction)\(/g)).toEqual([
-			'return inSavepoint(', // create
-			'return inSavepoint(', // update
-			'return inTransaction(', // delete: one write, the base's
-			'return inTransaction(', // restore: likewise
-			'return inSavepoint(', // upsertByNaturalKey
+		expect(letter.match(/return in(Savepoint|Transaction)Again\(/g)).toEqual([
+			'return inSavepointAgain(', // create
+			'return inSavepointAgain(', // update
+			'return inTransactionAgain(', // delete: one write, the base's
+			'return inTransactionAgain(', // restore: likewise
+			'return inSavepointAgain(', // upsertByNaturalKey
 		]);
 	});
 

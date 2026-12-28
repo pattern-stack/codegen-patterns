@@ -491,7 +491,7 @@ describe('natural_key: emits the upsert and nothing else (S4)', () => {
 		// The child's own conflict carries it too, on a savepoint: its base's row is written first.
 		const book = text('books/book.repository.ts');
 		expect(book).toContain('setWhere: this.scopeAnd(),');
-		expect(imported(book)).toEqual(expect.arrayContaining(['inSavepoint', 'OutOfScopeWriteError']));
+		expect(imported(book)).toEqual(expect.arrayContaining(['inSavepointAgain', 'OutOfScopeWriteError']));
 	});
 });
 

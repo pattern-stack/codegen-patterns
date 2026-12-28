@@ -6,6 +6,7 @@
 import { CrossTenantDeleteError, MissingTenantIdError, MissingUserIdError, type Caller } from './base-classes/tenant-context';
 import { constraintViolationBody, constraintViolationOf, type ConstraintViolationCode } from './db-constraint-errors';
 import { AppError, BadRequestError, ConflictError, errorBody, type AppErrorStatus, type ErrorBodyStatus } from './errors';
+import { givenUpCauseOf, triesOf } from './given-up';
 import { IncludeNotAllowedError } from './http/includes';
 import { createLogger } from './logger';
 import { nobodySignedIn, personRequired, workspaceRequired } from './requester';
@@ -15,7 +16,7 @@ import { InvalidInputError, validationErrorBody } from './validation-error';
 const logger = createLogger('known-errors');
 
 /** Which known error it is: an application error by its status, the others by their wire code. */
-export type KnownErrorKey = 'invalid_input' | IncludeNotAllowedError['code'] | ConstraintViolationCode | AppErrorStatus;
+export type KnownErrorKey = 'invalid_input' | 'try_again' | IncludeNotAllowedError['code'] | ConstraintViolationCode | AppErrorStatus;
 
 export interface KnownErrorAnswer {
   readonly key: KnownErrorKey;
@@ -63,6 +64,9 @@ function warnOfMissingTenant(err: MissingTenantIdError | MissingEventTenantError
   logger.warn(err.message);
 }
 
+/** What a caller whose write Postgres gave up is told: of the 409s, this one may be sent again as it is. */
+const TRY_AGAIN = "This request and another got in each other's way, and the database undid this one. Send it again.";
+
 /** What `err` is answered with, or null when it is a crash. */
 export function knownErrorAnswer(err: unknown): KnownErrorAnswer | null {
   if (err instanceof IncludeNotAllowedError) {
@@ -90,6 +94,13 @@ export function knownErrorAnswer(err: unknown): KnownErrorAnswer | null {
     return { key: 'invalid_input', status: err.status, body: validationErrorBody(err.issues), message: err.message, detail: err.message };
   }
   if (err instanceof AppError) return appErrorAnswer(err);
+  // By SQLSTATE, not class: a raw statement of the app's own is answered too, and a `GivenUpError` holds the driver's.
+  const givenUp = givenUpCauseOf(err);
+  if (givenUp) {
+    // What was tried here has said so already (`onceMore`).
+    if (triesOf(err) === 0) logger.warn(`a transaction was given up (${givenUp.code}): its caller is told to send the request again`);
+    return appErrorAnswer(new ConflictError(TRY_AGAIN, { code: 'try_again' }), 'try_again');
+  }
   const violation = constraintViolationOf(err);
   if (violation) {
     return { key: violation.code, status: violation.status, body: constraintViolationBody(violation), message: violation.message, detail: violation.detail };

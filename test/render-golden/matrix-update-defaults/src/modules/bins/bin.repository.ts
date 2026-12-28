@@ -11,7 +11,7 @@ import type { DrizzleClient, DrizzleTx } from '@shared/types/drizzle';
 import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/relations';
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
-import { flattenBase, inSavepoint, inTransaction, KindImmutableError, KindMismatchError, PAIR_WRITE, splitByOwner, type Flattened } from '@shared/base-classes/inheritance';
+import { flattenBase, inSavepointAgain, inTransactionAgain, KindImmutableError, KindMismatchError, PAIR_WRITE, splitByOwner, type Flattened } from '@shared/base-classes/inheritance';
 import type { ChangeById } from '@shared/base-classes/versions';
 import { bins, type Bin } from './bin.entity';
 import { totes, type Tote } from '../totes/tote.entity';
@@ -268,7 +268,7 @@ export class BinRepository extends BaseRepository<Bin, typeof bins, Relations> {
   override async create(input: BinCreate, tx?: DrizzleTx): Promise<BinFlat> {
     const { base, own } = splitByOwner(input, BIN_BASE_KEYS);
     this.assertOwnKind(base);
-    return inSavepoint(this.db, tx, async (txClient) => {
+    return inSavepointAgain(this.db, tx, async (txClient) => {
       const baseRow = await this.baseRepo.create({ ...base, kind: 'bin' }, txClient, PAIR_WRITE);
       const [childRow] = await this.runner(txClient)
         .insert(this.table)
@@ -304,7 +304,7 @@ export class BinRepository extends BaseRepository<Bin, typeof bins, Relations> {
     }
     this.assertTenantWritable('update');
     const { base, own } = splitByOwner(patch, BIN_BASE_KEYS);
-    return inSavepoint(this.db, tx, async (txClient) => {
+    return inSavepointAgain(this.db, tx, async (txClient) => {
       const before = await this.findForWrite(id, patch, txClient);
       if (before === null) return null;
       // Both halves behind one question, asked while the pair is in the caller's scope: the base's half may take it out (a
@@ -335,7 +335,7 @@ export class BinRepository extends BaseRepository<Bin, typeof bins, Relations> {
    */
   override async delete(id: string, tx?: DrizzleTx): Promise<BinFlat | null> {
     this.assertTenantWritable('delete');
-    return inTransaction(this.db, tx, async (txClient) => {
+    return inTransactionAgain(this.db, tx, async (txClient) => {
       const row = await this.lockedFlat({ kind: 'delete', id }, 'update', txClient);
       if (row === null) return null;
       const baseRow = await this.baseRepo.delete(id, txClient);
@@ -346,7 +346,7 @@ export class BinRepository extends BaseRepository<Bin, typeof bins, Relations> {
   /** Bring back a bin whose base row was soft-deleted (`ToteRepository.restore`), and return it flat; `null` when there is none. */
   override async restore(id: string, tx?: DrizzleTx): Promise<BinFlat | null> {
     this.assertTenantWritable('restore');
-    return inTransaction(this.db, tx, async (txClient) => {
+    return inTransactionAgain(this.db, tx, async (txClient) => {
       const [own] = await this.runner(txClient)
         .select()
         .from(this.table)

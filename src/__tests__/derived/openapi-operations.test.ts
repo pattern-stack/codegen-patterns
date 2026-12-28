@@ -40,6 +40,8 @@ describe('every generated operation', () => {
 					expect(command.http.success).toBe(SUCCESS_STATUS[command.http.verb]);
 					// Its service asks who is there and what they may do, so the document says both answers, on Nest and on Hono.
 					const [nest, hono] = [nestDecorators(items), openApiPathSpec({ items }).responses];
+					// A write can be given up for another one (RETRY-1), and its 409 says so.
+					if (command.http.verb !== 'GET') expect((hono['409'] as { description: string }).description).toContain('code try_again');
 					for (const refused of [401, 403]) {
 						expect(nest).toContain(`@ApiResponse({ status: ${refused}, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })`);
 						expect(hono[refused]).toEqual({ description: '', content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponseDto' } } } });

@@ -96,8 +96,8 @@ const _orm = [...new Set([
 ])];
 // The runtime helpers the write half calls, merged with the read half's into ONE import.
 const _inhValues = [...new Set([
-  ...(_pairWrite ? ['flattenBase', 'inSavepoint', 'inTransaction', 'KindImmutableError', 'KindMismatchError', 'PAIR_WRITE', 'splitByOwner'] : []),
-  ...(_childUpsert ? ['inSavepoint', 'PAIR_WRITE'] : []),
+  ...(_pairWrite ? ['flattenBase', 'inSavepointAgain', 'inTransactionAgain', 'KindImmutableError', 'KindMismatchError', 'PAIR_WRITE', 'splitByOwner'] : []),
+  ...(_childUpsert ? ['inSavepointAgain', 'PAIR_WRITE'] : []),
   ...(_createGuard ? ['assertBaseOnlyKind'] : []),
   ...(_base ? ['asKind', 'flattenBase'] : []),
   ...(_baseWrites ? ['KindImmutableError'] : []),
@@ -940,7 +940,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     const { base, own } = splitByOwner(<%= _p[0] %>, <%= _C('BASE_KEYS') %>);
     this.assertOwnKind(base);
 <%- _ownerCheck('own', _p[1]) -%>
-    return inSavepoint(this.db, <%= _p[1] %>, async (txClient) => {
+    return inSavepointAgain(this.db, <%= _p[1] %>, async (txClient) => {
       const baseRow = await this.baseRepo.create({ ...base, <%= _child.discriminatorProp %>: '<%= _child.as %>' }, txClient, PAIR_WRITE);
       const [childRow] = await this.runner(txClient)
         .insert(this.table)
@@ -978,7 +978,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     }
     this.assertTenantWritable('update');
     const { base, own } = splitByOwner(<%= _p[1] %>, <%= _C('BASE_KEYS') %>);
-    return inSavepoint(this.db, <%= _p[2] %>, async (txClient) => {
+    return inSavepointAgain(this.db, <%= _p[2] %>, async (txClient) => {
       const before = await this.<%= _methods.find((x) => x.kind === 'find_for_write').name %>(<%= _p[0] %>, <%= _p[1] %>, txClient);
       if (before === null) return null;
 <%_ if (_checksOwn) { _%>
@@ -1025,7 +1025,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
    */
   override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>?: DrizzleTx): Promise<<%= E %>Flat | null> {
     this.assertTenantWritable('delete');
-    return inTransaction(this.db, <%= _p[1] %>, async (txClient) => {
+    return inTransactionAgain(this.db, <%= _p[1] %>, async (txClient) => {
       const row = await this.lockedFlat({ kind: 'delete', <%= _p[0] %> }, <%- _child.baseSoftDelete ? "'no key update'" : "'update'" %>, txClient);
       if (row === null) return null;
       const baseRow = await this.baseRepo.<%= m.name %>(<%= _p[0] %>, txClient);
@@ -1038,7 +1038,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
   /** Bring back a <%= entityName %> whose base row was soft-deleted (`<%= _child.baseRepositoryClass %>.<%= m.name %>`), and return it flat; `null` when there is none. */
   override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>?: DrizzleTx): Promise<<%= E %>Flat | null> {
     this.assertTenantWritable('<%= m.name %>');
-    return inTransaction(this.db, <%= _p[1] %>, async (txClient) => {
+    return inTransactionAgain(this.db, <%= _p[1] %>, async (txClient) => {
       const [own] = await this.runner(txClient)
         .select()
         .from(this.table)
@@ -1181,7 +1181,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <%_ } _%>
     // A key that is no column is refused here, before any statement.
     const set = this.conflictSet(own, ['id']);
-    return inSavepoint(this.db, <%= _p[1] %>, async (txClient) => {
+    return inSavepointAgain(this.db, <%= _p[1] %>, async (txClient) => {
       const { row: baseRow, created: baseCreated } = await this.baseRepo.upsertByNaturalKey(
         { ...base, <%= _child.discriminatorProp %>: '<%= _child.as %>' },
         txClient,
