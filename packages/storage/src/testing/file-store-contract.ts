@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import {
   BadKeyError,
   BadOptionError,
@@ -371,6 +372,49 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
     async check({ store, at }) {
       const mine = bytesOf('mine');
       await store.put(at('bytes'), mine);
+  {
+    name: 'a Node stream that fails before it is read: its own error, and the process goes on',
+    async check({ store, at }) {
+      for (const overwrite of [false, true]) {
+        const broke = new Error('no such file');
+        const body = new Readable({ read() {} });
+        // Nobody listening would end the process, and this run with it. So it is noted instead.
+        let unheard = false;
+        const emit = body.emit.bind(body);
+        body.emit = (event: string | symbol, ...args: unknown[]) => {
+          if (event !== 'error' || body.listenerCount('error') > 0) return emit(event, ...args);
+          unheard = true;
+          return false;
+        };
+        body.destroy(broke);
+        await assert.rejects(store.put(at('file'), body, { overwrite }), (error) => error === broke);
+        assert.ok(!unheard, 'nobody listened when the source failed');
+        assert.equal(await store.head(at('file')), null);
+      }
+    },
+  },
+  {
+    name: 'a put that is refused lets go of its source',
+    async check({ store, at }) {
+      await store.put(at('taken'), bytesOf('x'));
+      const refusals: Record<string, (body: FileBody) => Promise<unknown>> = {
+        'a bad key': (body) => refusal(store.put(at('a b'), body), BadKeyError),
+        'a bad type': (body) => refusal(store.put(at('new'), body, { contentType: 'png' }), BadOptionError),
+        'a taken key': (body) => refusal(store.put(at('taken'), body), FileExistsError),
+      };
+      for (const [why, refused] of Object.entries(refusals)) {
+        const node = new Readable({ read() {} });
+        node.push(bytesOf('more to come'));
+        if (why === 'a taken key') node.push(null);
+        await refused(node);
+        assert.ok(node.destroyed, `${why}: the Node stream is still open`);
+        if (why === 'a taken key') continue;
+        let cancelled = false;
+        await refused(new ReadableStream({ cancel: () => void (cancelled = true) }));
+        assert.ok(cancelled, `${why}: the web stream was not cancelled`);
+      }
+    },
+  },
       mine.fill(0);
       assert.equal(await textOf(store, at('bytes')), 'mine');
       const read = await contentOf(store, at('bytes'));
