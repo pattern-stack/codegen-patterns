@@ -39,6 +39,8 @@ export interface Feed {
 	 * schema, and streams its whole table.
 	 */
 	columns: string[];
+	/** There when the entity has custom fields: no column of the table, so Electric doesn't send them. The server puts them in each row (FIELDS-2). */
+	customFields?: true;
 	/** The table's own column the rule filters the tenant on, streamed or not; `null` when it has none (a junction's ends have theirs). */
 	tenantColumn: string | null;
 	/**
@@ -59,6 +61,7 @@ export type SyncRule =
 	| 'no_network'
 	| 'user_rows'
 	| 'database'
+	| 'custom_fields_silent'
 	| 'junction_rows'
 	| 'feed_name'
 	| 'on_demand_in_browser'

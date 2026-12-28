@@ -5,7 +5,7 @@
  */
 import 'reflect-metadata';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 
@@ -55,7 +55,7 @@ export interface FeedProject {
 }
 
 /** The projects of `test/fixtures` that these suites generate. */
-export type FeedFixture = 'feeds' | 'feeds-and-rest';
+export type FeedFixture = 'feeds' | 'feeds-and-rest' | 'feeds-custom-fields';
 
 /** A project of its own, `project init` first: its runtime is vendored, and its tsconfig is what resolves its imports. */
 function generate(fixture: FeedFixture, target: string | null): string {
@@ -70,7 +70,7 @@ function generate(fixture: FeedFixture, target: string | null): string {
 	cli('project', 'init', '--yes', '--with-tsconfig', '--runtime', 'vendored');
 	grantEverything(dir);
 	cli('entity', 'new', '--all');
-	cli('junction', 'new', '--all');
+	if (existsSync(join(dir, 'junctions'))) cli('junction', 'new', '--all');
 	return dir;
 }
 

@@ -11,6 +11,7 @@ import type { PgTable } from 'drizzle-orm/pg-core';
 
 import { requireAnyOf, type AnyOf } from '../access/access';
 import { TENANT_LEVEL } from '../access/names';
+import type { ReadsCustomFields } from '../base-classes/custom-fields';
 import type { TableScope } from '../base-classes/scope-filters';
 import { MissingTenantIdError, namesUser, personSignedIn, type RequesterContext } from '../base-classes/tenant-context';
 import { BadRequestError, NotFoundError, UnauthorizedError, type AppError, type AppErrorOptions } from '../errors';
@@ -29,6 +30,8 @@ export interface FeedDefinition {
   readonly load: FeedLoad;
   /** What reads it, as its service asks: one of these is enough, and a list goes together. Printed by the generator; nothing here adds to it. */
   readonly permissions: AnyOf<string>;
+  /** What reads a row's custom fields, for an entity that has them: the server puts them in (`./feed-fields`). */
+  readonly fields?: ReadsCustomFields;
 }
 export type Feeds = Readonly<Record<string, FeedDefinition>>;
 

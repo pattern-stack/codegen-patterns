@@ -207,7 +207,7 @@ test-integration-part-scaffold: build-jobs build-wiring
     bun test/scaffold/run-integration.ts --only scaffold
 test-integration-part-apps: build-jobs build-wiring
     bun test/scaffold/run-integration.ts --only apps
-test-integration-part-packages: build-jobs build-wiring (each "test-custom-field-store" "test-semantic-integration" "test-jobs-integration" "test-obs-integration" "test-listen-notify-leak-integration" "test-project-sync")
+test-integration-part-packages: build-jobs build-wiring (each "test-custom-field-store" "test-feed-custom-fields" "test-semantic-integration" "test-jobs-integration" "test-obs-integration" "test-listen-notify-leak-integration" "test-project-sync")
 test-integration-part-electric: build-jobs build-wiring test-electric
 
 test-integration: test-integration-part-scaffold test-integration-part-apps test-integration-part-packages test-integration-part-electric
@@ -224,6 +224,11 @@ each +recipes:
 # The store of custom field values on real Postgres (FIELDS-2, testcontainers, needs Docker).
 test-custom-field-store:
     bun test "{{justfile_directory()}}/test/integration/custom-field-store.integration.test.ts"
+
+# The custom fields of a live row (FIELDS-2) in a generated app on each HTTP target, on real Postgres (testcontainers, needs Docker):
+# they are the REST answer's, and whoever may not see the record sees none. Electric is a stand-in that sends rows it shouldn't.
+test-feed-custom-fields:
+    bun test "{{justfile_directory()}}/test/integration/feed-custom-fields.integration.test.ts"
 
 # The scaffold and the apps again, skip codegen (already generated)
 test-integration-quick:

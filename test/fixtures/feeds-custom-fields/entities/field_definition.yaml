@@ -1,0 +1,7 @@
+entity: { name: field_definition, plural: field_definitions, sync: api }
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+defines_custom_fields: { options: field_option }
+fields:
+  workspace_id: { type: uuid, required: true }
+  label: { type: string, required: true }

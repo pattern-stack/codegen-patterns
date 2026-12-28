@@ -185,9 +185,11 @@ async function main(): Promise<number> {
 
 		const entitiesDir = path.join(tmpDir, 'entities');
 		fs.mkdirSync(entitiesDir, { recursive: true });
-		for (const f of fs.readdirSync(path.join(FIXTURES, 'entities'))) {
-			fs.copyFileSync(path.join(FIXTURES, 'entities', f), path.join(entitiesDir, f));
-			log(`copied fixture: ${f}`);
+		for (const folder of ['entities', 'custom-fields']) {
+			for (const f of fs.readdirSync(path.join(FIXTURES, folder))) {
+				fs.copyFileSync(path.join(FIXTURES, folder, f), path.join(entitiesDir, f));
+				log(`copied fixture: ${f}`);
+			}
 		}
 
 		// Junctions live in their own directory, and the entity pipeline must run

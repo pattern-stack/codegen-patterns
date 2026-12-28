@@ -68,7 +68,7 @@ import {
 import { packageLister } from './package-json.js';
 import { projectSettings, writeEnvExample } from './project-settings.js';
 import { printRemoved } from './removed-files.js';
-import { syncLayerOf } from './sync-layer.js';
+import { feedsHaveCustomFields, syncLayerOf } from './sync-layer.js';
 import { vendorLayerRuntime } from './layer-runtime.js';
 import { deriveProjectSettings } from '../../derived/settings/index.js';
 import { bridgeRegistryFile } from './pattern-stack-subsystems.js';
@@ -315,7 +315,7 @@ function compositionInput(ctx: Context, plannedJobs?: PlannedJobFiles, connects 
 		// SYNC-2: the feeds' routes, when an entity syncs.
 		sync: (() => {
 			const layer = syncLayerOf(ctx);
-			return layer ? { routesImport: runtimeImport(mode, layer.runtimeModule) } : null;
+			return layer ? { routesImport: runtimeImport(mode, layer.runtimeModule), customFields: feedsHaveCustomFields(ctx) } : null;
 		})(),
 	};
 }

@@ -20,6 +20,7 @@ import { sqlTableName } from '../../config/table-naming.js';
 import { buildRelationGraph, junctionIdentity } from '../../emitters/relations/build-graph.js';
 import { followedScopes, type ScopeConfigLiteral } from '../../emitters/relations/scope.js';
 import type { RelationsEmitContext } from '../../emitters/relations/types.js';
+import { resolvedBehaviorNames } from '../../patterns/implied-behaviors.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import type { SyncMode } from '../../schema/sync.js';
 import { targetPairRow } from '../../targets/pairs.js';
@@ -134,6 +135,7 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 			declared: sync.declared,
 			primaryKey: columns.filter((c) => c.origin === 'id').map((c) => c.name),
 			columns: outputColumns(columns).map((c) => c.name),
+			...(definition.custom_fields === undefined ? {} : { customFields: true }),
 			tenantColumn,
 			readsTables: readsTables(rows),
 			readPermissions: [oneWay(requirements.ofEveryRow(name))],
@@ -235,12 +237,17 @@ function refusals(
 	}
 	const personal = personalRows(rows);
 	if (personal !== null) reasons.push(['user_rows', `${personal}, and a feed cannot keep to one person's rows yet.`]);
-	if (reasons.length === 0) return [];
+	const silent = definition.custom_fields !== undefined && !resolvedBehaviorNames(definition.behaviors ?? [], definition.entity).includes('timestamps');
+	// Its own text: it has a second way out, and each names the YAML to write.
+	const own = silent
+		? [syncIssue('custom_fields_silent', name, `'${name}' is a live feed and has custom fields, and no 'timestamps': a save that changes only a custom field would change nothing in its row, so no open page would hear of it. Write 'behaviors: [timestamps]' on it (a migration adds created_at and updated_at), or 'sync: api' to read it over REST.`)]
+		: [];
+	if (reasons.length === 0) return own;
 
 	const changed = together();
 	const fix =
 		(sync.declared ? '' : 'It syncs because frontend.sync.mode is electric. ') +
 		`Write 'sync: api' on ${list(changed)}.` +
 		(changed.length > 1 ? ' They change together: a base and its kinds sync the same way.' : '');
-	return reasons.map(([rule, reason]) => syncIssue(rule, name, `${reason} ${fix}`));
+	return [...reasons.map(([rule, reason]) => syncIssue(rule, name, `${reason} ${fix}`)), ...own];
 }

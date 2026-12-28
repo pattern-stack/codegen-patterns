@@ -4,8 +4,8 @@
 import { Hono, type MiddlewareHandler } from 'hono';
 
 import { tryGetRequester, withNoRequester } from '../base-classes/tenant-context';
-import { createFeedServer, hangUp, type Closing, type FeedSettings } from './feed-server';
-import { SHAPE_PATH, type Feeds } from './open-feed';
+import { createFeedServer, hangUp, type Closing, type FeedServerOptions } from './feed-server';
+import { SHAPE_PATH } from './open-feed';
 
 /** What `@hono/node-server` adds to a request; another server adds nothing, and says on the request itself that its caller left. */
 interface NodeServerBindings {
@@ -17,7 +17,7 @@ interface NodeServerBindings {
  * the app's body limit, because it has its own, and so before `whoIsAsking`: the request arrives here. Throws when a setting could
  * not serve a feed, so the app doesn't start.
  */
-export function feedRoutes(options: { feeds: Feeds; settings: FeedSettings; stopping?: AbortSignal | undefined }, step: MiddlewareHandler): Hono {
+export function feedRoutes(options: Pick<FeedServerOptions, 'feeds' | 'settings' | 'db' | 'stopping'>, step: MiddlewareHandler): Hono {
   const serveFeed = createFeedServer(options);
   return new Hono<{ Bindings: NodeServerBindings }>({ strict: false }).all(SHAPE_PATH, arrives(options.stopping), step, (c) => {
     const socket = c.env?.incoming?.socket;

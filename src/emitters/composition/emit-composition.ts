@@ -218,7 +218,7 @@ export interface CompositionInput {
 	 * The feeds' routes (SYNC-2), when an entity syncs and the target has them: `http.ts` mounts them over
 	 * `<generated>/sync/feeds.ts` (which the sync post-step writes). They read the `sync` settings, so they need `settings`.
 	 */
-	sync?: { /** `runtimeImport(mode, …)` of the layer's `runtimeModule` (`SYNC_LAYERS`). */ routesImport: string } | null;
+	sync?: { /** `runtimeImport(mode, …)` of the layer's `runtimeModule` (`SYNC_LAYERS`). */ routesImport: string; /** Whether a feed has custom fields, which its route reads from the database. */ customFields: boolean } | null;
 	dryRun?: boolean;
 }
 
@@ -853,7 +853,7 @@ export function commandNamed(name: string): AppCommand | undefined {
 				runtimeImport: input.http.runtimeImport,
 				openApiImport: input.openApiImport,
 				connect: input.connect && input.auth ? { ...input.connect, coreImport: input.auth.coreImport } : null,
-				sync: input.sync ? { routesImport: input.sync.routesImport, feedsImport: `./sync/${FEEDS_FILE.replace(/\.ts$/, '')}` } : null,
+				sync: input.sync ? { ...input.sync, feedsImport: `./sync/${FEEDS_FILE.replace(/\.ts$/, '')}` } : null,
 				requester: identityPlan
 					? { from: 'system' }
 					: {

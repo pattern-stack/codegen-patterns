@@ -24,8 +24,7 @@
 import { apiIncludes, INCLUDE_ROUTES } from '../../schema/entity-definition.schema';
 import { hasTypedInclude } from '../../derived/api/entity';
 import { closedBy, waysInOf } from '../../derived/api/exposure';
-import { customFieldsConstName } from '../../derived/api/names';
-import { entityModuleNaming } from '../../config/module-tree';
+import { customFieldsRead } from '../custom-fields-read';
 import { requirementsFor } from '../../derived/access/requirements';
 import { answerColumns } from '../../derived/tables/columns';
 import { entityTableColumns } from '../../derived/tables/entity';
@@ -137,9 +136,7 @@ export function buildIncludeAllowlists(
   };
   const customFieldsOf = (table: string): IncludeHop['customFields'] => {
     const definition = ctx.definitions.get(entityByTable.get(table) ?? '');
-    if (definition?.custom_fields === undefined) return null;
-    const { entity } = definition;
-    return { constant: customFieldsConstName(entity.name), from: entityModuleNaming(entity, ctx.modulesImport ?? '../modules').fieldValuesFile };
+    return definition?.custom_fields === undefined ? null : customFieldsRead(definition.entity, ctx.modulesImport ?? '../modules');
   };
   const hopsOf = (table: string, keys: readonly string[]): IncludeHop[] => {
     let at = table;

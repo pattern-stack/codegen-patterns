@@ -13,7 +13,7 @@ import { BadRequestError, ConflictError } from '../errors';
 import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
 import { InvalidInputError, type ValidationIssueInput } from '../validation-error';
 import { clearsField, CUSTOM_FIELD_VALUES, type CustomFieldValueRow, isStorable, MAX_CHOICES, MAX_MATCHES, MAX_OPTION_KEY, referenceValue } from './custom-field-values';
-import type { RowFilter, RowValue } from './base-repository';
+import { type RowFilter, type RowValue, WRITES_FIELDS } from './base-repository';
 import { inTransactionAgain } from './inheritance';
 import { rowsNamed, type ScopeConfig, scopeFilter } from './scope-filters';
 import { column, hasColumn } from './table-columns';
@@ -180,7 +180,7 @@ export class CustomFieldStore {
       if (before === null) return null;
       const tenant = write.tenantOf(before);
       const writes = await this.check(on, tenant, fields, before.id);
-      const saved = await write.update(row, on);
+      const saved = await write.update({ ...row, [WRITES_FIELDS]: true }, on);
       if (saved === null) return null;
       await this.save(on, saved.id, tenant, writes);
       return this.withFields(on, saved, write.tenantOf);

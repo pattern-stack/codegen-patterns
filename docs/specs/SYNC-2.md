@@ -30,7 +30,8 @@ export const FEEDS = {
 } as const satisfies Feeds;
 ```
 
-From SYNC-1's derived feeds and the manifest's `SCOPES` (by the table's `schemaExport`: a link's is not its feed's name); the columns are SQL names.
+From SYNC-1's derived feeds and the manifest's `SCOPES` (by the table's `schemaExport`: a link's is not its feed's name); the columns are SQL names. An entity with custom fields has `fields:` too, what
+reads them: they are no column, so the server puts them in each row (`docs/specs/FIELDS-2.md`, "Live feeds").
 
 **A feed carries what the output schema has.** Its columns are those of the schema the API documents (a REST route's answer holds the same columns since
 HTTP-1; before it, the whole row was sent): `outputColumns` (`src/derived/tables/columns.ts`) says, for each thing that
@@ -108,7 +109,7 @@ To Electric that is another feed. It begins when it is first opened, from the ro
 6. **No event streams:** `live_sse` and `experimental_live_sse` are a 400 (`no_event_stream`) that says to ask with `live=true`. One stays open for a minute, and who reads it is asked once. A waiting request ends
    with the next change, or after some 20 seconds. The client (`@electric-sql/client` 1.5.28, run against such a refusal) asks for one only with `liveSse: true`, which is off by default. With it on,
    its first waiting request is refused, `onError` gets the 400, and the stream stops: it doesn't fall back to waiting requests by itself. So the option has to stay off.
-7. The response body is passed through as a stream; of the headers only a list is kept (the content type and the ones the Electric client reads), so none names
+7. The response body is passed through as a stream (`createFeedServer` holds it whole for an entity with custom fields alone, FIELDS-2); of the headers only a list is kept (the content type and the ones the Electric client reads), so none names
    the upstream, and none of Electric's own `access-control-*`, which let any page read, is passed on.
 8. **`cache-control: no-store` on every answer,** a refusal and a crash included. Electric says a shared cache may keep its own, and a browser for a week. Who may read is asked on every request, which no cache does, and what
    was deleted would stay on the reader's disk.

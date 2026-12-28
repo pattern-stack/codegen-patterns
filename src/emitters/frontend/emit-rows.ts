@@ -75,6 +75,9 @@ function fieldType(field: { kind: ColumnKind; isArray: boolean; nullable: boolea
 /** The type names a type body names, by the row file (`stem`) that has each. */
 type Uses = Map<string, Set<string>>;
 
+/** The api client's `CustomFields`, under a name no entity's row type has. */
+const CUSTOM_FIELDS = 'RuntimeCustomFields';
+
 const classNameOf = (name: string, ctx: FrontendEmitContext): EntityRegistryEntry => {
 	const found = (ctx.project ?? ctx.entities).find((e) => e.name === name);
 	if (!found) throw new Error(`[codegen] frontend: a row names '${name}', which is not in the registry.`);
@@ -89,10 +92,11 @@ function hopType(hop: RowHop, ctx: FrontendEmitContext, uses: Uses): string {
 	return hop.nullable ? `${name} | null` : name;
 }
 
-function objectType(fields: readonly RowField[], hops: readonly RowHop[], ctx: FrontendEmitContext, uses: Uses): string {
+function objectType(node: Pick<ShapeNode, 'fields' | 'hops' | 'customFields'>, ctx: FrontendEmitContext, uses: Uses): string {
 	const lines = [
-		...shown(fields).map((f) => `\t${f.prop}: ${fieldType(f)};`),
-		...hops.map((h) => `\t${h.key}: ${hopType(h, ctx, uses)};`),
+		...shown(node.fields).map((f) => `\t${f.prop}: ${fieldType(f)};`),
+		...(node.customFields ? [`\tfields: ${CUSTOM_FIELDS};`] : []),
+		...node.hops.map((h) => `\t${h.key}: ${hopType(h, ctx, uses)};`),
 	];
 	return lines.length > 0 ? `{\n${lines.join('\n')}\n}` : 'globalThis.Record<never, never>';
 }
@@ -103,12 +107,18 @@ function composed(entity: EntityRegistryEntry, flat: FlatChild, uses: Uses): str
 	return `globalThis.Omit<${flat.base.className}, ${quote(flat.discriminatorProp)}> & ${entity.className}`;
 }
 
-/** The columns a list row has, when that is less than the whole table; `null`: every column of it. */
+/** The properties of a shape's own row, hops aside: its columns, and `fields` where it holds custom fields. */
+function ownProps(node: Pick<ShapeNode, 'fields' | 'customFields'>): string[] {
+	return [...shown(node.fields).map((f) => f.prop), ...(node.customFields ? ['fields'] : [])];
+}
+
+/** The properties a list row has, when that is less than a row of the table; `null`: all of them. */
 function listColumns(name: string, ctx: FrontendEmitContext): string[] | null {
 	const found = entityRows(name, ctx);
 	if (!found) return null;
-	const list = shown(found.summary.fields).map((f) => f.prop);
-	return shown(found.table).every((f) => list.includes(f.prop)) ? null : list;
+	const list = ownProps(found.summary);
+	const whole = ownProps({ fields: found.table, customFields: found.row.customFields });
+	return whole.every((prop) => list.includes(prop)) ? null : list;
 }
 
 /** The entities that need a row file: the browser's, the base of a kind, and whatever a shape of one nests. */
@@ -193,27 +203,33 @@ export function buildEntityRowsFile(entity: EntityRegistryEntry, ctx: FrontendEm
 
 	const summary = flat
 		? composed(entity, flat, uses)
-		: objectType(found.summary.fields, found.summary.hops, ctx, uses);
-	const detailed = flat ? composed(entity, flat, uses) : objectType(found.detailed.fields, found.detailed.hops, ctx, uses);
+		: objectType(found.summary, ctx, uses);
+	const detailed = flat ? composed(entity, flat, uses) : objectType(found.detailed, ctx, uses);
 	const columns = listColumns(entity.name, ctx);
 	const cached = flat ? `${className}Summary` : columns ? `globalThis.Pick<${className}, ${union(columns)}>` : className;
 
 	const comments = rowComments(entity, ctx);
 	const types = [
-		declare(comments.row, className, objectType(found.table, [], ctx, uses)),
-		declare('What another row\'s answer nests to name this one.', `${className}Reference`, objectType(found.reference.fields, [], ctx, uses)),
+		declare(comments.row, className, objectType({ fields: found.table, hops: [], customFields: found.row.customFields }, ctx, uses)),
+		declare('What another row\'s answer nests to name this one.', `${className}Reference`, objectType(found.reference, ctx, uses)),
 		declare(comments.summary, `${className}Summary`, summary),
 		declare(comments.detailed, `${className}Detailed`, detailed),
 		...(isPart
 			? (() => {
 					const node = asPartNode(entity.name, ctx);
-					return [declare("What its owner's answer nests.", `${className}AsPart`, objectType(node.fields, node.hops, ctx, uses))];
+					return [declare("What its owner's answer nests.", `${className}AsPart`, objectType(node, ctx, uses))];
 				})()
 			: []),
 		declare(comments.cached, `${className}Cached`, cached),
 	];
 
-	return withBanner(`entities/${entity.name}.yaml`, `${imports(uses, entity.fileStem)}${types.join('\n\n')}\n`);
+	const body = types.join('\n\n');
+	// A type only, so no cycle: the api client imports no row file.
+	const client = body.includes(`: ${CUSTOM_FIELDS};`) ? `import type { CustomFields as ${CUSTOM_FIELDS} } from '../api/client';\n` : '';
+	const others = imports(uses, entity.fileStem);
+	const head = client && !others ? `${client}\n` : `${client}${others}`;
+
+	return withBanner(`entities/${entity.name}.yaml`, `${head}${body}\n`);
 }
 
 function buildLinkRowsFile(link: ClientGraph['junctions'][number], ctx: FrontendEmitContext): string {
@@ -280,8 +296,8 @@ export function detailedHasMore(entity: EntityRegistryEntry, ctx: FrontendEmitCo
 	const found = entityRows(entity.name, ctx);
 	if (!found) return false;
 	// What `held` names: the feed's table for a live entity, else what a list answers with.
-	const held = new Set((isLive(entity, ctx) ? found.table : found.summary.fields).map((f) => f.prop));
-	return found.detailed.hops.length > 0 || shown(found.detailed.fields).some((f) => !held.has(f.prop));
+	const held = new Set(ownProps(isLive(entity, ctx) ? { fields: found.table, customFields: found.row.customFields } : found.summary));
+	return found.detailed.hops.length > 0 || ownProps(found.detailed).some((prop) => !held.has(prop));
 }
 
 /**
@@ -304,7 +320,7 @@ export function shapeDates(entity: EntityRegistryEntry, ctx: FrontendEmitContext
 /** The props of a row a caller may name, or `null` where the context has no rows. A child's are the flat row's. */
 export function rowProps(entity: EntityRegistryEntry, ctx: FrontendEmitContext): ReadonlySet<string> | null {
 	const found = entityRows(entity.name, ctx);
-	return found ? new Set(shown(found.row.fields).map((f) => f.prop)) : null;
+	return found ? new Set(ownProps(found.row)) : null;
 }
 
 /** The columns of a table whose name is not the row's: `[column, property]`, which a live collection's mapper prints. */

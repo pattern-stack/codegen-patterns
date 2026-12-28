@@ -102,6 +102,7 @@ const CENSUS: Readonly<Record<string, Acts | TouchesNoEntity>> = {
     because: "asks the database's own catalog what is missing, and logs it: no entity's row is read",
   },
   'runtime/nest-access.module.ts': { starts: 'close', because: 'says in the log that the sign-in failed for a request that has ended' },
+  'runtime/sync/feed-fields.ts': { starts: 'setTimeout', because: "lets the next of the callers' own requests go ahead: each reads as whoever it is from" },
   'runtime/sync/feed-server.ts': { starts: 'close', because: "tells a feed's request that its caller hung up" },
   'runtime/sync/gateway.ts': { starts: 'setTimeout', because: "ends a caller's own request that Electric leaves without an answer" },
   'runtime/sync/nest.ts': { starts: 'close, drain', because: "goes on writing a feed's answer to its caller, or stops: what it writes was asked of Electric by the caller's own request" },
@@ -161,6 +162,7 @@ const ENTERS_A_REQUESTER: Readonly<Record<string, string>> = {
   'runtime/access/grant-resolver.ts': '`runAs`',
   'runtime/access/testing.ts': "`asActor`, for an app's tests",
   'runtime/access/access.ts': 'names it in an error',
+  'runtime/sync/feed-fields.ts': "the feed's own request again, the requester it came with, grants and all",
 };
 
 const without = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*(\/\/|\*).*$/gm, '');

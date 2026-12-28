@@ -1,0 +1,8 @@
+# Loaded on demand: its rows come by subsets.
+entity: { name: supplier, plural: suppliers, sync: { mode: electric, load: on_demand } }
+tenant_scoped: true
+behaviors: [timestamps]
+custom_fields: true
+fields:
+  workspace_id: { type: uuid, required: true }
+  name: { type: string, required: true }

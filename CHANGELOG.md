@@ -935,14 +935,18 @@ POST /purchases   { "shop": "Corner Bakery", "fields": { "budget": "1200.50", "t
 - **Reading** `fields` is part of the page's own statement. A number is text and keeps every digit; a moment is in UTC.
 - **What fields there are:** `<entity> custom-fields`, `GET /<plural>/custom-fields`, `<plural>.customFields` in tRPC, and MCP's `describe_entities`. Whoever may read a
   record sees its fields' names and options too. The two entities that define them stay the app's own.
-- **The generated browser client** takes `fields` in a create and an update, and has them in each answer's type.
+- **The generated browser client** takes `fields` in a create and an update. Every row type whose answer holds them has `fields: CustomFields`: a hook's row, a
+  live row, a graph's, a part nested in its owner. A reference has none, and a declared `shapes.summary` only when it lists `fields`.
 - **No new permission:** the record's own create, update and read. A field, an option or a row of another tenant is answered
   as one that isn't there, and so is a deleted row or somebody's private one that a field would point at.
 - **Refused when it generates:** `soft_delete` on the entity that holds the options.
-- Not yet: syncing them, live feeds, and `fields` in the rows of the generated browser hooks. `upsertByNaturalKey` takes none.
+- Not yet: syncing them. `upsertByNaturalKey` takes none.
 
 **Upgrading:** an entity without `custom_fields:` generates what it did. With them, generate again and run your migration: an option's `key` gets a limit
 of 255 characters. Spec: `docs/specs/FIELDS-2.md`; how to use them: the `entities` skill's `custom-fields.md`; to try them: `examples/custom-fields/`.
+
+A live entity with custom fields and no `timestamps` is refused when generating (add `timestamps`, or `sync: api`), and a save that sends `fields` always moves `updated_at`.
+Its live rows have `fields` as a REST answer has them: the server puts them in, for whoever may see the record. An app that calls `createFeedServer` or `feedRoutes` itself hands it `db`.
 
 ### Typed custom fields: the tables
 

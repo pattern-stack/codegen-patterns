@@ -17,7 +17,7 @@ import type {
   PgSelectKind,
   PgTable,
 } from 'drizzle-orm/pg-core';
-import type { AnyRelations, InferSelectModel, SQL } from 'drizzle-orm';
+import type { AnyColumn, AnyRelations, InferSelectModel, SQL } from 'drizzle-orm';
 import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
 import { driverErrorOf, MissingReferenceError } from '../db-constraint-errors';
 import {
@@ -116,6 +116,18 @@ export type RowsOf<Q extends AnyPgSelectQueryBuilder, TRow> = PgSelectKind<
 // ============================================================================
 // Interfaces
 // ============================================================================
+
+/**
+ * On the row of an update that also writes custom fields, which are no column of it (FIELDS-2): its `updated_at` must
+ * then move, or a live feed says nothing. A symbol, so no request can send it.
+ */
+export const WRITES_FIELDS: unique symbol = Symbol('writesFields');
+
+/**
+ * `now`, or one millisecond after what the row has when that is later. The statement that writes it reads the row's, so
+ * it moves also when the clock stands still, is set back or is another server's.
+ */
+const laterThanStored = (column: AnyColumn, now: Date): SQL => sql`greatest(${sql.param(now, column)}, ${column} + interval '1 millisecond')`;
 
 /**
  * Behavior flags for the repository. Controls automatic timestamp injection,
@@ -1870,7 +1882,7 @@ export abstract class BaseRepository<
    * No-op when timestamps behavior is disabled.
    */
   protected withTimestamps(
-    input: Record<string, unknown>,
+    input: Record<string, unknown> & { readonly [WRITES_FIELDS]?: true },
     mode: 'create' | 'update',
   ): Record<string, unknown> {
     if (!this.behaviors.timestamps) return input;
@@ -1878,7 +1890,7 @@ export abstract class BaseRepository<
     if (mode === 'create') {
       return { ...input, createdAt: now, updatedAt: now };
     }
-    return { ...input, updatedAt: now };
+    return { ...input, updatedAt: input[WRITES_FIELDS] ? laterThanStored(this.col('updatedAt'), now) : now };
   }
 
   /**

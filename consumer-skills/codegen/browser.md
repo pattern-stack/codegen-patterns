@@ -106,6 +106,9 @@ written. An encrypted column is in none of them.
 A live entity's hooks say `Task`; a REST entity's say `TaskCached`, so ask `taskApi.get` for the rest. A kind's
 (`inherits:`) `Summary`, `Detailed` and `Cached` are the flat row, its base's columns and its own.
 
+With `custom_fields:` each row and shape but `Reference` has `fields: CustomFields`; a declared `shapes.summary` must list
+`fields` for `TaskSummary` and `TaskCached` to have it (the `entities` skill's custom-fields.md).
+
 **A date is a `Date`,** over REST and from a feed, and a write takes one. A time with no zone (`timezone: false`) is
 read as UTC, and a `date` is its midnight in UTC: read it with the `getUTC…` methods. A decimal is a string. What you
 add to a read with `include` is in no type, and its dates stay the text the server sent.

@@ -17,6 +17,8 @@ export const SYNC_RULES: Readonly<Record<SyncRule, Pick<SyncIssue, 'severity' | 
 	user_rows: { severity: 'error', on: 'entity' },
 	/** The target database is one Electric cannot follow. */
 	database: { severity: 'error', on: 'entity' },
+	/** Custom fields and no `timestamps`: a save of a field changes no column of the row, so the feed says nothing. */
+	custom_fields_silent: { severity: 'error', on: 'entity' },
 	/** One of the entities a junction joins is a live feed and the other isn't, so its links are not one. */
 	junction_rows: { severity: 'warning', on: 'junction' },
 	/** A link and an entity would have feeds of one name, and a browser asks for a feed by its name. */

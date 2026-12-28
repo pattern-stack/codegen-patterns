@@ -96,7 +96,8 @@ const wait =
     const after = headers.get('retry-after');
     return refuse(status, 'feed_busy', 'the feed is busy: try again shortly', after === null ? {} : { 'retry-after': after });
   };
-const unavailable = (): Response => refuse(502, 'feed_unavailable', "the feed can't be read right now");
+/** What a client asks again after: nothing is known to be wrong with its request. */
+export const unavailable = (): Response => refuse(502, 'feed_unavailable', "the feed can't be read right now");
 
 /**
  * What Electric's answer becomes, by its status. Only these are told apart; every other one is a 502, a refused secret
@@ -168,13 +169,13 @@ export function createShapeGateway(options: ShapeGatewayOptions): ShapeGateway {
 }
 
 /** Has `leave` run if the app stops, until what it answers is called. */
-type UntilStopped = (leave: () => void) => () => void;
+export type UntilStopped = (leave: () => void) => () => void;
 
 /**
  * One listener on `stopping` for every request that waits, and none when none does: a listener each would have Node 20 warn of
  * a leak at the eleventh feed held open.
  */
-function endedByStop(stopping: AbortSignal | undefined): UntilStopped {
+export function endedByStop(stopping: AbortSignal | undefined): UntilStopped {
   if (stopping === undefined) return () => () => {};
   const waiting = new Set<() => void>();
   const stop = (): void => {
@@ -263,8 +264,8 @@ async function jsonObject(request: Request): Promise<Readonly<Record<string, unk
   return body as Readonly<Record<string, unknown>>;
 }
 
-/** What kind of error a failed `fetch` was. Never its message: Node's quotes the address, Electric's secret and all. */
-function codeOf(error: unknown): string {
+/** What kind of error it was. Never its message: a failed `fetch`'s quotes the address on Node, Electric's secret and all, and a failed statement's its values. */
+export function codeOf(error: unknown): string {
   const code = (from: unknown): unknown => (typeof from === 'object' && from !== null && 'code' in from ? from.code : undefined);
   const found = code(error) ?? code((error as { cause?: unknown } | null)?.cause);
   return typeof found === 'string' ? found : error instanceof Error ? error.name : 'unknown';

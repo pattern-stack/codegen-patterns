@@ -129,7 +129,7 @@ export const registerTaskPaths = (openApi) => openApi.registerPath('/tasks/{id}'
 				openApiImport: path.join(REPO, 'runtime/shared/openapi'),
 				requester,
 				waysIn,
-				sync: feeds ? { routesImport: path.join(REPO, 'runtime/sync/hono'), feedsImport: './feeds' } : null,
+				sync: feeds ? { routesImport: path.join(REPO, 'runtime/sync/hono'), feedsImport: './feeds', customFields: false } : null,
 			}),
 		);
 		write('way.ts', "export const stubHandler = (app) => async (request) => (app.module('work').task.useCases.ran(), Response.json({ way: new URL(request.url).pathname }));");

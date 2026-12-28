@@ -1,0 +1,15 @@
+# Frontend smoke: entities with custom fields, and the two that define them (FIELDS-2). A folder of their own: a project
+# has one definer, and the unit tests that read `entities/` bring their own.
+# A declared summary with no `fields`: a list row has none, one record and a write do.
+entity: { name: quote, plural: quotes, sync: api }
+tenant_scoped: true
+behaviors: [timestamps]
+custom_fields: true
+shapes:
+  summary: [title]
+relationships:
+  supplier: { type: belongs_to, target: supplier, foreign_key: supplier_id }
+fields:
+  tenant_id: { type: uuid, required: true }
+  supplier_id: { type: uuid, required: true }
+  title: { type: string, required: true }

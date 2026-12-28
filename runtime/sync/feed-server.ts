@@ -3,8 +3,9 @@
  */
 import type { RequesterContext } from '../base-classes/tenant-context';
 import { AppError, BadRequestError, errorBody } from '../errors';
+import { createFeedFields, type FeedFieldsOptions } from './feed-fields';
 import { createShapeGateway, json } from './gateway';
-import { openFeed, signedIn, type Feeds } from './open-feed';
+import { openFeed, signedIn } from './open-feed';
 import { electricSecretProblem } from './setting-checks';
 
 /** The `sync` settings, as they are loaded. */
@@ -15,11 +16,8 @@ export interface FeedSettings {
   readonly electricInsecure: string | undefined;
 }
 
-export interface FeedServerOptions {
-  readonly feeds: Feeds;
+export interface FeedServerOptions extends FeedFieldsOptions {
   readonly settings: FeedSettings;
-  /** Aborts when the app is stopping: what still waits for Electric ends (`ShapeGatewayOptions.stopping`). */
-  readonly stopping?: AbortSignal | undefined;
   readonly now?: () => Date;
 }
 
@@ -60,14 +58,18 @@ function named(request: Request): string {
 }
 
 /** Throws when a setting could not serve a feed, so the app doesn't start. */
-export function createFeedServer({ feeds, settings, stopping, now = () => new Date() }: FeedServerOptions): FeedServer {
+export function createFeedServer({ feeds, db, turnLapsesMs, settings, stopping, now = () => new Date() }: FeedServerOptions): FeedServer {
   const problem = electricSecretProblem(settings);
   if (problem !== null) throw new Error(`ELECTRIC_SECRET: ${problem}.`);
   const gateway = createShapeGateway({ ...settings, stopping });
+  const putFieldsIn = createFeedFields({ feeds, db, turnLapsesMs, stopping });
   return async (request, requester, gone) => {
     try {
       const person = signedIn(requester);
-      return await gateway(request, openFeed({ feeds, id: named(request), requester: person, now: now() }), gone);
+      const id = named(request);
+      const answer = await gateway(request, openFeed({ feeds, id, requester: person, now: now() }), gone);
+      // `openFeed` has refused a name that is none of them.
+      return await putFieldsIn(answer, feeds[id]!, person, gone === undefined ? [request.signal] : [request.signal, gone]);
     } catch (error) {
       if (error instanceof AppError) return json(error.status, errorBody(error));
       throw error;

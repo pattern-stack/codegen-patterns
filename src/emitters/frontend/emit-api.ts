@@ -20,10 +20,10 @@ import { flatChild, entityRoutes, hasCustomFields, withBanner, writeFile, writeI
 const SOURCE_DESC_SET = 'the entity set';
 
 /**
- * The types `api/client.ts` exports, the last three only where an entity has custom fields. A row type of the same name is an
+ * The types `api/client.ts` exports, the last two only where an entity has custom fields. A row type of the same name is an
  * entity's, which the root barrel lets win.
  */
-export const CLIENT_TYPES = ['DatePaths', 'InputOf', 'ListQuery', 'Page', 'CustomFields', 'CustomFieldsInput', 'WithCustomFields'] as const;
+export const CLIENT_TYPES = ['DatePaths', 'InputOf', 'ListQuery', 'Page', 'CustomFields', 'CustomFieldsInput'] as const;
 type ClientType = (typeof CLIENT_TYPES)[number];
 
 /** A tenant's own fields: which keys there are is in its database, so a type says only what kinds of value there can be. */
@@ -36,9 +36,6 @@ export type CustomFields = globalThis.Record<string, string | boolean | string[]
 
 /** Custom fields in a write. One left out stays as it is, and \`null\` clears it. */
 export type CustomFieldsInput = globalThis.Record<string, string | number | boolean | string[] | null | undefined>;
-
-/** What a route answers for an entity that has custom fields. */
-export type WithCustomFields<TRow> = TRow & { fields: CustomFields };
 `;
 
 /**
@@ -91,7 +88,7 @@ export interface ListQuery {
 export type InputOf<TRow, TKey extends PropertyKey> = globalThis.Partial<globalThis.Pick<TRow, globalThis.Extract<keyof TRow, TKey>>> & {
 	[K in globalThis.Exclude<keyof TRow, TKey>]?: never;
 };
-${ctx.entities.some((e) => hasCustomFields(e, ctx)) ? CUSTOM_FIELD_TYPES : ''}
+${(ctx.project ?? ctx.entities).some((e) => hasCustomFields(e, ctx)) ? CUSTOM_FIELD_TYPES : ''}
 /**
  * Serialize a {@link ListQuery} into a querystring (leading \`?\`), skipping
  * undefined/null values. Returns \`''\` for an empty/absent query so an
@@ -194,12 +191,11 @@ export function buildEntityApiFile(
 	// takes them too (no `kind`: the route is the kind). The row type `<Class>` is the table, which is neither.
 	// Else each call is typed by what its route answers with: a list the summary, `get` the detailed, a write the row.
 	const rows = projectRows(ctx) !== null;
-	// With custom fields each answer has `fields` besides. (An entity with a base, or with kinds, can't have them.)
+	// With custom fields a write takes `fields`. (An entity with a base, or with kinds, can't have them.)
 	const custom = hasCustomFields(entity, ctx);
 	const readType = (shape: 'Summary' | 'Detailed' | ''): string => {
 		if (flat) return flat.withBaseType;
-		const row = `${className}${rows ? shape : ''}`;
-		return custom ? `RuntimeWithCustomFields<${row}>` : row;
+		return `${className}${rows ? shape : ''}`;
 	};
 	const listType = readType('Summary');
 	const getType = readType('Detailed');
@@ -207,7 +203,7 @@ export function buildEntityApiFile(
 	const dates = shapeDates(entity, ctx);
 	const inputs = writeInputs(entity, ctx);
 	const named = rowProps(entity, ctx);
-	const unknown = [...(inputs?.create.keys ?? []), ...(inputs?.update.keys ?? [])].filter((k) => named !== null && !named.has(k) && !(custom && k === 'fields'));
+	const unknown = [...(inputs?.create.keys ?? []), ...(inputs?.update.keys ?? [])].filter((k) => named !== null && !named.has(k));
 	if (unknown.length > 0) {
 		throw new globalThis.Error(`[codegen] frontend: a write of '${name}' takes '${unknown.join("', '")}', which no row of it has.`);
 	}
@@ -223,7 +219,8 @@ export type ${flat.withBaseType} = globalThis.Omit<${flat.base.className}, '${fl
 export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.create.keys)};
 `
 		: '';
-	const inputRow = custom ? `${className} & { fields: RuntimeCustomFieldsInput }` : className;
+	// The row's `fields` is what is read: a write takes more kinds of value.
+	const inputRow = custom ? `globalThis.Omit<${className}, 'fields'> & { fields: RuntimeCustomFieldsInput }` : className;
 	const inputTypes =
 		flat || inputs === null
 			? ''
@@ -319,7 +316,6 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 		...(inputTypes.includes('RuntimeCustomFieldsInput') ? [clientType('CustomFieldsInput')] : []),
 		clientType('ListQuery'),
 		clientType('Page'),
-		...(custom ? [clientType('WithCustomFields')] : []),
 		...(list || get || create || update || del ? ['request'] : []),
 		...(list ? ['toListQueryString'] : []),
 	];

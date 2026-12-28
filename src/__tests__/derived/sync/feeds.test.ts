@@ -7,6 +7,8 @@
 import { describe, expect, it } from 'bun:test';
 
 import { browserReads } from '../../../derived/sync/browser';
+import { definePattern } from '../../../patterns/pattern-definition';
+import { _unregisterLibraryPatternForTests, registerLibraryPattern } from '../../../patterns/registry';
 import { EntityDefinitionSchema } from '../../../schema/entity-definition.schema';
 
 import { baseOf, entity, kindOf, partOf, refersTo, syncOf, withFrontend, type Doc } from './_sync';
@@ -346,5 +348,44 @@ describe('what does not work in the browser yet', () => {
 		const { issues } = await syncOf(docs);
 		expect(issues.map((i) => [i.rule, i.severity, i.name])).toEqual([['on_demand_follows', 'warning', 'image']]);
 		expect(issues[0]!.message).toContain("only while those of 'a' are");
+	});
+});
+
+/** A save of only `fields` writes `updated_at` and nothing else, so without it a live feed would say nothing (FIELDS-2). */
+describe('a live entity with custom fields', () => {
+	const OWN: Doc = { custom_fields: true };
+	const issuesOf = async (...set: Parameters<typeof syncOf>) => (await refused(...set)).issues;
+	const silent = (name: string) => [['custom_fields_silent', 'error', name]];
+
+	it('passes with `timestamps`, as a word or as an object, or implied by a pattern', async () => {
+		registerLibraryPattern(definePattern({ name: 'Dated', columns: {}, repositoryClass: 'BaseRepository', repositoryInheritedMethods: [], serviceInheritedMethods: [], impliedBehaviors: ['timestamps'] } as never));
+		for (const lead of [entity('lead', E, { ...OWN, behaviors: ['timestamps'] }), entity('lead', E, { ...OWN, behaviors: [{ name: 'timestamps' }] }), entity('lead', { ...E, pattern: 'Dated' }, OWN)]) {
+			expect(await refused([lead])).toMatchObject({ feeds: ['leads'], issues: [] });
+		}
+		_unregisterLibraryPatternForTests('Dated');
+	});
+
+	it('is refused without, by its name and with both ways out', async () => {
+		const { feeds, issues, messages } = await refused([entity('gift', E, OWN), entity('note', E)]);
+		expect(feeds).toEqual(['notes']);
+		expect(issues).toEqual(silent('gift'));
+		expect(messages).toEqual([
+			"'gift' is a live feed and has custom fields, and no 'timestamps': a save that changes only a custom field would change nothing in its row, so no open page would hear of it. Write 'behaviors: [timestamps]' on it (a migration adds created_at and updated_at), or 'sync: api' to read it over REST.",
+		]);
+		expect(await issuesOf([entity('gift', {}, OWN)], withFrontend())).toEqual(silent('gift'));
+	});
+
+	it('is refused with an `updated_at` of its own, with `soft_delete` or `external_id_tracking`, and as a part of an owner that has them', async () => {
+		const ownColumn = entity('gift', E, { ...OWN, fields: { updated_at: { type: 'datetime' } } });
+		const integrated = entity('gift', { ...E, pattern: 'Integrated' }, OWN);
+		const part = [entity('a', E, { behaviors: ['timestamps'] }), partOf('gift', 'a', E, OWN)];
+		for (const set of [[ownColumn], [entity('gift', E, { ...OWN, behaviors: ['soft_delete'] })], [entity('gift', E, { ...OWN, behaviors: ['external_id_tracking'] })], [integrated], part]) {
+			expect(await issuesOf(set)).toEqual(silent('gift'));
+		}
+	});
+
+	it('is not asked over REST only, or in a project with no live feeds', async () => {
+		expect(await refused([entity('gift', { sync: 'api' }, OWN)])).toMatchObject({ feeds: [], issues: [] });
+		expect(await refused([entity('gift', {}, OWN)])).toMatchObject({ feeds: [], issues: [] });
 	});
 });
