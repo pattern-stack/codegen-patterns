@@ -103,6 +103,34 @@ export class OpportunityLineItemService extends WithAnalytics(
     return this.deleteRow(id, tx);
   }
 
+  /**
+   * A new opportunity_line_item of a opportunity made on `tx`, in the opportunity's own create: it asks what that create asks, and
+   * refuses a opportunity from anywhere else. To add one to a opportunity that is already there, call `create`.
+   */
+  async createWithOwner(
+    owner: { readonly id: string },
+    input: globalThis.Omit<CreateOpportunityLineItemDto & globalThis.Partial<OpportunityLineItem>, 'opportunityId'>,
+    tx: DrizzleTx,
+  ): Promise<OpportunityLineItem> {
+    this.access.require('opportunity.create');
+    const ownerId = this.ownerMadeHere(owner, 'opportunity', tx);
+    return this.createRow(
+      {
+        ...input,
+        opportunityId: ownerId,
+      } as globalThis.Parameters<OpportunityLineItemRepository['create']>[0],
+      tx,
+    );
+  }
+
+  /**
+   * Asks for what `createWithOwner` asks, and writes nothing. For the owner's create, before its first write: a refusal
+   * after it would leave the owner's event out, on a bus that isn't part of the transaction.
+   */
+  requireCreateWithOwner(): void {
+    this.access.require('opportunity.create');
+  }
+
   // BaseService records each write's lifecycle events (created/updated/deleted +
   // per-field changes) in the write's transaction, when the events subsystem is
   // installed.

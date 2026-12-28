@@ -290,6 +290,61 @@
 				}
 			},
 			{
+				"name": "createWithOwner",
+				"kind": "create_with_owner",
+				"emitted": true,
+				"params": [
+					{
+						"name": "owner"
+					},
+					{
+						"name": "input"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "field_option",
+					"layer": "repository",
+					"method": "create"
+				},
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "field_option"
+						},
+						"path": [
+							"relationships",
+							"field"
+						]
+					}
+				}
+			},
+			{
+				"name": "requireCreateWithOwner",
+				"kind": "create_with_owner_ask",
+				"emitted": true,
+				"params": [],
+				"returns": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "field_option"
+						},
+						"path": [
+							"relationships",
+							"field"
+						]
+					}
+				}
+			},
+			{
 				"name": "get",
 				"kind": "get",
 				"emitted": true,
@@ -429,6 +484,56 @@
 			}
 		}
 	],
+	"inOwnersCreate": {
+		"owner": "field_definition",
+		"part": "field_option",
+		"relationship": "field",
+		"inverse": "options",
+		"keyProperty": "fieldId",
+		"tenantProperty": "tenantId",
+		"userProperty": null,
+		"ways": {
+			"rest": {
+				"taken": true,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "field_option"
+					},
+					"path": [
+						"relationships",
+						"field"
+					]
+				}
+			},
+			"trpc": {
+				"taken": true,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "field_option"
+					},
+					"path": [
+						"relationships",
+						"field"
+					]
+				}
+			},
+			"mcp": {
+				"taken": true,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "field_option"
+					},
+					"path": [
+						"relationships",
+						"field"
+					]
+				}
+			}
+		}
+	},
 	"commands": [
 		{
 			"name": "field-option find",

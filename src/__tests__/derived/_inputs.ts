@@ -14,12 +14,14 @@ import yaml from 'yaml';
 import { resolvePatternComposition } from '../../../templates/entity/new/backend/entity-locals.js';
 import { entityLookupFrom } from '../../../templates/_shared/entity-naming.mjs';
 import { loadCodegenConfig } from '../../config/project-config';
+import { TenancyConfigSchema } from '../../schema/codegen-config.schema';
 import {
 	deriveEntityApiSurface,
 	type EntityBlockInput,
 	type EntityDefinitionInput,
 	type JunctionInput,
 } from '../../derived/api/entity';
+import { inOwnersCreate } from '../../derived/api/parts-in-create';
 import type { EntityApiSurface } from '../../derived/api/types';
 import { asksRowKind } from '../../derived/access/requirements';
 import { withCustomFieldColumns } from '../../schema/custom-fields';
@@ -50,6 +52,10 @@ export function deriveSet(set: DefinitionSet): Map<string, EntityApiSurface> {
 				composition: resolvePatternComposition(definition.entity),
 				inheritanceChildren: inheritanceChildrenOf(definition.entity.name, set.entities),
 				parts: partsOf(definition.entity.name, set.entities),
+				inOwnersCreate: inOwnersCreate(definition.entity.name, {
+					definitions: set.entities,
+					tenancyColumn: TenancyConfigSchema.parse({}).column,
+				}),
 				inheritanceBase: inheritanceBaseOf(definition, set.entities),
 				discriminatorKinds: discriminatorKindsOf(definition, set.entities),
 				asksRowKind: asksRowKind(definition, set.entities),

@@ -36,6 +36,12 @@ export interface ActionRow {
 	 * part is reading its owner; adding, changing or removing a part is changing its owner.
 	 */
 	onOwner: 'read' | 'update';
+	/**
+	 * The part's operations among `gates.service` that are part of creating or changing the owner itself, so they ask on
+	 * the owner for this same action, not for `onOwner`'s: a row saved in its owner's own create asks what that create
+	 * asks (PART-4). A part that declares the action itself asks for its own as well. Every kind here is also in `gates`.
+	 */
+	asOwner: readonly ServiceKind[];
 	/** The generated operations this action gates, by derived kind. */
 	gates: { useCases: readonly UseCaseKind[]; service: readonly ServiceKind[] };
 	/**
@@ -55,6 +61,7 @@ export const ACTIONS = {
 		effect: 'read',
 		destructive: false,
 		onOwner: 'read',
+		asOwner: [],
 		gates: {
 			useCases: ['find_by_id', 'list', 'find_by_id_with_fields', 'list_with_fields', 'custom_fields', 'query', 'search'],
 			service: [
@@ -88,7 +95,8 @@ export const ACTIONS = {
 		onOwner: 'update',
 		// An upsert may add a row or change one, so it is gated by both `create` and `update` and needs both. One of rows that
 		// are only ever added changes none (`upsert_add`), so it needs this alone.
-		gates: { useCases: ['create'], service: ['create', 'upsert_own', 'upsert_add', 'upsert_through_base', 'eav_write', 'eav_ask'] },
+		asOwner: ['create_with_owner', 'create_with_owner_ask'],
+		gates: { useCases: ['create'], service: ['create', 'create_with_owner', 'create_with_owner_ask', 'upsert_own', 'upsert_add', 'upsert_through_base', 'eav_write', 'eav_ask'] },
 		// A base creates only its base-only kinds (a kind with a child is created through the child), so no kind's row.
 		onKindRows: { useCases: [], service: [] },
 	},
@@ -98,6 +106,7 @@ export const ACTIONS = {
 		effect: 'idempotent',
 		destructive: true,
 		onOwner: 'update',
+		asOwner: [],
 		// A junction's fan-out onto a parent changes the parent's links (a junction is not an entity, so it has no
 		// permissions of its own).
 		gates: {
@@ -126,6 +135,7 @@ export const ACTIONS = {
 		effect: 'side-effect',
 		destructive: true,
 		onOwner: 'update',
+		asOwner: [],
 		gates: { useCases: ['delete'], service: ['delete'] },
 		// Deleting a base row deletes its kind's row with it (the child's key cascades).
 		onKindRows: { useCases: ['delete'], service: ['delete'] },
@@ -182,6 +192,11 @@ export function actionGatingUseCase(kind: UseCaseKind): ActionName {
 		);
 	}
 	return gating[0]!;
+}
+
+/** Whether a part's service method of this kind asks on its owner for the gating action itself (`asOwner`). */
+export function asksAsItsOwner(action: ActionName, kind: ServiceKind): boolean {
+	return (ACTIONS[action].asOwner as readonly ServiceKind[]).includes(kind);
 }
 
 /** The actions under which a base's operation of this kind reaches a kind's row (`onKindRows`). */

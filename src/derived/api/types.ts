@@ -9,6 +9,7 @@
  */
 import type { ActionName } from '../../access/actions.js';
 import type { RelationshipType } from '../../schema/relationship-kinds.js';
+import type { WayIn } from '../../schema/expose.js';
 import type { CommandHttp } from '../../../runtime/commands.js';
 import type { Effect } from '@pattern-stack/wiring/commands';
 
@@ -47,6 +48,26 @@ export interface Param {
  *   capability's own method's, which the capability declares and codegen does not see.
  */
 export type Shape = 'one' | 'many' | 'count' | 'projection' | 'none' | 'swap' | 'forwarded';
+
+/**
+ * A part's place in its owner's create (PART-4): over each way in, taken or not, with the line of the YAML that says so,
+ * and what `createWithOwner` takes from the owner's row.
+ */
+export interface PartInCreate {
+	owner: string;
+	part: string;
+	/** The part's `part_of` relationship. */
+	relationship: string;
+	/** The owner's name for its parts, as written. */
+	inverse: string;
+	/** The part's property that holds the owner's id. */
+	keyProperty: string;
+	/** The property of the tenant the two share, or `null`. */
+	tenantProperty: string | null;
+	/** The property of the user the part takes from its owner's row when it names none, or `null`. */
+	userProperty: string | null;
+	ways: Record<WayIn, { taken: boolean; at: YamlRef }>;
+}
 
 /** A method on a generated class, by entity, layer and name. */
 export interface MethodRef {
@@ -181,6 +202,12 @@ export interface ServiceMethod {
 		| 'upsert_add'
 		/** `upsertByNaturalKey` through the base's natural key, forwarded; emits the pair's events. */
 		| 'upsert_through_base'
+		/**
+		 * A part saved in its owner's own create (PART-4): `createWithOwner(owner, input, tx)`, on a part some way in takes
+		 * (`PartInCreate`). `create_with_owner_ask` asks what it asks and writes nothing.
+		 */
+		| 'create_with_owner'
+		| 'create_with_owner_ask'
 		/** An operation on a version, forwarded; announces every version that changed. None with `generate: { writes: false }`. */
 		| 'version_operation'
 		/**
@@ -304,6 +331,8 @@ export interface EntityApiSurface {
 		publishes: PublishedEvent[];
 	};
 	useCases: UseCase[];
+	/** A part's place in its owner's create (PART-4). Present exactly on a part. */
+	inOwnersCreate?: PartInCreate;
 	/** One per use case but a declarative query (H-1). */
 	commands: EntityCommand[];
 	/** The export in `<entity>.commands.ts` that lists them. */

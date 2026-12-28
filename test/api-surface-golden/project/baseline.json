@@ -325,6 +325,16 @@
 					"entity": "field_option",
 					"layer": "repository",
 					"method": "findByFieldId"
+				},
+				{
+					"entity": "field_option",
+					"layer": "service",
+					"method": "createWithOwner"
+				},
+				{
+					"entity": "field_option",
+					"layer": "service",
+					"method": "requireCreateWithOwner"
 				}
 			],
 			"includeKeys": [
@@ -664,6 +674,16 @@
 					"entity": "opportunity_line_item",
 					"layer": "repository",
 					"method": "findByOpportunityId"
+				},
+				{
+					"entity": "opportunity_line_item",
+					"layer": "service",
+					"method": "createWithOwner"
+				},
+				{
+					"entity": "opportunity_line_item",
+					"layer": "service",
+					"method": "requireCreateWithOwner"
 				}
 			],
 			"includeKeys": [
@@ -927,6 +947,16 @@
 					"entity": "price_list_line",
 					"layer": "repository",
 					"method": "findByPriceListVersionId"
+				},
+				{
+					"entity": "price_list_line",
+					"layer": "service",
+					"method": "createWithOwner"
+				},
+				{
+					"entity": "price_list_line",
+					"layer": "service",
+					"method": "requireCreateWithOwner"
 				}
 			],
 			"includeKeys": [

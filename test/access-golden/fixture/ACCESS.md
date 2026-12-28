@@ -122,7 +122,7 @@ The check is on the entity that is asked for. These come with it, through its ow
 | image.update | Change one. | built-in action `update` | 4 generated operations |
 | image.delete | Remove one. | built-in action `delete` | 4 generated operations |
 | invoice.read | See it. | built-in action `read` | 27 generated operations |
-| invoice.create | Add one. | built-in action `create` | 2 generated operations |
+| invoice.create | Add one. | built-in action `create` | 6 generated operations |
 | invoice.update | Change one. | built-in action `update` | 12 generated operations |
 | invoice.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | invoice_note.delete | Remove one. Deleting the invoice takes it too, and asks for invoice.delete alone. | declared by invoice_note (`permissions:`) | 2 generated operations |

@@ -36,9 +36,11 @@ type IsAny<T> = 0 extends 1 & T ? true : false;
 type PublicMethods<S> = {
   [K in keyof S]-?: IsAny<S[K]> extends true ? never : NonNullable<S[K]> extends (...args: never[]) => unknown ? K : never;
 }[keyof S];
+// `inTransaction` (PART-4) reads and writes nothing itself: what runs in it asks for itself.
+type AsksNothing = 'inTransaction';
 
 /** One row for each public method of `S`, with arguments to call it with. A method without a row doesn't compile. */
-export type Calls<S> = { readonly [K in PublicMethods<S>]: readonly unknown[] };
+export type Calls<S> = { readonly [K in Exclude<PublicMethods<S>, AsksNothing>]: readonly unknown[] };
 
 /**
  * Calls each method as somebody who holds nothing, and throws naming every one that did anything but refuse them. Build the

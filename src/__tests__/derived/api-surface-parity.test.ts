@@ -124,6 +124,8 @@ describe('a library pattern lists what its base classes really have', () => {
 		const chains = baseChains(resolvePatternComposition({ name: 'x', pattern: pattern.name }));
 		it(`${pattern.name}: the service's public methods are the listed ones, both ways`, () => {
 			const has = new Set(chains.service.flatMap((link) => [...link.methods]));
+			// `inTransaction` (PART-4) is no operation on the entity: it reads and writes nothing itself.
+			has.delete('inTransaction');
 			expect([...has].sort()).toEqual(listed(pattern.serviceInheritedMethods).sort());
 		});
 		it(`${pattern.name}: the repository has every method listed`, () => {

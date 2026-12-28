@@ -207,7 +207,7 @@ The check is on the entity that is asked for. These come with it, through its ow
 | email_thread.update | Change one. | built-in action `update` | 2 generated operations |
 | email_thread.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | field_definition.read | See it. | built-in action `read` | 18 generated operations |
-| field_definition.create | Add one. | built-in action `create` | 2 generated operations |
+| field_definition.create | Add one. | built-in action `create` | 4 generated operations |
 | field_definition.update | Change one. | built-in action `update` | 8 generated operations |
 | field_definition.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | invoice.read | See it. | built-in action `read` | 9 generated operations |
@@ -231,7 +231,7 @@ The check is on the entity that is asked for. These come with it, through its ow
 | note.update | Change one. | built-in action `update` | 2 generated operations |
 | note.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | opportunity.read | See it. | built-in action `read` | 18 generated operations |
-| opportunity.create | Add one. | built-in action `create` | 2 generated operations |
+| opportunity.create | Add one. | built-in action `create` | 4 generated operations |
 | opportunity.update | Change one. | built-in action `update` | 8 generated operations |
 | opportunity.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | order.read | See it. | built-in action `read` | 9 generated operations |
@@ -248,7 +248,7 @@ The check is on the entity that is asked for. These come with it, through its ow
 | person.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | price_list.read | See it. | built-in action `read` | 38 generated operations |
 | price_list.create | Add one. | built-in action `create` | 2 generated operations |
-| price_list.update | Change one. | built-in action `update` | 25 generated operations |
+| price_list.update | Change one. | built-in action `update` | 27 generated operations |
 | price_list.delete | Remove one. | built-in action `delete` | 2 generated operations |
 | tenant.read | See it. | built-in action `read` | 9 generated operations |
 | tenant.create | Add one. | built-in action `create` | 2 generated operations |

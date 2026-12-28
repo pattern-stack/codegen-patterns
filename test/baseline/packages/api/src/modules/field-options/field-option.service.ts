@@ -103,6 +103,35 @@ export class FieldOptionService extends WithAnalytics(
     return this.deleteRow(id, tx);
   }
 
+  /**
+   * A new field_option of a field_definition made on `tx`, in the field_definition's own create: it asks what that create asks, and
+   * refuses a field_definition from anywhere else. To add one to a field_definition that is already there, call `create`.
+   */
+  async createWithOwner(
+    owner: { readonly id: string; readonly tenantId: string | null },
+    input: globalThis.Omit<CreateFieldOptionDto & globalThis.Partial<FieldOption>, 'fieldId' | 'tenantId'>,
+    tx: DrizzleTx,
+  ): Promise<FieldOption> {
+    this.access.require('field_definition.create');
+    const ownerId = this.ownerMadeHere(owner, 'field_definition', tx);
+    return this.createRow(
+      {
+        ...input,
+        fieldId: ownerId,
+        tenantId: owner.tenantId,
+      } as globalThis.Parameters<FieldOptionRepository['create']>[0],
+      tx,
+    );
+  }
+
+  /**
+   * Asks for what `createWithOwner` asks, and writes nothing. For the owner's create, before its first write: a refusal
+   * after it would leave the owner's event out, on a bus that isn't part of the transaction.
+   */
+  requireCreateWithOwner(): void {
+    this.access.require('field_definition.create');
+  }
+
   // BaseService records each write's lifecycle events (created/updated/deleted +
   // per-field changes) in the write's transaction, when the events subsystem is
   // installed.

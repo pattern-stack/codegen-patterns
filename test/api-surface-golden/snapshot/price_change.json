@@ -420,6 +420,53 @@
 			}
 		}
 	],
+	"inOwnersCreate": {
+		"owner": "price_list",
+		"part": "price_change",
+		"relationship": "price_list",
+		"inverse": "changes",
+		"keyProperty": "priceListId",
+		"tenantProperty": null,
+		"userProperty": null,
+		"ways": {
+			"rest": {
+				"taken": false,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "price_change"
+					},
+					"path": [
+						"insert_only"
+					]
+				}
+			},
+			"trpc": {
+				"taken": false,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "price_change"
+					},
+					"path": [
+						"insert_only"
+					]
+				}
+			},
+			"mcp": {
+				"taken": false,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "price_change"
+					},
+					"path": [
+						"insert_only"
+					]
+				}
+			}
+		}
+	},
 	"commands": [
 		{
 			"name": "price-change find",

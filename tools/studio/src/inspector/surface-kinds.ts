@@ -130,6 +130,8 @@ export const SERVICE_KINDS: Record<ServiceKind, KindDescriptor> = {
   create: { label: 'create', section: 'service', order: 20 },
   update: { label: 'update', section: 'service', order: 21 },
   delete: { label: 'delete', section: 'service', order: 22 },
+  create_with_owner: { label: 'create with its owner', section: 'service', order: 20 },
+  create_with_owner_ask: { label: 'create with its owner, ask', section: 'service', order: 27 },
   upsert_own: { label: 'upsert', section: 'service', order: 23 },
   upsert_add: { label: 'upsert, adds only', section: 'service', order: 24 },
   upsert_through_base: { label: 'upsert through base', section: 'service', order: 25 },

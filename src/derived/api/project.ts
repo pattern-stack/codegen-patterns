@@ -48,6 +48,7 @@ import type {
 } from './types.js';
 import { holdsKey } from '../../schema/relationship-kinds.js';
 import { partsOf } from '../../schema/parts.js';
+import { inOwnersCreate } from './parts-in-create.js';
 import { roleRelationId } from '../../roles/derive.js';
 
 // ============================================================================
@@ -118,6 +119,7 @@ export function projectEntityApiInputs(rel: ProjectApiContext['relations']): Ent
 			composition: patternComposition(definition.entity),
 			inheritanceChildren: inheritanceChildrenOf(definition.entity.name, definitions),
 			parts: partsOf(definition.entity.name, definitions),
+			inOwnersCreate: inOwnersCreate(definition.entity.name, { definitions, tenancyColumn: rel.tenancyColumn }),
 			inheritanceBase: inheritanceBaseOf(definition, definitions),
 			discriminatorKinds: discriminatorKindsOf(definition, definitions),
 			asksRowKind: asksRowKind(definition, definitions),

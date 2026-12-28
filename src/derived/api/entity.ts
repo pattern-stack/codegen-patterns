@@ -57,6 +57,7 @@ import type {
 	MethodRef,
 	Origin,
 	Param,
+	PartInCreate,
 	PublishedEvent,
 	ReadOptionsShape,
 	RepositoryMethod,
@@ -354,6 +355,11 @@ export interface EntityApiInput {
 	 * defaulted: an absent list would read as "no family" and silently drop a base's cross-kind reads.
 	 */
 	inheritanceChildren: readonly InheritanceChild[];
+	/**
+	 * This entity's place in its owner's create (`inOwnersCreate`, PART-4), `null` when it is no part. Required, not
+	 * defaulted: left out, a part would have no `createWithOwner`.
+	 */
+	inOwnersCreate: PartInCreate | null;
 	/**
 	 * The entities that are `part_of` THIS one, across the whole set (`partsOf`, ADR-048 §2). Required, not defaulted:
 	 * an absent list would read as "no parts" and drop the owner's typed include.
@@ -767,6 +773,17 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 			delegatesTo: repoRef(entityName, FAMILY_METHOD.upsertByNaturalKey),
 			origin: naturalKeyOrigin(),
 		});
+	}
+
+	// PART-4: a part some way in takes in its owner's create. It adds a row, so the permission is `create`'s, asked as
+	// creating the owner asks it (`ACTIONS`).
+	const inOwners = input.inOwnersCreate;
+	if (inOwners !== null && Object.values(inOwners.ways).some((way) => way.taken)) {
+		const origin = fromYaml(['relationships', inOwners.relationship]);
+		service.push(
+			{ name: 'createWithOwner', kind: 'create_with_owner', emitted: true, params: [{ name: 'owner' }, { name: 'input' }, { name: 'tx' }], returns: 'one', delegatesTo: repoRef(entityName, FAMILY_METHOD.create), origin },
+			{ name: 'requireCreateWithOwner', kind: 'create_with_owner_ask', emitted: true, params: [], returns: 'none', origin },
+		);
 	}
 
 	// `generate: { writes: false }` closes a version's operations to every caller of the service, as it closes the write
@@ -1190,6 +1207,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		},
 		service: { className: serviceClassName(entityName), baseClass: composition.serviceBaseClass, methods: service, publishes },
 		useCases,
+		...(input.inOwnersCreate === null ? {} : { inOwnersCreate: input.inOwnersCreate }),
 		commands,
 		commandsConst: commandsConstName(entityName),
 		http,

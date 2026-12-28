@@ -78,7 +78,9 @@ const _base = apiSurface.service.methods.some(_isAcross) ? familyBase : null;
 // `BaseService`'s bodies (a child's take and return its flat row), and a natural key's upsert, with its events.
 const _C = familyConstName;
 const _isBodyWrite = (m) => m !== undefined && (m.kind === 'create' || m.kind === 'update' || m.kind === 'delete');
-const _isWrite = (m) => _isBodyWrite(m) || m.kind === 'upsert_own' || m.kind === 'upsert_add' || m.kind === 'upsert_through_base' || m.kind === 'version_operation';
+// PART-4 — a part saved in its owner's create, and what that asks.
+const _isWithOwner = (m) => m.kind === 'create_with_owner' || m.kind === 'create_with_owner_ask';
+const _isWrite = (m) => _isBodyWrite(m) || _isWithOwner(m) || m.kind === 'upsert_own' || m.kind === 'upsert_add' || m.kind === 'upsert_through_base' || m.kind === 'version_operation';
 // VERSION-1 — the operations on a version, forwarded; none when `generate: { writes: false }` closes them.
 const _versionOps = apiSurface.service.methods.filter((m) => m.kind === 'version_operation');
 const _has = (...kinds) => apiSurface.service.methods.some((m) => kinds.includes(m.kind));
@@ -506,6 +508,45 @@ _%>
     return this.deleteRow(<%= _p[0] %>, <%= _p[1] %>);
   }
 <%_ } _%>
+<%_ } else if (m.kind === 'create_with_owner') { _%>
+<%_ const [_owner, _input, _tx] = m.params.map((x) => x.name); _%>
+<%_ const _in = apiSurface.inOwnersCreate; _%>
+<%_ const _taken = [_in.keyProperty, _in.tenantProperty].filter(Boolean); _%>
+
+  /**
+   * A new <%= entityName %> of a <%= _in.owner %> made on `<%= _tx %>`, in the <%= _in.owner %>'s own create: it asks what that create asks, and
+   * refuses a <%= _in.owner %> from anywhere else. To add one to a <%= _in.owner %> that is already there, call `create`.
+   */
+  async <%= m.name %>(
+    <%= _owner %>: { readonly id: string<% if (_in.tenantProperty) { %>; readonly <%= _in.tenantProperty %>: string | null<% } %><% if (_in.userProperty) { %>; readonly <%= _in.userProperty %>: string | null<% } %> },
+    <%= _input %>: globalThis.Omit<<%- _cf ? `globalThis.Omit<${classNames.createDto}, 'fields'> & ${E}Write` : `${classNames.createDto} & ${_child ? `${E}Create` : `globalThis.Partial<${E}>`}` %>, <%- _taken.map((prop) => `'${prop}'`).join(' | ') %>>,
+    <%= _tx %>: DrizzleTx,
+  ): Promise<<%= savedRow.type %>> {
+<%- _asks(m) -%>
+    const ownerId = this.ownerMadeHere(<%= _owner %>, '<%= _in.owner %>', <%= _tx %>);
+    return this.createRow(
+      {
+        ...<%= _input %>,
+<%_ if (_in.userProperty) { _%>
+        <%= _in.userProperty %>: <%= _input %>.<%= _in.userProperty %> ?? <%= _owner %>.<%= _in.userProperty %> ?? undefined,
+<%_ } _%>
+        <%= _in.keyProperty %>: ownerId,
+<%_ if (_in.tenantProperty) { _%>
+        <%= _in.tenantProperty %>: <%= _owner %>.<%= _in.tenantProperty %>,
+<%_ } _%>
+      } as globalThis.Parameters<<%= classNames.repository %>['create']>[0],
+      <%= _tx %>,
+    );
+  }
+<%_ } else if (m.kind === 'create_with_owner_ask') { _%>
+
+  /**
+   * Asks for what `createWithOwner` asks, and writes nothing. For the owner's create, before its first write: a refusal
+   * after it would leave the owner's event out, on a bus that isn't part of the transaction.
+   */
+  <%= m.name %>(): void {
+<%- _asks(m) -%>
+  }
 <%_ } else if (m.kind === 'upsert_through_base') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
 

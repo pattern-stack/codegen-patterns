@@ -1726,6 +1726,18 @@
 						"layer": "use_case",
 						"name": "CreateFieldDefinitionUseCase",
 						"kind": "create"
+					},
+					{
+						"entity": "field_option",
+						"layer": "service",
+						"name": "createWithOwner",
+						"kind": "create_with_owner"
+					},
+					{
+						"entity": "field_option",
+						"layer": "service",
+						"name": "requireCreateWithOwner",
+						"kind": "create_with_owner_ask"
 					}
 				]
 			},
@@ -2716,6 +2728,18 @@
 						"layer": "use_case",
 						"name": "CreateOpportunityUseCase",
 						"kind": "create"
+					},
+					{
+						"entity": "opportunity_line_item",
+						"layer": "service",
+						"name": "createWithOwner",
+						"kind": "create_with_owner"
+					},
+					{
+						"entity": "opportunity_line_item",
+						"layer": "service",
+						"name": "requireCreateWithOwner",
+						"kind": "create_with_owner_ask"
 					}
 				]
 			},
@@ -3561,6 +3585,18 @@
 						"layer": "service",
 						"name": "upsertByNaturalKey",
 						"kind": "upsert_own"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "service",
+						"name": "createWithOwner",
+						"kind": "create_with_owner"
+					},
+					{
+						"entity": "price_list_line",
+						"layer": "service",
+						"name": "requireCreateWithOwner",
+						"kind": "create_with_owner_ask"
 					},
 					{
 						"entity": "price_list_line",
@@ -6349,6 +6385,36 @@
 			{
 				"entity": "field_option",
 				"layer": "service",
+				"name": "createWithOwner",
+				"kind": "create_with_owner",
+				"requires": [
+					{
+						"permission": "field_definition.create",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "service",
+				"name": "requireCreateWithOwner",
+				"kind": "create_with_owner_ask",
+				"requires": [
+					{
+						"permission": "field_definition.create",
+						"through": [
+							"field_option",
+							"field_definition"
+						]
+					}
+				]
+			},
+			{
+				"entity": "field_option",
+				"layer": "service",
 				"name": "get",
 				"kind": "get",
 				"requires": [
@@ -7644,6 +7710,36 @@
 			{
 				"entity": "opportunity_line_item",
 				"layer": "service",
+				"name": "createWithOwner",
+				"kind": "create_with_owner",
+				"requires": [
+					{
+						"permission": "opportunity.create",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
+				]
+			},
+			{
+				"entity": "opportunity_line_item",
+				"layer": "service",
+				"name": "requireCreateWithOwner",
+				"kind": "create_with_owner_ask",
+				"requires": [
+					{
+						"permission": "opportunity.create",
+						"through": [
+							"opportunity_line_item",
+							"opportunity"
+						]
+					}
+				]
+			},
+			{
+				"entity": "opportunity_line_item",
+				"layer": "service",
 				"name": "get",
 				"kind": "get",
 				"requires": [
@@ -8717,6 +8813,38 @@
 				"layer": "service",
 				"name": "upsertByNaturalKey",
 				"kind": "upsert_own",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "createWithOwner",
+				"kind": "create_with_owner",
+				"requires": [
+					{
+						"permission": "price_list.update",
+						"through": [
+							"price_list_line",
+							"price_list_version",
+							"price_list"
+						]
+					}
+				]
+			},
+			{
+				"entity": "price_list_line",
+				"layer": "service",
+				"name": "requireCreateWithOwner",
+				"kind": "create_with_owner_ask",
 				"requires": [
 					{
 						"permission": "price_list.update",
