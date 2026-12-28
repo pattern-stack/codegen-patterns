@@ -46,8 +46,8 @@ export const MATCH_CHECK_SUFFIX = '_match_check';
 export const MATCH_CHECK_NEEDS = '_needs_';
 
 /**
- * The runtime's own tables that have a CHECK: the event outbox and the jobs engine. The caller's values never reach
- * their rules, so breaking one is our bug. A test holds this list to those tables' own definitions.
+ * The runtime's own tables that have a CHECK: the event outbox, the bridge's deliveries, the integration runs and
+ * the jobs engine. The caller's values never reach their rules, so breaking one is our bug. A test holds this list to those tables' own definitions.
  */
 export const RUNTIME_TABLES: ReadonlySet<string> = new Set([
   'domain_events',
@@ -57,6 +57,9 @@ export const RUNTIME_TABLES: ReadonlySet<string> = new Set([
   'job_run_chunks',
   'job_run_events',
   'job_run_calls',
+  'bridge_delivery',
+  'integration_runs',
+  'integration_run_items',
 ]);
 
 export interface ConstraintViolation {

@@ -40,6 +40,8 @@ export const field_definitions = pgTable(
     unique('field_definitions_id_entity_type_type_tenant_id_uniq').on(tCols.id, tCols.entityType, tCols.type, tCols.tenantId),
     // the target of a key in another table: (id, type, tenant_id)
     unique('field_definitions_id_type_tenant_id_uniq').on(tCols.id, tCols.type, tCols.tenantId),
+    check('field_definitions_entity_type_in', sql`${tCols.entityType} IN ('customer')`),
+    check('field_definitions_type_in', sql`${tCols.type} IN ('text', 'number', 'boolean', 'date', 'moment', 'option', 'options', 'catalog_entry', 'warehouse')`),
   ],
 );
 

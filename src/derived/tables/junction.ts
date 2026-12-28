@@ -61,7 +61,7 @@ export function junctionTable(def: JunctionDefinition): JunctionTable {
 			...optional('is_primary', ['is_primary', of('boolean', false)]),
 			...optional('temporal', ['started_at', of('instant', true)], ['ended_at', of('instant', true)]),
 			...optional('sourced', ['sourced_from', of('string', true)], ['confidence', of('decimal', true)], ['matched_at', of('instant', true)]),
-			...deriveFieldFacts(declared, def.between.join('_'), null).map((facts): JunctionColumn => {
+			...deriveFieldFacts(declared, null).map((facts): JunctionColumn => {
 				const { name, kind, isArray, nullable, choices, withTimezone } = fieldColumn(facts);
 				return { name, origin: 'field', kind, isArray, nullable, choices, withTimezone };
 			}),

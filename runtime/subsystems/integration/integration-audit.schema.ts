@@ -38,7 +38,6 @@
  *     `FieldDiffSchema.parse` so consumers can rely on the shape.
  */
 import {
-  pgEnum,
   pgTable,
   uuid,
   text,
@@ -51,73 +50,15 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { InferSelectModel } from 'drizzle-orm';
 
+import { choiceCheck } from '../../choice-check';
+
+// The closed lists: each column's type and its CHECK read the same one.
+const RUN_DIRECTIONS = ['inbound', 'outbound'] as const;
+const RUN_ACTIONS = ['poll', 'cdc', 'webhook', 'manual', 'writeback'] as const;
+const RUN_STATUSES = ['running', 'success', 'no_changes', 'failed'] as const;
+const ITEM_OPERATIONS = ['created', 'updated', 'deleted', 'noop'] as const;
+const ITEM_STATUSES = ['success', 'failed', 'skipped'] as const;
 import type { FieldDiff } from './integration-field-diff.protocol';
-
-// ─── Enums ──────────────────────────────────────────────────────────────────
-
-/**
- * Direction of a integration run relative to local state.
- *
- *   - `inbound`  — external → local (the common case: SFDC poll → local DB).
- *   - `outbound` — local → external (writeback; deferred per epic but the
- *     column shape is reserved so future writeback runs share the audit log).
- */
-export const integrationRunDirectionEnum = pgEnum('integration_run_direction', [
-  'inbound',
-  'outbound',
-]);
-
-/**
- * How the run detected upstream changes. Maps 1:1 to the `Change.source`
- * provenance on inbound runs; `manual` captures operator-triggered re-integrations
- * and `writeback` captures outbound runs.
- */
-export const integrationRunActionEnum = pgEnum('integration_run_action', [
-  'poll',
-  'cdc',
-  'webhook',
-  'manual',
-  'writeback',
-]);
-
-/**
- * Lifecycle status of a integration run.
- *
- *   - `running`     — in-flight; recorder has started but not completed.
- *   - `success`     — completed with at least one change processed.
- *   - `no_changes`  — completed cleanly, no upstream changes found.
- *   - `failed`      — errored before completion; `error` column carries the
- *     message. `records_processed` may be non-zero (partial progress).
- */
-export const integrationRunStatusEnum = pgEnum('integration_run_status', [
-  'running',
-  'success',
-  'no_changes',
-  'failed',
-]);
-
-/**
- * Operation applied per record. Mirrors `Change<T>.operation` from SYNC-2,
- * plus the recorder's own `'noop'` for changes that matched existing state.
- */
-export const integrationRunItemOperationEnum = pgEnum('integration_run_item_operation', [
-  'created',
-  'updated',
-  'deleted',
-  'noop',
-]);
-
-/**
- * Per-record status within a run. `skipped` captures loopback-detected echoes
- * of the local system's own writes (see `ILoopbackFingerprintStore` in the
- * epic), which record the external_id but intentionally do not touch local
- * state.
- */
-export const integrationRunItemStatusEnum = pgEnum('integration_run_item_status', [
-  'success',
-  'failed',
-  'skipped',
-]);
 
 // ─── integration_subscriptions ─────────────────────────────────────────────────────
 
@@ -206,9 +147,30 @@ export const integrationRuns = pgTable(
     subscriptionId: uuid('subscription_id')
       .notNull()
       .references(() => integrationSubscriptions.id, { onDelete: 'cascade' }),
-    direction: integrationRunDirectionEnum('direction').notNull(),
-    action: integrationRunActionEnum('action').notNull(),
-    status: integrationRunStatusEnum('status').notNull().default('running'),
+    /**
+     * Direction of a integration run relative to local state.
+     *
+     *   - `inbound`  — external → local (the common case: SFDC poll → local DB).
+     *   - `outbound` — local → external (writeback; deferred per epic but the
+     *     column shape is reserved so future writeback runs share the audit log).
+     */
+    direction: text('direction', { enum: RUN_DIRECTIONS }).notNull(),
+    /**
+     * How the run detected upstream changes. Maps 1:1 to the `Change.source`
+     * provenance on inbound runs; `manual` captures operator-triggered re-integrations
+     * and `writeback` captures outbound runs.
+     */
+    action: text('action', { enum: RUN_ACTIONS }).notNull(),
+    /**
+     * Lifecycle status of a integration run.
+     *
+     *   - `running`     — in-flight; recorder has started but not completed.
+     *   - `success`     — completed with at least one change processed.
+     *   - `no_changes`  — completed cleanly, no upstream changes found.
+     *   - `failed`      — errored before completion; `error` column carries the
+     *     message. `records_processed` may be non-zero (partial progress).
+     */
+    status: text('status', { enum: RUN_STATUSES }).notNull().default('running'),
     recordsFound: integer('records_found').notNull().default(0),
     recordsProcessed: integer('records_processed').notNull().default(0),
     cursorBefore: jsonb('cursor_before').$type<unknown>(),
@@ -232,6 +194,9 @@ export const integrationRuns = pgTable(
       t.status,
       t.startedAt,
     ),
+    chkDirection: choiceCheck('integration_runs', t.direction, RUN_DIRECTIONS),
+    chkAction: choiceCheck('integration_runs', t.action, RUN_ACTIONS),
+    chkStatus: choiceCheck('integration_runs', t.status, RUN_STATUSES),
   }),
 );
 
@@ -264,8 +229,18 @@ export const integrationRunItems = pgTable(
     entityType: text('entity_type').notNull(),
     externalId: text('external_id').notNull(),
     localId: text('local_id'),
-    operation: integrationRunItemOperationEnum('operation').notNull(),
-    status: integrationRunItemStatusEnum('status').notNull(),
+    /**
+     * Operation applied per record. Mirrors `Change<T>.operation` from SYNC-2,
+     * plus the recorder's own `'noop'` for changes that matched existing state.
+     */
+    operation: text('operation', { enum: ITEM_OPERATIONS }).notNull(),
+    /**
+     * Per-record status within a run. `skipped` captures loopback-detected echoes
+     * of the local system's own writes (see `ILoopbackFingerprintStore` in the
+     * epic), which record the external_id but intentionally do not touch local
+     * state.
+     */
+    status: text('status', { enum: ITEM_STATUSES }).notNull(),
     /**
      * Structured per-field diff — ADR-0003 shape enforced by
      * `FieldDiffSchema.parse` at the recorder service layer.
@@ -294,6 +269,8 @@ export const integrationRunItems = pgTable(
     idxIntegrationRunItemsEntityExternal: index(
       'idx_integration_run_items_entity_external',
     ).on(t.entityType, t.externalId),
+    chkOperation: choiceCheck('integration_run_items', t.operation, ITEM_OPERATIONS),
+    chkStatus: choiceCheck('integration_run_items', t.status, ITEM_STATUSES),
   }),
 );
 

@@ -9,7 +9,7 @@
  */
 import { describe, expect, it, mock } from 'bun:test';
 import {
-	boolean, date, integer, jsonb, line, numeric, PgDialect, pgEnum, pgTable, text, timestamp, uuid, varchar,
+	boolean, date, integer, jsonb, line, numeric, PgDialect, pgTable, text, timestamp, uuid, varchar,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
@@ -122,14 +122,15 @@ describe('assertBaseOnlyKind', () => {
 });
 
 describe('fillDerivedColumns — the match: subquery', () => {
-	const kindEnum = pgEnum('communication_kind', ['meeting', 'email', 'message']);
-	const communications = pgTable('communications', { id: uuid('id').primaryKey(), kind: kindEnum('kind').notNull() });
-	const roles = pgTable('participant_roles', { id: uuid('id').primaryKey(), kind: kindEnum('kind').notNull() });
+	/** A kind column as it is generated (ENUM-1): text, typed by its choices. */
+	const kindColumn = (name: string) => text(name, { enum: ['meeting', 'email', 'message'] });
+	const communications = pgTable('communications', { id: uuid('id').primaryKey(), kind: kindColumn('kind').notNull() });
+	const roles = pgTable('participant_roles', { id: uuid('id').primaryKey(), kind: kindColumn('kind').notNull() });
 	const participants = pgTable('participants', {
 		id: uuid('id').primaryKey(),
 		communicationId: uuid('communication_id').notNull(),
 		roleId: uuid('role_id').notNull(),
-		communicationKind: kindEnum('communication_kind').notNull(),
+		communicationKind: kindColumn('communication_kind').notNull(),
 	});
 	const dialect = new PgDialect();
 	const render = (value: unknown) => dialect.sqlToQuery(value as never);
@@ -173,6 +174,13 @@ describe('fillDerivedColumns — the match: subquery', () => {
 		expect(render(fillDerivedColumns('participant', excluded, 'update', held).communicationKind).sql).toContain("is not null then 'it''s' else (select");
 	});
 
+	// A CHECK is asked before the key, so a value it refuses would hide the reference that names no row (ENUM-1).
+	it('text with choices falls back to its first choice, quoted; text without any to the empty string', () => {
+		const table = pgTable('t', { kind: text('kind', { enum: ["won't", 'will'] }), note: text('note') });
+		expect(render(anyValueOf(table.kind)).sql).toBe("'won''t'");
+		expect(render(anyValueOf(table.note)).sql).toBe("''");
+	});
+
 	it('several relationships matching one column are tried in declaration order', () => {
 		const out = fillDerivedColumns('participant', { communicationId: 'c1', roleId: 'r1' }, 'create', derived);
 		const q = render(out.communicationKind);
@@ -185,7 +193,7 @@ describe('fillDerivedColumns — the match: subquery', () => {
 
 	describe('a key that carries the tenant looks its parent up in it (KEY-1)', () => {
 		// A tree: the parent is a row of the same table, so the subquery must not read the parent's columns as the row's.
-		const nodes = pgTable('nodes', { id: uuid('id').primaryKey(), kind: kindEnum('kind').notNull(), parentId: uuid('parent_id'), parentKind: kindEnum('parent_kind'), tenantId: uuid('tenant_id').notNull() });
+		const nodes = pgTable('nodes', { id: uuid('id').primaryKey(), kind: kindColumn('kind').notNull(), parentId: uuid('parent_id'), parentKind: kindColumn('parent_kind'), tenantId: uuid('tenant_id').notNull() });
 		const inTenant: DerivedColumn[] = [
 			{
 				key: 'parentKind',
@@ -222,7 +230,7 @@ describe('fillDerivedColumns — the match: subquery', () => {
 		const excluded = { communicationId: sql`excluded.communication_id`, roleId: sql`excluded.role_id` };
 		const communication = '(select "_parent"."kind" from "communications" as "_parent" where "_parent"."id" = excluded.communication_id)';
 		const role = '(select "_parent"."kind" from "participant_roles" as "_parent" where "_parent"."id" = excluded.role_id)';
-		// The lookup in each ELSE gives the CASE its type: of literals alone it is a text, which Postgres refuses beside an enum.
+		// The lookup in each ELSE gives the CASE its type: of literals alone it is a text, which Postgres refuses beside a uuid or a number.
 		expect(render(fillDerivedColumns('participant', excluded, 'update', derived).communicationKind).sql).toBe(
 			`coalesce(${communication}, ${role}, ` +
 				`case when excluded.communication_id is not null then 'meeting' else ${communication} end, ` +

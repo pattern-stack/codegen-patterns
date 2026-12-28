@@ -127,14 +127,15 @@ d('child of a base: meetings under communications (A4)', () => {
     expect(err?.constraint).toBe('meetings_communication_tenant_fk');
   });
 
+  // The kind keys cascade a rename (ENUM-1), so it is the child's own CHECK that refuses a row moved to another kind.
   test('UPDATE of the base kind fails while a child row exists', async () => {
     await insertComm(ids.meetingComm, 'meeting');
     await insertMeeting(ids.meetingComm);
     const err = await violation(() =>
       run(sql`UPDATE communications SET kind = 'email' WHERE id = ${ids.meetingComm}`),
     );
-    expect(err?.code).toBe('23503');
-    expect(err?.constraint).toBe('meetings_communication_kind_fk');
+    expect(err?.code).toBe('23514');
+    expect(err?.constraint).toBe('meetings_kind_check');
   });
 
   test('control: the kind of a base row with no child can change', async () => {

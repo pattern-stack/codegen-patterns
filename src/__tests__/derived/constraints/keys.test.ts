@@ -24,7 +24,7 @@ describe('the tenant is part of a key when both ends are tenant-scoped', () => {
 	it('a reference, whichever column each end calls its tenant', () => {
 		const note = entity('note', { ...scoped, relationships: { order: ref('order') } });
 		expect(keyOf(note, 'order', order)).toEqual({
-			relationship: 'order', target: 'order', column: 'order_id', usual: true, nullable: false, beside: [['tenant_id', 'tenant_id']], matched: false, onDelete: 'restrict', clears: null, needs: [],
+			relationship: 'order', target: 'order', column: 'order_id', usual: true, nullable: false, beside: [['tenant_id', 'tenant_id']], matched: false, onDelete: 'restrict', onUpdate: null, clears: null, needs: [],
 		});
 		const elsewhere = entity('order', { tenant_scoped: { column: 'workspace_id' } });
 		expect(keyOf(note, 'order', elsewhere).beside).toEqual([['tenant_id', 'workspace_id']]);
@@ -79,7 +79,7 @@ describe('the columns beside the reference', () => {
 
 	it('set_null empties the reference alone; over a single column the plain action is already that', () => {
 		const optional = { nullable: true, on_delete: 'set_null' };
-		expect(keyOf(note({ relationships: { order: ref('order', optional) } }), 'order', order)).toMatchObject({ onDelete: 'set null', clears: ['order_id'] });
+		expect(keyOf(note({ relationships: { order: ref('order', optional) } }), 'order', order)).toMatchObject({ onDelete: 'set null', onUpdate: null, clears: ['order_id'] });
 		expect(keyOf(note({ relationships: { order: ref('order', { ...optional, cross_tenant: true }) } }), 'order', order).clears).toBeNull();
 	});
 
@@ -121,8 +121,8 @@ describe('a family child holds its kind and its tenant to its base row', () => {
 		const base = entity('asset', { ...scoped, discriminator: 'kind' });
 		const child = entity('vehicle', { inherits: 'asset' });
 		expect(familyKeys(child, 'vehicles', setOf(base, child))).toEqual([
-			{ holds: 'kind', name: 'vehicles_asset_kind_fk', columns: ['id', 'kind'], targetColumns: ['id', 'kind'] },
-			{ holds: 'tenant', name: 'vehicles_asset_tenant_fk', columns: ['id', 'tenant_id'], targetColumns: ['id', 'tenant_id'] },
+			{ holds: 'kind', name: 'vehicles_asset_kind_fk', columns: ['id', 'kind'], targetColumns: ['id', 'kind'], onUpdate: 'cascade' },
+			{ holds: 'tenant', name: 'vehicles_asset_tenant_fk', columns: ['id', 'tenant_id'], targetColumns: ['id', 'tenant_id'], onUpdate: null },
 		]);
 		expect(familyKeys(base, 'assets', setOf(base))).toEqual([]);
 	});
@@ -197,6 +197,36 @@ describe('names', () => {
 	});
 });
 
+describe('a key that carries a kind follows a rename of it (ENUM-1)', () => {
+	const doc = entity('doc', { discriminator: 'kind', fields: { kind: { type: 'enum', choices: ['memo'], required: true } } });
+	const onUpdate = (def: KeyDefinition, name: string, ...others: KeyDefinition[]) => keyOf(def, name, ...others).onUpdate;
+
+	it('onto the discriminator', () => {
+		const part = entity('part', { fields: { kind: { type: 'enum', choices_of: 'doc.kind' } }, relationships: { doc: ref('doc', { match: ['kind'] }) } });
+		expect(onUpdate(part, 'doc', doc)).toBe('cascade');
+		const tag = entity('tag', { relationships: { doc: ref('doc', { match: { doc_kind: 'kind' } }) } });
+		expect(onUpdate(tag, 'doc', doc)).toBe('cascade');
+	});
+
+	it('through another entity that copies it by `match:`, or takes its choices from it', () => {
+		// The copy is a column of its own that declares nothing about choices: the `match:` is what says it is a kind.
+		const tag = entity('tag', { fields: { doc_kind: { type: 'string' } }, relationships: { doc: ref('doc', { match: { doc_kind: 'kind' } }) } });
+		const note = entity('note', { relationships: { tag: ref('tag', { match: { doc_kind: 'doc_kind' } }) } });
+		expect(onUpdate(note, 'tag', tag, doc)).toBe('cascade');
+		const role = entity('role', { fields: { kind: { type: 'enum', choices_of: 'doc.kind' } } });
+		const seat = entity('seat', { relationships: { role: ref('role', { match: { role_kind: 'kind' } }) } });
+		expect(onUpdate(seat, 'role', role, doc)).toBe('cascade');
+	});
+
+	it('a key with no kind in it does not, a matched one and one onto a family base included', () => {
+		const order = entity('order', { ...scoped, fields: { customer_id: { type: 'uuid', required: true } } });
+		const note = entity('note', { ...scoped, relationships: { order: ref('order', { match: ['customer_id'] }) } });
+		expect(onUpdate(note, 'order', order)).toBeNull();
+		const link = entity('link', { relationships: { doc: ref('doc') } });
+		expect(onUpdate(link, 'doc', doc)).toBeNull();
+	});
+});
+
 describe('deriveProjectKeys: what the database is checked against', () => {
 	const customer = entity('customer', scoped);
 	const base = entity('asset', { ...scoped, discriminator: 'kind' });
@@ -212,9 +242,9 @@ describe('deriveProjectKeys: what the database is checked against', () => {
 
 	it('every composite key, a family\'s too, by SQL names', () => {
 		expect(keys).toEqual([
-			{ on: 'vehicle.customer', table: 'app_vehicles', name: 'app_vehicles_customer_fk', columns: ['customer_id', 'tenant_id'], target: 'app_customers', targetColumns: ['id', 'tenant_id'], onDelete: 'set null', clears: ['customer_id'], needs: [], filled: [] },
-			{ on: 'vehicle.inherits', table: 'app_vehicles', name: 'app_vehicles_asset_kind_fk', columns: ['id', 'kind'], target: 'app_assets', targetColumns: ['id', 'kind'], onDelete: 'cascade', clears: null, needs: [], filled: ['kind'] },
-			{ on: 'vehicle.inherits', table: 'app_vehicles', name: 'app_vehicles_asset_tenant_fk', columns: ['id', 'tenant_id'], target: 'app_assets', targetColumns: ['id', 'tenant_id'], onDelete: 'cascade', clears: null, needs: [], filled: [] },
+			{ on: 'vehicle.customer', table: 'app_vehicles', name: 'app_vehicles_customer_fk', columns: ['customer_id', 'tenant_id'], target: 'app_customers', targetColumns: ['id', 'tenant_id'], onDelete: 'set null', onUpdate: null, clears: ['customer_id'], needs: [], filled: [] },
+			{ on: 'vehicle.inherits', table: 'app_vehicles', name: 'app_vehicles_asset_kind_fk', columns: ['id', 'kind'], target: 'app_assets', targetColumns: ['id', 'kind'], onDelete: 'cascade', onUpdate: 'cascade', clears: null, needs: [], filled: ['kind'] },
+			{ on: 'vehicle.inherits', table: 'app_vehicles', name: 'app_vehicles_asset_tenant_fk', columns: ['id', 'tenant_id'], target: 'app_assets', targetColumns: ['id', 'tenant_id'], onDelete: 'cascade', onUpdate: null, clears: null, needs: [], filled: [] },
 		]);
 	});
 
@@ -246,7 +276,7 @@ describe('deriveProjectKeys: what the database is checked against', () => {
 		expect(found.keys.find((key) => key.on === 'app_customer_field_values.field_id')).toEqual({
 			on: 'app_customer_field_values.field_id', table: 'app_customer_field_values', name: 'app_customer_field_values_field_id_tenant_fk',
 			columns: ['field_id', 'entity_type', 'type', 'tenant_id'], target: 'app_field_definitions', targetColumns: ['id', 'entity_type', 'type', 'tenant_id'],
-			onDelete: 'no action', clears: null, needs: [], filled: ['entity_type'],
+			onDelete: 'no action', onUpdate: null, clears: null, needs: [], filled: ['entity_type'],
 		});
 		// A value of another type, or of a reference, leaves its column empty.
 		expect(found.required.filter((r) => r.table === 'app_customer_field_values').map(({ column, filled, holds }) => [column, filled, holds])).toEqual([

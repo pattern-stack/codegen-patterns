@@ -182,8 +182,8 @@ function resolveChoices(
 
 /**
  * The SQL type identity of a column for M2 / M3 / M5: two columns are
- * comparable when this string is equal. An enum's identity is the entity that
- * owns its `pgEnum` — the field's own entity, or the `choices_of:` owner.
+ * comparable when this string is equal. An enum's identity is whose list of
+ * choices it holds — the field's own, or the `choices_of:` owner's.
  */
 function sqlTypeKey(e: ParsedEntity, column: string): string | undefined {
 	const f = e.fields.get(column);
@@ -268,6 +268,21 @@ export function validateInheritance(
 						fieldName,
 					);
 				}
+			}
+		}
+	}
+
+	// ---- A default of an enum column is one of its choices (ENUM-1): the column is text, so only a CHECK refuses it,
+	// at the first insert that leaves the value out.
+	for (const e of entities) {
+		for (const [fieldName, field] of e.fields) {
+			const choices = resolveChoices(byName, e, fieldName);
+			if (choices === undefined || field.default === undefined || field.default === null) continue;
+			// An array column's default that is not a list is a literal for the database to read.
+			if (field.type === 'string_array' && !Array.isArray(field.default)) continue;
+			for (const value of Array.isArray(field.default) ? field.default : [field.default]) {
+				if (choices.includes(value as string)) continue;
+				error(e, 'default_not_a_choice', `'${e.name}.${fieldName}' default: '${String(value)}' is not a choice of '${fieldName}'. Its choices are ${choices.join(', ')}.`, fieldName);
 			}
 		}
 	}
@@ -580,7 +595,7 @@ export function validateInheritance(
 						'match_invalid',
 						`${where}: '${local}' would be derived from two columns of different types, '${prior.target}.${prior.col}' (relationship '${prior.rel}', ${sayType(prior.type)}) ` +
 							`and ${theirs} (${sayType(type)}).` +
-							(bothEnum ? ` An enum is one Postgres type: declare one of them as 'choices_of:' the other.` : ` Give them different local columns.`),
+							(bothEnum ? ` Both columns must take the same list: declare one of them as 'choices_of:' the other.` : ` Give them different local columns.`),
 						relName,
 					);
 				}
@@ -593,8 +608,8 @@ export function validateInheritance(
 
 /**
  * The entities a rendered one's generated files read, and so must be rendered with it: a child's BASE (its file imports
- * the base's table and `.enums` module, so the base must exist and validate); every entity a composite key of it points at
- * (that table carries the `unique(id, …)` the key needs, and its pgEnum is imported) — a `match:`, a reference held to the
+ * the base's table, so the base must exist and validate); every entity a composite key of it points at
+ * (that table carries the `unique(id, …)` the key needs) — a `match:`, a reference held to the
  * tenant (KEY-1); and the target of every key that cascades, a part's owner first of all, whose repository's `delete` walks
  * what hangs under it (FAM-1). Names only; ones already in `rendered`, and the entity itself, are left out.
  *
@@ -614,6 +629,9 @@ export function validateInheritance(
  *
  * FIELDS-1: the entities with custom fields, the definitions, the option and what a custom field may point at, all
  * together: each prints keys, uniques or checks read from the others.
+ *
+ * ENUM-1: the entities that borrow its list of choices (`choices_of:`), whose checks print that list, and those that
+ * borrow its base's: a new kind is added to the base's list by rendering the child.
  *
  * TEN-2: with an entity that has a say in who the tenant is (`tenant_scoped`, or a key over a tenant column), the tenant's own.
  * One new line in `task.yaml` can make `household` the tenant, and a render of `task` alone must not leave it open. So also what
@@ -659,8 +677,12 @@ export function inheritanceCounterparts(entities: ParsedEntity[], rendered: Read
 			.filter((other) => [...other.relationships.values()].some((r) => holdsKey(r) && followed.has(r.target)))
 			.map((other) => other.name);
 		const together = customFields.has(name) ? customFields : [];
+		const lists = new Set(base === undefined ? [name] : [name, base]);
+		const borrowers = entities
+			.filter((other) => [...other.fields.values()].some((f) => f.choicesOf !== undefined && lists.has(f.choicesOf.split('.')[0]!)))
+			.map((other) => other.name);
 		const theTenants = saysWhoTheTenantIs(byName.get(name)!) ? withTheTenant : [];
-		for (const c of [...(base === undefined ? [] : [base]), ...keyed, ...followers, ...referrers, ...below, ...together, ...theTenants]) {
+		for (const c of [...(base === undefined ? [] : [base]), ...keyed, ...followers, ...referrers, ...below, ...together, ...borrowers, ...theTenants]) {
 			if (c === name || rendered.has(c) || out.includes(c) || !context.definition(c)) continue;
 			out.push(c);
 		}

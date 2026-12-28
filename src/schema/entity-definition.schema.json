@@ -191,12 +191,12 @@
             "type": "string"
           },
           "choices_of": {
-            "description": "'<entity>.<field>': this enum is the same Postgres type as that entity's enum field (RFC-0006)",
+            "description": "'<entity>.<field>': this enum has the choices of that entity's enum field (RFC-0006)",
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
           },
           "children_add_choices": {
-            "description": "On a base's discriminator: its children's kinds join its own `choices`, and the column is text, not a Postgres enum",
+            "description": "On a base's discriminator: its children's kinds join its own `choices`",
             "type": "boolean",
             "const": true
           },

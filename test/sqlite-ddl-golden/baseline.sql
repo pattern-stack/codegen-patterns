@@ -152,7 +152,7 @@ CREATE TABLE IF NOT EXISTS "emails" (
   "tenant_id" TEXT NOT NULL,
   "thread_id" TEXT REFERENCES "email_threads"("id") ON DELETE RESTRICT,
   "subject" TEXT NOT NULL,
-  CONSTRAINT "emails_communication_kind_fk" FOREIGN KEY ("id", "kind") REFERENCES "communications"("id", "kind") ON DELETE CASCADE,
+  CONSTRAINT "emails_communication_kind_fk" FOREIGN KEY ("id", "kind") REFERENCES "communications"("id", "kind") ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT "emails_communication_tenant_fk" FOREIGN KEY ("id", "tenant_id") REFERENCES "communications"("id", "tenant_id") ON DELETE CASCADE,
   CONSTRAINT "emails_kind_check" CHECK ("kind" = 'email')
 );
@@ -197,7 +197,7 @@ CREATE TABLE IF NOT EXISTS "meetings" (
   "ends_at" TEXT,
   "link" TEXT,
   CONSTRAINT "meetings_id_tenant_id_uniq" UNIQUE ("id", "tenant_id"),
-  CONSTRAINT "meetings_communication_kind_fk" FOREIGN KEY ("id", "kind") REFERENCES "communications"("id", "kind") ON DELETE CASCADE,
+  CONSTRAINT "meetings_communication_kind_fk" FOREIGN KEY ("id", "kind") REFERENCES "communications"("id", "kind") ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT "meetings_communication_tenant_fk" FOREIGN KEY ("id", "tenant_id") REFERENCES "communications"("id", "tenant_id") ON DELETE CASCADE,
   CONSTRAINT "meetings_kind_check" CHECK ("kind" = 'meeting')
 );

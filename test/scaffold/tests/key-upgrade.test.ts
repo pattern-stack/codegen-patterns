@@ -12,7 +12,7 @@
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Client as PgClient } from 'pg';
 import { grantEverything } from '../../_grant-everything';
@@ -92,6 +92,12 @@ async function project(name: string) {
         text = text.replace(from, () => to);
       }
       writeFileSync(path, text);
+    },
+    /** Rewrites the newest migration, as somebody who read it does. */
+    editMigration(change: (sql: string) => string) {
+      const newest = readdirSync(join(root, 'drizzle')).sort().at(-1)!;
+      const path = join(root, 'drizzle', newest, 'migration.sql');
+      writeFileSync(path, change(readFileSync(path, 'utf8')));
     },
     /**
      * drizzle-kit asks "rename or create" for a new name, and whether a column's data may go, and stops with exit 2 where nobody
@@ -266,19 +272,19 @@ d('the keys of 0.37', () => {
     }),
     line: entity('line', { relationships: { entry: { type: 'part_of', target: 'entry', foreign_key: 'entry_id', inverse: 'lines' } } }),
   };
-  const FAMILY = {
-    memos_doc_kind_fk: 'FOREIGN KEY (id, kind) REFERENCES docs(id, kind) ON DELETE CASCADE',
-    memos_doc_tenant_fk: 'FOREIGN KEY (id, tenant_id) REFERENCES docs(id, tenant_id) ON DELETE CASCADE',
-  };
+  const FAMILY = { memos_doc_tenant_fk: 'FOREIGN KEY (id, tenant_id) REFERENCES docs(id, tenant_id) ON DELETE CASCADE' };
+  // A key that carries a kind follows a renamed one (ENUM-1).
   const NOW = {
     ...FAMILY,
+    memos_doc_kind_fk: 'FOREIGN KEY (id, kind) REFERENCES docs(id, kind) ON UPDATE CASCADE ON DELETE CASCADE',
     entries_author_fk: 'FOREIGN KEY (author_id, tenant_id) REFERENCES authors(id, tenant_id) ON DELETE RESTRICT',
     entries_order_channel_tenant_id_fk: 'FOREIGN KEY (order_id, channel, tenant_id) REFERENCES orders(id, channel, tenant_id) ON DELETE RESTRICT',
-    entries_doc_doc_kind_kind_tenant_id_fk: 'FOREIGN KEY (doc_id, doc_kind, tenant_id) REFERENCES docs(id, kind, tenant_id) ON DELETE RESTRICT',
+    entries_doc_doc_kind_kind_tenant_id_fk: 'FOREIGN KEY (doc_id, doc_kind, tenant_id) REFERENCES docs(id, kind, tenant_id) ON UPDATE CASCADE ON DELETE RESTRICT',
     lines_entry_fk: 'FOREIGN KEY (entry_id, tenant_id) REFERENCES entries(id, tenant_id) ON DELETE CASCADE',
   };
   const RELEASED = {
     ...FAMILY,
+    memos_doc_kind_fk: 'FOREIGN KEY (id, kind) REFERENCES docs(id, kind) ON DELETE CASCADE',
     entries_author_id_authors_id_fkey: 'FOREIGN KEY (author_id) REFERENCES authors(id) ON DELETE RESTRICT',
     entries_order_match_fk: 'FOREIGN KEY (order_id, channel) REFERENCES orders(id, channel) ON DELETE RESTRICT',
     entries_doc_match_fk: 'FOREIGN KEY (doc_id, doc_kind) REFERENCES docs(id, kind) ON DELETE RESTRICT',
@@ -290,10 +296,14 @@ d('the keys of 0.37', () => {
     `    foreignKey({\n      name: '${name}',\n      columns: [${columns}],\n      foreignColumns: [${foreign}],\n    })`;
   const canBeNull: [string, string] = [`uuid('tenant_id').notNull()`, `uuid('tenant_id')`];
 
+  const enumKind = (column: string, choices: string): [string, string][] => [[`text('${column}', { enum: ${choices} })`, `docKindEnum('${column}')`]];
+  const FROM_DOC: [string, string] = [`import { docs } from`, `import { docKindEnum, docs } from`];
+
   /**
    * The project as 0.37 printed it. A reference between two tenants had a key of its one column, named by drizzle-kit; a
    * `match:` key had no tenant and was `…_match_fk`, as a part's was; the CHECK beside an optional one was `…_match_check`; and the
-   * tenant column could be NULL, except in a family and on a part and its owner.
+   * tenant column could be NULL, except in a family and on a part and its owner. A kind was a Postgres enum type, and no key followed a
+   * renamed one.
    */
   const write037 = (p: Project) => {
     p.write(ENTITIES);
@@ -302,8 +312,19 @@ d('the keys of 0.37', () => {
       canBeNull,
       [target('orders', 'channel_tenant_id', 'tCols.channel, tCols.tenantId'), target('orders', 'channel', 'tCols.channel')],
     ]);
-    p.edit('docs/doc', [[target('docs', 'kind_tenant_id', 'tCols.kind, tCols.tenantId'), '']]);
+    p.edit('docs/doc', [
+      ...enumKind('kind', `['memo', 'letter']`),
+      [`export const docs =`, `export const docKindEnum = pgEnum('doc_kind', ['memo', 'letter']);\n\nexport const docs =`],
+      ['  pgTable,\n', '  pgEnum,\n  pgTable,\n'],
+      [`    check('docs_kind_in', sql\`\${tCols.kind} IN ('memo', 'letter')\`),\n`, ''],
+      [target('docs', 'kind_tenant_id', 'tCols.kind, tCols.tenantId'), ''],
+    ]);
+    p.edit('memos/memo', [...enumKind('kind', `['memo']`), FROM_DOC, [`.onDelete('cascade').onUpdate('cascade')`, `.onDelete('cascade')`]]);
     p.edit('entries/entry', [
+      ...enumKind('doc_kind', `['memo', 'letter']`),
+      FROM_DOC,
+      [`    check('entries_doc_kind_in', sql\`\${tCols.docKind} IN ('memo', 'letter')\`),\n`, ''],
+      [`.onDelete('restrict').onUpdate('cascade')`, `.onDelete('restrict')`],
       [`authorId: uuid('author_id').notNull(),`, `authorId: uuid('author_id').notNull().references(() => authors.id, { onDelete: 'restrict' }),`],
       [`${key('entries_author_fk', 'tCols.authorId, tCols.tenantId', 'authors.id, authors.tenantId')}.onDelete('restrict'),\n`, ''],
       [
@@ -317,6 +338,35 @@ d('the keys of 0.37', () => {
       ],
     ]);
     p.edit('lines/line', [[`name: 'lines_entry_fk'`, `name: 'lines_entry_match_fk'`]]);
+  };
+
+  /**
+   * What `docs/consumer/drizzle.md` ("An existing app's first migration from enum types") has an app do by hand: Postgres doesn't
+   * change a type under a rule that names it.
+   */
+  const KIND_KEY = 'DROP CONSTRAINT "memos_doc_kind_fk"';
+  const KIND_CHECK = 'DROP CONSTRAINT "memos_kind_check"';
+  const upgrade: Record<string, (p: Project) => Promise<void>> = {
+    async push(p) {
+      await p.rows(`ALTER TABLE "memos" ${KIND_KEY}, ${KIND_CHECK}`);
+      p.kit('push');
+    },
+    async migrate(p) {
+      generateUpgrade(p);
+      p.kit('migrate');
+    },
+  };
+  const generateUpgrade = (p: Project) => {
+    p.kit('generate', '--name', 'upgrade');
+    p.editMigration((sql) => {
+      // The file replaces the key itself, to add the clause: its drop moves to the top.
+      if (sql.split(`${KIND_KEY}, ADD`).length !== 2) throw new Error(`the migration does not replace the kind key once:\n${sql}`);
+      return [
+        `ALTER TABLE "memos" ${KIND_KEY}, ${KIND_CHECK};`,
+        sql.replace(`${KIND_KEY}, ADD`, 'ADD'),
+        `ALTER TABLE "memos" ADD CONSTRAINT "memos_kind_check" CHECK ("kind" = 'memo');`,
+      ].join('--> statement-breakpoint\n');
+    });
   };
 
   const checks = async (p: Project) => (await p.rows(`SELECT conname FROM pg_constraint WHERE contype = 'c' AND connamespace = 'public'::regnamespace ORDER BY 1`)).map((r) => r.conname);
@@ -357,9 +407,11 @@ d('the keys of 0.37', () => {
       await seed(p);
 
       p.write(ENTITIES);
-      apply(p, 1);
+      await upgrade[way](p);
+      expect(await foreignKeys(p)).toEqual(NOW);
       expect(await shape(p)).toEqual(fresh);
-      expect(await checks(p)).toEqual(['entries_order_id_needs_channel_match_check', 'memos_kind_check']);
+      expect(await checks(p)).toEqual(['docs_kind_in', 'entries_doc_kind_in', 'entries_order_id_needs_channel_match_check', 'memos_kind_check']);
+      expect(await p.rows(`SELECT typname FROM pg_type WHERE typtype = 'e'`)).toEqual([]);
       expect(await p.rows(COUNTS)).toEqual([{ memos: 1, entries: 2, lines: 1 }]);
     }, TIMEOUT);
   }
@@ -374,7 +426,7 @@ d('the keys of 0.37', () => {
     const before = await shape(p);
 
     p.write(ENTITIES);
-    p.kit('generate', '--name', 'tenant_keys');
+    generateUpgrade(p);
     expect(() => p.kit('migrate')).toThrow(/violates foreign key constraint "entries_author_fk"/);
     expect(await shape(p)).toEqual(before);
     expect(await p.rows(COUNTS)).toEqual([{ memos: 1, entries: 3, lines: 1 }]);

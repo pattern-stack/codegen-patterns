@@ -356,7 +356,7 @@ d('a batch lands whole or not at all', () => {
     // The way out the upgrade note gives: the old row lets go of the identity.
     await rows('UPDATE gadgets SET external_id = NULL, provider = NULL');
     await sync('part', 'changed');
-    expect(await rows('SELECT kind, name FROM gadgets ORDER BY kind DESC')).toEqual([{ kind: 'part', name: 'changed' }, { kind: 'tool', name: 'second' }]);
+    expect(await rows('SELECT kind, name FROM gadgets ORDER BY name')).toEqual([{ kind: 'part', name: 'changed' }, { kind: 'tool', name: 'second' }]);
   });
 
   test('U-8: a kind with a table of its own is never written through the base alone', async () => {

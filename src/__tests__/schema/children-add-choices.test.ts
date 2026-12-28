@@ -95,26 +95,28 @@ describe('the column is text: a kind and its table arrive in one migration, wher
 	const locals = (name: string) =>
 		backendLocalsFor({ entities: SET, junctions: [] } as unknown as DefinitionSet, name) as {
 			processedFields: { name: string; drizzleChain: string }[];
-			enumFields: unknown[];
-			outputPaths: { enums: string | null };
+			tableConstraints: { expr: string }[];
 			drizzleImports: string[];
 			inheritedKeyColumns: { line: string }[];
 		};
 	const list = ALL.map((kind) => `'${kind}'`).join(', ');
 
-	it('on the base, with no enum of its own', () => {
+	const checks = (name: string) => locals(name).tableConstraints.map((c) => c.expr).filter((expr) => expr.includes('_in'));
+
+	it('on the base, held by one check over the whole list', () => {
 		const rule = locals('rule');
 		expect(rule.processedFields.find((f) => f.name === 'kind')?.drizzleChain).toBe(`text('kind', { enum: [${list}] }).notNull()`);
-		expect([rule.enumFields, rule.outputPaths.enums]).toEqual([[], null]);
+		expect(checks('rule')).toEqual([`check('rules_kind_in', sql\`\${tCols.kind} IN (${list})\`)`]);
 		expect(rule.drizzleImports).toContain('text');
 	});
 	it('on a child, its own kind and no other: a sibling added later changes nothing here', () => {
+		expect(checks('badge_rule')).toEqual([]);
 		expect(locals('badge_rule').inheritedKeyColumns[0]?.line).toBe("kind: text('kind', { enum: ['badge'] }).notNull().default('badge')");
 	});
 	it('on a field that takes its choices from it', () => {
 		const label = locals('rule_kind_label');
 		expect(label.processedFields.find((f) => f.name === 'kind')?.drizzleChain).toBe(`text('kind', { enum: [${list}] }).notNull()`);
-		expect(label.enumFields).toEqual([]);
+		expect(checks('rule_kind_label')).toEqual([`check('rule_kind_labels_kind_in', sql\`\${tCols.kind} IN (${list})\`)`]);
 	});
 });
 

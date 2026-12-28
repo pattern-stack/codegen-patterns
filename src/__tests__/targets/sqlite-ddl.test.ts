@@ -215,6 +215,15 @@ describe('SQLite-only rules, on rows', () => {
 		expect(() => put('f', '1', 24)).toThrow(/CHECK constraint failed/);
 	});
 
+	it('a key that carries a kind is written with ON UPDATE CASCADE, and one that does not without it (ENUM-1)', () => {
+		const key = (onUpdate: 'cascade' | null) =>
+			({ kind: 'foreignKey', fact: { name: 'f', columns: ['id', 'kind'], targetTable: 'bases', targetColumns: ['id', 'kind'], onDelete: 'cascade', onUpdate, clears: null } }) as unknown as SqliteTableFacts['constraints'][number];
+		const written = (onUpdate: 'cascade' | null) => renderSqliteDdl([fact({ constraints: [key(onUpdate)] })]);
+		expect(written('cascade')).toContain('REFERENCES "bases"("id", "kind") ON DELETE CASCADE ON UPDATE CASCADE');
+		expect(written(null)).toContain('REFERENCES "bases"("id", "kind") ON DELETE CASCADE');
+		expect(written(null)).not.toContain('ON UPDATE');
+	});
+
 	it('a constraint fact no renderer knows throws, naming it, instead of leaving the constraint out', () => {
 		const unknown = { kind: 'exclusion', fact: { name: 'x' } } as unknown as SqliteTableFacts['constraints'][number];
 		expect(() => renderSqliteDdl([fact({ constraints: [unknown] })])).toThrow(/no rendering for the constraint fact .*exclusion/);

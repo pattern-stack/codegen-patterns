@@ -18,8 +18,8 @@ import type { CreatePersonOrganizationDto } from './modules/person-organizations
 import type { PersonOrganizationOutputDto } from './modules/person-organizations/dto/person-organization-output.dto';
 import type { OpportunityContact } from './modules/opportunity-contacts/opportunity-contact.entity';
 import type { OpportunityContactOutputDto } from './modules/opportunity-contacts/dto/opportunity-contact-output.dto';
-// Two links with a `status` field, both through the one schema barrel (#944: two exports named `statusEnum`).
-import { contactLinkStatusEnum, employmentStatusEnum } from './generated/schema';
+// Two links with a `status` field, both through the one schema barrel (#944: they once had two exports of one name).
+import { contact_links, employments } from './generated/schema';
 
 type Equal<X, Y> = (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2 ? true : false;
 function assert<T extends true>(): T | undefined {
@@ -45,8 +45,8 @@ export function fieldsKeepTheirRules(): void {
 	// `nullable: false` with a default: never null in the row, and optional in the create (#943).
 	assert<Equal<Employment['status'], 'active' | 'ended'>>();
 	assert<Equal<CreateEmploymentDto['status'], 'active' | 'ended' | undefined>>();
-	assert<Equal<(typeof employmentStatusEnum)['enumValues'], ['active', 'ended']>>();
-	assert<Equal<(typeof contactLinkStatusEnum)['enumValues'], ['active', 'ended']>>();
+	assert<Equal<(typeof employments.status)['enumValues'], ['active', 'ended']>>();
+	assert<Equal<(typeof contact_links.status)['enumValues'], ['active', 'ended']>>();
 }
 
 /** The page's own file (links.md), between a tenant's row and one user's. */

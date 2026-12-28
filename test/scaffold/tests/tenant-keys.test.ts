@@ -49,6 +49,7 @@ beforeAll(async () => {
     reminder: (await import('@gen/modules/reminders/reminder.repository')).ReminderRepository,
     folder: (await import('@gen/modules/folders/folder.repository')).FolderRepository,
     trip: (await import('@gen/modules/trips/trip.repository')).TripRepository,
+    asset: (await import('@gen/modules/assets/asset.repository')).AssetRepository,
     badge: (await import('@gen/modules/badges/badge.repository')).BadgeRepository,
     wish: (await import('@gen/modules/wishes/wish.repository')).WishRepository,
   };
@@ -294,14 +295,13 @@ d('a column beside the reference: a note about a customer names only that custom
     expect((await inTenant(A, () => repo('note').update(note, { orderId: a.order, customerId: other }))).orderId).toBe(a.order);
   });
 
-  test('a column a row DERIVED can`t change on the target either: a badge has copied the kind of its asset', async () => {
+  test('a kind a row DERIVED: the repository never changes it, and a hand-written UPDATE takes the copies along', async () => {
     const [{ id }] = await rows(`INSERT INTO assets (name, kind, tenant_id) VALUES ('a', 'tool', '${A}') RETURNING id`);
     const badge = await inTenant(A, () => repo('badge').create({ label: 'l', assetId: id }));
     expect(badge.assetKind).toBe('tool');
-    const move = () => rows(`UPDATE assets SET kind = 'vehicle' WHERE id = '${id}'`);
-    expect(await refused(move)).toMatchObject({ code: '23503', constraint: 'badges_asset_asset_kind_kind_tenant_id_fk' });
-    await rows(`DELETE FROM badges WHERE id = '${badge.id}'`);
-    await move();
+    await expect(inTenant(A, () => repo('asset').update(id, { kind: 'vehicle' }))).rejects.toMatchObject({ name: 'KindImmutableError' });
+    await rows(`UPDATE assets SET kind = 'vehicle' WHERE id = '${id}'`);
+    expect(await rows(`SELECT asset_kind FROM badges WHERE id = '${badge.id}'`)).toEqual([{ asset_kind: 'vehicle' }]);
   });
 
   test('match: [user_id] holds it to its own user too: a colleague`s list and a made-up one are refused alike', async () => {

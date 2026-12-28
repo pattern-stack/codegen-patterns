@@ -45,7 +45,8 @@ export class ProjectDatabaseCommand extends Command {
 
 			\`--push\` pushes the schema with the project's own drizzle-kit and then applies the steps: the one way to push.
 			Before anything it looks for rows that would refuse a key or a tenant, and pushes nothing while there are any: drizzle-kit
-			drops the old keys first and undoes nothing. It names what the push takes away before it goes, and stops at what the schema can't put back and that held data or
+			drops the old keys first and undoes nothing. After it, a check whose rule changed, which drizzle-kit leaves as it was, is
+			replaced; one that a row refuses stays as it was, and the command fails with the query that lists the rows. It names what the push takes away before it goes, and stops at what the schema can't put back and that held data or
 			guarded it: a sequence, a policy, row security, a column's own numbering or values. \`--allow-loss\` says yes to those.
 			A push is for a development database: where the rows matter, migrate, then \`--apply\`.
 			\`--apply\` applies them alone, after a migration. \`--check\` only reads. It asks that each entity's table is there, that its
@@ -105,10 +106,19 @@ export class ProjectDatabaseCommand extends Command {
 
 	private async runPush(ctx: Context, steps: readonly DatabaseStep[]): Promise<number> {
 		if (!isJsonMode()) printInfo('pushing the schema...');
-		const { push, applied, rows, keys } = await pushDatabase(ctx, { allowLoss: this.allowLoss });
-		if (!push.ok || applied === null) return this.fail(push.message, { drops: push.drops, rows, ...(keys === undefined ? {} : { keys }) });
+		const { push, applied, rows, keys, checksChanged, checksLeft } = await pushDatabase(ctx, { allowLoss: this.allowLoss });
+		if (!isJsonMode()) for (const check of checksChanged ?? []) printSuccess(`check ${check}: replaced, as the schema now says it`);
+		if (!push.ok || applied === null) {
+			return this.fail(push.message, {
+				drops: push.drops,
+				rows,
+				...(keys === undefined ? {} : { keys }),
+				...(checksChanged === undefined ? {} : { checksChanged }),
+				...(checksLeft === undefined ? {} : { checksLeft }),
+			});
+		}
 		if (!isJsonMode()) printSuccess('schema pushed');
-		return this.report(steps, applied, push.drops);
+		return this.report(steps, applied, push.drops, checksChanged);
 	}
 
 	private async runSteps(ctx: Context, steps: readonly DatabaseStep[]): Promise<number> {
@@ -122,14 +132,14 @@ export class ProjectDatabaseCommand extends Command {
 	}
 
 	/** `drops`: what a push took away; none given, nothing was pushed. */
-	private report(steps: readonly DatabaseStep[], { ran, left }: AppliedSteps, drops?: readonly string[]): number {
+	private report(steps: readonly DatabaseStep[], { ran, left }: AppliedSteps, drops?: readonly string[], checksChanged?: readonly string[]): number {
 		const pushed = drops !== undefined;
 		const errors = left.filter((s) => s.severity === 'error');
 		// Anything asked to change the database, or to vouch for it, fails when it isn't as generated. Printing only prints.
 		const failed = errors.length > 0 && (this.check || this.apply || pushed);
 		const checks = steps.filter((s) => s.severity === 'error').length;
 		if (isJsonMode()) {
-			printJson({ command: 'project database', ok: errors.length === 0, checks, ...(checks === 0 ? { note: this.nothing } : {}), ...(pushed ? { drops } : {}), steps, ran, notReady: left });
+			printJson({ command: 'project database', ok: errors.length === 0, checks, ...(checks === 0 ? { note: this.nothing } : {}), ...(pushed ? { drops } : {}), ...(checksChanged === undefined ? {} : { checksChanged }), steps, ran, notReady: left });
 			return failed ? 1 : 0;
 		}
 		// With no flag, every step: what is done, and for what isn't the statement that would do it.
@@ -157,7 +167,7 @@ export class ProjectDatabaseCommand extends Command {
 	 * `details`: of a push that stopped or failed, what it would have dropped, the rows that refuse it, the keys put back. In
 	 * JSON mode the envelope of every command that fails (CLI-2 §3), and `ok`, which this command's other payloads have.
 	 */
-	private fail(error: string, details: { drops?: PushResult['drops']; rows?: PushedDatabase['rows']; keys?: PushedDatabase['keys'] } = {}): 1 {
+	private fail(error: string, details: { drops?: PushResult['drops'] } & Pick<Partial<PushedDatabase>, 'rows' | 'keys' | 'checksChanged' | 'checksLeft'> = {}): 1 {
 		if (isJsonMode()) printJson({ command: 'project database', status: 'error', ok: false, error, ...details });
 		else printError(error);
 		return 1;

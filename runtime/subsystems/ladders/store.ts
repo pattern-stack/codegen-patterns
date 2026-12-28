@@ -291,7 +291,7 @@ export class LadderStore {
     const column = <K extends keyof (typeof moves)[number]>(name: K, type: string) => array(moves.map((move) => move[name]), type);
     const written = await this.rows<{ id: string; ladderId: string; subjectId: string }>(sql`
       INSERT INTO ${this.t.ladder_membership_events} (${this.tenantColumn}ladder_id, subject_id, number, version_id, move, from_tier_id, to_tier_id, occurred_at)
-      SELECT ${this.tenantValue}x.ladder_id, x.subject_id, x.number, x.version_id, x.move::ladder_membership_event_move, x.from_tier_id, x.to_tier_id, ${at.toISOString()}::timestamptz
+      SELECT ${this.tenantValue}x.ladder_id, x.subject_id, x.number, x.version_id, x.move, x.from_tier_id, x.to_tier_id, ${at.toISOString()}::timestamptz
       FROM unnest(${column('ladderId', 'uuid')}, ${column('subjectId', 'uuid')}, ${column('number', 'int')}, ${column('versionId', 'uuid')}, ${column('move', 'text')},
         ${column('fromTierId', 'uuid')}, ${column('toTierId', 'uuid')}) AS x(ladder_id, subject_id, number, version_id, move, from_tier_id, to_tier_id)
       RETURNING id, ladder_id AS "ladderId", subject_id AS "subjectId"`);
@@ -316,7 +316,7 @@ export class LadderStore {
       const of = <K extends keyof (typeof causes)[number]>(name: K, type: string) => array(causes.map((cause) => cause[name]), type);
       await this.tx.execute(sql`
         INSERT INTO ${this.t.ladder_membership_event_causes} (${this.tenantColumn}event_id, because, node_id, reading, source_type, source_id)
-        SELECT ${this.tenantValue}x.event_id, x.because::ladder_membership_event_cause_because, x.node_id, x.reading::ladder_membership_event_cause_reading, x.source_type, x.source_id
+        SELECT ${this.tenantValue}x.event_id, x.because, x.node_id, x.reading, x.source_type, x.source_id
         FROM unnest(${of('eventId', 'uuid')}, ${of('because', 'text')}, ${of('nodeId', 'uuid')}, ${of('reading', 'text')}, ${of('sourceType', 'text')}, ${of('sourceId', 'uuid')})
           AS x(event_id, because, node_id, reading, source_type, source_id)`);
     }
@@ -426,7 +426,7 @@ export class LadderStore {
         INSERT INTO ${this.t.ladder_membership_events} (${this.tenantColumn}ladder_id, subject_id, number, version_id, move, from_tier_id, to_tier_id, occurred_at)
         SELECT ${this.tenantValue}d.ladder_id, d.subject_id,
           coalesce((SELECT max(e.number) FROM ${this.t.ladder_membership_events} e WHERE e.ladder_id = d.ladder_id AND e.subject_id = d.subject_id${this.ofTenant('e')}), 0) + 1,
-          ${versionId}::uuid, w.move::ladder_membership_event_move, d.from_id, d.to_id, ${at.toISOString()}::timestamptz
+          ${versionId}::uuid, w.move, d.from_id, d.to_id, ${at.toISOString()}::timestamptz
         FROM (SELECT n.ladder_id, n.subject_id, m.tier_id AS from_id, n.tier_id AS to_id ${this.nextThatDiffer(ladderId, versionId)}) d
         JOIN unnest(${array(words.map((w) => w.from), 'uuid')}, ${array(words.map((w) => w.to), 'uuid')}, ${array(words.map((w) => w.move), 'text')}) AS w(from_id, to_id, move)
           ON w.from_id IS NOT DISTINCT FROM d.from_id AND w.to_id IS NOT DISTINCT FROM d.to_id`);

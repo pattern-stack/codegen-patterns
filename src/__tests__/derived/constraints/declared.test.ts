@@ -14,6 +14,7 @@ const invoices: RuledTable = {
 	columns: ['id', 'customer_id', 'number', 'labels', 'issued_at', 'paid_at', 'tenant_id'].map((name) => ({
 		name,
 		prop: name.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()),
+		choices: null,
 	})),
 	tenantColumn: 'tenant_id',
 	baseName: null,

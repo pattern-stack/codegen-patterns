@@ -77,9 +77,9 @@ describe('column defaults (#345)', () => {
   it('emits .default(literal) on an enum column', () => {
     const { output } = render(definition);
     expect(output).toContain(".default('created')");
-    // The enum const is namespaced by entity (conversation_state) — the column
-    // name stays the bare field name.
-    expect(output).toContain("conversationStateEnum('state').notNull().default('created')");
+    // The column is text typed as the choices, and a CHECK named for the table holds them.
+    expect(output).toContain("text('state', { enum: ['created', 'active', 'completed'] }).notNull().default('created')");
+    expect(output).toContain("check('conversations_state_in', sql`${tCols.state} IN ('created', 'active', 'completed')`)");
   });
 
   it('emits a bare numeric default on an integer column', () => {

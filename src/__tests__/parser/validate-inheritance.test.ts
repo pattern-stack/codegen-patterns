@@ -51,6 +51,42 @@ describe('a default on the kind column (ACCESS-2c-1)', () => {
 	});
 });
 
+describe('a default that is not one of the choices (ENUM-1)', () => {
+	const errors = (...fields: Record<string, Record<string, unknown>>[]) =>
+		validateInheritance(
+			[
+				parseRaw({ entity: { name: 'invoice', plural: 'invoices' }, fields: fields[0]! }, 'invoice.yaml'),
+				...fields.slice(1).map((f) => parseRaw({ entity: { name: 'payment', plural: 'payments' }, fields: f }, 'payment.yaml')),
+			],
+			OPTS,
+		).map((i) => i.message);
+	const status = (more: Record<string, unknown>) => ({ type: 'enum', choices: ['draft', 'sent'], ...more });
+
+	it('is refused: a scalar, an element of an array, and one of a borrowed list', () => {
+		expect(errors({ status: status({ default: 'drat' }) })).toEqual([
+			"'invoice.status' default: 'drat' is not a choice of 'status'. Its choices are draft, sent.",
+		]);
+		expect(errors({ labels: { type: 'string_array', choices: ['red', 'blue'], default: ['red', 'piad'] } })).toEqual([
+			"'invoice.labels' default: 'piad' is not a choice of 'labels'. Its choices are red, blue.",
+		]);
+		expect(errors({ status: status({}) }, { state: { type: 'enum', choices_of: 'invoice.status', default: 'paid' } })).toEqual([
+			"'payment.state' default: 'paid' is not a choice of 'state'. Its choices are draft, sent.",
+		]);
+	});
+
+	it('is fine when it is one, is empty, or is null', () => {
+		expect(
+			errors({
+				status: status({ default: 'sent' }),
+				other: status({ default: null, nullable: true }),
+				labels: { type: 'string_array', choices: ['red'], default: [] },
+				tags: { type: 'string_array', choices: ['red'], default: ['red'] },
+				title: { type: 'string', default: 'anything' },
+			}),
+		).toEqual([]);
+	});
+});
+
 describe('the fixture family', () => {
 	it('validates clean through the real loader', () => {
 		expect(validateInheritance(loadFamily(), OPTS)).toEqual([]);
@@ -759,12 +795,12 @@ describe('match: two relationships that derive one column', () => {
 		);
 	});
 
-	it('two enums with the same words are two types here too', () => {
+	it('two enums with the same words are two lists', () => {
 		expect(
 			errorMessages({
 				communication_participant_role: (r) => (r.fields.kind = { type: 'enum', choices: ['meeting', 'email', 'message'], required: true }),
 			}),
-		).toContain("An enum is one Postgres type: declare one of them as 'choices_of:' the other.");
+		).toContain("Both columns must take the same list: declare one of them as 'choices_of:' the other.");
 	});
 });
 
@@ -772,8 +808,13 @@ describe('inheritanceCounterparts — what a render must also re-render', () => 
 	const entities = () => loadFamily();
 	// SHAPES-1: an entity's referrers come too (their shapes print its `api:` and scope); each case lists them apart.
 	it('a child brings its base; a match: referrer brings its targets', () => {
-		// meeting_transcript refers to meeting.
-		expect(inheritanceCounterparts(entities(), new Set(['meeting']), outside).sort()).toEqual(['communication', 'meeting_transcript']);
+		// meeting_transcript refers to meeting; communication_part and the role borrow the base's kinds (ENUM-1).
+		expect(inheritanceCounterparts(entities(), new Set(['meeting']), outside).sort()).toEqual([
+			'communication',
+			'communication_part',
+			'communication_participant_role',
+			'meeting_transcript',
+		]);
 		// transcript_communication_part refers to communication_participant.
 		expect(inheritanceCounterparts(entities(), new Set(['communication_participant']), outside).sort()).toEqual([
 			'communication',
@@ -795,6 +836,7 @@ describe('inheritanceCounterparts — what a render must also re-render', () => 
 			'communication_note',
 			'communication_part',
 			'communication_participant',
+			'communication_participant_role',
 			'email',
 			'email_communication_part',
 			'meeting',
@@ -805,10 +847,36 @@ describe('inheritanceCounterparts — what a render must also re-render', () => 
 			'communication_note',
 			'communication_part',
 			'communication_participant',
+			'communication_participant_role',
 			'email',
 			'email_communication_part',
 			'meeting_transcript',
 		]);
+	});
+});
+
+describe('inheritanceCounterparts — what borrows the rendered entity\'s list (choices_of:)', () => {
+	const enumOf = (name: string, field: Record<string, unknown>, more: RawYaml = {}): RawYaml => ({
+		entity: { name, plural: `${name}s` },
+		fields: { kind: { type: 'enum', required: true, ...field } },
+		...more,
+	});
+	const entities = [
+		enumOf('item', { choices: ['clip', 'photo'] }, { discriminator: 'kind' }),
+		{ entity: { name: 'clip', plural: 'clips' }, inherits: 'item', fields: {} },
+		enumOf('label', { choices_of: 'item.kind' }),
+		enumOf('invoice', { choices: ['draft'] }),
+		enumOf('payment', { choices_of: 'invoice.kind' }),
+	].map((r, i) => parseRaw(r as RawYaml, `b${i}.yaml`));
+	const with_ = (name: string) => inheritanceCounterparts(entities, new Set([name]), 'tenant_id').sort();
+
+	it('an owner brings its borrower', () => {
+		expect(with_('invoice')).toEqual(['payment']);
+		expect(with_('payment')).toEqual([]);
+	});
+	it("a base's kinds are borrowed too, and a child, which brings its base, brings the borrower", () => {
+		expect(with_('item')).toContain('label');
+		expect(with_('clip')).toEqual(['item', 'label']);
 	});
 });
 

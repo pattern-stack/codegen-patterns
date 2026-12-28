@@ -7,6 +7,7 @@ import { describe, expect, it } from 'bun:test';
 import { deriveFieldFacts } from '../../derived/columns/fields';
 import { fieldColumn } from '../../derived/tables/columns';
 import { drizzleSqliteConstraints as sqlite } from '../../targets/drizzle/sqlite/constraints';
+import { drizzlePostgresConstraints as postgres } from '../../targets/drizzle/postgres/constraints';
 import { sqliteStorageChecks } from '../../targets/sqlite/checks';
 
 const base = { name: 'n', keys: [{ column: 'a', prop: 'a' }, { column: 'b', prop: 'b' }], where: null, nullsNotDistinct: false, referenced: false, tenant: null };
@@ -80,8 +81,11 @@ describe('drizzle/sqlite constraints', () => {
 
 	it('foreign key and check share Drizzle’s spelling with Postgres', () => {
 		expect(
-			sqlite.foreignKey({ name: 'f', props: ['id', 'kind'], targetExport: 'bases', targetProps: ['id', 'kind'], onDelete: 'cascade' }, 'tCols'),
+			sqlite.foreignKey({ name: 'f', props: ['id', 'kind'], targetExport: 'bases', targetProps: ['id', 'kind'], onDelete: 'cascade', onUpdate: null }, 'tCols'),
 		).toBe("foreignKey({\n      name: 'f',\n      columns: [tCols.id, tCols.kind],\n      foreignColumns: [bases.id, bases.kind],\n    }).onDelete('cascade')");
+		const cascading = { name: 'f', props: ['id', 'kind'], targetExport: 'bases', targetProps: ['id', 'kind'], onDelete: 'cascade', onUpdate: 'cascade' } as const;
+		// One renderer's text for both databases' Drizzle modules.
+		for (const pair of [sqlite, postgres]) expect(pair.foreignKey(cascading, 'tCols')).toEndWith(".onDelete('cascade').onUpdate('cascade')");
 		expect(sqlite.check({ name: 'c', expression: [{ column: 'kind', prop: 'kind' }, { text: " = 'meeting'" }] }, 'tCols')).toBe(
 			"check('c', sql`${tCols.kind} = 'meeting'`)",
 		);

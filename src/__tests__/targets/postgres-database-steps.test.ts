@@ -12,6 +12,7 @@ const key = (over: Partial<StoredKey> = {}): StoredKey => ({
 	target: 'orders',
 	targetColumns: ['id', 'customer_id', 'tenant_id'],
 	onDelete: 'set null',
+	onUpdate: null,
 	clears: ['order_id'],
 	needs: [],
 	filled: [],

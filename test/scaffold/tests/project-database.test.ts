@@ -67,7 +67,7 @@ const sqlState = (work: Promise<unknown>) => work.then(() => null, (err: { code?
 
 const HELD: StoredKey = {
   on: 'note.order', table: 'notes', name: 'notes_order_fk',
-  columns: ['order_id', 'tenant_id'], target: 'orders', targetColumns: ['id', 'tenant_id'], onDelete: 'set null', clears: ['order_id'],
+  columns: ['order_id', 'tenant_id'], target: 'orders', targetColumns: ['id', 'tenant_id'], onDelete: 'set null', onUpdate: null, clears: ['order_id'],
   needs: [], filled: [],
 };
 const REQUIRED = { on: 'note.tenant_id', table: 'notes', column: 'tenant_id', filled: false, holds: true };
@@ -308,7 +308,7 @@ d('the steps after the schema, on Postgres', () => {
     expect(await refusingRows(query, keyRules([key], []))).toMatchObject([{ refuses: 'order_id is set and tenant_id is empty', count: 1 }]);
     await client.query('DELETE FROM notes WHERE tenant_id IS NULL');
     await client.query(`ALTER TABLE notes ADD CONSTRAINT ${check} CHECK (order_id IS NULL OR id IS NOT NULL)`);
-    expect(await names(query, steps)).toEqual([expect.stringContaining('drop it first')]);
+    expect(await names(query, steps)).toEqual([expect.stringContaining(check)]);
     await client.query(`ALTER TABLE notes DROP CONSTRAINT ${check}, ADD CONSTRAINT ${check} CHECK (order_id IS NULL OR tenant_id IS NOT NULL)`);
     expect(await names(query, steps)).toEqual([]);
   });
@@ -1152,3 +1152,72 @@ for (const [wiring, { flags, host, signIn }] of Object.entries(WIRINGS)) {
     }, 90_000);
   });
 }
+
+/** ENUM-1, mend 1: drizzle-kit leaves a changed CHECK out of a push, so codegen replaces it after one. */
+d('a push brings a changed CHECK', () => {
+  const ticket = ({ status = '[draft, sent, paid]', labels = '[red, blue]', max = 100, rule = "status <> 'paid' OR total IS NOT NULL", more = '' } = {}) => `
+entity: { name: ticket, plural: tickets }
+fields:
+  title: { type: string, required: true }
+  status: { type: enum, choices: ${status}, default: draft }
+  labels: { type: string_array, choices: ${labels} }
+  total: { type: integer, min: 0, max: ${max} }
+checks:
+  - name: tickets_paid_has_total
+    sql: "${rule}"
+  - name: tickets_title_said
+    sql: "char_length(btrim(title)) > 0"
+${more}`;
+
+  test('choices, a rule and a range; a row that refuses one; a push that stops; and nothing to do', async () => {
+    const p = await project('checks', { ticket: ticket() });
+    const push = () => p.codegen('project database --push');
+    const rules = async () =>
+      Object.fromEntries(
+        (await p.client.query(`SELECT conname, pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conrelid = 'tickets'::regclass AND contype = 'c' ORDER BY 1`)).rows
+          .map((r) => [r.conname as string, r.d as string]),
+      );
+    const replaced = (out: string) => [...out.matchAll(/check tickets\.(\w+): replaced/g)].map((m) => m[1]).sort();
+    const add = (values: string) => sqlState(p.client.query(`INSERT INTO tickets (id, title, status, labels, total) VALUES (gen_random_uuid(), ${values})`));
+
+    expect(push().code).toBe(0);
+    const unchanged = push();
+    expect([unchanged.code, replaced(unchanged.out)]).toEqual([0, []]);
+
+    // A new choice (scalar and array), a changed rule and a wider range, in one push.
+    p.generate({ ticket: ticket({ status: '[draft, sent, paid, void]', labels: '[red, blue, green]', max: 200, rule: 'total IS NOT NULL OR status = \'draft\' OR status = \'void\'' }) });
+    expect(await add(`'a', 'void', '{green}', 150`)).toBe('23514');
+    await p.client.query(`INSERT INTO tickets (id, title, status, total) VALUES (gen_random_uuid(), 'held', 'sent', 1)`);
+    const widened = push();
+    expect([widened.code, replaced(widened.out)]).toEqual([0, ['tickets_labels_in', 'tickets_paid_has_total', 'tickets_status_in', 'tickets_total_range_check']]);
+    expect(await add(`'a', 'void', '{green}', 150`)).toBeNull();
+
+    // `sent` renamed while a row holds it: that check stays as it was, the others are still replaced, and the command fails.
+    const before = await rules();
+    p.generate({ ticket: ticket({ status: '[draft, issued, paid, void]', labels: '[red, green]', max: 200, rule: 'total IS NOT NULL OR status = \'draft\' OR status = \'void\'' }) });
+    const refused = p.codegen('project database --push --json');
+    expect(refused.code).toBe(1);
+    const said = JSON.parse(refused.out);
+    expect(said.checksChanged).toEqual(['tickets.tickets_labels_in']);
+    expect(said.checksLeft).toMatchObject([{ table: 'tickets', check: 'tickets_status_in', rows: { count: 1 } }]);
+    expect((await p.client.query(said.checksLeft[0].rows.query)).rows.map((r) => r.status)).toEqual(['sent']);
+    expect((await rules()).tickets_status_in).toBe(before.tickets_status_in!);
+    expect(await add(`'b', 'issued', NULL, 1`)).toBe('23514');
+
+    // The rows put right by hand, the next push replaces it: a choice renamed and another removed.
+    await p.client.query(`ALTER TABLE tickets DROP CONSTRAINT tickets_status_in; UPDATE tickets SET status = 'issued' WHERE status = 'sent'; ALTER TABLE tickets ADD CONSTRAINT tickets_status_in ${before.tickets_status_in!.replace("'sent'::text", "'sent'::text, 'issued'::text")}`);
+    const renamed = push();
+    expect([renamed.code, replaced(renamed.out)]).toEqual([0, ['tickets_status_in']]);
+    expect(await add(`'c', 'sent', NULL, 1`)).toBe('23514');
+
+    // A push refused for something else leaves every check as it was.
+    const standing = await rules();
+    await p.client.query(`INSERT INTO tickets (id, title, total) VALUES (gen_random_uuid(), 'held', 1)`);
+    p.generate({
+      ticket: ticket({ status: '[draft, issued, paid, void, late]', labels: '[red, green]', max: 200, rule: 'total IS NOT NULL OR status = \'draft\' OR status = \'void\'', more: 'unique_indexes:\n  - fields: [title]\n' }),
+    });
+    const stopped = push();
+    expect([stopped.code, replaced(stopped.out)]).toEqual([1, []]);
+    expect(await rules()).toEqual(standing);
+  }, 300_000);
+});

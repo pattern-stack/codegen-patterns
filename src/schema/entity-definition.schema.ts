@@ -251,8 +251,7 @@ const BaseFieldSchema = z.object({
   // Mutually exclusive with choices - parser loads file and extracts keys
   choices_from: z.string().optional().describe("Load enum values from external YAML file"),
 
-  // Same Postgres enum type as another entity's enum field (RFC-0006 §2.4, #875):
-  // `<entity>.<field>`. The owner's `pgEnum` is imported, none is declared here.
+  // The same choices as another entity's enum field (RFC-0006 §2.4, #875): `<entity>.<field>`.
   // Whether the target exists and holds literal `choices:` is cross-entity
   // (`src/parser/validate-inheritance.ts`).
   choices_of: z
@@ -261,14 +260,14 @@ const BaseFieldSchema = z.object({
       /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/,
       "'choices_of' must be '<entity>.<field>' (snake_case), e.g. 'communication.kind'",
     )
-    .optional().describe("'<entity>.<field>': this enum is the same Postgres type as that entity's enum field (RFC-0006)"),
+    .optional().describe("'<entity>.<field>': this enum has the choices of that entity's enum field (RFC-0006)"),
 
-  // LADDER-1: a base's discriminator may take its children's kinds, so a kind is added by adding a file. The rule and
-  // its text column are `src/schema/inheritance.ts`'s (`choicesWithChildren`, `choicesAreText`).
+  // LADDER-1: a base's discriminator may take its children's kinds, so a kind is added by adding a file. The rule
+  // is `src/schema/inheritance.ts`'s (`choicesWithChildren`).
   children_add_choices: z
     .literal(true)
     .optional()
-    .describe("On a base's discriminator: its children's kinds join its own `choices`, and the column is text, not a Postgres enum"),
+    .describe("On a base's discriminator: its children's kinds join its own `choices`"),
 
   // Entity reference: allowed entity types for polymorphic refs
   // Required when type is 'entity_ref'

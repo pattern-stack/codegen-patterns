@@ -327,7 +327,7 @@ export async function preflightEntityTargets(
 		nonEntityDirs: projectLayout(ctx.cwd, ctx.config).nonEntityDirs,
 	}).entities;
 
-	// A child imports its base's table and `.enums` module, and a `match:` target's table carries the unique
+	// A child imports its base's table, and a `match:` target's table carries the unique
 	// every referrer's composite FK points at, so rendering one alone renders its counterpart too (as
 	// `junction new` re-renders a junction's parents): a stale base or target is brought current, and a
 	// counterpart that is missing or fails below stops the child. They join `validated` HERE, before the

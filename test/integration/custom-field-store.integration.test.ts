@@ -17,7 +17,6 @@ import type { DrizzleClient, DrizzleTx } from '../../runtime/types/drizzle';
 import { SCOPES } from '../baseline/packages/api/src/generated/relations';
 import { catalog_entries } from '../baseline/packages/api/src/modules/catalog-entries/catalog-entry.entity';
 import { customer_field_choices, customer_field_values } from '../baseline/packages/api/src/modules/customers/customer.custom-fields';
-import * as customerEnums from '../baseline/packages/api/src/modules/customers/customer.enums';
 import { type Customer, customers } from '../baseline/packages/api/src/modules/customers/customer.entity';
 import { field_definitions } from '../baseline/packages/api/src/modules/field-definitions/field-definition.entity';
 import { field_options } from '../baseline/packages/api/src/modules/field-options/field-option.entity';
@@ -51,7 +50,7 @@ let db: DrizzleClient;
 beforeAll(async () => {
   const { PostgreSqlContainer } = await import('@testcontainers/postgresql');
   const { generateDrizzleJson, generateMigration } = await import('drizzle-kit/api-postgres');
-  const schema = { ...customerEnums, customers, warehouses, field_definitions, field_options, catalog_entries, customer_field_values, customer_field_choices };
+  const schema = { customers, warehouses, field_definitions, field_options, catalog_entries, customer_field_values, customer_field_choices };
   const [started, ddl] = await Promise.all([
     new PostgreSqlContainer('postgres:16').withWaitStrategy(Wait.forHealthCheck()).withStartupTimeout(60_000).start(),
     generateDrizzleJson({}).then(async (empty) => generateMigration(empty, await generateDrizzleJson(schema))),

@@ -28,7 +28,8 @@ import { printInfo, printWarning } from '../ui/output.js';
 import { resolveRuntimeMode, runtimeImport } from './runtime-import.js';
 import { describePutBack, describeStillRunning, describeUnknown, putBackForeignKeys, readForeignKeys, type KeysPutBack } from './foreign-key-net.js';
 import { drizzleConfigFile, drizzleConfigWarning } from './drizzle-config.js';
-import { drizzlePushPlan, kitRunner, pushSchema, type PushResult } from './drizzle-kit.js';
+import { DRIZZLE_KIT, drizzlePushPlan, kitRunner, pushSchema, schemaStatements, type PushResult } from './drizzle-kit.js';
+import { describeChecksLeft, swapChangedChecks, type CheckNotChanged, type CheckSwap } from './check-swap.js';
 
 /** Whether the project's database takes steps after its schema (its `TARGET_PAIRS` row). */
 export function takesDatabaseSteps(ctx: Context): boolean {
@@ -325,6 +326,9 @@ export interface PushedDatabase {
 	readonly applied: AppliedSteps | null;
 	/** The rows it was not pushed for. */
 	readonly rows: readonly RefusingRows[];
+	/** The CHECKs replaced after it (`./check-swap.ts`), and the ones that couldn't be. Left out when there are none. */
+	readonly checksChanged?: readonly string[];
+	readonly checksLeft?: readonly CheckNotChanged[];
 	/** After a push that failed: the foreign keys it had taken, back or not. Left out when it changed nothing. */
 	readonly keys?: KeysPutBack;
 }
@@ -332,8 +336,8 @@ export interface PushedDatabase {
 /**
  * Push the schema and do the steps after it: the ONE way codegen pushes. The rows come first: any that would refuse a key or
  * a tenant stops it before drizzle-kit is run, since drizzle-kit would have dropped the old keys by the time it is refused. A push
- * that fails all the same gets its foreign keys back (`./foreign-key-net.ts`). The steps run only after a push that worked. All of it
- * on the connection the push uses.
+ * that fails all the same gets its foreign keys back (`./foreign-key-net.ts`). After a push that worked, the CHECKs drizzle-kit
+ * left as they were are replaced (`./check-swap.ts`), then the steps run. All of it on the connection the push uses.
  *
  * `databaseUrl` is for a caller that started the database itself (`dev up`): the project's `drizzle.config.ts` gets it as
  * `DATABASE_URL`, and one that names another database is refused before anything is pushed. A database that takes no steps is
@@ -398,12 +402,33 @@ export async function pushDatabase(ctx: Context, opts: { databaseUrl?: string; a
 			return failed(`${describeUnknown(before, err instanceof Error ? err.message : String(err))}${next}`);
 		}
 	}
-	if (steps.length === 0) return { push, applied: { ran: [], left: [] }, rows: [] };
+	// Before the steps: one of them asks whether a CHECK is as generated.
+	let swap: CheckSwap = { changed: [], left: [] };
+	let unswapped: string | null;
 	try {
-		return { push, applied: await withDatabase(ctx.cwd, connection, (query) => applyDatabaseSteps(query, steps)), rows: [] };
+		const kit = kitRunner(DRIZZLE_KIT, { cwd: ctx.cwd, env });
+		swap = await withDatabase(ctx.cwd, connection, (query) => swapChangedChecks(query, () => schemaStatements(kit, plan.configFile)));
+		unswapped = describeChecksLeft(swap);
 	} catch (err: unknown) {
-		// The schema is pushed: what it took away is still to be said, beside what stopped the steps.
-		const message = `The schema was pushed, and a step after it failed. ${err instanceof Error ? err.message : String(err)}\nThen: codegen project database --apply`;
-		return { push: { ...push, ok: false, message }, applied: null, rows: [] };
+		unswapped = `The schema was pushed, and its checks couldn't be compared with it, so one may still hold its old rule. ${err instanceof Error ? err.message : String(err)}\nThen push again.`;
 	}
+	let applied: AppliedSteps | null = { ran: [], left: [] };
+	let failed = unswapped;
+	if (steps.length > 0) {
+		try {
+			applied = await withDatabase(ctx.cwd, connection, (query) => applyDatabaseSteps(query, steps));
+		} catch (err: unknown) {
+			// The schema is pushed: what it took away is still to be said, beside what stopped the steps.
+			const message = `The schema was pushed, and a step after it failed. ${err instanceof Error ? err.message : String(err)}\nThen: codegen project database --apply`;
+			applied = null;
+			failed = unswapped === null ? message : `${unswapped}\n${message}`;
+		}
+	}
+	return {
+		push: failed === null ? push : { ...push, ok: false, message: failed },
+		applied,
+		rows: [],
+		...(swap.changed.length === 0 ? {} : { checksChanged: swap.changed }),
+		...(swap.left.length === 0 ? {} : { checksLeft: swap.left }),
+	};
 }

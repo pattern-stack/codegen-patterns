@@ -23,7 +23,7 @@ const DRIZZLE_TYPE_MAP: Readonly<Record<string, string>> = {
 	json: 'jsonb',
 };
 
-/** The `drizzle-orm/pg-core` import each builder needs. An `enum` column calls its `pgEnum` and needs none. */
+/** The `drizzle-orm/pg-core` import each builder needs. */
 export const DRIZZLE_IMPORT_MAP: Readonly<Record<string, string>> = {
 	text: 'text',
 	integer: 'integer',
@@ -57,13 +57,13 @@ export function varcharColumn(fieldName: string, maxLength: number | null): stri
 	return `varchar('${fieldName}', { length: ${maxLength} })`;
 }
 
-/** The `text` column an enum kept as text is (`choicesAreText`): typed by its choices, with no database enum. */
+/** The `text` column of an enum (ENUM-1): typed by its choices, which a CHECK holds (`derived/constraints/choices.ts`). */
 export function textChoicesColumn(fieldName: string, choices: readonly string[]): string {
 	return `text('${fieldName}', { enum: [${choices.map(quoteLiteral).join(', ')}] })`;
 }
 
 /** A single-quoted, escaped TS string literal. */
-function quoteLiteral(value: string): string {
+export function quoteLiteral(value: string): string {
 	return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 }
 
@@ -102,9 +102,9 @@ export function renderColumnDefault(value: unknown, drizzleType: string): string
 	return `.default(${JSON.stringify(value)})`;
 }
 
-/** The builder a field's column calls: its enum, `varchar` for a bounded string, else by element type. */
+/** The builder a field's column calls: `text` for choices, `varchar` for a bounded string, else by element type. */
 function drizzleTypeOf(f: FieldFacts): string {
-	if (f.hasChoices) return f.enumName === null ? 'text' : 'enum';
+	if (f.hasChoices) return 'text';
 	if (f.maxLength !== null) return 'varchar';
 	return DRIZZLE_TYPE_MAP[f.elementType] || 'text';
 }
@@ -117,11 +117,7 @@ function buildDrizzleChain(f: FieldFacts, drizzleType: string): string {
 	// `datetime` is timestamptz unless `timezone: false` (#796, `field-timestamp.ts`);
 	// its `mode: 'date'` is written out so the TS type does not lean on Drizzle's default.
 	let chain: string;
-	if (drizzleType === 'enum' && f.enumName) {
-		// Reference the pgEnum declaration emitted in the entity's `.enums` module.
-		// The column name argument keeps the snake_case YAML field name.
-		chain = `${f.enumName}('${f.name}')`;
-	} else if (f.hasChoices) {
+	if (f.hasChoices) {
 		chain = textChoicesColumn(f.name, f.choices ?? []);
 	} else if (drizzleType === 'varchar') {
 		chain = varcharColumn(f.name, f.maxLength);
@@ -180,7 +176,7 @@ export function timestampColumn(column: string, withTimezone: boolean): string {
 /** The TypeScript type of a field's column in Drizzle's select model. */
 function tsTypeOf(f: FieldFacts): string {
 	const elementTsType = f.hasChoices
-		? (f.choices ?? []).map((c) => `'${c}'`).join(' | ')
+		? (f.choices ?? []).map(quoteLiteral).join(' | ')
 		: TS_TYPE_MAP[f.elementType] || 'unknown';
 	if (!f.isArray) return elementTsType;
 	return f.hasChoices ? `(${elementTsType})[]` : `${elementTsType}[]`;

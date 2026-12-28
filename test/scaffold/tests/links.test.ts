@@ -96,8 +96,8 @@ d('links as entities (PART-3)', () => {
 			sql`insert into employments (contact_id, account_id, type, valid_from) values (${ada.id}, ${acme.id}, 'advises', '2026-01-15')`,
 		);
 		expect(await rowsOf(sql`select type, status from employments order by type`)).toEqual([
-			{ type: 'employed_by', status: 'active' },
 			{ type: 'advises', status: 'active' },
+			{ type: 'employed_by', status: 'active' },
 		]);
 	});
 
@@ -229,11 +229,11 @@ d('a link between a user’s own row and a tenant’s (PART-3)', () => {
 			await links.create(CreatePersonOrganizationSchema.parse({ ...input(), type: 'advises', isActive: false }));
 			const stored = () => rowsOf(sql`select type::text, is_active from person_organizations order by person_organizations.type`);
 			expect(await stored()).toEqual([
-				{ type: 'employed_by', is_active: true },
 				{ type: 'advises', is_active: false },
+				{ type: 'employed_by', is_active: true },
 			]);
 			await links.update(link.id, { isActive: false });
-			expect((await stored())[0]).toEqual({ type: 'employed_by', is_active: false });
+			expect((await stored())[1]).toEqual({ type: 'employed_by', is_active: false });
 		});
 	});
 
@@ -395,7 +395,7 @@ d('the page’s SQL over the old kind’s table (PART-3)', () => {
 		await client.query(`
 			insert into public.persons (id, name, tenant_id, user_id) select id, name, tenant_id, user_id from persons;
 			insert into public.organizations (id, name, tenant_id) select id, name, tenant_id from organizations;
-			insert into public.person_organizations (${same}, type) select ${same}, type::text::public.person_organization_type from person_organizations`);
+			insert into public.person_organizations (${same}, type) select ${same}, type::text from person_organizations`);
 		const read = await withRequester({ userId: USER_A, tenantId: TENANT_A }, () => new PersonOrganizationRepository(getTestDb()).list());
 		expect(read).toHaveLength(7);
 	});

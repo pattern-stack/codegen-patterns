@@ -50,7 +50,7 @@ import {
   definitionOfLookup,
   keyContextOf,
   matchColumns,
-  resolveEnumField,
+  resolveEnumChoices,
 } from '../../../_shared/inheritance.mjs';
 // The patterns barrel has the side effect of pre-registering the five
 // library-shipped patterns (Base / Integrated / Activity / Knowledge /
@@ -111,13 +111,15 @@ import {
   tableSql,
   targetText,
 } from '../../../../src/derived/constraints/declared.js';
+import { assertKnownChoices } from '../../../../src/derived/constraints/known-choices.js';
 import { deriveRanges } from '../../../../src/derived/constraints/range.js';
 import { onDeleteAction } from '../../../../src/derived/constraints/on-delete.js';
 import { answerColumns, declaredTimes, hiddenColumns, inputColumns, outputColumns } from '../../../../src/derived/tables/columns.js';
 import { entityTableColumns } from '../../../../src/derived/tables/entity.js';
 import { eavValueNames, identityNames, NO_TENANT_SUFFIX, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
 import { DECIMAL_TEXT, INTEGER_LIMITS } from '../../../../src/schema/field-range.js';
-import { textChoicesColumn } from '../../../../src/targets/drizzle/postgres/columns.js';
+import { quoteLiteral, textChoicesColumn } from '../../../../src/targets/drizzle/postgres/columns.js';
+import { quoteSql } from '../../../../src/derived/constraints/choices.js';
 import { renderSqliteTable } from '../../../../src/targets/drizzle/sqlite/table.js';
 import { renderSqliteDdl } from '../../../../src/targets/sqlite/ddl.js';
 import {
@@ -423,7 +425,7 @@ const ZOD_TYPE_MAP = {
  */
 function zodValueFor({ type, hasChoices, choices }) {
   const element = hasChoices
-    ? `z.enum([${choices.map((c) => `'${c}'`).join(', ')}])`
+    ? `z.enum([${choices.map(quoteLiteral).join(', ')}])`
     : (ZOD_TYPE_MAP[arrayElementType(type)] || 'z.unknown()');
   return isArrayType(type) ? `z.array(${element})` : element;
 }
@@ -505,14 +507,12 @@ function zodWriteDescription(field) {
  * target renders it (`columns`, `src/targets/columns.ts`), and its Zod value.
  * One record per field, the shape every backend template reads (TGT-0).
  *
- * `entityName` (snake_case) namespaces enum-typed fields so two entities that
- * each declare an enum field with the SAME name (e.g. `role`, `status`) don't
- * collide (`enumTypeNames`). `enumResolver` resolves a `choices_of:` field to
- * its owner's enum (RFC-0006 §2.4); `null` where there is no lookup.
+ * `enumResolver` resolves a `choices_of:` field to its owner's choices
+ * (RFC-0006 §2.4); `null` where there is no lookup.
  */
 export function processFields(fields, { entityName, enumResolver, columns }) {
   if (!columns) throw new Error(`processFields(${entityName}): columns (the target's column renderer) is required.`);
-  return deriveFieldFacts(fields, entityName, enumResolver).map((f) => {
+  return deriveFieldFacts(fields, enumResolver).map((f) => {
     const { drizzleType, drizzleChain, tsType } = columns.render(f);
     return {
       name: f.name,
@@ -532,10 +532,6 @@ export function processFields(fields, { entityName, enumResolver, columns }) {
       drizzleChain,
       choices: f.choices,
       hasChoices: f.hasChoices,
-      enumName: f.enumName,
-      enumDbName: f.enumDbName,
-      // Set when the pgEnum is another entity's (`choices_of:`): imported, not declared.
-      enumImport: f.enumImport,
       minLength: f.minLength,
       maxLength: f.maxLength,
       min: f.min,
@@ -866,6 +862,7 @@ function processUniqueIndexes(
     }
 
     const where = ui.where === undefined ? null : tableSql(ui.where, table, `${label} where`);
+    if (where !== null) assertKnownChoices(where, table.columns, `${label} where`);
     const facts = uniqueFactsOf({
       keys: targets.map((on) => ('column' in on ? columnByName.get(on.column) : on)),
       tenant: isGlobal ? 'global' : tenant,
@@ -1041,23 +1038,10 @@ function fieldUniqueEntries(fields, tenantColumn) {
 /**
  * Collect drizzle imports needed for entity fields
  */
-/** A column typed by an enum `resolveEnumField` found: the database enum it calls, or text with its choices when it has none. */
-function enumColumn(column, { enumName, importPath, choices }) {
-  return enumName === null
-    ? { chain: textChoicesColumn(column, choices), drizzleType: 'text', enumImport: null }
-    : { chain: `${enumName}('${column}')`, drizzleType: 'enum', enumImport: { enumName, importPath } };
-}
-
 function collectDrizzleImports(columns, processedFields, belongsTo, hasTimestamps, hasSoftDelete, hasExternalIdTracking, extraImports = []) {
   const imports = new Set(['pgTable', 'uuid']);
 
   for (const field of processedFields) {
-    if (field.drizzleType === 'enum') {
-      // An enum column calls a `pgEnum` that lives in the entity's `.enums` leaf
-      // module (or the owner's, for `choices_of:`); this file imports it and
-      // needs no `pgEnum` import of its own.
-      continue;
-    }
     // The builder's import is the target's (TGT-0, ADR-047 §5): never a map read here.
     const importName = columns.importFor(field.drizzleType);
     if (importName) imports.add(importName);
@@ -1271,8 +1255,8 @@ function processSearchQueries(queriesBlock, columns, entityName, entityNamePasca
   const FILTER_KINDS = {
     uuid: { tsType: () => 'string', chain: () => 'z.guid()', document: () => ({ type: 'string', format: 'uuid' }) },
     enum: {
-      tsType: (f) => f.choices.map((c) => `'${c}'`).join(' | '),
-      chain: (f) => `z.enum([${f.choices.map((c) => `'${c}'`).join(', ')}])`,
+      tsType: (f) => f.choices.map(quoteLiteral).join(' | '),
+      chain: (f) => `z.enum([${f.choices.map(quoteLiteral).join(', ')}])`,
       document: (f) => ({ enum: f.choices }),
     },
     boolean: {
@@ -1919,15 +1903,13 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     }
   }
 
-  // Process entity fields. Pass the entity name so enum fields namespace their
-  // pg type + exported const by entity (prevents same-named enum collisions
-  // across entities — TS2308 / duplicate CREATE TYPE).
+  // Process entity fields.
   const fieldEnumResolver = (fieldName, field) =>
-    resolveEnumField({ lookup: entityLookup, modulesDir, fromNaming: ownNaming, entityName, fieldName, field });
+    resolveEnumChoices({ lookup: entityLookup, entityName, fieldName, field });
   const processedFields = processFields(fields, { entityName, enumResolver: fieldEnumResolver, columns });
   // The same fields as FACTS, for the rules a number must keep (DDL-1): a processed record is the template's shape and
   // leaves facts out. The table's own columns come from `entityTableColumns`.
-  const fieldFactsByName = new Map(deriveFieldFacts(fields, entityName, fieldEnumResolver).map((f) => [f.name, f]));
+  const fieldFactsByName = new Map(deriveFieldFacts(fields, fieldEnumResolver).map((f) => [f.name, f]));
 
   // Behavior flags (re-read from behaviors array for backend use).
   //
@@ -2267,23 +2249,19 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         isVersion: versionTreeFacts.version === entityName,
       }
     : null;
-  // The columns a child carries from its base, right after `id`: the kind (the
-  // base's own pgEnum, fixed by DEFAULT + CHECK) and the tenant column (NOT
+  // The columns a child carries from its base, right after `id`: the kind (text
+  // of this one kind, fixed by DEFAULT + CHECK) and the tenant column (NOT
   // NULL). Both are copies the base row owns, pinned by the two composite FKs.
   // A base that is the tenant itself has no tenant column to copy (TEN-2).
   const inheritedKeyColumns = [];
   if (isChild) {
-    // The base's own database enum, typed down to this kind; or, when its kinds are text, this kind and no other, so
-    // that a sibling kind added later changes nothing here.
-    const { enumName, importPath } = inheritedChild.kind;
-    const kind = enumColumn(inheritedChild.kind.column, { enumName, importPath, choices: [inheritedChild.as] });
-    const typed = enumName === null ? kind.chain : `${kind.chain}.$type<'${inheritedChild.as}'>()`;
+    // This kind and no other, so that a sibling kind added later changes nothing here.
+    const kind = textChoicesColumn(inheritedChild.kind.column, [inheritedChild.as]);
     inheritedKeyColumns.push({
       column: inheritedChild.kind.column,
       prop: inheritedChild.kind.prop,
-      line: `${inheritedChild.kind.prop}: ${typed}.notNull().default('${inheritedChild.as}')`,
-      drizzleType: kind.drizzleType,
-      enumImport: kind.enumImport,
+      line: `${inheritedChild.kind.prop}: ${kind}.notNull().default(${quoteLiteral(inheritedChild.as)})`,
+      drizzleType: 'text',
     });
     if (inheritedChild.tenant) {
       inheritedKeyColumns.push({
@@ -2291,7 +2269,6 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         prop: inheritedChild.tenant.prop,
         line: `${inheritedChild.tenant.prop}: uuid('${inheritedChild.tenant.column}').notNull()`,
         drizzleType: 'uuid',
-        enumImport: null,
       });
     }
   }
@@ -2301,21 +2278,17 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const derivedColumns = matchColumns({
     definition,
     lookup: entityLookup,
-    modulesDir,
-    fromNaming: ownNaming,
     tenancyColumn: projectTenancyColumn,
   });
   const matchDerivedColumns = derivedColumns.map((d) => {
     let chain;
     let drizzleType;
-    let enumImport = null;
     if (d.kind === 'fk') {
       drizzleType = 'uuid';
       chain = `uuid('${d.column}')${d.nullable ? '' : '.notNull()'}`;
     } else if (d.enumRef) {
-      const matchedEnum = enumColumn(d.column, d.enumRef);
-      ({ drizzleType, enumImport } = matchedEnum);
-      chain = `${matchedEnum.chain}${d.nullable ? '' : '.notNull()'}`;
+      drizzleType = 'text';
+      chain = `${textChoicesColumn(d.column, d.enumRef.choices)}${d.nullable ? '' : '.notNull()'}`;
     } else {
       // The target column's own type, none of its constraints (default / unique / index / FK).
       const { type, max_length, min_length, timezone } = d.field;
@@ -2326,7 +2299,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       drizzleType = pf.drizzleType;
       chain = pf.drizzleChain;
     }
-    return { column: d.column, prop: camelCase(d.column), line: `${camelCase(d.column)}: ${chain}`, drizzleType, enumImport };
+    return { column: d.column, prop: camelCase(d.column), line: `${camelCase(d.column)}: ${chain}`, drizzleType };
   });
 
   // TGT-2a: every column of the table, as facts, from the YAML (`src/derived/tables/entity.ts`, the one owner of the
@@ -2528,7 +2501,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // RFC-0006 constraints (§2.1, §2.2, §2.4), appended after every other entry. Facts here; text from the target's
   // constraint renderer (TGT-1).
   const propOf = (column) => camelCase(column);
-  const fkExpr = (name, columns, targetExport, targetTable, targetColumns, onDelete, clears = null) =>
+  const fkExpr = (name, columns, targetExport, targetTable, targetColumns, { onDelete, onUpdate, clears = null }) =>
     constraints.foreignKey(
       {
         name,
@@ -2539,6 +2512,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         targetProps: targetColumns.map(propOf),
         targetColumns,
         onDelete,
+        onUpdate,
         clears,
       },
       T,
@@ -2580,7 +2554,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       comment: key.clears
         ? `set null: database.sql, applied after the schema, makes this empty ${key.clears.join(', ')} alone`
         : null,
-      expr: fkExpr(name, columns, rel.relatedTable, sqlTableOf(key.target), targetColumns, key.onDelete, key.clears),
+      expr: fkExpr(name, columns, rel.relatedTable, sqlTableOf(key.target), targetColumns, key),
       name,
       builder: 'foreignKey',
       source: `the key of relationship '${key.relationship}'`,
@@ -2631,7 +2605,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     for (const key of familyKeys(definition, entityTableName, keyContext)) {
       tableConstraints.push({
         comment: `inherits ${baseName}: ${familyNotes[key.holds]}`,
-        expr: fkExpr(key.name, key.columns, inheritedChild.baseTable, sqlTableOf(baseName), key.targetColumns, 'cascade'),
+        expr: fkExpr(key.name, key.columns, inheritedChild.baseTable, sqlTableOf(baseName), key.targetColumns, { onDelete: 'cascade', onUpdate: key.onUpdate }),
         name: key.name,
         builder: 'foreignKey',
         source: `inherits: ${key.holds} FK`,
@@ -2643,7 +2617,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         constraints.check(
           {
             name: checkName,
-            expression: [{ column: disc, prop: inheritedChild.kind.prop }, { text: ` = '${inheritedChild.as}'` }],
+            expression: [{ column: disc, prop: inheritedChild.kind.prop }, { text: ` = ${quoteSql(inheritedChild.as)}` }],
           },
           T,
         ),
@@ -2652,6 +2626,11 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         `inherits ${baseName}: the kind is fixed (DEFAULT + CHECK, not a generated column)`,
       ),
     );
+  }
+
+  // ENUM-1: each enum column is text, held to its choices by a CHECK (on SQLite the table renderer adds it).
+  for (const { column, fact } of constraints.columnChecks(entityTableName, tableColumnFacts, targetRow.identifierMaxBytes)) {
+    tableConstraints.push(checkRecord(constraints.check(fact, T), fact.name, `field '${column}' (its choices)`));
   }
 
   // The rules a caller's values can break (DDL-1): each numeric field's `min` / `max`, then the `checks:` entries.
@@ -2674,69 +2653,24 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   }
   assertDistinctConstraints(tableConstraints, entityName, targetRow);
 
-  // Enum field declarations — surface a separate collection so the entity
-  // template can emit `export const xEnum = pgEnum('x', [...])` ahead of
-  // the `pgTable(...)` block. Both FK-filtered and unfiltered processing
-  // include the same enum fields; they're never FKs.
-  //
-  // `dbName` is the Postgres TYPE name — namespaced by entity
-  // (`field_config_role`) so two entities with a same-named enum field don't
-  // emit duplicate `CREATE TYPE`s. The COLUMN name is still the bare field
-  // name and is carried by the column reference (`f.name`) in the entity
-  // template, not here.
-  const enumFields = processedFields
-    .filter((f) => f.hasChoices && f.enumName && !f.enumImport)
-    .map((f) => ({
-      enumName: f.enumName,
-      dbName: f.enumDbName,
-      choices: f.choices,
-    }));
-
-  // Imports of other entities' exports the inheritance DDL needs: a child's base
-  // table + the base's kind pgEnum, an IMPORTED enum (`choices_of:`, a `match:`
-  // local typed by the target's enum). One statement per module, and never a
-  // name the belongs_to / field-FK imports already bring (TS2300).
+  // The import of the other entity's table the inheritance DDL needs: a child's base
+  // table. Never a name the belongs_to / field-FK imports already bring (TS2300).
   const alreadyImported = new Set([
     entityNamePlural,
     ...belongsToTableImports.map((i) => i.relatedTable),
     ...fieldFkImports.map((i) => i.relatedTable),
   ]);
-  const inheritanceImportMap = new Map();
-  // An enum this entity declares is imported from its own `.enums` leaf by the entity template already
-  // (a self-targeting `match:` onto the entity's own enum column derives a column typed with it).
-  const ownEnumNames = new Set(enumFields.map((e) => e.enumName));
-  const wantImport = (importPath, name) => {
-    if (alreadyImported.has(name) || ownEnumNames.has(name)) return;
-    // One statement per module: fold into a belongs_to table import from the same file.
-    const sameModule = belongsToTableImports.find((imp) => imp.importPath === importPath);
-    if (sameModule) {
-      sameModule.extraNames = [...new Set([...(sameModule.extraNames ?? []), name])].sort();
-      return;
-    }
-    if (!inheritanceImportMap.has(importPath)) inheritanceImportMap.set(importPath, new Set());
-    inheritanceImportMap.get(importPath).add(name);
-  };
-  if (isChild) wantImport(inheritedChild.baseImportPath, inheritedChild.baseTable);
-  for (const c of [...inheritedKeyColumns, ...matchDerivedColumns]) {
-    if (c.enumImport) wantImport(c.enumImport.importPath, c.enumImport.enumName);
-  }
-  for (const f of processedFields) {
-    if (f.enumImport) wantImport(f.enumImport.importPath, f.enumImport.enumName);
-  }
-  const inheritanceImports = [...inheritanceImportMap.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([importPath, names]) => ({ importPath, names: [...names].sort() }));
-
+  const inheritanceImports =
+    isChild && !alreadyImported.has(inheritedChild.baseTable)
+      ? [{ importPath: inheritedChild.baseImportPath, names: [inheritedChild.baseTable] }]
+      : [];
   // Drizzle imports needed, derived by use (#784): the pg-core builders the
   // extra-config callback actually calls, plus `sql` (drizzle-orm) when an
   // entry's text has one (a predicate, an expression, a CHECK).
   const extraDrizzleImports = [...new Set(tableConstraints.map((c) => c.builder))];
   const drizzleOrmImports = tableConstraints.some((c) => c.expr.includes('sql`')) ? ['sql'] : [];
   // The columns this file renders beyond `processedFields`: the child's kind and tenant, `match:` locals.
-  const inheritanceColumnFields = [...inheritedKeyColumns, ...matchDerivedColumns].map((c) => ({
-    drizzleType: c.drizzleType,
-    enumImport: c.enumImport,
-  }));
+  const inheritanceColumnFields = [...inheritedKeyColumns, ...matchDerivedColumns].map((c) => ({ drizzleType: c.drizzleType }));
   const drizzleEntityImports = collectDrizzleImports(columns, [...processedFields, ...versionColumnFields, ...inheritanceColumnFields], belongsTo, hasTimestamps, hasSoftDelete, hasExternalIdTracking, extraDrizzleImports);
 
   // ADR-046 — the generated API surface, derived once (`src/derived/api/`). Every
@@ -2862,8 +2796,6 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     controller: `${moduleDir}/${emittedStem(entityName)}.controller.ts`,
     module: ownNaming.moduleFile,
     index: `${moduleDir}/index.ts`,
-    // The `pgEnum` declarations — a leaf module with no entity imports; null when the entity declares none.
-    enums: enumFields.length > 0 ? `${ownNaming.enumsFile}.ts` : null,
     // SHAPES-1: the reference leaf and the shapes (every entity has both).
     reference: `${ownNaming.referenceFile}.ts`,
     shapes: `${ownNaming.shapesFile}.ts`,
@@ -3236,7 +3168,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       (family.base !== null && f.name === family.base.discriminator
         ? baseOnlyKinds.length === 0
           ? 'z.never()'
-          : `z.enum([${baseOnlyKinds.map((k) => `'${k}'`).join(', ')}])`
+          : `z.enum([${baseOnlyKinds.map(quoteLiteral).join(', ')}])`
         : zodChainForCreate(f)) + describedAs(zodWriteDescription(f)),
     zodChainUpdate: zodChainForUpdate(f) + describedAs(zodWriteDescription(f)),
     createAppliesDefault: createChainAppliesDefault(f),
@@ -3679,10 +3611,6 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     // KEY-1: a composite key names its target's columns in the table callback, so on a cycle (a self-reference, two
     // entities that refer to each other) that callback needs its return type written down for the same reason.
     hasCompositeFk: tableConstraints.some((c) => c.builder === 'foreignKey'),
-    enumFields,
-    // The entity file imports its own enums from the leaf module and re-exports them (the schema barrel and
-    // drizzle-kit read the entity file's exports).
-    enumsImportSpecifier: `./${emittedStem(entityName)}.enums`,
 
     // Field-level foreign_key imports (#354) and pgTable extra-config
     // entries: single-column indexes (#355) + unique constraints (#356, #511,

@@ -83,6 +83,7 @@ export function deriveProjectKeys(input: ProjectKeysInput): ProjectKeys {
 				target: tableOf(key.target),
 				targetColumns: ['id', ...key.beside.map(([, target]) => target)],
 				onDelete: key.onDelete,
+				onUpdate: key.onUpdate,
 				clears: key.clears,
 				needs: key.needs.map((column) => ({
 					check: neededColumnCheckName(table, key.column, column, input.identifierMaxBytes),
@@ -111,6 +112,7 @@ export function deriveProjectKeys(input: ProjectKeysInput): ProjectKeys {
 					target: key.targetTable,
 					targetColumns: key.targetColumns,
 					onDelete: key.onDelete,
+					onUpdate: key.onUpdate,
 					clears: key.clears,
 					needs: [],
 					filled: key.columns.filter((column) => columnOf(column).default !== null),
@@ -119,7 +121,7 @@ export function deriveProjectKeys(input: ProjectKeysInput): ProjectKeys {
 		}
 		const base = inheritsOf(def as never);
 		if (base === null) continue;
-		for (const { holds, name: keyed, columns, targetColumns } of familyKeys(def, table, ctx)) {
+		for (const { holds, name: keyed, columns, targetColumns, onUpdate } of familyKeys(def, table, ctx)) {
 			// Its copy of the kind or the tenant is always NOT NULL (R10); its id is its primary key. The kind's has a default: `as`.
 			const copied = columns.filter((column) => column !== 'id');
 			for (const column of copied) mustHave(column, holds === 'kind');
@@ -131,6 +133,7 @@ export function deriveProjectKeys(input: ProjectKeysInput): ProjectKeys {
 				target: tableOf(base.base),
 				targetColumns,
 				onDelete: 'cascade',
+				onUpdate,
 				clears: null,
 				needs: [],
 				filled: holds === 'kind' ? copied : [],

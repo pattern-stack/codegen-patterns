@@ -19,6 +19,7 @@
  * Hygen-safe: imports only shipped modules.
  */
 
+import { quoteSql } from '../../derived/constraints/choices.js';
 import type { PredicateSegment } from '../../derived/constraints/predicate.js';
 import type { ConstraintFact, IndexKey, KeyTarget } from '../../derived/constraints/types.js';
 import type { ColumnFact } from '../../derived/tables/types.js';
@@ -38,8 +39,6 @@ export interface SqliteTableFacts {
 	readonly columns: readonly ColumnFact[];
 	readonly constraints: readonly ConstraintFact[];
 }
-
-const quoteSql = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
 /**
  * A predicate / CHECK expression: the text is SQL already (TGT-1), and a column is quoted, as drizzle-kit quotes it,
@@ -121,7 +120,7 @@ export function renderSqliteDdl(tables: readonly SqliteTableFacts[]): string {
 					const cols = c.fact.columns.map((n) => `"${n}"`).join(', ');
 					const targetCols = c.fact.targetColumns.map((n) => `"${n}"`).join(', ');
 					tableConstraints.push(
-						`CONSTRAINT "${c.fact.name}" FOREIGN KEY (${cols}) REFERENCES "${c.fact.targetTable}"(${targetCols}) ON DELETE ${c.fact.onDelete.toUpperCase()}`,
+						`CONSTRAINT "${c.fact.name}" FOREIGN KEY (${cols}) REFERENCES "${c.fact.targetTable}"(${targetCols}) ON DELETE ${c.fact.onDelete.toUpperCase()}${c.fact.onUpdate === null ? '' : ` ON UPDATE ${c.fact.onUpdate.toUpperCase()}`}`,
 					);
 					break;
 				}

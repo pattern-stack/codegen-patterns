@@ -213,7 +213,7 @@ export async function ladderApp(tenantColumn: TenantColumn, { pageSize = 500 } =
       const rows = await run<{ line: string }>(sql`
         SELECT e.number || ' ' || e.move || ' ' ||
           coalesce((SELECT t.name FROM ladder_version_tiers t WHERE t.tier_id = coalesce(e.to_tier_id, e.from_tier_id) ORDER BY (t.version_id = e.version_id) DESC LIMIT 1), '?') ||
-          coalesce((SELECT ' (' || string_agg(c.because || coalesce(' ' || c.reading::text, ''), ', ' ORDER BY c.because, c.reading) || ')' FROM ladder_membership_event_causes c WHERE c.event_id = e.id), '') AS line
+          coalesce((SELECT ' (' || string_agg(c.because || coalesce(' ' || c.reading, ''), ', ' ORDER BY c.because, c.reading) || ')' FROM ladder_membership_event_causes c WHERE c.event_id = e.id), '') AS line
         FROM ladder_membership_events e WHERE e.ladder_id = ${ladderId}::uuid AND e.subject_id = ${subjectId}::uuid ORDER BY e.number`);
       return rows.map(({ line }) => line);
     },

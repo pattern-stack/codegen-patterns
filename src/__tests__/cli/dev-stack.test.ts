@@ -90,7 +90,8 @@ test("dev up: the push and the app get the stack's database, whatever the shell 
 	const push = '--no-install drizzle-kit push --config drizzle.config.ts';
 	const check = '--no-install drizzle-kit check --config drizzle.config.ts';
 	expect(calls('bunx').map(({ args, db }) => [args, db])).toEqual([[`${push} --explain --output json`, STACK_URL], [push, STACK_URL], [check, STACK_URL]]);
-	expect(calls('pg').map((c) => c.db)).toEqual([STACK_URL]);
+	// Once for the checks the push leaves as they were, once for the steps after it.
+	expect(calls('pg').map((c) => c.db)).toEqual([STACK_URL, STACK_URL]);
 	expect(calls('bun')).toEqual([{ name: 'bun', args: 'apps/api/src/main.ts', db: STACK_URL, port: '5998' }]);
 	expect(JSON.parse(stdout)).toMatchObject({ command: 'dev up', schema: { pushed: true, error: null }, warnings: [] });
 	expect(code).toBe(0);

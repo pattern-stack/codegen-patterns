@@ -8,6 +8,7 @@
  * Hygen-safe: reached from `entity-locals.js`, so it imports only modules that ship in the package's `files`.
  */
 
+import { deriveChoiceChecks } from '../../../derived/constraints/choices.js';
 import type { IndexMethod, NullsOrder } from '../../../derived/constraints/index-methods.js';
 import { rangeCheck } from '../../../derived/constraints/range.js';
 import type { ColumnReferenceFact, IndexFact, IndexKey, RangeFact, UniqueFact } from '../../../derived/constraints/types.js';
@@ -109,4 +110,5 @@ export const drizzlePostgresConstraints: ConstraintRenderer = {
 	foreignKey,
 	check,
 	range,
+	columnChecks: deriveChoiceChecks,
 };

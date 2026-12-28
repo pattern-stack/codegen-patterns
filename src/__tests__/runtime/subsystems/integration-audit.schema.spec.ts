@@ -19,15 +19,11 @@
  */
 import { describe, it, expect } from 'bun:test';
 import { getColumns } from 'drizzle-orm';
+import { checksOf } from './_checks-of';
 import {
   integrationSubscriptions,
   integrationRuns,
   integrationRunItems,
-  integrationRunDirectionEnum,
-  integrationRunActionEnum,
-  integrationRunStatusEnum,
-  integrationRunItemOperationEnum,
-  integrationRunItemStatusEnum,
   type IntegrationSubscriptionRow,
   type IntegrationRunRow,
   type IntegrationRunItemRow,
@@ -110,34 +106,20 @@ describe('integration_run_items — column presence', () => {
   });
 });
 
-describe('enums — expected values', () => {
-  it('integrationRunDirectionEnum includes inbound and outbound', () => {
-    expect(integrationRunDirectionEnum.enumValues).toContain('inbound');
-    expect(integrationRunDirectionEnum.enumValues).toContain('outbound');
+describe('closed lists: text with a check', () => {
+  it('integration_runs holds direction, action and status', () => {
+    expect(checksOf(integrationRuns)).toEqual({
+      integration_runs_direction_in: `"integration_runs"."direction" IN ('inbound', 'outbound')`,
+      integration_runs_action_in: `"integration_runs"."action" IN ('poll', 'cdc', 'webhook', 'manual', 'writeback')`,
+      integration_runs_status_in: `"integration_runs"."status" IN ('running', 'success', 'no_changes', 'failed')`,
+    });
   });
 
-  it('integrationRunActionEnum includes the five provenance values', () => {
-    for (const v of ['poll', 'cdc', 'webhook', 'manual', 'writeback']) {
-      expect(integrationRunActionEnum.enumValues).toContain(v);
-    }
-  });
-
-  it('integrationRunStatusEnum includes running/success/no_changes/failed', () => {
-    for (const v of ['running', 'success', 'no_changes', 'failed']) {
-      expect(integrationRunStatusEnum.enumValues).toContain(v);
-    }
-  });
-
-  it('integrationRunItemOperationEnum includes created/updated/deleted/noop', () => {
-    for (const v of ['created', 'updated', 'deleted', 'noop']) {
-      expect(integrationRunItemOperationEnum.enumValues).toContain(v);
-    }
-  });
-
-  it('integrationRunItemStatusEnum includes success/failed/skipped', () => {
-    for (const v of ['success', 'failed', 'skipped']) {
-      expect(integrationRunItemStatusEnum.enumValues).toContain(v);
-    }
+  it('integration_run_items holds operation and status', () => {
+    expect(checksOf(integrationRunItems)).toEqual({
+      integration_run_items_operation_in: `"integration_run_items"."operation" IN ('created', 'updated', 'deleted', 'noop')`,
+      integration_run_items_status_in: `"integration_run_items"."status" IN ('success', 'failed', 'skipped')`,
+    });
   });
 });
 

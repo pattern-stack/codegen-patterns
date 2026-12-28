@@ -16,7 +16,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { <%- drizzleOrmImports.map(i => i + ', ').join('') %>type InferSelectModel } from 'drizzle-orm';
 <%_ belongsToTableImports.forEach(imp => { _%>
-import { <%- [imp.relatedTable, ...(imp.extraNames || [])].join(', ') %> } from '<%= imp.importPath %>';
+import { <%= imp.relatedTable %> } from '<%= imp.importPath %>';
 <%_ }) _%>
 <%_ /* #354: field-level foreign_key target table imports */ _%>
 <%_ fieldFkImports.forEach(imp => { _%>
@@ -25,12 +25,6 @@ import { <%= imp.relatedTable %> } from '<%= imp.importPath %>';
 <%_ inheritanceImports.forEach(imp => { _%>
 import { <%- imp.names.join(', ') %> } from '<%= imp.importPath %>';
 <%_ }) _%>
-<%_ if (enumFields.length > 0) { _%>
-<%_ /* The pgEnum declarations live in a leaf module that imports only pg-core, so another entity can import an enum without an import cycle. Re-exported: the schema barrel and drizzle-kit read this file. */ _%>
-import { <%- enumFields.map(ef => ef.enumName).join(', ') %> } from '<%= enumsImportSpecifier %>';
-
-export { <%- enumFields.map(ef => ef.enumName).join(', ') %> };
-<%_ } _%>
 
 export const <%= entityNamePlural %> = pgTable(
   '<%= entityTableName %>',

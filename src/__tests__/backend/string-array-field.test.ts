@@ -64,9 +64,12 @@ describe('string_array (#281)', () => {
 		expect(byName(locals.outputDtoFields, 'nicknames').zodChainOutput).toBe('z.array(z.string()).nullable()');
 	});
 
-	it('with choices: an enum ARRAY column, its default an array of literals (F4)', () => {
+	it('with choices: a text ARRAY column held to them, its default an array of literals (F4)', () => {
 		const f = byName(locals.processedFields, 'positions');
-		expect(f.drizzleChain).toBe("playerPositionsEnum('positions').array().notNull().default(['pg'])");
+		expect(f.drizzleChain).toBe("text('positions', { enum: ['pg', 'sg', 'sf'] }).array().notNull().default(['pg'])");
+		expect((locals.tableConstraints as { expr: string }[]).map((c) => c.expr)).toContain(
+			"check('players_positions_in', sql`${tCols.positions} <@ ARRAY['pg', 'sg', 'sf']::text[]`)",
+		);
 		expect(f.tsType).toBe("('pg' | 'sg' | 'sf')[]");
 		expect(byName(locals.createDtoFields, 'positions').zodChainCreate).toBe("z.array(z.enum(['pg', 'sg', 'sf']))");
 		expect(byName(locals.outputDtoFields, 'positions').zodChainOutput).toBe("z.array(z.enum(['pg', 'sg', 'sf']))");
@@ -136,10 +139,11 @@ async function promptIn(
 }
 
 describe('string_array in junction extra fields (#281)', () => {
-	it('junction: text[] / enum[] columns', async () => {
+	it('junction: text[] columns, one of them held to its choices', async () => {
 		const l = await promptIn(junctionPrompt, `pattern: Junction\nbetween: [player, team]\n${EXTRA_FIELDS}`);
 		const entity = render('junction/new/entity.ejs.t', l);
 		expect(entity).toContain("tags: text('tags').array(),");
-		expect(entity).toMatch(/slots: \w+Enum\('slots'\)\.array\(\),/);
+		expect(entity).toContain("slots: text('slots', { enum: ['pg', 'sg'] }).array(),");
+		expect(entity).toContain("sql`${tCols.slots} <@ ARRAY['pg', 'sg']::text[]`");
 	});
 });

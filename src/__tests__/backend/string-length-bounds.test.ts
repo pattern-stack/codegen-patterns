@@ -67,9 +67,12 @@ describe('entity pipeline — string length bounds (#772)', () => {
 		expect(byName(locals.createDtoFields, 'slug').zodChainCreate).toBe('z.string().min(1).nullable().optional()');
 	});
 
-	it('choices: an enum column, no length check', () => {
+	it('choices: a text column held to them, no length check', () => {
 		const tier = byName(locals.processedFields, 'tier');
-		expect(tier.drizzleType).toBe('enum');
+		expect(tier.drizzleType).toBe('text');
+		expect(tier.drizzleChain).toMatch(/^text\('tier', \{ enum: \[/);
+		const rules = (locals.tableConstraints as { expr: string }[]).map((c) => c.expr).filter((e) => e.includes('tier'));
+		expect(rules).toEqual([expect.stringMatching(/_tier_in', sql`\$\{tCols\.tier\} IN \(/)]);
 		expect(byName(locals.createDtoFields, 'tier').zodChainCreate).not.toContain('.max(');
 	});
 });

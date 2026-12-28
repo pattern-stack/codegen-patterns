@@ -7,7 +7,7 @@
  */
 
 // Schema (BRIDGE-1)
-export { bridgeDelivery, bridgeDeliveryStatusEnum } from './bridge-delivery.schema';
+export { bridgeDelivery } from './bridge-delivery.schema';
 export type { BridgeDeliveryRecord } from './bridge-delivery.schema';
 
 // Protocols (BRIDGE-2 + BRIDGE-5 registry + BRIDGE-4 drain hook)
