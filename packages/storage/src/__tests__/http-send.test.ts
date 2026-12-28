@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { createFileStore, FileStoreError, StoreUnavailableError } from '@pattern-stack/storage';
 import { sendFile, type SendOptions } from '@pattern-stack/storage/http';
+import { sendResponse } from '@pattern-stack/storage/http/node';
 import { localStore } from '@pattern-stack/storage/local';
 import { memoryStore } from '@pattern-stack/storage/memory';
 import { newFolder } from './_folder.ts';
-import { rawClient, SERVERS } from './_server.ts';
+import { rawClient, SERVERS, until } from './_server.ts';
 
 /**
  * Bun drops the length of a body that comes in pieces and sends it chunked, whatever the headers say (1.4.0 to 1.5.0). A
@@ -221,7 +224,7 @@ test('pages are shown only when the app says so, and shut in', async () => {
     assert.equal(
       headers.get('content-security-policy'),
       'sandbox allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox; ' +
-        "default-src 'unsafe-inline' 'unsafe-eval' data: blob:; form-action 'none'",
+        "default-src 'unsafe-inline' 'unsafe-eval' data: blob:; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; form-action 'none'",
     );
     const open = await headersFor(type, { pages: 'with-the-rights-of-this-address' });
     assert.deepEqual([open.get('content-disposition'), open.get('content-security-policy')], ['inline', null]);
@@ -233,7 +236,9 @@ test('pages are shown only when the app says so, and shut in', async () => {
 test('a page may load from the hosts the app names, and from no other', async () => {
   const pagesMayLoadFrom = ['https://cdn.example.com', 'https://fonts.example.com:8443', 'http://localhost:3000'];
   const policy = (await headersFor('text/html', { pages: 'sandboxed', pagesMayLoadFrom })).get('content-security-policy');
-  assert.match(policy ?? '', /; default-src 'unsafe-inline' 'unsafe-eval' data: blob: https:\/\/cdn\.example\.com https:\/\/fonts\.example\.com:8443 http:\/\/localhost:3000; form-action 'none'$/);
+  const hosts = 'https://cdn.example.com https://fonts.example.com:8443 http://localhost:3000';
+  const loads = `default-src 'unsafe-inline' 'unsafe-eval' data: blob: ${hosts}; script-src 'unsafe-inline' 'unsafe-eval' blob: ${hosts}`;
+  assert.ok(policy?.endsWith(`; ${loads}; worker-src blob:; form-action 'none'`), policy ?? 'none');
   const refused = [
     '*', 'https://*', 'https://*.example.com', 'https:', "'self'", "'none'", 'cdn.example.com', 'http://cdn.example.com', 'https://cdn.example.com/',
     'https://cdn.example.com/lib', 'https://a.com https://b.com', 'https://a.com;', 'https://a.com,b', 'https://a@b.com', 'data:', '', 'https://a.com\n',
@@ -288,4 +293,46 @@ test('a file written over between the look and the opening is sent whole, never 
   } };
   const got = await sendFile(racing, 'a', new Request('http://localhost/', { headers: { range: 'bytes=-3' } }));
   assert.deepEqual([got.status, await got.text()], [200, 'new, and longer']);
+});
+
+test('an answer that nobody begins to take closes its file, long before a reader would be given up', async () => {
+  let closed = false;
+  const store = createFileStore({
+    ...nothing,
+    read: async (key) => ({
+      facts: { key, size: 5, contentType: 'text/plain', modifiedAt: new Date() },
+      range: { offset: 0, length: 5 },
+      source: { read: async () => new Uint8Array(5), close: async () => void (closed = true) },
+    }),
+  });
+  await sendFile(store, 'a', new Request('http://localhost/'));
+  await until('the file is closed', () => closed, 12_000);
+});
+
+test('a store that fails to close the file of a reader who left is heard', async () => {
+  const heard: unknown[] = [];
+  const store = createFileStore({
+    ...nothing,
+    read: async (key) => ({
+      facts: { key, size: 5, contentType: 'text/plain', modifiedAt: new Date() },
+      range: { offset: 0, length: 5 },
+      source: { read: async () => new Uint8Array(1), close: () => Promise.reject(Object.assign(new Error('x'), { code: 'EIO' })) },
+    }),
+  });
+  const got = await sendFile(store, 'a', new Request('http://localhost/'), { onError: (error) => heard.push(error) });
+  await got.body?.cancel();
+  assert.deepEqual(heard.map((error) => (error as StoreUnavailableError).reason), ['EIO']);
+});
+
+test("over Node's response, every cookie of an answer goes out", async () => {
+  const headers: [string, string][] = [['set-cookie', 'a=1'], ['x-one', '1'], ['set-cookie', 'b=2']];
+  const server = createServer((_, response) => void sendResponse(new Response('x', { headers }), response));
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  try {
+    const got = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    assert.deepEqual([got.headers.getSetCookie(), got.headers.get('x-one'), await got.text()], [['a=1', 'b=2'], '1', 'x']);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
 });
