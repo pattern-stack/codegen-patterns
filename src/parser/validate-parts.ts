@@ -10,7 +10,8 @@
  *   P4  a part's `context:` is its owner's (both absent, or the same value)
  *   P5  a part is `tenant_scoped` exactly when its owner is, on the same column
  *   P6  the owner declares no `has_many` / `has_one` onto the part over the part's key: `inverse` already is that edge
- *   P7  `inverse` names no relation the owner already has
+ *   P7  `inverse` names no relation the owner already has, and no column of its table or its base's: Drizzle refuses the
+ *       manifest at startup when a relation has a column's name
  *
  * That a part's key can be held to its owner's tenant is every reference's rule (`validate-references.ts`).
  *
@@ -19,6 +20,9 @@
 
 import type { AnalysisIssue, ParsedEntity, ParsedRelationship } from '../analyzer/types.js';
 import { camelCase } from '../config/file-naming.js';
+import { entityTableColumns, type DefinitionOf, type EntityTableDefinition } from '../derived/tables/entity.js';
+import { withCustomFieldColumns } from '../schema/custom-fields.js';
+import type { EntityDefinition } from '../schema/entity-definition.schema.js';
 import { familyRelationKey } from '../schema/inheritance.js';
 import { holdsKey, ownsTarget } from '../schema/relationship-kinds.js';
 import { memberTenantColumn, tenantLine } from '../schema/tenancy.js';
@@ -27,6 +31,8 @@ import { followedParts, ownerName } from './scope-steps.js';
 export interface ValidatePartsOptions {
 	/** The project's `tenancy.column`, resolved by the caller through `TenancyConfigSchema` (the one owner of the default). */
 	tenancyColumn: string;
+	/** The set's definitions, as loaded: `ParsedEntity` doesn't say which columns a table has. */
+	definitions: readonly EntityDefinition[];
 }
 
 /**
@@ -51,9 +57,30 @@ function cycleThrough(part: ParsedEntity, byName: ReadonlyMap<string, ParsedEnti
 	return walk(part, [part.name]);
 }
 
+/**
+ * The names of an entity's columns, by the name the code reads each under (`entityTableColumns`). Empty when the columns
+ * can't be derived (a base or a `match:` target that isn't there): inheritance's, tenancy's or the references' rules say
+ * why, and nothing is generated.
+ */
+function columnsOf(definition: EntityDefinition | undefined, definitionOf: DefinitionOf, tenancyColumn: string): string[] {
+	if (definition === undefined) return [];
+	try {
+		// A time column's zone names no column, so the project's setting is not asked for.
+		return entityTableColumns({ definition, definitionOf, tenancyColumn, behaviorsTimezone: true }).map((c) => c.prop);
+	} catch {
+		return [];
+	}
+}
+
 export function validateParts(entities: ParsedEntity[], options: ValidatePartsOptions): AnalysisIssue[] {
 	const issues: AnalysisIssue[] = [];
 	const byName = new Map(entities.map((e) => [e.name, e]));
+	const definitions = new Map(options.definitions.map((d) => [d.entity.name, withCustomFieldColumns(d, options.definitions)]));
+	const definitionOf: DefinitionOf = (name, why): EntityTableDefinition => {
+		const found = definitions.get(name);
+		if (found === undefined) throw new Error(`[codegen] ${why}: there is no entity '${name}' in the set.`);
+		return found;
+	};
 
 	const error = (entity: ParsedEntity, type: string, message: string, field?: string): void => {
 		issues.push({
@@ -150,9 +177,14 @@ export function validateParts(entities: ParsedEntity[], options: ValidatePartsOp
 			);
 		}
 
-		// P7 — the owner's relation keys, as the manifest keys them (camelCase).
+		// P7 — what already has a name on the owner: its columns, and its relation keys as the manifest keys them (camelCase).
 		const inverseKey = camelCase(rel.inverse ?? '');
 		const taken = new Map<string, string>();
+		for (const column of columnsOf(definitions.get(owner.name), definitionOf, options.tenancyColumn)) taken.set(column, `a column of '${owner.name}'`);
+		if (owner.inherits) {
+			const base = owner.inherits.base;
+			for (const column of columnsOf(definitions.get(base), definitionOf, options.tenancyColumn)) taken.set(column, `a column of its base '${base}'`);
+		}
 		for (const o of owner.relationships.values()) taken.set(camelCase(o.name), `relationship '${o.name}'`);
 		for (const role of owner.roles?.keys() ?? []) taken.set(camelCase(role), `role '${role}'`);
 		if (owner.inherits) taken.set(familyRelationKey(owner.inherits.base), `its base '${owner.inherits.base}'`);

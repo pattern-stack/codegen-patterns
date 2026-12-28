@@ -594,7 +594,7 @@ describe('what a message says to write is written, and every rule that reads a t
 		return [
 			...validateInheritance(entities, { ...RULES, syncMode: 'api' }),
 			...validateTenancy(entities, RULES),
-			...validateParts(entities, RULES),
+			...validateParts(entities, { ...RULES, definitions: sourcesOf(set).map((s) => s.definition) }),
 			...validateVersions(entities, { junctions: [], ...RULES }),
 			...validateReferences(entities, RULES),
 			...validateCustomFields(sourcesOf(set), { ...RULES, tablePrefix: PREFIX }),

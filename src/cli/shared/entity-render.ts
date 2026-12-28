@@ -218,19 +218,21 @@ export function modelRejections(
 ): { rejections: RunRejection[]; warnings: string[] } {
 	const { entities: entitiesDir, nonEntityDirs } = projectLayout(ctx.cwd, ctx.config);
 	const tenancyColumn = TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column;
+	// The raw definitions: `ParsedEntity` carries neither the columns nor the custom-field keys.
+	const sources = loadEntitiesFromYaml(listEntityYamls(entitiesDir, nonEntityDirs)).successes;
 	const issues: readonly AnalysisIssue[] = [
 		// RFC-0006 (#875): joined-table inheritance, R1–R10 and M1–M5.
 		...validateInheritance(entities, { tenancyColumn, syncMode: projectSyncMode(ctx.config) }),
 		// #791, #868: every hop filters on the tenant column, so one that can't be resolved stops the run.
 		...validateTenancy(entities, { tenancyColumn }),
 		// ADR-048 / PART-1: a part's owner edge, P1–P7.
-		...validateParts(entities, { tenancyColumn }),
+		...validateParts(entities, { tenancyColumn, definitions: sources.map((s) => s.definition) }),
 		// VERSION-1: a version against its owner and everything under it. Its tree is in every repository under it.
 		...validateVersions(entities, { junctions, tenancyColumn }),
 		// KEY-1: whether a reference can be held to its row's tenant. The unique it needs is on the target's table.
 		...validateReferences(entities, { tenancyColumn }),
 		// EAV-1: a custom-field value table left open gives away what the owners' and the definitions' YAMLs say is somebody's.
-		...validateCustomFields(loadEntitiesFromYaml(listEntityYamls(entitiesDir, nonEntityDirs)).successes, {
+		...validateCustomFields(sources, {
 			tenancyColumn,
 			tablePrefix: TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix,
 		}),

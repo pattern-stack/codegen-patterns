@@ -14,7 +14,7 @@ import { validateReferences } from '../../parser/validate-references';
 import { validateVersions } from '../../parser/validate-versions';
 import { isVersionOf, ownsTarget, readWithOwner, RELATIONSHIP_KINDS, RELATIONSHIP_TYPES } from '../../schema/relationship-kinds';
 import { VERSION_COLUMNS, versionTreesOf, versionTreeWith } from '../../schema/versions';
-import { parseRaw, schemaIssues, type RawYaml } from './inheritance-family';
+import { definitionsOf, parseRaw, schemaIssues, type RawYaml } from './inheritance-family';
 
 type Change = (raw: RawYaml) => void;
 const entity = (name: string, plural: string, rest: RawYaml): RawYaml => ({ entity: { name, plural }, fields: {}, ...rest });
@@ -57,13 +57,18 @@ const FORMS: Record<string, () => RawYaml> = {
 	author: () => entity('author', 'authors', { fields: { name: { type: 'string', required: true } } }),
 };
 
-function set(changes: Record<string, Change> = {}, extra: RawYaml[] = []) {
+function rawSet(changes: Record<string, Change> = {}, extra: RawYaml[] = []): RawYaml[] {
 	const raws = Object.entries(FORMS).map(([name, make]) => {
 		const raw = make();
 		changes[name]?.(raw);
 		return raw;
 	});
-	return [...raws, ...extra].map((r, i) => parseRaw(r, `${i}.yaml`));
+	return [...raws, ...extra];
+}
+
+const parsedSet = (raws: readonly RawYaml[]) => raws.map((r, i) => parseRaw(r, `${i}.yaml`));
+function set(changes: Record<string, Change> = {}, extra: RawYaml[] = []) {
+	return parsedSet(rawSet(changes, extra));
 }
 
 function errors(changes: Record<string, Change> = {}, extra: RawYaml[] = [], junctions: Array<{ name: string; between: string[] }> = []): string[] {
@@ -107,9 +112,8 @@ describe('version_of is a row of the relationship kinds', () => {
 	});
 
 	it('follows the rules of a part across files: one owner, in the set', () => {
-		const messages = validateParts(set({ form_version: relationship('form', { type: 'version_of', target: 'nowhere', foreign_key: 'form_id', inverse: 'versions' }) }), {
-			tenancyColumn: 'tenant_id',
-		}).map((i) => i.message);
+		const raws = rawSet({ form_version: relationship('form', { type: 'version_of', target: 'nowhere', foreign_key: 'form_id', inverse: 'versions' }) });
+		const messages = validateParts(parsedSet(raws), { tenancyColumn: 'tenant_id', definitions: definitionsOf(raws) }).map((i) => i.message);
 		expect(messages.join('\n')).toContain("(version_of 'nowhere', key 'form_id'): there is no entity 'nowhere' in the set");
 	});
 });

@@ -9,6 +9,10 @@ All notable changes to this project will be documented in this file.
 - `describe_entities` gives a number's lowest and highest value (`min`, `max`), from the YAML. For a decimal nothing said so before the write was refused.
 - A tool that needs a workspace on a connection that names none now says where to name it (the `X-Workspace` header, or the path), since no tool takes one.
   Run `codegen entity new --all`, and with `runtime: vendored` `codegen project update` first.
+### A part's `inverse:` is no column of its owner (PART-4, step 1)
+
+An `inverse:` with the name of one of the owner's columns, or of its base's, is now a generation error (P7). Before,
+generation passed and the app failed when it started: `relation name collides with column`.
 
 ### A row can only point at a row in its own tenant (KEY-1)
 

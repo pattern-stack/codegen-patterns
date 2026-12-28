@@ -463,6 +463,8 @@ relationships:
   is not the part, no cycle (parts can have parts), the owner's `context:` (write the same value, or none on both),
   and the owner's tenancy: a part is `tenant_scoped` exactly when its owner is, on the same column. A cycle through a
   family is one too: a child's owner can't be a part of that child's base, nor a base a part of its own child.
+  `inverse:` is a name the owner doesn't have yet: not a relationship or role of it, and not a column, its base's
+  columns and the ones codegen adds (`createdAt`, `tenantId`, `deletedAt`) included.
 - **Held to its owner's tenant,** as every reference is. A part's own rows can't belong to no tenant (`nullable: true` is
   refused), and `cross_tenant:` is refused too: a part lives in its owner's tenant.
 - Not derived from `on_delete: cascade`: a task can cascade from its opportunity without being part of it. Use
