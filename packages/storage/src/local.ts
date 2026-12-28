@@ -31,6 +31,7 @@ const LEFTOVER_AGE_MS = 24 * 60 * 60 * 1000;
 const TRIES = 100;
 /**
  * What the system says when somebody deleted the folder's last file, and the folder with it, before ours was in. Mostly
+const TIDY_EVERY_MS = 60 * 60 * 1000;
  * ENOENT; EEXIST from a `mkdir` when it happens between its own two looks; EINVAL from macOS in the middle of it.
  */
 const FOLDER_WENT_AWAY: ReadonlySet<unknown> = new Set(['ENOENT', 'EEXIST', 'EINVAL']);
@@ -48,7 +49,7 @@ export function localStore(options: LocalStoreOptions): FileStore {
 class LocalDriver implements StoreDriver {
   readonly #files: string;
   readonly #unfinished: string;
-  #tidied = false;
+  #tidiedAt = Number.NEGATIVE_INFINITY;
 
   constructor(folder: string) {
     const root = resolve(folder);
@@ -64,7 +65,7 @@ class LocalDriver implements StoreDriver {
     const path = this.#pathOf(key);
     // Only spares the upload. What decides is the `link` below.
     if (!overwrite && (await unlessMissing(stat(path)))) throw new FileExistsError(key);
-    this.#tidyOnce();
+    this.#tidyNowAndThen();
     await mkdir(this.#unfinished, { recursive: true });
     const unfinished = join(this.#unfinished, randomUUID());
     try {
@@ -147,10 +148,13 @@ class LocalDriver implements StoreDriver {
     return join(this.#files, filePathOf(key));
   }
 
-  /** Takes away what crashes left behind. Beside the first write and never in its way: a leftover harms nobody. */
-  #tidyOnce(): void {
-    if (this.#tidied) return;
-    this.#tidied = true;
+  /**
+   * Takes away what crashes left behind. Beside a write and never in its way: a leftover harms nobody. Not only beside the
+   * first one: what a crash has just left is too young then, and a server runs for months.
+   */
+  #tidyNowAndThen(): void {
+    if (Date.now() - this.#tidiedAt < TIDY_EVERY_MS) return;
+    this.#tidiedAt = Date.now();
     void (async () => {
       for (const name of await readdir(this.#unfinished)) {
         const path = join(this.#unfinished, name);

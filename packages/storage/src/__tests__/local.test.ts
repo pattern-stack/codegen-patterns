@@ -186,6 +186,36 @@ async function whileFolderSyncFails(code: string, work: () => Promise<void>): Pr
   const handle = await open(fileURLToPath(import.meta.url), 'r');
   const prototype = Object.getPrototypeOf(handle) as typeof handle;
   await handle.close();
+test('a store that runs on takes away later what a crash left just before it began', async () => {
+  const folder = await newFolder();
+  const store = localStore({ folder });
+  const leftover = join(folder, 'tmp/left-by-a-crash');
+  await mkdir(join(folder, 'tmp'));
+  await writeFile(leftover, 'half');
+  const minutes = (count: number) => count * 60 * 1000;
+  const almostADay = new Date(Date.now() - minutes(23 * 60 + 30));
+  await utimes(leftover, almostADay, almostADay);
+  await store.put('first', bytes('x'));
+  await new Promise((done) => setTimeout(done, 100));
+  assert.ok((await stat(leftover)).size > 0, 'a young one may be somebody\'s');
+  // Only an hour on: the store's own new files get their time from the system, and must not look a day old.
+  const real = Date.now;
+  Date.now = () => real() + minutes(61);
+  try {
+    await store.put('second', bytes('x'));
+    for (let tries = 0; (await readdir(join(folder, 'tmp'))).length > 0; tries++) {
+      assert.ok(tries < 100, 'the leftover is still there');
+      await new Promise((done) => setTimeout(done, 20));
+    }
+  } finally {
+    Date.now = real;
+  }
+});
+
+test('a source that fails while the store still opens its file does not end the process', async () => {
+  assert.equal(await outputOf(await newFolder(), 'early'), 'ENOENT');
+});
+
   const real = prototype.sync;
   let refused = 0;
   prototype.sync = async function (this: typeof handle) {
