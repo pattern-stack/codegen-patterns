@@ -7,7 +7,8 @@ All notable changes to this project will be documented in this file.
 ### Live feeds are asked for by name, and a page holds one session's rows (breaking)
 
 A generated collection of a live entity now asks your app for its feed by name, at the address and with the sign-in of
-every other request, and names no table. And every
+every other request, and names no table. A page that holds six feeds over HTTP/1.1, where its other requests then wait,
+says so once in the console. And every
 generated frontend, live or not, is told whose rows its page holds: when that changes, the collections, lists, lookups,
 hooks and graph let go of what they hold and ask anew, and what was asked for before is dropped.
 
