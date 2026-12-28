@@ -23,6 +23,12 @@ each other person who waits. With a vendored runtime, run `codegen project updat
 - **A generated frontend that runs on Bun, as its tests do under `bun test`, got every letter outside ASCII wrong in a live row:** "Brötchen"
   came out as "BrÃ¶tchen". Chromium and Node have no such fault. Generate again (`codegen entity new --all`).
 
+### A far page of a list costs what the first one does, or close to it
+
+- **A generated list read the custom fields and the joined rows of every row an offset skipped,** and dropped them. With many records a
+  far page, or one past the end, took far longer than page 1. It now picks the page's ids first and reads the rest for those rows alone,
+  still in one statement. Generate again to get it.
+
 ### The first ten minutes: the version, the secrets, and what to install
 
 - **`codegen --version` said `0.0.0`** in every installed package. It reads the package's own `package.json` now.

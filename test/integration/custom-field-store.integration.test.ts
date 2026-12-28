@@ -25,6 +25,7 @@ import { type Customer, customers } from '../baseline/packages/api/src/modules/c
 import { CustomerRepository } from '../baseline/packages/api/src/modules/customers/customer.repository';
 import { CustomerService } from '../baseline/packages/api/src/modules/customers/customer.service';
 import { field_definitions } from '../baseline/packages/api/src/modules/field-definitions/field-definition.entity';
+import { FieldDefinitionRepository } from '../baseline/packages/api/src/modules/field-definitions/field-definition.repository';
 import { field_options } from '../baseline/packages/api/src/modules/field-options/field-option.entity';
 import { warehouses } from '../baseline/packages/api/src/modules/warehouses/warehouse.entity';
 
@@ -874,6 +875,78 @@ describe("the generated service's page", () => {
     const err = await withRequester({ userId: ANN, tenantId: A, roles: [], grants: new Map() } as never, () => service().search({ fields: { never: 1 } })).then(() => null, (e: unknown) => e);
     expect(err).toMatchObject({ status: 403 });
     expect(statements).toEqual([]);
+  });
+});
+
+/** A list with an offset picks its page's ids first (`BaseRepository.pageByIds`), so what it skips costs no output. */
+describe('a far page of the generated list', () => {
+  const statements: { text: string; params: unknown[] }[] = [];
+  const logged = () => drizzle({ client: pool, relations, logger: { logQuery: (text, params) => void statements.push({ text, params }) } }) as never;
+  const service = () => new CustomerService(new CustomerRepository(logged()));
+  const signedIn = <T>(work: () => Promise<T>, tenantId = A) => withRequester({ userId: ANN, tenantId, roles: ['member'], grants: new Map([['customer.read', new Set(['tenant'])]]) } as never, work);
+  const ids = (page: { items: unknown[] }) => (page.items as Customer[]).map((row) => row.id);
+
+  /** 17 of the tenant's records, many alike in name and in budget, some with no budget, and some of another tenant's. */
+  const records = async () => {
+    for (let i = 0; i < 17; i++) await named(`n${i % 3}`, { budget: i % 4 === 0 ? null : String(i % 2), tags: i % 5 === 0 ? ['rent'] : ['food'] });
+    for (let i = 0; i < 4; i++) await named('n1', { budget: '1', tags: ['food'] }, B);
+  };
+
+  const ASKED: [string, (page: number, pageSize: number) => Promise<{ items: unknown[]; total: number }>][] = [
+    ['with no sort asked for', (page, pageSize) => service().page({ page, pageSize })],
+    ['sorted by a column with ties', (page, pageSize) => service().page({ page, pageSize, sort_by: 'name', sort_order: 'asc' })],
+    ['sorted by a custom field with ties', (page, pageSize) => service().page({ page, pageSize, sort_by: 'fields.budget', sort_order: 'asc' })],
+    ['filtered and sorted by custom fields', (page, pageSize) => service().search({ page, pageSize, fields: { tags: 'food' }, sort_by: 'fields.budget', sort_order: 'desc' })],
+  ];
+
+  test.each(ASKED)('%s: the pages are the whole list cut in pieces', async (_what, ask) => {
+    await records();
+    const theirs = new Set((await pool.query('select id from customers where tenant_id = $1', [B])).rows.map((row) => row.id));
+    const whole = await signedIn(() => ask(1, 100));
+    expect(whole.items.length).toBe(whole.total);
+    expect(ids(whole).filter((id) => theirs.has(id))).toEqual([]);
+    statements.length = 0;
+    const pages = [];
+    for (let page = 1; page <= Math.ceil(whole.total / 3); page++) pages.push(await signedIn(() => ask(page, 3)));
+    expect(statements.filter(({ text }) => text.includes('page_ids')).length).toBe(pages.length - 1);
+    // Rows and their fields alike.
+    expect(pages.flatMap((page) => page.items)).toEqual(whole.items);
+    const past = await signedIn(() => ask(pages.length + 1, 3));
+    expect([past.items, past.total]).toEqual([[], whole.total]);
+  });
+
+  test('a deleted row and another tenant\'s are on no page', async () => {
+    await pool.query("update field_definitions set deleted_at = now() where tenant_id = $1 and key in ('note', 'vip', 'call')", [A]);
+    const live = (await pool.query('select key from field_definitions where tenant_id = $1 and deleted_at is null order by key', [A])).rows.map((row) => row.key);
+    const definitions = () => new FieldDefinitionRepository(logged());
+    const page = (offset: number) => signedIn(() => definitions().list({ sort: [{ column: 'key', direction: 'asc' }], limit: 3, offset, with: {} }));
+    const keys: string[] = [];
+    for (let offset = 0; offset < live.length + 3; offset += 3) keys.push(...(await page(offset)).map((row) => row.key));
+    expect(keys).toEqual(live);
+    expect(statements.at(-1)!.text).toContain('page_ids');
+  });
+
+  /** How many rows the database worked the custom fields out for: the most loops of any step that reads their tables. */
+  const workedOut = async ({ text, params }: { text: string; params: unknown[] }) => {
+    const { rows } = await pool.query(`explain (analyze, format json) ${text}`, params);
+    const loops: number[] = [];
+    const walk = (node: Record<string, any>) => {
+      if (/^(field_definitions|customer_field_)/.test(node['Relation Name'] ?? '')) loops.push(node['Actual Loops']);
+      for (const child of node['Plans'] ?? []) walk(child);
+    };
+    walk(rows[0]['QUERY PLAN'][0].Plan);
+    return Math.max(...loops);
+  };
+
+  test.each([
+    ['sorted by a column', { sort_by: 'name' }],
+    ['with no sort asked for', {}],
+  ])("a skipped row's fields are not worked out, %s", async (_what, sort) => {
+    for (let i = 0; i < 40; i++) await named(`c${i}`, { note: 'n' });
+    statements.length = 0;
+    await signedIn(() => service().page({ ...sort, page: 7, pageSize: 5 }));
+    const list = statements.find(({ text }) => text.includes('page_ids'))!;
+    expect(await workedOut(list)).toBe(5);
   });
 });
 

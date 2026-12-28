@@ -34,6 +34,8 @@ const _plainResult = _typedInclude ? `${E}Result<W, C>` : `${E}Result<${E}NoIncl
 const _readResult = _cf ? `(${_plainResult} & RuntimeFieldsRead<X>)` : _plainResult;
 const _alsoReads = (opts) => (_typedInclude ? `\n      with: ${opts}?.with,` : '') + (_cf ? `\n      extras: ${opts}?.extras,` : '');
 const _withLine = _alsoReads('opts');
+// A `list` that can ask for `with` or `extras` picks a far page's ids first (`BaseRepository.pageByIds`).
+const _pagedByIds = !!(_typedInclude || _cf);
 // RFC-0006 (#875) S3 — the read half of a joined-table family. Which reads exist is the derivation's call
 // (`with_base` / `all_kinds` / `kind_by_id` / `list_kind` / `count_kind` / `orphans` entries); the facts the bodies print (the base edge, the kind column and
 // its child keys) come from `familyChild` / `familyBase`.
@@ -729,13 +731,16 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     tx?: DrizzleTx,
   ): Promise<Array<<%- _readResult %>>> {
     const sort = <%= m.params[0].name %>?.sort;
+<%_ if (_pagedByIds) { _%>
+    const page = this.pageByIds(<%= m.params[0].name %>, tx);
+<%_ } _%>
     // A caller's transaction was opened by this client, so it carries the same relations.
     const rows = await (this.runner(tx) as typeof this.db).query.<%= entityNamePlural %>.findMany({
-      where: { RAW: this.rootFilter(<%= m.params[0].name %>?.where) },
+      where: { RAW: this.rootFilter(<% if (_pagedByIds) { %>page.where<% } else { %><%= m.params[0].name %>?.where<% } %>) },
       columns: this.checkColumns<C>(<%= m.params[0].name %>?.columns),<%- _alsoReads(m.params[0].name) %>
       orderBy: sort === undefined || sort.length === 0 ? undefined : (t) => this.orderByOn(t, sort) ?? [],
       limit: <%= m.params[0].name %>?.limit,
-      offset: <%= m.params[0].name %>?.offset,
+      offset: <% if (_pagedByIds) { %>page.offset<% } else { %><%= m.params[0].name %>?.offset<% } %>,
     });
     return rows as Array<<%- _readResult %>>;
   }
