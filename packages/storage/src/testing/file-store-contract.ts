@@ -209,16 +209,18 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
     },
   },
   {
-    name: 'put writes over a file, its type too',
+    name: 'with overwrite, put writes over a file, its type too',
     async check({ store, at }) {
       await store.put(at('file'), bytesOf('the first, a longer one'), { contentType: 'text/plain' });
-      await store.put(at('file'), bytesOf('second'), { contentType: 'text/html' });
+      await store.put(at('file'), bytesOf('second'), { contentType: 'text/html', overwrite: true });
       assert.equal(await textOf(store, at('file')), 'second');
       const { size, contentType } = (await store.head(at('file'))) ?? {};
       assert.deepEqual([size, contentType], [6, 'text/html']);
-      await store.put(at('file'), bytesOf('third'));
+      await store.put(at('file'), bytesOf('third'), { overwrite: true });
       assert.equal((await store.head(at('file')))?.contentType, 'application/octet-stream');
-      assert.deepEqual(await keysUnder(store, at('')), [at('file')]);
+      await store.put(at('new'), bytesOf('new'), { overwrite: true });
+      assert.equal(await textOf(store, at('new')), 'new');
+      assert.deepEqual(await keysUnder(store, at('')), [at('file'), at('new')]);
     },
   },
   {
@@ -241,7 +243,7 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
           assert.ok(!(await keysUnder(store, at(''))).includes(fresh), 'half a file is not listed');
           looks++;
         };
-        await store.put(key, inTwo(next, oldIsThere), { contentType: 'text/new' });
+        await store.put(key, inTwo(next, oldIsThere), { contentType: 'text/new', overwrite: true });
         await store.put(fresh, inTwo(next, nothingIsThere));
         assert.equal(looks, 2);
         assertSame(await contentOf(store, key), next);
@@ -254,7 +256,7 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
     async check({ store, at }) {
       const old = pattern(IN_PARTS, 1);
       const changes: Record<string, (key: string) => Promise<unknown>> = {
-        'written-over': (key) => store.put(key, pattern(IN_PARTS, 2)),
+        'written-over': (key) => store.put(key, pattern(IN_PARTS, 2), { overwrite: true }),
         deleted: (key) => store.delete(key),
       };
       for (const [name, change] of Object.entries(changes)) {
@@ -273,34 +275,30 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
     },
   },
   {
-    name: 'onlyIfNew refuses to write over a file and leaves it as it is',
+    name: 'a taken key is refused, and its file stays as it is',
     async check({ store, at }) {
-      await store.put(at('file'), bytesOf('first'), { contentType: 'text/plain', onlyIfNew: true });
+      await store.put(at('file'), bytesOf('first'), { contentType: 'text/plain' });
       for (const body of [bytesOf('second'), inPieces(bytesOf('sec'), bytesOf('ond')), pattern(IN_PARTS)]) {
-        const error = await refusal(
-          store.put(at('file'), body, { contentType: 'text/html', onlyIfNew: true }),
-          FileExistsError,
-        );
+        const error = await refusal(store.put(at('file'), body, { contentType: 'text/html' }), FileExistsError);
         assert.deepEqual([error.code, error.key], ['file_exists', at('file')]);
       }
+      await refusal(store.put(at('file'), bytesOf('second'), { overwrite: false }), FileExistsError);
       assert.equal(await textOf(store, at('file')), 'first');
       assert.equal((await store.head(at('file')))?.contentType, 'text/plain');
       await store.delete(at('file'));
-      await store.put(at('file'), bytesOf('third'), { onlyIfNew: true });
+      await store.put(at('file'), bytesOf('third'));
       assert.equal(await textOf(store, at('file')), 'third');
     },
   },
   {
-    name: 'onlyIfNew with many at once: exactly one wins',
+    name: 'many writers of a new key at once: exactly one wins',
     async check({ store, at }) {
       for (const [round, size] of [10, 10, 10, 10, 10, IN_PARTS].entries()) {
         const key = at(`round-${round}`);
         const writers = Array.from({ length: size === IN_PARTS ? 2 : 8 }, (_, i) => pattern(size, i + 1));
         const together = meeting(writers.length);
         const results = await Promise.allSettled(
-          writers.map((bytes, i) =>
-            store.put(key, inTwo(bytes, together), { contentType: `text/${i}`, onlyIfNew: true }),
-          ),
+          writers.map((bytes, i) => store.put(key, inTwo(bytes, together), { contentType: `text/${i}` })),
         );
         const won = results.flatMap((result, i) => (result.status === 'fulfilled' ? [i] : []));
         assert.equal(won.length, 1, `${won.length} writers were told that they won`);
@@ -327,7 +325,7 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
       await store.put(key, bodies[0] ?? bytesOf(''), { contentType: 'text/0' });
       for (let round = 0; round < 5; round++) {
         await Promise.all([
-          ...bodies.map((bytes, i) => store.put(key, bytes, { contentType: `text/${i}` })),
+          ...bodies.map((bytes, i) => store.put(key, bytes, { contentType: `text/${i}`, overwrite: true })),
           ...bodies.map(fits),
         ]);
         await fits();
@@ -340,13 +338,13 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
       await store.put(at('old'), bytesOf('old'), { contentType: 'text/plain' });
       for (const size of [0, 100, IN_PARTS]) {
         for (const name of ['old', 'new']) {
-          for (const onlyIfNew of name === 'new' ? [true, false] : [false]) {
+          for (const overwrite of name === 'new' ? [false, true] : [true]) {
             const broke = new Error('the sender hung up');
             const body = async function* () {
               if (size > 0) yield pattern(size);
               throw broke;
             };
-            await assert.rejects(store.put(at(name), body(), { onlyIfNew }), (error) => error === broke);
+            await assert.rejects(store.put(at(name), body(), { overwrite }), (error) => error === broke);
           }
         }
       }
@@ -418,7 +416,9 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
     name: 'a list is in the order of the keys, by their bytes',
     async check({ store, at }) {
       const names = ['B', 'Z/a', '_', 'a', 'a-b', 'a.b', 'a/b', 'a/b-c', 'a/b/c', 'a0', 'aB', 'a_', 'aa', 'b', 'b/A', 'b/a', '-', '0', '10', '9'];
-      for (const name of [...names].reverse()) await store.put(at(name), bytesOf(name));
+      // Not in their order, but `a` before `a/b`: the other way round has a case of its own.
+      const mixed = [...names].reverse().sort((a, b) => a.length - b.length);
+      for (const name of mixed) await store.put(at(name), bytesOf(name));
       const inOrder = names.map(at).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
       assert.deepEqual(await keysUnder(store, at('')), inOrder);
       const order = (first: string, second: string) => inOrder.indexOf(at(first)) < inOrder.indexOf(at(second));
@@ -486,7 +486,7 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
     name: '`A` and `a` are two files',
     async check({ store, at }) {
       const names = ['A', 'AB/c', 'Ab/c', 'a', 'ab/C', 'ab/c'];
-      for (const name of names) await store.put(at(name), bytesOf(name), { onlyIfNew: true });
+      for (const name of names) await store.put(at(name), bytesOf(name));
       for (const name of names) assert.equal(await textOf(store, at(name)), name);
       assert.deepEqual(await keysUnder(store, at('')), names.map(at));
       await store.delete(at('A'));
@@ -498,8 +498,9 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
     name: '`a` and `a/b` are both files, whichever came first',
     async check({ store, at }) {
       const names = ['a', 'a/b', 'a/b/c'];
-      for (const [folder, order] of [['up/', names], ['down/', [...names].reverse()]] as const) {
-        for (const name of order) await store.put(at(folder + name), bytesOf(name));
+      // SeaweedFS 4.59 calls a new `a` taken where `a/b` is, so there it takes `overwrite`; `s3.stores.ts` holds what it does without.
+      for (const [folder, order, overwrite] of [['up/', names, false], ['down/', [...names].reverse(), true]] as const) {
+        for (const name of order) await store.put(at(folder + name), bytesOf(name), { overwrite });
         for (const name of names) assert.equal(await textOf(store, at(folder + name)), name);
         assert.deepEqual(await keysUnder(store, at(folder)), names.map((name) => at(folder + name)));
         await store.delete(at(`${folder}a/b`));
@@ -542,7 +543,7 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
       for (const key of [...notBeginnings, ...onlyNotKeys]) {
         const what = JSON.stringify(key) ?? 'undefined';
         await refused(store.put(key, bytesOf('x')), `put ${what}`);
-        await refused(store.put(key, inPieces(bytesOf('x')), { onlyIfNew: true }), `put ${what}`);
+        await refused(store.put(key, inPieces(bytesOf('x')), { overwrite: true }), `put ${what}`);
         await refused(store.get(key), `get ${what}`);
         await refused(store.head(key), `head ${what}`);
         await refused(store.delete(key), `delete ${what}`);

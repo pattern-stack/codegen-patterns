@@ -46,7 +46,7 @@ const FAULTS: Record<string, Fault> = {
   },
   'forgets the type': {
     store: (good) => ({ ...good, put: (key, body, options) => good.put(key, body, { ...options, contentType: 'text/plain' }) }),
-    found: ['the type is kept', 'without a type it is application/octet-stream', 'put writes over a file, its type too', 'with many writers at once, a file and its type belong together'],
+    found: ['the type is kept', 'without a type it is application/octet-stream', 'with overwrite, put writes over a file, its type too', 'with many writers at once, a file and its type belong together'],
   },
   'keeps no empty file': {
     store: (good) => ({
@@ -94,8 +94,8 @@ const FAULTS: Record<string, Fault> = {
     store: (good) => ({
       ...good,
       put: async (key, body, options) => {
-        if (!options?.onlyIfNew) await good.put(key, new Uint8Array(1), options);
-        return good.put(key, body, options);
+        await good.put(key, new Uint8Array(1), options);
+        return good.put(key, body, { ...options, overwrite: true });
       },
     }),
     found: ['the old file is readable until the new one is whole', 'a source that breaks leaves the old file, or none, and its own error'],
@@ -126,15 +126,19 @@ const FAULTS: Record<string, Fault> = {
     store: (good) => ({
       ...good,
       put: async (key, body, options) => {
-        const taken = options?.onlyIfNew && (await good.head(key));
-        return good.put(key, body, { ...options, onlyIfNew: Boolean(taken) });
+        const taken = !options?.overwrite && (await good.head(key));
+        return good.put(key, body, { ...options, overwrite: !taken });
       },
     }),
-    found: ['onlyIfNew with many at once: exactly one wins'],
+    found: ['many writers of a new key at once: exactly one wins'],
   },
-  'knows no onlyIfNew': {
-    store: (good) => ({ ...good, put: (key, body, options) => good.put(key, body, { ...options, onlyIfNew: false }) }),
-    found: ['onlyIfNew refuses to write over a file and leaves it as it is'],
+  'writes over a file unasked': {
+    store: (good) => ({ ...good, put: (key, body, options) => good.put(key, body, { ...options, overwrite: true }) }),
+    found: ['a taken key is refused, and its file stays as it is', 'many writers of a new key at once: exactly one wins'],
+  },
+  'never writes over a file': {
+    store: (good) => ({ ...good, put: (key, body, options) => good.put(key, body, { ...options, overwrite: false }) }),
+    found: ['with overwrite, put writes over a file, its type too'],
   },
   'keeps the caller\'s own buffer': {
     store: (good) => {
@@ -147,7 +151,7 @@ const FAULTS: Record<string, Fault> = {
         },
         get: async (key, options) => {
           const bytes = lent.get(key);
-          if (bytes) await good.put(key, bytes);
+          if (bytes) await good.put(key, bytes, { overwrite: true });
           return good.get(key, options);
         },
       };

@@ -66,8 +66,9 @@ const aFile = (headers: Answer['headers'] = {}): Answer => ({ status: 200, heade
 
 const calls = (store: FileStore): Record<string, () => Promise<unknown>> => ({
   put: () => store.put('a', new Uint8Array(3)),
-  'put, only if new': () => store.put('a', new Uint8Array(3), { onlyIfNew: true }),
+  'put, writing over': () => store.put('a', new Uint8Array(3), { overwrite: true }),
   'put, in parts': () => store.put('a', new Uint8Array(6 * 1024 * 1024)),
+  'put, in parts, writing over': () => store.put('a', new Uint8Array(6 * 1024 * 1024), { overwrite: true }),
   get: () => store.get('a'),
   head: () => store.head('a'),
   delete: () => store.delete('a'),
@@ -134,8 +135,9 @@ test('something that is no S3 store', async () => {
   const page = { headers: { 'content-type': 'text/html' }, body: '<html><p>hush, 127.0.0.1' };
   for (const status of [200, 302, 404, 500]) {
     const { store } = await answering(() => ({ status, ...page }));
-    const { get, list, 'put, in parts': inParts } = calls(store);
-    for (const [what, call] of Object.entries({ get, list, inParts })) await unavailable(call?.() ?? Promise.resolve(), /./, `${what}, ${status}`);
+    for (const what of ['get', 'list', 'put, in parts', 'put, in parts, writing over']) {
+      await unavailable(calls(store)[what]?.() ?? Promise.resolve(), /./, `${what}, ${status}`);
+    }
   }
 });
 
@@ -147,7 +149,7 @@ test('a bucket that is not there is an error, not an empty store', async () => {
 test('a write refused because of another at the same time (409) is tried again', async () => {
   let refusals = 2;
   const { store, asked } = await answering(() => (refusals-- > 0 ? refusing(409, 'ConditionalRequestConflict') : aFile()));
-  await store.put('a', new Uint8Array(3), { onlyIfNew: true });
+  await store.put('a', new Uint8Array(3));
   assert.equal(asked.length, 3);
 });
 
@@ -157,7 +159,7 @@ test('and when it stays refused, what is there decides', async () => {
       if (request.startsWith('PUT')) return refusing(409, 'ConditionalRequestConflict');
       return there || request === 'HEAD /' ? aFile() : { status: 404 };
     });
-    const put = store.put('a', new Uint8Array(3), { onlyIfNew: true });
+    const put = store.put('a', new Uint8Array(3));
     if (there) await assert.rejects(put, FileExistsError);
     else await unavailable(put, /^ConditionalRequestConflict$/);
   }

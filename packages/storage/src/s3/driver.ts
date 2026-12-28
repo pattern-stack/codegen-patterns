@@ -81,7 +81,7 @@ class S3Driver {
     else await this.#writeInParts(key, first.bytes, parts, options);
   }
 
-  async #writeWhole(key: FileKey, bytes: Uint8Array, { contentType, onlyIfNew }: WriteOptions): Promise<void> {
+  async #writeWhole(key: FileKey, bytes: Uint8Array, { contentType, overwrite }: WriteOptions): Promise<void> {
     const { sdk, bucket, ask } = this.#connection;
     const id = randomUUID();
     const put = new sdk.PutObjectCommand({
@@ -90,9 +90,9 @@ class S3Driver {
       Body: bytes,
       ContentType: contentType,
       Metadata: { [WRITE_ID]: id, [TYPE]: contentType },
-      ...ifNew(onlyIfNew),
+      ...unlessTaken(overwrite),
     });
-    await this.#decide(key, id, onlyIfNew, () => ask((client, options) => client.send(put, options), this.#limits.answerWithin));
+    await this.#decide(key, id, overwrite, () => ask((client, options) => client.send(put, options), this.#limits.answerWithin));
   }
 
   /** One part after the other, so only one is in memory. Nobody sees the file before the completing request. */
@@ -100,12 +100,12 @@ class S3Driver {
     key: FileKey,
     first: Uint8Array,
     more: AsyncIterable<Part>,
-    { contentType, onlyIfNew }: WriteOptions,
+    { contentType, overwrite }: WriteOptions,
   ): Promise<void> {
     const { sdk, bucket, ask } = this.#connection;
     const { partSize, maxParts, answerWithin, completeWithin } = this.#limits;
     // Only spares the upload. What decides is the completing request.
-    if (onlyIfNew && (await this.#look(key))) throw new FileExistsError(key);
+    if (!overwrite && (await this.head(key))) throw new FileExistsError(key);
     const id = randomUUID();
     const create = new sdk.CreateMultipartUploadCommand({
       Bucket: bucket,
@@ -129,9 +129,9 @@ class S3Driver {
       const complete = new sdk.CompleteMultipartUploadCommand({
         ...upload,
         MultipartUpload: { Parts: done },
-        ...ifNew(onlyIfNew),
+        ...unlessTaken(overwrite),
       });
-      await this.#decide(key, id, onlyIfNew, () => ask((client, options) => client.send(complete, options), completeWithin));
+      await this.#decide(key, id, overwrite, () => ask((client, options) => client.send(complete, options), completeWithin));
     } catch (error) {
       // The parts take up room until somebody clears them, also those of a writer who came too late.
       const abort = new sdk.AbortMultipartUploadCommand(upload);
@@ -142,12 +142,12 @@ class S3Driver {
 
   /**
    * Sends the request that makes the file be there. When it fails, that need not be so: an answer may be lost on the way,
-   * and with `onlyIfNew` the client's own retry is then refused for the file it made itself. So look whose file is there.
+   * and without `overwrite` the client's own retry is then refused for the file it made itself. So look whose file is there.
    *
    * Refused as taken, and nothing there: the file may just have been deleted, so it is sent once more. SeaweedFS goes on
    * refusing `a` where `a/b` is or was. Writing without the condition would get through, and let two writers win.
    */
-  async #decide(key: FileKey, id: string, onlyIfNew: boolean, send: () => Promise<unknown>): Promise<void> {
+  async #decide(key: FileKey, id: string, overwrite: boolean, send: () => Promise<unknown>): Promise<void> {
     let refusedForNothing = false;
     for (let tries = 1; ; tries++) {
       try {
@@ -161,8 +161,8 @@ class S3Driver {
         // `undefined`: it couldn't be looked at.
         const there = await this.#look(key).catch(() => undefined);
         if (there?.Metadata?.[WRITE_ID] === id) return;
-        if (onlyIfNew && there) throw new FileExistsError(key);
-        if (!onlyIfNew || there !== null || statusOf(error) !== 412) throw error;
+        if (!overwrite && there) throw new FileExistsError(key);
+        if (overwrite || there !== null || statusOf(error) !== 412) throw error;
         if (refusedForNothing) throw new StoreUnavailableError('it calls the key taken, though no file is there');
         refusedForNothing = true;
       }
@@ -299,7 +299,7 @@ class S3Driver {
   }
 }
 
-const ifNew = (onlyIfNew: boolean) => (onlyIfNew ? { IfNoneMatch: '*' } : {});
+const unlessTaken = (overwrite: boolean) => (overwrite ? {} : { IfNoneMatch: '*' });
 
 const incomplete = () => new StoreUnavailableError('its answer misses something');
 

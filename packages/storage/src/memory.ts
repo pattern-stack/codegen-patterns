@@ -21,12 +21,12 @@ function memoryDriver(): StoreDriver {
   const factsOf = ({ facts }: Kept): FileFacts => ({ ...facts, modifiedAt: new Date(facts.modifiedAt) });
 
   return {
-    async write(key, body, { contentType, onlyIfNew }) {
+    async write(key, body, { contentType, overwrite }) {
       const pieces: Uint8Array[] = [];
       for await (const piece of body) pieces.push(piece);
       const bytes = new Uint8Array(Buffer.concat(pieces));
       // Nothing waits between the look and the write, so no other writer can come between them.
-      if (onlyIfNew && files.has(key)) throw new FileExistsError(key);
+      if (!overwrite && files.has(key)) throw new FileExistsError(key);
       files.set(key, { bytes, facts: { key, size: bytes.length, contentType, modifiedAt: new Date() } });
     },
 

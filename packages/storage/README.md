@@ -7,8 +7,9 @@ import { openStore } from '@pattern-stack/storage';
 
 const files = await openStore({ backend: 'local', folder: './data/files' });
 
-const { size, sha256 } = await files.put('invoices/2026/0042.pdf', body, { contentType: 'application/pdf' });
-const file = await files.get('invoices/2026/0042.pdf');
+const key = `invoices/0042/${crypto.randomUUID()}.pdf`;
+const { size, sha256 } = await files.put(key, body, { contentType: 'application/pdf' });
+const file = await files.get(key);
 return new Response(file.body, { headers: { 'content-type': file.contentType } });
 ```
 
@@ -24,7 +25,7 @@ It runs on Bun and on Node 20 or later, and depends on nothing but, for `s3`, Am
 
 | Method | What it does |
 |---|---|
-| `put(key, body, { contentType, onlyIfNew })` | Keeps a file; `body` is bytes or a stream. Answers `key`, `size` and `sha256`. |
+| `put(key, body, { contentType, overwrite })` | Keeps a new file; `body` is bytes or a stream. Answers `key`, `size` and `sha256`. A taken key is refused, unless `overwrite` is `true`. |
 | `get(key, { range: { offset, length } })` | Opens a file: its facts, `range` (the bytes you get) and `body`, a web stream. |
 | `head(key)` | `key`, `size`, `contentType`, `modifiedAt`; `null` when it isn't there. |
 | `delete(key)` | Silent when it isn't there. |
@@ -33,12 +34,33 @@ It runs on Bun and on Node 20 or later, and depends on nothing but, for `s3`, Am
 - **Whole or not at all.** Until a new file is complete, whoever opens the key gets the old one; if the source breaks, it stays.
 - **In the middle of a file** that is written over or deleted, a reader gets the rest of the old one, or a
   `StoreUnavailableError` because the rest is gone (S3). Never a mix of the two.
-- **`onlyIfNew`** never writes over a file. Of many writers at once, one wins and the others get `FileExistsError`.
+- **A taken key is refused** with `FileExistsError`, and its file stays as it is. Of many writers of a new key at once, one wins and
+  the others get that error. `overwrite: true` writes over the file; of many of those at once, the last one stays.
 - **Read `body` to its end or `cancel()` it.** Until then the store holds a file or a connection open.
 - **`put` uses its stream up**, also when it fails.
 - **Keys** have only `A-Z a-z 0-9 . _ - /`, at most 400 characters and 200 between two slashes. No slash at either end, no two
   together, and no part that is `.` or `..`. `A` and `a` are two files; `a` and `a/b` can both be files.
 - **Order** is by the bytes of the keys: `B` before `a`, `a-b` before `a/b`.
+
+## Saving a file again
+
+Give every save a key of its own, and let the app's row say which file is the current one:
+
+```ts
+async function saveInvoice(id: string, body: FileBody) {
+  const key = `invoices/${id}/${crypto.randomUUID()}.pdf`;
+  const { size, sha256 } = await files.put(key, body, { contentType: 'application/pdf' });
+  // Only now: a row never names a file that isn't there. It answers the key it had before.
+  const old = await invoices.setFile(id, { key, size, sha256 });
+  if (old) await deleteLater(old); // a job of the app's own, a day from now
+}
+```
+
+- **Whoever is reading** finishes the old file, on every store. So delete it when nobody reads it any more, not at once.
+- **A crash between the two** leaves a file that no row names. It harms nobody; a clean-up of the app's can find it with `list`.
+- **The same bytes again?** The row has the `sha256`: keep the old key, and delete the new file.
+
+`overwrite: true` is for a key that has to stay the same. On S3, somebody who is reading then may get an error.
 
 ## Errors
 
@@ -47,7 +69,7 @@ Each is a `FileStoreError` with a `code` that doesn't change. A message may name
 | Class | `code` | |
 |---|---|---|
 | `FileNotFoundError` | `file_not_found` | only from `get` |
-| `FileExistsError` | `file_exists` | only with `onlyIfNew`, and only when the file is there |
+| `FileExistsError` | `file_exists` | from a `put` without `overwrite`, and only when the file is there |
 | `RangeNotSatisfiableError` | `range_not_satisfiable` | the range begins at or after the end; `size` says where that is |
 | `BadKeyError` | `bad_key` | also for `prefix` and `after` |
 | `BadOptionError` | `bad_option` | |
@@ -61,8 +83,8 @@ If the source of a `put` fails, you get the source's own error.
 ## The local folder
 
 `src/local/layout.ts` says how the files lie on disk. Each begins with 512 bytes that hold its type, so read them through the
-store, or with `tail -c +513`. The file system must know hard links (`onlyIfNew` needs them); exFAT doesn't. What a crash leaves
-behind lies in `tmp/`, is never listed, and goes a day later.
+store, or with `tail -c +513`. The file system must know hard links (a `put` without `overwrite` needs them); exFAT doesn't. What a
+crash leaves behind lies in `tmp/`, is never listed, and goes a day later.
 
 ## S3
 
@@ -88,7 +110,7 @@ const seaweedfs = { backend: 's3', bucket: 'files', region: 'us-east-1', endpoin
   carry it out a day later is not tested.
 - **Reading** goes in ranges of 2 MB, because Bun takes a whole answer into memory however slowly it is read. When a file is
   written over while somebody reads it, a reader who isn't in the last range gets a `StoreUnavailableError`, never a mix.
-- **`onlyIfNew`** is S3's `If-None-Match: *`, on the last request of an upload in parts too.
+- **Refusing a taken key** is S3's `If-None-Match: *`, on the last request of an upload in parts too. `overwrite` leaves it out.
 - **A lost answer.** When the request that makes a file fails, the adapter looks whether its own file is there, by an id it writes
   beside it (`x-amz-meta-write-id`). So a retry never takes its own file for somebody else's.
 - **Waiting.** A request is tried three times, and given up after 60 seconds in all; putting parts together, after 5 minutes.
@@ -101,7 +123,7 @@ What the stores do differently, as seen in RustFS 1.1.0 and SeaweedFS 4.59. The 
 | A type of `application/octet-stream` | kept | replaced by what the key's ending suggests: `page.html` comes back as `text/html`. So the type is kept a second time (`x-amz-meta-file-type`). |
 | A list's prefix that ends in a part `.` or `..`, such as `a/.` | refused (`InvalidArgument`), so the adapter asks another way | taken |
 | A range behind the end (416) | doesn't say the file's size | says it |
-| `onlyIfNew` for `a` where `a/b` is, or was | written | **can't**: it takes the folder for a file. You get a `StoreUnavailableError` that says "it calls the key taken, though no file is there". Without `onlyIfNew` it is written. |
+| A new `a` where `a/b` is, or was | written | **can't**: it takes the folder for a file. You get a `StoreUnavailableError` that says "it calls the key taken, though no file is there". With `overwrite: true` it is written. Keys as above, one for each save, never meet this. |
 | A bucket that isn't there | mostly 403 to a key for another bucket | 404 |
 
 **Amazon itself is not tested**, only these two; nor is anything over https.

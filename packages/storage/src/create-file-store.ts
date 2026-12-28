@@ -18,7 +18,7 @@ export function createFileStore(driver: StoreDriver): FileStore {
       try {
         await driver.write(fileKey, incoming.pieces, {
           contentType,
-          onlyIfNew: options.onlyIfNew ?? false,
+          overwrite: options.overwrite ?? false,
           size: incoming.size,
         });
       } catch (error) {

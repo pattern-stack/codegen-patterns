@@ -9,7 +9,7 @@ import type { FileKey, KeyPrefix } from './keys.ts';
 export interface StoreDriver {
   /**
    * Keeps `body` under `key`, whole or not at all: if `body` throws, leave nothing and let the error through. Read `body`
-   * to its end. Its pieces are yours to keep. With `onlyIfNew`, throw `FileExistsError` when the key is taken; the look
+   * to its end. Its pieces are yours to keep. Without `overwrite`, throw `FileExistsError` when the key is taken; the look
    * and the write are one step.
    */
   write(key: FileKey, body: AsyncIterable<Uint8Array<ArrayBuffer>>, options: WriteOptions): Promise<void>;
@@ -23,7 +23,7 @@ export interface StoreDriver {
 
 export interface WriteOptions {
   contentType: string;
-  onlyIfNew: boolean;
+  overwrite: boolean;
   /** Known when the caller gave bytes and not a stream. */
   size: number | undefined;
 }
