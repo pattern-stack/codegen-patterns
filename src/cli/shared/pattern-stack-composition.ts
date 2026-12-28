@@ -57,7 +57,7 @@ import { openApiImport, resolveRuntimeMode, runtimeImport, subsystemCoreImport, 
 import { printInfo, printWarning } from '../ui/output.js';
 import { listEntityYamls } from '../../utils/find-yaml-files.js';
 import { loadEntitiesFromYaml } from '../../utils/yaml-loader.js';
-import { collectEntitySurfaces, loadProviderSet } from './provider-module-generator.js';
+import { collectEntitySurfaces, loadProviderSet, ProviderDefinitionsError } from './provider-module-generator.js';
 import {
 	emitPatternStackIntegrations,
 	planPatternStackIntegrations,
@@ -227,9 +227,7 @@ function integrationsSource(ctx: Context, entitiesDir: string): PatternStackInte
 	// failed to load must not just drop out of the composition.
 	const blocking = providers.issues.filter((i) => i.severity === 'error');
 	if (blocking.length > 0) {
-		throw new Error(
-			`[codegen] definitions/providers: ${blocking.map((i) => `${i.message}${i.path ? ` (${i.path})` : ''}`).join('; ')}`,
-		);
+		throw new ProviderDefinitionsError(blocking.map((i) => `${i.message}${i.path ? ` (${i.path})` : ''}`));
 	}
 	if (providers.skipped || providers.loaded.length === 0) return null;
 	return {

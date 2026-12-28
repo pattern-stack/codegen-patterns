@@ -1,5 +1,5 @@
-# An entity on the `calendar` surface. A provider's surface must have at least one. On this surface it is named
-# `meeting`: the code generated for the surface imports the calendar package's `CanonicalMeeting`.
+# An entity on the `calendar` surface. A provider's surface must have at least one. Named `meeting`, its adapter starts from the
+# calendar package's `CanonicalMeeting`; under another name the adapter file declares a type for you to fill in.
 entity:
   name: meeting
   plural: meetings

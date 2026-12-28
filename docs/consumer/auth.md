@@ -360,8 +360,7 @@ A vendored app (`runtime: vendored`) imports the runtime from `src/shared/`. In 
 replace `@pattern-stack/codegen/runtime/` with the relative path to `src/shared/` (`./shared/` from `src/`,
 `../../../shared/` from the strategy).
 
-A provider needs an entity on each surface it names. If you have none yet, these two are enough. On the `calendar` surface
-the entity is named `meeting`: under another name the generated app doesn't compile.
+A provider needs an entity on each surface it names. If you have none yet, these two are enough.
 
 **Give them `user_tracking`**: a row then belongs to the person whose account it came from, and nobody else reads it.
 Without it, whoever may read `email` reads everybody's mail. **And `tenant_scoped`** puts the row in one household. Add
@@ -396,8 +395,8 @@ fields:
 `entities/meeting.yaml`:
 
 ```yaml
-# An entity on the `calendar` surface. A provider's surface must have at least one. On this surface it is named
-# `meeting`: the code generated for the surface imports the calendar package's `CanonicalMeeting`.
+# An entity on the `calendar` surface. A provider's surface must have at least one. Named `meeting`, its adapter starts from the
+# calendar package's `CanonicalMeeting`; under another name the adapter file declares a type for you to fill in.
 entity:
   name: meeting
   plural: meetings

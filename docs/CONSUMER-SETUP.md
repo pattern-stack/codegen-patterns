@@ -1626,7 +1626,7 @@ longer loads is left on disk and named as stale in the rejection. A job YAML tha
 installed the integration subsystem stops the run the same way: every arm's `read:` block is a `DetectionConfig`, which
 the job's handler base types against the integration subsystem, so the rejection names the job, the arm and `codegen
 subsystem install integration` (#745). "Installed" is what the subsystem barrel composes from — the vendored
-`integration.module.ts` under `runtime: vendored`, `subsystems.install` under `runtime: package`. The app has no `yaml`
+`integration.module.ts` under `runtime: vendored`, `subsystems.install` under `runtime: package`. Under `runtime: vendored` a provider that serves a surface stops the run without that install too: its adapter imports the subsystem's files. The app has no `yaml`
 dependency.
 
 The backend layout is backend — a module folder per entity under `paths.modules_dir` — and there is no other. The `clean` pipeline and its `generate.architecture` key were deleted (ARCH-0, #677): a config that still sets the key fails with `generate.architecture: unknown key`, naming the file. Delete the line.

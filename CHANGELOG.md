@@ -114,6 +114,17 @@ package doesn't ship, they give its link. The set-up guide lists the subsystems 
 
 A decimal field with `min:` or `max:` and a `description:` lost the sentence that says its range: the API document
 showed only your text. The create and update fields now say both, your text first. Run `codegen entity new --all`.
+### A vendored project installs what its providers import before they are generated
+
+With `runtime: vendored` and a provider that serves a surface, `entity new` used to succeed without the integration
+subsystem and leave an app importing files that were not there. It now refuses, names the providers and the command
+(`codegen subsystem install integration`), and writes nothing. A Nest app's adapter also imports `IAuthStrategy` from
+the auth subsystem, where it is, so its adapters compile, and a Nest app needs `codegen subsystem install auth` as well.
+An entity on a calendar, mail, transcript or messaging surface may have any name: where the surface's package has no type for it
+(`calendar_event`; the calendar package has `meeting`), a new adapter file declares one for you to fill in. It used to import a type
+that isn't there.
+A provider YAML that doesn't validate now prints as one message wherever a command meets it, never as an internal error.
+
 ### A second connect with another account no longer keeps the first one's refresh token
 
 The connections starter kept the stored refresh token whenever a new grant had none, also when the person had picked

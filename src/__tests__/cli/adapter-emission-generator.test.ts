@@ -19,8 +19,10 @@ import {
   generateSurfaceTokens,
   generateTypedView,
   collectEntitiesBySurface,
+  SURFACE_REGISTRY,
   type EmitAdaptersResult,
 } from '../../cli/shared/adapter-emission-generator';
+import { pascalCase } from '../../config/file-naming';
 import { loadProviderFromYaml } from '../../utils/yaml-loader';
 
 const FIX = resolve(import.meta.dir, '../parser/fixtures/providers');
@@ -102,6 +104,28 @@ describe('generateAdapterScaffold', () => {
 
   it('emits the surface-only methods marker', () => {
     expect(out).toContain('// surface-only methods (optional on CrmPort): add here');
+  });
+});
+
+describe("a read-primitive surface's record types", () => {
+  it('names the entities each surface package has a Canonical<Entity> for, all of them and no other', () => {
+    for (const [surface, { packageName, readPrimitive }] of Object.entries(SURFACE_REGISTRY)) {
+      const file = resolve(import.meta.dir, '../../../packages', packageName.split('/')[1]!, 'src/canonical.ts');
+      const has = existsSync(file) ? [...readFileSync(file, 'utf8').matchAll(/^export type Canonical(\w+) =/gm)].map((m) => m[1]) : [];
+      expect([surface, (readPrimitive ?? []).map(pascalCase).sort()]).toEqual([surface, has.sort()]);
+    }
+  });
+
+  it("an entity by a name the package has no type for gets one in the author's file, and imports none", () => {
+    for (const wiring of ['nest', 'pattern-stack'] as const) {
+      const out = generateAdapterScaffold(loadDef('google.yaml'), 'calendar', ['calendar_event', 'meeting'], undefined, 'package', wiring);
+      expect(out).toContain('  CanonicalMeeting,');
+      expect(out).not.toContain('  CanonicalCalendarEvent,');
+      expect(out).toContain('export type CanonicalCalendarEvent = {');
+      expect(out).toContain('has a type for `meeting` alone.');
+      expect(out.match(/export type Canonical/g)).toHaveLength(1);
+      expect(out).toContain('extends IncrementalReadBase<CanonicalCalendarEvent, ResolvedFilter[]>');
+    }
   });
 });
 

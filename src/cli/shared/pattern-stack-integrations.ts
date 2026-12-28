@@ -255,7 +255,7 @@ export function planPatternStackIntegrations(input: PatternStackIntegrationsInpu
  * The providers that serve a surface with a package: only those get a system and a factory. A provider whose every
  * surface is skipped (no `codegen-<surface>` yet) has nothing to build its parts for.
  */
-function servingProviders(bySurface: Map<string, string[]>): string[] {
+export function servingProviders(bySurface: Map<string, string[]>): string[] {
 	return [...new Set([...bySurface.values()].flat())].sort();
 }
 

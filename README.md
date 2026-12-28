@@ -389,6 +389,9 @@ re-running `codegen entity new` emits the **full** integration layer for each
 irreducible vendor seam: the `enumerate` / `hydrate` / `toCanonical` read methods
 and any non-generic sink write logic.
 
+With `runtime: vendored`, run `codegen subsystem install integration` first: the adapters import its files, and
+`entity new` refuses a provider that serves a surface without them.
+
 **Read side** (provider/adapter — RFC-0001):
 ```
 integrations/providers/<provider>/      Auth strategy + client (provider module)
