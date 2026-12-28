@@ -18,6 +18,11 @@ A big answer of a live feed with custom fields waits for its turn. All of them s
 everybody else's for as long as those took. The turns go round by person now: anybody else waits for the one that is being made, and for one of
 each other person who waits. With a vendored runtime, run `codegen project update`.
 
+### Live rows keep their letters on Bun
+
+- **A generated frontend that runs on Bun, as its tests do under `bun test`, got every letter outside ASCII wrong in a live row:** "Brötchen"
+  came out as "BrÃ¶tchen". Chromium and Node have no such fault. Generate again (`codegen entity new --all`).
+
 ### The first ten minutes: the version, the secrets, and what to install
 
 - **`codegen --version` said `0.0.0`** in every installed package. It reads the package's own `package.json` now.

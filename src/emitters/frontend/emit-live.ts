@@ -400,6 +400,12 @@ function miss(opening: Opening, status: number | null, begun: boolean, unready =
 }
 
 /**
+ * A piece of an answer, as text. Not by its own \`text()\`: on Bun (1.3) that makes the whole answer be read letter by letter as
+ * Latin-1 afterwards, when the piece is its start and all ASCII. Chromium and Node do not.
+ */
+const textOf = async (piece: globalThis.Blob): Promise<string> => new globalThis.Response(await piece.arrayBuffer()).text();
+
+/**
  * Whether a 200 is half an answer. A server or a proxy that loses its own source part way can end the answer as if it were
  * whole, and the library moves its place on before it reads the rows, so they would be lost. A feed's answer is a list of
  * objects: it ends \`}]\`, or is \`[]\`. Only the two ends are read, so a big feed isn't parsed twice.
@@ -409,8 +415,8 @@ function miss(opening: Opening, status: number | null, begun: boolean, unready =
  */
 async function isCut(body: globalThis.Blob): Promise<boolean> {
 	if (body.size === 0) return true;
-	if (!(await body.slice(0, 64).text()).trimStart().startsWith('[')) return false;
-	const end = await body.slice(-64).text();
+	if (!(await textOf(body.slice(0, 64))).trimStart().startsWith('[')) return false;
+	const end = await textOf(body.slice(-64));
 	return !/(\\}|^\\s*\\[)\\s*\\]\\s*$/.test(end);
 }
 
@@ -419,7 +425,7 @@ async function isCut(body: globalThis.Blob): Promise<boolean> {
  * but with no value, and a server that runs on Bun loses such a header on its way through.
  */
 async function isUpToDate(body: globalThis.Blob): Promise<boolean> {
-	return /"headers"\\s*:\\s*\\{[^{}]*"control"\\s*:\\s*"up-to-date"[^{}]*\\}\\s*\\}\\s*\\]\\s*$/.test(await body.slice(-512).text());
+	return /"headers"\\s*:\\s*\\{[^{}]*"control"\\s*:\\s*"up-to-date"[^{}]*\\}\\s*\\}\\s*\\]\\s*$/.test(await textOf(body.slice(-512)));
 }
 
 // A question that doesn't wait for a change is answered at once, or as soon as a big table's rows begin to come. One that isn't
