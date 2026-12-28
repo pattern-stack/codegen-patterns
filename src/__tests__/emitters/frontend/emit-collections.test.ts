@@ -31,7 +31,7 @@ describe('emit-collections — api branch', () => {
 		const c = ctx([entry('contact', 'contacts')], { globalSyncMode: 'api' });
 		const out = buildCollectionFile(entry('contact', 'contacts'), c);
 		// Each session has options and a key of its own.
-		expect(out).toContain('ofEachSession((session) => queryCollectionOptions({');
+		expect(out).toContain("ofEachSession('contact', (session, andElsewhere) => queryCollectionOptions({");
 		expect(out).toContain("queryKey: ['contacts', session]");
 		expect(out).toContain('queryClient,');
 		expect(out).not.toContain('liveCollection');
@@ -48,7 +48,8 @@ describe('emit-collections — api branch', () => {
 		// await (not `.then`) so queryCollectionOptions keeps getKey's item typed.
 		expect(out).toContain('queryFn: async (): globalThis.Promise<Contact[]> => {');
 		expect(out).toContain('const page = await contactApi.list();');
-		expect(out).toContain('return page.items;');
+		// Beside the first page: what other lists and records on the page were answered with (run/rest-rows.ts).
+		expect(out).toContain("return andElsewhere(page.items, queryClient.getQueryData<Contact[]>(['contacts', session]));");
 		expect(out).not.toContain('.then((p) => p.items)');
 		expect(out).not.toContain('fetch(');
 	});

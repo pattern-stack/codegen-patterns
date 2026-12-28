@@ -27,6 +27,11 @@ To upgrade:
 
 How it all goes is in `docs/consumer/sync-gateway.md`, "The generated frontend".
 
+### The second page of a list no longer goes blank
+
+An entity read over REST has one collection for all its hooks, and that collection asks for the first page by itself. Each
+time that answer came, every other row went: a record opened by its id, and the second page of a list, which stayed empty.
+Now a row stays while something on the page reads it.
 ### MCP tells a client more
 
 - `describe_entities` gives a number's lowest and highest value (`min`, `max`), from the YAML. For a decimal nothing said so before the write was refused.

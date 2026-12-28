@@ -48,7 +48,7 @@ describe('emit-api — client.ts', () => {
 	it('throws with METHOD path → status on non-ok, returns undefined for an answer with no body', () => {
 		const out = buildClientFile(ctx([]));
 		expect(out).toContain(
-			'throw new Error(`${method} ${path} → ${res.status} ${res.statusText}`);',
+			'throw Object.assign(new Error(`${method} ${path} → ${res.status} ${res.statusText}`), { status: res.status });',
 		);
 		// A delete answers with no body, whatever its status: `res.json()` on it throws after the row is gone.
 		expect(out).toContain("if (text === '') return undefined as T;");

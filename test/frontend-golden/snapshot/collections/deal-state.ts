@@ -9,7 +9,7 @@ import { dealStateApi } from '../api/deal-state';
 import type { DealStateCached } from '../rows/deal-state';
 
 export const dealStateCollection = createCollection(
-	ofEachSession((session) => queryCollectionOptions({
+	ofEachSession('deal_state', (session, andElsewhere) => queryCollectionOptions({
 		id: 'deal_states',
 		autoIndex: 'eager',
 		defaultIndexType: BTreeIndex,
@@ -17,13 +17,14 @@ export const dealStateCollection = createCollection(
 		queryClient,
 		// pagination-by-default: the list endpoint returns a Page<T> envelope, so
 		// unwrap `.items` to seed the collection with rows (the first page). The
-		// paged table drives later fetches via the sync-layer useList; off-page FK
+		// paged table drives later fetches via the sync-layer useList, and what those
+		// and the records opened by id brought stays (andElsewhere); off-page FK
 		// resolution hydrates from the full-fetch escape hatch (store/resolvers.ts).
 		// async/await (not `.then`) so queryCollectionOptions' overload inference
 		// keeps `getKey`'s `item` typed — the .then() form collapses it to unknown.
 		queryFn: async (): globalThis.Promise<DealStateCached[]> => {
 			const page = await dealStateApi.list();
-			return page.items;
+			return andElsewhere(page.items, queryClient.getQueryData<DealStateCached[]>(['deal_states', session]));
 		},
 		getKey: (item) => item.id,
 	})),

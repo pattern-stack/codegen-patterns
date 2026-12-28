@@ -118,20 +118,21 @@ function buildApiCollection(
 	const body = `${imports.join('\n')}
 
 export const ${camelName}Collection = createCollection(
-\tofEachSession((session) => queryCollectionOptions({
+\tofEachSession('${name}', (session, andElsewhere) => queryCollectionOptions({
 \t\tid: '${plural}',
 ${INDEXING}
 \t\tqueryKey: ['${plural}', session],
 \t\tqueryClient,
 \t\t// pagination-by-default: the list endpoint returns a Page<T> envelope, so
 \t\t// unwrap \`.items\` to seed the collection with rows (the first page). The
-\t\t// paged table drives later fetches via the sync-layer useList; off-page FK
+\t\t// paged table drives later fetches via the sync-layer useList, and what those
+\t\t// and the records opened by id brought stays (andElsewhere); off-page FK
 \t\t// resolution hydrates from the full-fetch escape hatch (store/resolvers.ts).
 \t\t// async/await (not \`.then\`) so queryCollectionOptions' overload inference
 \t\t// keeps \`getKey\`'s \`item\` typed — the .then() form collapses it to unknown.
 \t\tqueryFn: async (): globalThis.Promise<${held}[]> => {
 \t\t\tconst page = await ${camelName}Api.list();
-\t\t\treturn page.items;
+\t\t\treturn andElsewhere(page.items, queryClient.getQueryData<${held}[]>(['${plural}', session]));
 \t\t},
 \t\tgetKey: (item) => item.id,
 \t})),

@@ -2,7 +2,7 @@
 // Hand edits are overwritten on re-emit. Regenerate with `bun run codegen`.
 
 import type { EntityHooks } from '@pattern-stack/frontend-patterns';
-import type { MutationObserver as WriteObserver, QueryClient } from '@tanstack/react-query';
+import type { MutationObserver as WriteObserver, Query, QueryClient } from '@tanstack/react-query';
 import { useQueryClient } from '@tanstack/react-query';
 import type { SyncConfig } from '@tanstack/react-db';
 import { useSyncExternalStore } from 'react';
@@ -65,19 +65,121 @@ function unready({ _lifecycle: life, _sync: sync }: Page['collection']): void {
 }
 
 /**
- * {@link eachSession} for a collection that another library reads. Each session has options of its own, by its number: the
- * library lets go of a query some time after it is told to, and may not take the next one's for it.
+ * The server said no to it. One that couldn't be reached, or failed itself, has said nothing, and a 401 is about the sign-in,
+ * which may be a moment too old.
  */
-export function ofEachSession<TOptions extends { sync: { sync: unknown }; utils: object }>(optionsOf: (session: number) => TOptions): TOptions {
-	const first = optionsOf(sessionNumber());
+function isRefused(failure: unknown): boolean {
+	const { status } = (failure ?? {}) as { status?: number };
+	return status !== undefined && status > 401 && status < 500 && status !== 408 && status !== 429;
+}
+
+/** The last refusal of a query, and how often it had been answered by then. */
+const refusals = new globalThis.WeakMap<Query, { failure: unknown; answers: number; session: number; at: number }>();
+
+/** Since when a query is refused: until it is answered again, whatever its next requests fail with. */
+function refusedSince(query: Query): number | null {
+	const { fetchFailureReason, error, dataUpdateCount: answers } = query.state;
+	const failure = fetchFailureReason ?? error;
+	const session = sessionNumber();
+	if (isRefused(failure) && refusals.get(query)?.failure !== failure) refusals.set(query, { failure, answers, session, at: Date.now() });
+	const last = refusals.get(query);
+	return last?.answers === answers && last.session === session ? last.at : null;
+}
+
+/**
+ * The rows, by their ids, that an entity's lists and records were answered with, but for a query that is refused since. A
+ * record that is refused is in no list either that was answered before, and neither is one that was taken `out`.
+ */
+function answeredWith(entity: string, type: 'active' | 'all', out?: globalThis.ReadonlyMap<string, number>): globalThis.Map<string, { id: string }> {
+	const queries = [...clients].flatMap((client) => client.getQueryCache().findAll({ queryKey: [entity] }));
+	const outSince = new globalThis.Map<unknown, number>(out);
+	for (const query of queries) {
+		const since = refusedSince(query);
+		const [, kind, id] = query.queryKey;
+		if (since !== null && kind === 'detail') outSince.set(id, globalThis.Math.max(since, outSince.get(id) ?? 0));
+	}
+	const read = new globalThis.Map<string, { id: string }>();
+	for (const query of queries) {
+		if ((type === 'active' && !query.isActive()) || refusedSince(query) !== null) continue;
+		const answer = query.state.data as { id?: string; items?: { id: string }[] } | undefined;
+		for (const row of answer?.items ?? [answer]) {
+			if (row?.id && query.state.dataUpdatedAt > (outSince.get(row.id) ?? 0)) read.set(row.id, row as { id: string });
+		}
+	}
+	return read;
+}
+
+/** Each puts one collection right, once what the page asked for has been answered or has failed. */
+const looks = new globalThis.Set<() => void>();
+let looksSoon = false;
+
+/** After all that came in this moment is in its collection: an answer that was put together a moment ago may still be on its way in. */
+function lookSoon(): void {
+	if (looksSoon) return;
+	looksSoon = true;
+	void Promise.resolve().then(() => {
+		looksSoon = false;
+		for (const look of [...looks]) look();
+	});
+}
+
+/** A list's answer, and of the rows held those that aren't in it and that something else on the page reads. */
+type AndElsewhere = <TRow extends { id: string }>(list: readonly TRow[], held: readonly TRow[] | undefined) => TRow[];
+
+/**
+ * {@link eachSession} for an entity's collection over REST, which another library reads. Each session has options of its own, by
+ * its number: the library lets go of a query some time after it is told to, and may not take the next one's for it.
+ *
+ * It holds the first page of the entity's list, which it asks for itself, and the rows that the other lists and the records on
+ * the page were answered with: the second page, a record opened by its id. The library drops every row that isn't in the first
+ * page's answer. One that an app took out itself stays out until it is answered again.
+ */
+export function ofEachSession<TOptions extends { sync: { sync: unknown }; utils: { writeDelete: (ids: any) => void; writeUpsert: (rows: any) => void } }>(
+	entity: string,
+	optionsOf: (session: number, andElsewhere: AndElsewhere) => TOptions,
+): TOptions {
+	let listed: globalThis.ReadonlySet<string> = new globalThis.Set();
+	/** The rows that came from elsewhere. */
+	let beside = new globalThis.Set<string>();
+	/** When an app took out a row itself. */
+	let byHand = new globalThis.Map<string, number>();
+	const andElsewhere: AndElsewhere = (list, held) => {
+		listed = new globalThis.Set(list.map(({ id }) => id));
+		const read = answeredWith(entity, 'active');
+		const rows = (held ?? []).filter(({ id }) => read.has(id) && !listed.has(id));
+		for (const { id } of rows) beside.add(id);
+		return [...list, ...rows];
+	};
+	const first = optionsOf(sessionNumber(), andElsewhere);
 	let own = first;
 	const sync: Sync = (page) =>
 		eachSession(page, () => {
-			own = optionsOf(sessionNumber());
+			listed = new globalThis.Set();
+			beside = new globalThis.Set();
+			byHand = new globalThis.Map();
+			own = optionsOf(sessionNumber(), andElsewhere);
 			const left = (own.sync.sync as Sync)(page);
-			return typeof left === 'function' ? left : () => left?.cleanup?.();
+			const isHeld = (id: string): boolean => page.collection._state.syncedData.has(id);
+			const look = (): void => {
+				const read = answeredWith(entity, 'all');
+				for (const id of read.keys()) if (!listed.has(id)) beside.add(id);
+				const gone = [...beside].filter((id) => !read.has(id) && isHeld(id));
+				if (gone.length > 0) own.utils.writeDelete(gone);
+				const missing = [...answeredWith(entity, 'active', byHand).values()].filter(({ id }) => !isHeld(id));
+				if (missing.length > 0) own.utils.writeUpsert(missing);
+			};
+			looks.add(look);
+			return () => {
+				looks.delete(look);
+				if (typeof left === 'function') left();
+				else left?.cleanup?.();
+			};
 		});
-	const utils = new globalThis.Proxy(first.utils, { get: (_, name) => globalThis.Reflect.get(own.utils, name) });
+	const writeDelete = (ids: string | string[]): void => {
+		for (const id of [ids].flat()) byHand.set(id, Date.now());
+		own.utils.writeDelete(ids);
+	};
+	const utils = new globalThis.Proxy(first.utils, { get: (_, name) => (name === 'writeDelete' ? writeDelete : globalThis.Reflect.get(own.utils, name)) });
 	return { ...first, utils, sync: { ...first.sync, sync } };
 }
 
@@ -93,6 +195,9 @@ export function emptyWithSession(client: QueryClient): void {
 	if (onServer || clients.has(client)) return;
 	clients.add(client);
 	const reads = client.getQueryCache();
+	reads.subscribe((event) => {
+		if (event.type === 'updated' && ['success', 'error', 'failed'].includes(event.action.type)) lookSoon();
+	});
 	const writes = client.getMutationCache();
 	// A hook that wrote shows what was sent and what came back, and the library names it only as it comes and goes.
 	const writers = new globalThis.Set<WriteObserver<any, any, any, any>>();
