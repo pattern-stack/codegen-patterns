@@ -106,7 +106,7 @@ To Electric that is another feed. It begins when it is first opened, from the ro
    many. A request that says the other one is a 400 (`wrong_log`), and isn't put right: a page that expects the whole list would wait on `changes_only` for rows that never come. The client says `log` on every request, the same one from the first to the last,
    subsets included (read in `@electric-sql/client` 1.5.28; `@tanstack/electric-db-collection` 0.2.41 and 0.3.15 set it alike): `changes_only` in its on-demand mode, `full` in its eager one. So no page holds the handle of the other. Its third mode,
    `progressive`, reads the full log and asks for subsets as well: it can't be used on either kind of feed.
-6. **No event streams:** `live_sse` and `experimental_live_sse` are a 400 (`no_event_stream`) that says to ask with `live=true`. One stays open for a minute, and who reads it is asked once. A waiting request ends
+6. **No event streams:** `live_sse` and `experimental_live_sse` are a 400 (`no_event_stream`) that says to ask with `live=true`. One stays open for a minute, and who reads it is asked when it opens. A waiting request ends
    with the next change, or after some 20 seconds. The client (`@electric-sql/client` 1.5.28, run against such a refusal) asks for one only with `liveSse: true`, which is off by default. With it on,
    its first waiting request is refused, `onError` gets the 400, and the stream stops: it doesn't fall back to waiting requests by itself. So the option has to stay off.
 7. The response body is passed through as a stream (`createFeedServer` holds it whole for an entity with custom fields alone, FIELDS-2); of the headers only a list is kept (the content type and the ones the Electric client reads), so none names
@@ -176,10 +176,18 @@ route has to know it. One feed, once: anything else is a 400 (`feed_required`).
   route ran is found by the socket being closed already, and Electric is not asked.
 - **It is not in the OpenAPI document**, on either target.
 
-**What it costs the database:** the sign-in's own look-up, on every request, a waiting one too, and nothing else: `openFeed` reads the manifest and the clock. Counted on both generated apps over a waiting request: no statement but the sign-in's.
+**What it costs the database:** the sign-in's own look-up, on every request, a waiting one too, and once more for a change that was waited for (below). Nothing else: `openFeed` reads the manifest and the clock. Counted on both generated apps over a waiting request: no statement but the sign-in's.
 
 **Somebody taken out is refused as soon as the sign-in says so:** from the next request on when it looks the membership up each time. An app that reads the workspace out of a signed session goes on until that ends, and identity's `memory`
 cache in more than one process up to 30 seconds. The guide says so.
+
+**An answer that has waited is asked about again, just before it is sent** (28 December, `createFeedServer`). Who is asking is looked up when a request comes, and a waiting one is answered up to 20 seconds later, so somebody taken out meanwhile was still sent the next change.
+- **When:** the look-up is older than a second (`LOOK_UP_HOLDS_MS`), and the answer may hold rows. That is a waiting request, and also a big first load or an answer with custom fields that waited for its turn. Not when Electric says `electric-has-data: false`, so a wait in vain costs nothing; and not for a
+  change that comes at once, so a busy feed is not looked up twice for each change.
+- **What:** the same look-up, and `openFeed` with what it says, so a permission that was taken away counts as a membership does. A refusal is this way in's own, the one their next request would get. Somebody still, but with other rows (their session went over to another workspace): `feed_unavailable`, and
+  their client asks again and gets Electric's "start over". The answer is let go of, unread.
+- **How each target asks:** Hono runs the route's own step again, after forgetting what `whoIsAsking` may have been told when the request came (`forgetWhoAsked`). Nest asks `REQUESTER_OF`, unless a step of the app's own has entered somebody since the sign-in did (`isWhoTheSignInSaid`): the sign-in alone would name somebody else, so there the first answer stands. A guard of the app's own isn't asked again either.
+- **What is left:** the rows a page had already stand until its waiting request ends. Ending the wait when somebody is taken out needs the membership cache to tell the feeds.
 
 **A sign-in's look-up that throws,** because the database is down say, is a 500 on Hono. On Nest it means nobody is signed in, as on every route there (ACCESS-2b-2): a 401, and the log says what failed.
 Neither says "you are not a member".
@@ -224,7 +232,7 @@ feeds: `entity new` writes them with the first entity that syncs, `project updat
 - Unit: the rule, its refusals and the mark (`open-feed.spec.ts`: not a colleague's, not another workspace's, not another feed's, turning every four hours at a time of its own); which pages may ask (`origin.spec.ts`); the gateway's
   lines over a fake upstream, and the subset's grammar with what it refuses, each checked to have sent nothing upstream.
 - On sockets, over a fake Electric (`routes.spec.ts`): Nest, Nest with `AuthModule`, Nest in a testing module, and Hono. Nobody signed in (on every method and spelling of the path), somebody taken out a moment ago, a feed that was switched off or lost a column, another site's page, a database that is down, each on
-  `GET` and `POST`; what Electric is asked for, whatever the request says; one look-up for each request; no log line that names a person or a workspace; and a stream, a caller who leaves, a body and its limit as before. And
+  `GET` and `POST`; what Electric is asked for, whatever the request says; one look-up for each request, and one more for a change that was waited for: taken out, a right taken away, gone to another workspace, a look-up that fails, each with no row and Electric let go of; no log line that names a person or a workspace; and a stream, a caller who leaves, a body and its limit as before. And
   the app in a process of its own, which outlives a caller who leaves half way and an Electric that breaks off.
 - **A generated Nest app with the auth subsystem and a feed** (`just test-smoke`, `verify-auth-boot.ts`): nobody signed in gets a 401, and somebody signed in reads the feed.
 - **The same app's vendored runtime and generated files compile in a server project that names no browser** (`"lib": ["ES2024"], "types": ["node"]`): the smoke's usual compile
@@ -248,7 +256,7 @@ feeds: `entity new` writes them with the first entity that syncs, `project updat
   - a feed with no rule, the same; two marks are two feeds and one mark is one; inside a window a page that was away gets only what it missed, and after it the old handle is a 409 and the new feed holds nothing of before;
   - somebody else's place in a feed, a colleague's too, is a 409 with nothing in it; the log said or not said is the same feed, and the other one is refused;
   - a window that turns while a page waits is one "start over", and then the whole list, with a change in it that was written just before, just as and just after it turned;
-  - somebody taken out while their request waits hears one more change at most, and is refused from then on;
+  - somebody taken out while their request waits is refused when the next change comes, and from then on;
   - no `access-control-*` of Electric's comes through;
   - a request of a feed, the first, a later one or a waiting one, makes no statement of its own in the database;
   - two workspaces, each reads only its own rows, a deleted one excepted; a row made over REST arrives on the open feed, leaves it when it is deleted, and the other
@@ -272,8 +280,8 @@ feeds: `entity new` writes them with the first entity that syncs, `project updat
   `and(or(a, b), c)` without parentheses, `a OR b AND c`, which asks for more rows than the query: within the rule, and the query filters them again.
 - **SYNC-5** is levels: grants for some of the rows. A feed asks for its permission (ACCESS-2c-2) but runs none of the app's use cases, controllers or guards.
   The guide and the skill say so, and to write `sync: api` on an entity whose own code narrows who reads it. **With it, the membership goes into the mark** (its id and when it last changed), so that somebody taken out and added again starts anew.
-- **A request that is waiting when somebody is taken out** can still bring them the next change, within some 20 seconds: Electric answers by then. If it doesn't, the gateway ends the wait after 30 (`LONGEST_WAIT_MS`, 24 December) with
-  `feed_unavailable`. The next one is refused.
+- **A request that is waiting when somebody is taken out** goes on until the next change or some 20 seconds: Electric answers by then. If it doesn't, the gateway ends the wait after 30 (`LONGEST_WAIT_MS`, 24 December) with
+  `feed_unavailable`. It brings them no change any more ("An answer that has waited", above).
 - **Electric can forget who asks for a feed while it makes it** (28 December; 1.7.10 and 1.8.1). It starts a process for the feed, which takes requests at once, and sets it up by a message; a request in between is noted, and the set-up writes over the note. It ends
   that request after 45 seconds. Asked again it answers at once. So a request that doesn't wait for a change is let go of and asked once more when nothing has begun to come after 3 seconds (`ASK_AGAIN_MS`). Each time is a line in the log with the count since the start, so an app sees how often it happens. Once, not again and again: an abandoned one holds its place among the 300 that Electric
   makes feeds for at a time. Measured on a real Electric: 1 in some 4,000 feeds that were asked for twice within 60 ms.

@@ -60,8 +60,12 @@ new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: 
 
 - **Every request asks again who is calling and what they may read,** a waiting one too, **by your sign-in.** So somebody taken out of the workspace is refused as soon as your sign-in says so: at once when it looks
   the membership up on each request, and not before their session ends when it reads the workspace out of a signed session. Look the membership up, or end the session with it. With identity installed and its `memory`
-  cache in more than one process it can take 30 seconds; its `postgres` cache tells every process. A request that was already waiting can
-  still bring them one change, within some 20 seconds, and never after 30: the app ends a wait that Electric doesn't. (A proxy between your app and Electric must not begin an answer before Electric does.) It costs what your sign-in's look-up costs, and nothing more.
+  cache in more than one process it can take 30 seconds; its `postgres` cache tells every process. A request that was already waiting is asked about once
+  more when a change comes, just before it is sent, so nobody is sent a row that was written after they were taken out or lost the right. (Within a second of the first look-up it isn't asked again: that is no longer than any other request takes.)
+  It costs what your sign-in's look-up costs, once for each request and once more for a change that was waited for; a wait that ends with nothing costs no more.
+  - **What they had already stands on an open page until its waiting request ends:** with the next change, or after some 20 seconds, and never after 30. Nothing tells the page sooner. (A proxy between your app and Electric must not begin an answer before Electric does.)
+  - **On Nest, a guard or a step of your own is asked when the request comes, and not again.** The second look-up is your `IUserContext`'s. Where a step of your own enters somebody (`enterRequest`, for a workspace the host names), there is
+    no second look-up, and a waiting request can still bring one change.
 - **A person's feed is their own, and starts anew every four hours.** The client then gets Electric's own "start over" and loads the rows again. Nothing to do.
 - `table`, `where`, `columns` and `params` in the request do nothing.
 - **How the feed is loaded decides how it is read.** One with `load: on_demand` is for the client's on-demand mode, any other for its eager one. The wrong one is a 400 (`wrong_log`) that names the right one. A client you write by hand for a

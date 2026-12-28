@@ -112,6 +112,17 @@ and what drizzle-kit changed before it stopped stays. `sum()` over a column that
   `account`, a link's field named like one of its ends, a field `contacts` on an entity that a link joins to contacts.
   Before, codegen generated it and the app didn't start. Rename one of the two.
 
+### Somebody taken out is sent no change their request was waiting for (SYNC-2)
+
+Who is asking was looked up when a live feed's request came. One that waited could still bring somebody who had been taken out of the
+workspace, or had lost the right, the next change, up to 20 seconds later.
+
+- **Now it is asked again just before the change is sent,** and they get the refusal instead. It costs one more look-up of your sign-in for a
+  change that was waited for, and none for a wait that ends with nothing.
+- The rows a page already had stand until its waiting request ends, as before: up to 20 seconds.
+- **On Nest** a step of your own that enters somebody (`enterRequest`) is not asked again: the first answer stands there.
+- **`createFeedServer`'s function takes `{ requester, again }`** where it took the requester. The generated routes do; only a server of your own over it has to.
+
 ### An import records what it changed, and only that (IMPORT-1)
 
 Spec: `docs/specs/IMPORT-1.md`; the author's view is "`natural_key: true`" in `consumer-skills/entities/yaml-reference.md`.

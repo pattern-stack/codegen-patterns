@@ -276,4 +276,4 @@ The run-time checks of steps 1, 2 and 4, and those of 5 to come, stand beside th
 
 - Writes shown early. Rows kept between visits.
 - A row added and hidden in one transaction shows for a moment and is taken back. The guide says so.
-- Whoever is removed from a workspace gets at most the one answer that was already waiting, and then loses its rows. That request ends with the next change, or after some 20 seconds, so the rows stand that long, and a second more on Nest, where somebody taken out is nobody and is asked for once more. What was read over REST stays until the app says the session is over: nothing else tells the page.
+- Whoever is removed from a workspace is sent no change that was written after (SYNC-2, "An answer that has waited"), and loses its rows when the request that was already waiting ends. That request ends with the next change, or after some 20 seconds, so the rows stand that long, and a second more on Nest, where somebody taken out is nobody and is asked for once more. What was read over REST stays until the app says the session is over: nothing else tells the page.

@@ -4,8 +4,8 @@
 import type { RequesterContext } from '../base-classes/tenant-context';
 import { AppError, BadRequestError, errorBody } from '../errors';
 import { createFeedFields, type FeedFieldsOptions } from './feed-fields';
-import { createShapeGateway, json } from './gateway';
-import { openFeed, signedIn } from './open-feed';
+import { createShapeGateway, json, unavailable } from './gateway';
+import { openFeed, signedIn, type OpenFeed } from './open-feed';
 import { electricSecretProblem } from './setting-checks';
 
 /** The `sync` settings, as they are loaded. */
@@ -21,11 +21,36 @@ export interface FeedServerOptions extends FeedFieldsOptions {
   readonly now?: () => Date;
 }
 
+/** Who is asking by now: the requester, or the refusal this way in has for them. */
+export type AskedAgain = { readonly requester: RequesterContext | undefined } | { readonly refusal: Response };
+
+/** Who is asking. */
+export interface Asking {
+  /** This request's own, looked up for it as for any other route's. */
+  readonly requester: RequesterContext | undefined;
+  /**
+   * The same look-up once more, for a request that has waited since. Null when there is none to make: a step of the app's own has
+   * said who it is.
+   */
+  readonly again: (() => Promise<AskedAgain>) | null;
+}
+
 /**
- * Answers a feed's request, a refusal included, for whoever is asking: `requester` is this request's own, looked up for it as for
- * any other route's. `gone` aborts when the caller leaves. What it throws is a crash.
+ * Answers a feed's request, a refusal included, for whoever is asking. `gone` aborts when the caller leaves. What it throws is a crash.
  */
-export type FeedServer = (request: Request, requester: RequesterContext | undefined, gone?: AbortSignal) => Promise<Response>;
+export type FeedServer = (request: Request, asking: Asking, gone?: AbortSignal) => Promise<Response>;
+
+/**
+ * How old the look-up of who is asking may be when rows go out. A waiting request is older than this, but for a change that comes
+ * at once: that one is under way no longer than any other route's request is, and costs no second look-up where changes come fast.
+ */
+export const LOOK_UP_HOLDS_MS = 1_000;
+
+/** Whether an answer may hold rows. Electric says so when a wait ended with nothing; anything it doesn't say is taken for rows. */
+const mayHoldRows = ({ status, headers }: Response): boolean => status === 200 && headers.get('electric-has-data') !== 'false';
+
+/** Whether two are the same rows of the same feed. */
+const sameRows = (one: OpenFeed, other: OpenFeed): boolean => one.where === other.where && JSON.stringify(one.params) === JSON.stringify(other.params);
 
 /** A connection that says when it closes: a Node `Socket`. */
 export interface Closing {
@@ -63,13 +88,30 @@ export function createFeedServer({ feeds, db, turnLapsesMs, settings, stopping, 
   if (problem !== null) throw new Error(`ELECTRIC_SECRET: ${problem}.`);
   const gateway = createShapeGateway({ ...settings, stopping });
   const putFieldsIn = createFeedFields({ feeds, db, turnLapsesMs, stopping });
-  return async (request, requester, gone) => {
+  return async (request, { requester, again }, gone) => {
+    const lookedUp = performance.now();
     try {
       const person = signedIn(requester);
       const id = named(request);
-      const answer = await gateway(request, openFeed({ feeds, id, requester: person, now: now() }), gone);
+      const moment = now();
+      const opened = openFeed({ feeds, id, requester: person, now: moment });
       // `openFeed` has refused a name that is none of them.
-      return await putFieldsIn(answer, feeds[id]!, person, gone === undefined ? [request.signal] : [request.signal, gone]);
+      const answer = await putFieldsIn(await gateway(request, opened, gone), feeds[id]!, person, gone === undefined ? [request.signal] : [request.signal, gone]);
+      if (again === null || !mayHoldRows(answer) || performance.now() - lookedUp < LOOK_UP_HOLDS_MS) return answer;
+
+      // They may have been taken out, or have lost the right, while this waited: then the change is not for them any more.
+      let theirs = false;
+      try {
+        const asked = await again();
+        if ('refusal' in asked) return asked.refusal;
+        // At the same moment, so that a window that has turned since makes no difference.
+        theirs = sameRows(opened, openFeed({ feeds, id, requester: signedIn(asked.requester), now: moment }));
+        // Somebody still, but in another workspace, or under another rule: their next request opens the feed that is theirs now.
+        return theirs ? answer : unavailable();
+      } finally {
+        // Lets go of Electric.
+        if (!theirs) void answer.body?.cancel().catch(() => undefined);
+      }
     } catch (error) {
       if (error instanceof AppError) return json(error.status, errorBody(error));
       throw error;

@@ -24,7 +24,7 @@ import { consoleLoggerFactory, setLoggerFactory } from '../../../../runtime/logg
 import { AccessModule } from '../../../../runtime/nest-access.module';
 import { KnownErrorsModule } from '../../../../runtime/nest-error-filter';
 import { createTurns, SMALL_ANSWER_BYTES } from '../../../../runtime/sync/feed-fields';
-import { createFeedServer } from '../../../../runtime/sync/feed-server';
+import { createFeedServer, LOOK_UP_HOLDS_MS, type Asking } from '../../../../runtime/sync/feed-server';
 import { SHAPE_RESPONSE_HEADERS } from '../../../../runtime/sync/gateway';
 import { feedRoutes } from '../../../../runtime/sync/hono';
 import { FeedsModule } from '../../../../runtime/sync/nest';
@@ -485,6 +485,7 @@ describe('turns', () => {
 describe('the server', () => {
 	const grants = new Map(['purchase.read', 'trip.read'].map((permission) => [permission, new Set([TENANT_LEVEL])]));
 	const ada: RequesterContext = { userId: 'ada', tenantId: NORTH, grants };
+	const asAda: Asking = { requester: ada, again: async () => ({ requester: ada }) };
 	const request = (handle: string) => new Request(`http://app/sync/shape?feed=purchases&handle=${handle}`);
 
 	it('a big answer goes ahead when the one before it hangs, and that one is answered when it is done', async () => {
@@ -492,19 +493,34 @@ describe('the server', () => {
 		electricSays = (query) => answer(query.get('handle') === 'a' ? big(1) : big(11));
 		let go = () => {};
 		database.before = ([first]) => (first === id(1) ? new Promise<void>((resolve) => (go = resolve)) : Promise.resolve());
-		const first = serveFeed(request('a'), ada);
+		const first = serveFeed(request('a'), asAda);
 		expect(await soon(() => database.atWork === 1)).toBe(true);
-		expect((await serveFeed(request('b'), ada)).status).toBe(200);
+		expect((await serveFeed(request('b'), asAda)).status).toBe(200);
 		expect(database.most).toBe(2);
 		go();
 		expect((await first).status).toBe(200);
+	});
+
+	it('whoever is taken out while their answer waits for its turn or its values gets none of it, a first load too', async () => {
+		const serveFeed = createFeedServer({ feeds: FEEDS, settings, db });
+		electricSays = () => answer([row(1, 'insert', { title: 'one' })]);
+		let go = () => {};
+		database.before = () => new Promise<void>((resolve) => (go = resolve));
+		let out = false;
+		const answered = serveFeed(request('a'), { requester: ada, again: async () => ({ requester: out ? undefined : ada }) });
+		expect(await soon(() => database.atWork === 1)).toBe(true);
+		await Bun.sleep(LOOK_UP_HOLDS_MS + 50);
+		out = true;
+		go();
+		const refusal = await answered;
+		expect([refusal.status, ((await refusal.json()) as { code: string }).code]).toEqual([401, 'unauthenticated']);
 	});
 
 	it('an Electric that breaks off half way is an error', async () => {
 		const breaks = createServer((_, res) => void res.write(`[${JSON.stringify(row(1, 'insert'))},`, () => setTimeout(() => res.destroy(), 20)));
 		await new Promise<void>((ready) => breaks.listen(0, '127.0.0.1', ready));
 		const serveFeed = createFeedServer({ feeds: FEEDS, settings: { ...settings, electricUrl: at(breaks) }, db });
-		const answered = await serveFeed(request('a'), ada);
+		const answered = await serveFeed(request('a'), asAda);
 		expect([answered.status, (await answered.json()).code]).toEqual([502, 'feed_unavailable']);
 		breaks.close();
 	});

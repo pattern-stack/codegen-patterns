@@ -1,10 +1,11 @@
 /**
  * The feeds' route on Hono (SYNC-2, `docs/specs/SYNC-2.md`), mounted by the generated `createApp`.
  */
-import { Hono, type MiddlewareHandler } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 
-import { tryGetRequester, withNoRequester } from '../base-classes/tenant-context';
-import { createFeedServer, hangUp, type Closing, type FeedServerOptions } from './feed-server';
+import { tryGetRequester, withNoRequester, type RequesterContext } from '../base-classes/tenant-context';
+import { forgetWhoAsked } from '../http/hono';
+import { createFeedServer, hangUp, type AskedAgain, type Closing, type FeedServerOptions } from './feed-server';
 import { SHAPE_PATH } from './open-feed';
 
 /** What `@hono/node-server` adds to a request; another server adds nothing, and says on the request itself that its caller left. */
@@ -21,8 +22,17 @@ export function feedRoutes(options: Pick<FeedServerOptions, 'feeds' | 'settings'
   const serveFeed = createFeedServer(options);
   return new Hono<{ Bindings: NodeServerBindings }>({ strict: false }).all(SHAPE_PATH, arrives(options.stopping), step, (c) => {
     const socket = c.env?.incoming?.socket;
-    return serveFeed(c.req.raw, tryGetRequester(), socket && hangUp(socket));
+    return serveFeed(c.req.raw, { requester: tryGetRequester(), again: () => askAgain(step, c) }, socket && hangUp(socket));
   }) as unknown as Hono;
+}
+
+/** `step` once more, for a request that has waited: who it names by now, or its refusal. */
+async function askAgain(step: MiddlewareHandler, c: Context): Promise<AskedAgain> {
+  // Behind `whoIsAsking` the step would hand back what that one was told when the request came.
+  forgetWhoAsked(c);
+  let requester: RequesterContext | undefined;
+  const refusal = await withNoRequester(() => step(c, async () => void (requester = tryGetRequester())));
+  return refusal ? { refusal } : { requester };
 }
 
 /**

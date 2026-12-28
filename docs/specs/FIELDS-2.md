@@ -283,8 +283,8 @@ An app whose own repository class or trigger moves the row is refused too, becau
 | Who may not | What holds it | Asked through the step |
 |---|---|---|
 | no permission | `requireAnyOf`, `runtime/sync/open-feed.ts:151`, on every request | 403 |
-| a permission taken away while a request waits | the same, on the next request | **the waiting request still brings one change, its value too,** as it brings a column's today; then 403 |
-| a permission taken away while a request waits its turn (a big answer, below) | the same, on the next request | it is noticed at that page's next question, not in the answer it waits for, which still has its values |
+| a permission taken away while a request waits | the same, asked again just before the answer is sent (SYNC-2, "An answer that has waited") | 403, and no value |
+| a permission taken away while a request waits its turn (a big answer, below) | the same, asked again after the turn | 403, and no value |
 | another workspace | `tenantScoped`, `runtime/sync/feed-rule.ts:113`, and `scopeFilter` in the look-up | no row; with the other's handle a 409 without one |
 | a deleted record | `softDelete`, `feed-rule.ts:108`, and `scopeFilter` | no row |
 | a part whose owner is deleted | `ownerScope`, `feed-rule.ts:128`, and `scopeFilter` | the waiting page is told that it left; a new page has no row |
@@ -348,7 +348,7 @@ without one. `GET /purchases/custom-fields` carries the same header, read before
 thousands of rows while pages wait, which brings each of them a big answer at once.
 
 **Tests, each red without its rule:** a live row equals REST's for every type, for tags under the key `value` and in a subset · a save of only `fields` shows, also with the clock standing still · of two saves close together the page ends with the last · an entity without `timestamps` is refused, with its name and both ways out, also one with an `updated_at` of its own and a part of an owner that has them; with `sync: api` it generates as before · for each line of "who may not", the value is in no
-answer but the one change a waiting request still brings, also when the record goes between Electric's answer and the look-up · a look-up that fails is no answer with empty `fields` · a renamed key, another order, a retired and a restored field show within 20 seconds, and an added option opens nothing anew · the header has a value
+answer, also when the record goes between Electric's answer and the look-up · a look-up that fails is no answer with empty `fields` · a renamed key, another order, a retired and a restored field show within 20 seconds, and an added option opens nothing anew · the header has a value
 without definitions · two big answers don't take the step together, also one to a waiting request, a small one passes them, and the next goes ahead when one hangs · an entity without custom fields generates byte for byte what it did, and its answers are still streamed.
 
 **Steps,** each a branch that can be read alone, with its tests. The sync route, the gateway, `emit-live.ts` and the row types have another owner: steps 1, 3 and 4 are agreed with them first.

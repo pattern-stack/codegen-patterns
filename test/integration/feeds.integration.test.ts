@@ -18,7 +18,7 @@ import { pgTable, uuid } from 'drizzle-orm/pg-core';
 import { TENANT_LEVEL } from '../../runtime/access/names';
 import { tableScope, UNSCOPED } from '../../runtime/base-classes/scope-filters';
 import { feedRule, type FeedRule } from '../../runtime/sync/feed-rule';
-import { createFeedServer } from '../../runtime/sync/feed-server';
+import { createFeedServer, LOOK_UP_HOLDS_MS } from '../../runtime/sync/feed-server';
 import { FEED_WINDOW_MS, ownFeedWhere, type Feeds } from '../../runtime/sync/open-feed';
 import { startElectric, type ElectricStack } from './_electric';
 import { askElectric, Feed, type ElectricMessage, type FeedPosition, type FeedSource, type NameRow } from './_feed';
@@ -404,7 +404,8 @@ describe("a feed is one person's own, for a while", () => {
 		const { serve } = await import('@hono/node-server');
 		const answer = (request: Request) => {
 			const userId = request.headers.get(USER)!;
-			return serveFeed(request, takenOut.has(userId) ? undefined : { userId, tenantId: NORTH, grants: READS_LABELS });
+			const requester = () => (takenOut.has(userId) ? undefined : { userId, tenantId: NORTH, grants: READS_LABELS });
+			return serveFeed(request, { requester: requester(), again: async () => ({ requester: requester() }) });
 		};
 		const http = await new Promise<ReturnType<typeof serve>>((ready) => {
 			const started: ReturnType<typeof serve> = serve({ fetch: answer, port: 0, hostname: '127.0.0.1' }, () => ready(started));
@@ -507,17 +508,18 @@ describe("a feed is one person's own, for a while", () => {
 		await pool!.query('DELETE FROM app_topics WHERE id = ANY($1::uuid[])', [`{${[10, 11, 12].map(at).join(',')}}`]);
 	}, 60_000);
 
-	it('somebody taken out while their request waits hears the next change at most, and is refused from then on', async () => {
+	it('somebody taken out while their request waits is refused when the next change comes, and from then on', async () => {
 		const page = await Feed.open(source('dan', 'labels'), null);
 		const waiting = askElectric(source('dan', 'labels'), null, page.position, { live: true, signal: AbortSignal.timeout(10_000) });
-		await Bun.sleep(200);
+		await Bun.sleep(LOOK_UP_HOLDS_MS + 200);
 		takenOut.add('dan');
-		await topic(at(20), 'the one they still hear');
+		await topic(at(20), 'written after they went');
 		const last = await waiting;
-		expect([last.status, JSON.stringify(last.body).match(/"value"/g)?.length]).toEqual([200, 1]);
+		expect([last.status, (last.body as { code: string }).code]).toEqual([401, 'unauthenticated']);
+		expect(JSON.stringify(last.body)).not.toContain('written after they went');
 		await topic(at(21), 'after that');
 		for (const how of [{}, { live: true }]) {
-			const refusedNow = await askElectric(source('dan', 'labels'), null, { ...page.position, ...last.next, offset: last.next.offset! }, how);
+			const refusedNow = await askElectric(source('dan', 'labels'), null, page.position, how);
 			expect([refusedNow.status, (refusedNow.body as { code: string }).code]).toEqual([401, 'unauthenticated']);
 			expect(JSON.stringify(refusedNow.body)).not.toContain('after that');
 		}
