@@ -48,7 +48,7 @@
  * hide exactly the class of defect this exists to catch.
  */
 
-import { execSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,6 +56,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { grantEverything } from '../_grant-everything';
 import { tscGateErrors } from './_consumer-errors';
 import { mergeFrontendDeps } from '../../src/cli/shared/init-scaffold';
+import { runCommand } from './_run-command';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI_PATH = path.join(REPO_ROOT, 'src', 'cli', 'index.ts');
@@ -78,7 +79,7 @@ const logError = (msg: string): void => console.error(`${elapsed()} [FAIL] ${msg
 
 function run(cmd: string, cwd: string): void {
 	log(`$ ${cmd}`);
-	execSync(cmd, { cwd, stdio: 'inherit' });
+	runCommand(cmd, { cwd, stdio: 'inherit' });
 }
 
 /** `code` is null when the command was killed or never started: `tscGateErrors` reads that as the failure it is (#298). */

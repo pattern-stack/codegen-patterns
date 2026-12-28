@@ -29,7 +29,7 @@
  * OR broke the events/jobs/bridge wiring at the module-graph level.
  */
 
-import { execSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,6 +40,7 @@ import { tscGateErrors } from './_consumer-errors';
 import { addJobsPackage, installPackageRuntime } from './_package-runtime';
 import { cli, installTarballs, TARBALL } from './_tarball';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
+import { runCommand } from './_run-command';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI_PATH = path.join(REPO_ROOT, 'src', 'cli', 'index.ts');
@@ -76,7 +77,7 @@ const logError = (msg: string): void => console.error(`${elapsed()} [FAIL] ${msg
 
 function run(cmd: string, cwd: string): void {
 	log(`$ ${cmd}`);
-	execSync(cmd, { cwd, stdio: 'inherit', env: process.env });
+	runCommand(cmd, { cwd, stdio: 'inherit', env: process.env });
 }
 
 function runSilent(cmd: string, cwd: string, env: NodeJS.ProcessEnv = {}): { code: number | null; out: string; err: string } {

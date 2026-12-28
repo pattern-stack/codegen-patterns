@@ -70,6 +70,7 @@ function apps(): number {
       env: { ...process.env, ...ENV },
       ...(minutes === undefined ? {} : { timeout: minutes * 60_000 }),
     });
+    if (result.exitedDueToTimeout) console.error(`==> Stopped: it took longer than its ${minutes} minutes`);
     if (result.exitCode !== 0) exitCode = result.exitCode ?? 1;
   }
   return exitCode;

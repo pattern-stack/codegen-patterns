@@ -31,7 +31,7 @@
  * Runs in `just test-integration` (it needs Postgres); `just test-parity-hono <url>` runs it alone.
  */
 
-import { execSync, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -48,6 +48,7 @@ import { namesOnRows } from './fixtures-hono-parity/people';
 import { households, otherWaysIn } from './fixtures-hono-parity/households';
 import { refusals, refusedDifferently, type Refusal } from './fixtures-hono-parity/refusals';
 import { connectRunsBehindItsStep, requests, type AppDatabase, type Resident, type Send, type Who } from './fixtures-hono-parity/requests';
+import { runCommand } from './_run-command';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI = `bun ${path.join(REPO_ROOT, 'src', 'cli', 'index.ts')}`;
@@ -183,7 +184,7 @@ const fail = (msg: string): never => {
 
 function run(cmd: string, cwd: string, env: NodeJS.ProcessEnv = {}): void {
 	log(`$ ${cmd}`);
-	execSync(cmd, { cwd, stdio: 'inherit', env: { ...process.env, FORCE_COLOR: '0', ...env } });
+	runCommand(cmd, { cwd, stdio: 'inherit', env: { ...process.env, FORCE_COLOR: '0', ...env } });
 }
 
 async function query(url: string, sql: string): Promise<Record<string, unknown>[]> {

@@ -50,6 +50,7 @@ import { addTripwire, holdActors, holdNoWork, runWatched } from './_actor-report
 import { tscGateErrors } from './_consumer-errors';
 import { connectProject } from './fixtures-hono-usage/connect/project';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
+import { runCommand } from './_run-command';
 
 // The database is a required setting. Nothing here connects without `--postgres` (the pool connects on first use), so any
 // well-formed URL serves the runs that need one.
@@ -110,7 +111,7 @@ const fail = (msg: string): never => {
 
 function run(cmd: string, cwd: string): void {
 	log(`$ ${cmd}`);
-	execSync(cmd, { cwd, stdio: 'inherit', env: { ...process.env, FORCE_COLOR: '0' } });
+	runCommand(cmd, { cwd, stdio: 'inherit', env: { ...process.env, FORCE_COLOR: '0' } });
 }
 
 function sourceFiles(dir: string): string[] {
