@@ -19,7 +19,9 @@ import type { CustomFieldDescription } from './base-classes/custom-fields';
 import { enterRequest } from './base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand } from './commands';
 import { logCrash } from './database-steps';
+import { isRange, RANGE_ENDS, RANGE_WORD_LIST } from './base-classes/filter-ranges';
 import { customFieldIn } from './http/query-fields';
+import { refusingProtoKey } from './http/request';
 import { createLogger } from './logger';
 import { WORKSPACE_REQUIRED, type WayInHandler } from './requester';
 
@@ -295,7 +297,11 @@ class Target {
    * records whose text is empty.
    */
   emptyFilter(filters: Json): Refusal | null {
-    const empty = Object.keys(filters).find((name) => filters[name] === '' || filters[name] === null);
+    const blank = (value: unknown) => value === '' || value === null;
+    const empty = Object.keys(filters).find((name) => {
+      const value = filters[name];
+      return blank(value) || (this.filters[name]?.['takes_range'] === true && isRange(value) && Object.values(value).some(blank));
+    });
     if (empty === undefined) return null;
     return refuse('empty-filter', `the filter '${empty}' of ${this.name} is empty`, 'give it a value, or leave the filter out').refusal;
   }
@@ -409,7 +415,10 @@ const refused = (refusal: Refusal): Outcome<never> => ({ ok: false, refusal });
 const answered = (outcome: Outcome<unknown>, as: (result: unknown) => Json): Outcome<Json> => (outcome.ok ? done(as(outcome.result)) : outcome);
 
 const ID = z.string().describe("The record's id.");
-const VALUES = z.record(z.string(), z.unknown());
+const RECORD = z.record(z.string(), z.unknown());
+/** A key `__proto__` is refused by name, not dropped: without its filters a search finds every record. */
+const FILTERS = refusingProtoKey(RECORD, "There is no filter '__proto__'.");
+const VALUES = refusingProtoKey(RECORD, "There is no field '__proto__'.");
 const INCLUDE = z.array(z.string()).optional();
 
 export type McpToolName = 'describe_entities' | 'get_record' | 'find_records' | 'create_record' | 'update_record' | 'delete_record';
@@ -453,7 +462,7 @@ export const MCP_TOOLS: Readonly<Record<McpToolName, McpTool>> = {
     input: (entity, pageSize) =>
       z.strictObject({
         entity,
-        filters: VALUES.optional().describe('Exact values to match, by the names describe_entities lists as filters. Every one must match.'),
+        filters: FILTERS.optional().describe(`Values to match, by the names describe_entities lists as filters. Every one must match. One with takes_range also takes a range, an object of ${RANGE_WORD_LIST}: ${RANGE_ENDS}.`),
         query: z.string().min(1).optional().describe("Text to find in the one field describe_entities gives as query_field. It is matched as one piece; capitals don't matter; % stands for any text and _ for any one character. Leave it out where there is no query_field."),
         sort_by: z.string().optional().describe('A field to sort by, by the name describe_entities lists. Records where that field is empty come first in desc order and last in asc. A custom field is fields.<key>: records without it come last in both.'),
         sort_order: z.enum(['asc', 'desc']).optional().describe('Which way sort_by goes: desc when you leave it out.'),
@@ -588,7 +597,7 @@ async function customFields(at: Target): Promise<Json> {
   if (at.entity.operations.custom_fields === undefined) return {};
   const outcome = await at.run('custom_fields', {});
   if (!outcome.ok) return { custom_fields: [], custom_fields_not_shown: outcome.refusal.detail };
-  return { custom_fields: (outcome.result as CustomFieldDescription[]).map(withoutOptionIds), custom_fields_note: 'A record has them inside fields, by key, and create_record and update_record take them there. A number is text, an option is its key, options is a list of keys. find_records matches them with filters: { fields: { <key>: value } }, where a list of keys finds the records that have all of them, at most 20 values in one search, each key in a list being one, and sorts by one with sort_by: fields.<key>, unless its type is options. To add an option, create the record that holds one, with the id of its field from here.' };
+  return { custom_fields: (outcome.result as CustomFieldDescription[]).map(withoutOptionIds), custom_fields_note: `A record has them inside fields, by key, and create_record and update_record take them there. A number is text, an option is its key, options is a list of keys. find_records matches them with filters: { fields: { <key>: value } }, where a list of keys finds the records that have all of them, a number, day or moment field also takes a range, as { from, to, over, under } (${RANGE_ENDS}; a moment needs its offset), at most 20 values in one search, each key in a list and each end of a range being one, and sorts by one with sort_by: fields.<key>, unless its type is options. To add an option, create the record that holds one, with the id of its field from here.` };
 }
 
 // ── The server ───────────────────────────────────────────────────────────────

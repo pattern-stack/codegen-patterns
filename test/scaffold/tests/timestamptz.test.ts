@@ -74,11 +74,12 @@ d('timestamptz columns under a non-UTC process and session (#796)', () => {
       `select table_name || '.' || column_name as col from information_schema.columns
         where table_schema = 'public' and data_type = 'timestamp without time zone'`,
     );
-    // The declared opt-outs: appointment's `timezone: false` field, and
+    // The declared opt-outs: appointment's and customer's `timezone: false` fields, and
     // ledger_entry's timestamp behaviors switched off (#845,
     // tests/behavior-timezone.test.ts).
     expect(naive.rows.map((r: any) => r.col).sort()).toEqual([
       'appointments.opens_at',
+      'customers.opens_at',
       'ledger_entries.created_at',
       'ledger_entries.deleted_at',
       'ledger_entries.updated_at',

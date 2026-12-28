@@ -283,6 +283,49 @@ finder has no route and no command, so it may name any column. A name the table 
 column but `json` and a list, your own or one codegen adds: `id` takes an id, `created_at` a date or a moment, and anything else
 is a 400. An entity has one search; a second `name: search` is refused.
 
+### A range on a filter
+
+A filter whose type has an order takes a value, as above, or a range of it. With `queries: - name: search` and `filters: [amount, bought_on, created_at]`
+(`amount` a `decimal`, `bought_on` a `date`):
+
+| | REST | tRPC, MCP (`find_records`' `filters`), a command, in code |
+|---|---|---|
+| Over 100 | `amount.over=100` | `{ amount: { over: '100' } }` |
+| 100 to 200 | `amount.from=100&amount.to=200` | `{ amount: { from: '100', to: '200' } }` |
+| In March | `boughtOn.from=2027-03-01&boughtOn.to=2027-03-31` | `{ boughtOn: { from: '2027-03-01', to: '2027-03-31' } }` |
+
+```ts
+const page = await purchases.search({ amount: { over: '100' }, boughtOn: { from: '2027-03-01', to: '2027-03-31' }, page: 1, pageSize: 20 });
+```
+
+- **The four words:** `from` and `to` include the value, `over` and `under` leave it out. Give one end or two, at most one of `from` / `over` and one of
+  `to` / `under`. All filters must hold. A record with no value is in no range, and a range that can hold nothing (`from=200&to=100`) finds nothing.
+- **Which types take one:** `integer`, `decimal`, `date` and `datetime` (your own columns, and `created_at`). `string`, `uuid`, `enum` and `boolean`
+  take a value only.
+- **What an end takes** is what the value takes. A `date` takes a day, `2027-03-12`. A `datetime` takes a moment with its offset: a day alone is
+  refused, so "in March" is `createdAt.from=2027-03-01T00:00:00-05:00&createdAt.under=2027-04-01T00:00:00-04:00`. With `timezone: false` it takes a
+  time with no zone, `2027-03-12T09:30:00`. A moment's year in UTC is 100 to 9999.
+- **A moment in a column is its whole millisecond,** as an answer shows it: `to` the moment a row showed keeps that row, and `over` it leaves it out.
+- **A decimal** is text of at most 100 digits, or a number. A JSON number with more than 15 digits is refused: send it as text.
+- **A 400 by name:** another word, an empty range, `from` with `over`, a value and a range on one filter, an end the type can't read, `amount[over]=1`. A filter named
+  `__proto__` is one too, except under Nest, where Express drops the name.
+- **Custom fields take the same words,** as `fields.budget.over=100` (`custom-fields.md`).
+
+### An index for a filter
+
+A range on a column with no index reads the workspace's records one by one. When people filter a column down to a few of many records, index it (the
+generator puts the tenant column in front, so don't list it):
+
+```yaml
+indexes:
+  - fields: [amount]
+  - fields: [bought_on]
+```
+
+Measured, a `search` with a page of 20 and its count: at 100,000 records of one workspace, finding 21 by amount took 32 ms without the index and 2 ms with
+it, and finding half of them 18 and 10 ms. At 5,000 records finding 20 took 8 and 2 ms. So it pays from some thousands of records and matters from some
+tens of thousands. Index only the columns people search by to a few records: every index is paid for on each write, and a list with no filter gains nothing.
+
 **The list itself takes no filter.** `GET /contacts?email=…` is a 400 that names the key and what the route takes: a list that
 ignored it would answer with every row. A search refuses a key it doesn't declare the same way. So does every other read, and
 the same command over tRPC or MCP. A `sort_by` that names no column is a 400 too (`unknown_sort_column`); an empty one is

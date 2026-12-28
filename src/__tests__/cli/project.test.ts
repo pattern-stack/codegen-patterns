@@ -727,7 +727,7 @@ describe('project init, wiring: pattern-stack, http: hono (H-1b)', () => {
 		expect(content('src/main.ts')).toContain('127.0.0.1 is this machine alone (behind a proxy on it, set HTTP_HOSTS to the names requests arrive with), 0.0.0.0 every IPv4 address');
 		expect(content('src/generated/settings.ts')).toContain("env: 'PORT'");
 		expect(content('.env.example')).toContain('# PORT=3000');
-		expect(plan.summary.httpPackages).toEqual(['hono@4', '@hono/node-server@1']);
+		expect(plan.summary.httpPackages).toEqual(['hono@^4.13.0', '@hono/node-server@1']);
 		// A new app has no sign-in, so it doesn't start once an entity has a route: `main.ts` and init's next steps say what to pass.
 		for (const says of [content('src/main.ts'), plan.summary.httpSignInStep!]) {
 			for (const words of ['once an entity has', 'createApp(app, { listenOn, requester })', 'codegen subsystem install identity', 'CONSUMER-SETUP.md']) expect(says).toContain(words);

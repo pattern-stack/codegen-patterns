@@ -16,6 +16,7 @@ import { isTheAppItself, requireRequester, tryGetRequester, withRequester } from
 import { attempt } from '../../../runtime/commands';
 import { NotFoundError } from '../../../runtime/errors';
 import { customFieldsFilterSchema } from '../../../runtime/http/custom-fields';
+import { ranged } from '../../../runtime/http/ranged';
 import { buildPage, listQuerySchema, MAX_PAGE_SIZE, MCP_DEFAULT_PAGE_SIZE, resolveListQuery, type ListQuery } from '../../../runtime/http/pagination';
 import { MCP_TOOLS, mcpWayIn, NOT_OFFERED, type McpApp, type McpEntity } from '../../../runtime/mcp';
 import { workspaceRequired, type RequesterPort } from '../../../runtime/requester';
@@ -382,7 +383,7 @@ const stock = {
     summary: 'search',
     effect: 'read',
     input: listQuerySchema({
-      size: z.union([z.int32(), z.string().regex(/^-?\d+$/).transform(Number).pipe(z.int32())], 'expected a whole number').optional(),
+      size: ranged(z.union([z.int32(), z.string().regex(/^-?\d+$/).transform(Number).pipe(z.int32())], 'expected a whole number')).optional(),
       active: z.union([z.boolean(), z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0'] })], 'expected true or false').optional(),
       title: z.string().optional(),
       state: z.enum(['new', 'used', 'lost']).optional(),
@@ -448,6 +449,20 @@ describe('an entity as the generator writes one', () => {
     expect(ran).toEqual([]);
   });
 
+  it('says which filters take a range, takes one, and refuses an empty end as an empty filter', async () => {
+    const takes = ((await described()).tools as unknown as Described).find_records.filters;
+    expect([takes['size']?.['takes_range'], takes['title']?.['takes_range']]).toEqual([true, undefined]);
+    const { tools } = await (await connected(STOCK)).listTools();
+    expect(JSON.stringify(tools.find((t) => t.name === 'find_records')!.inputSchema)).toContain('takes a range, an object of from, to, over and under');
+
+    expect((await ask({ filters: { size: { over: 0, to: '9' } } })).refused).toBe(false);
+    expect(ran.map((r) => r.input)).toEqual([{ size: { over: 0, to: 9 }, pageSize: 20 }]);
+    for (const size of [{ over: '' }, { from: 1, to: null }]) {
+      expect((await ask({ filters: { size } })).answer).toEqual({ reason: 'empty-filter', detail: "the filter 'size' of stock is empty", instead: 'give it a value, or leave the filter out' });
+    }
+    expect(ran).toHaveLength(1);
+  });
+
   it('refuses what the command would take, or would refuse in words this client may not read', async () => {
     for (const name of ['size', 'active', 'title', 'state', 'dueOn', 'price']) {
       for (const empty of [null, '']) {
@@ -511,7 +526,7 @@ describe('an entity as the generator writes one', () => {
   it("describes each filter by the command's own schema", async () => {
     const { filters } = ((await described()).tools as unknown as Described).find_records;
     expect(filters).toEqual({
-      size: { anyOf: [{ type: 'integer', minimum: -2147483648, maximum: 2147483647 }, { type: 'string', pattern: '^-?\\d+$' }] },
+      size: { anyOf: [{ type: 'integer', minimum: -2147483648, maximum: 2147483647 }, { type: 'string', pattern: '^-?\\d+$' }], takes_range: true },
       active: { type: ['boolean', 'string'] },
       title: { type: 'string', minLength: 1 },
       state: { type: 'string', enum: ['new', 'used'] },
@@ -878,5 +893,25 @@ describe('who is asking', () => {
     const crashes: RequesterPort = { resolve: async () => { throw new Error('down'); } };
     const answer = await servedWayIn(mcpWayIn(APP, {}), { path: '/mcp', requester: crashes, access })(new Request('http://app.test/mcp', { method: 'POST', body: '{}' }));
     expect([answer.status, await answer.json()]).toEqual([500, { statusCode: 500, message: 'Internal server error' }]);
+  });
+});
+
+describe("a key '__proto__', which Zod drops from a record", () => {
+  // `JSON.parse` makes it a key like any other; in a literal it sets the prototype.
+  const proto = (json: string) => JSON.parse(json) as Record<string, unknown>;
+
+  it('is refused by name in filters, in a range of one, and in values, and nothing runs', async () => {
+    const client = await connected(STOCK);
+    const said = async (name: string, args: Record<string, unknown>) => {
+      const { refused, answer } = await call(name, { entity: 'stock', ...args }, client);
+      return [refused, answer.issues];
+    };
+    const issue = (path: string, message: string) => [true, [expect.objectContaining({ path, message })]] as never;
+    expect(await said('find_records', { filters: proto('{"__proto__":1}') })).toEqual(issue('filters.__proto__', "There is no filter '__proto__'."));
+    expect(await said('find_records', { filters: proto('{"size":{"__proto__":1}}') })).toEqual(issue('size', "A range has no '__proto__': it takes from, to, over and under."));
+    expect(await said('create_record', { values: proto('{"__proto__":1}') })).toEqual(issue('values.__proto__', "There is no field '__proto__'."));
+    const update = await call('update_record', { entity: 'project', id: ID, values: proto('{"__proto__":1}') }, await connected());
+    expect([update.refused, update.answer.issues]).toEqual(issue('values.__proto__', "There is no field '__proto__'."));
+    expect(ran).toEqual([]);
   });
 });

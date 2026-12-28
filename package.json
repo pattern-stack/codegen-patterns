@@ -207,7 +207,7 @@
     "class-transformer": ">=0.5.0",
     "class-validator": ">=0.14.0",
     "drizzle-orm": ">=1.0.0-rc.5 <1.0.0-rc.6",
-    "hono": "^4.0.0",
+    "hono": "^4.13.0",
     "hygen": "^6.2.11",
     "ioredis": ">=5",
     "pg": "^8.0.0",

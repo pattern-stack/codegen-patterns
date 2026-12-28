@@ -19,7 +19,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ejs from 'ejs';
 import { z } from 'zod';
-import { requestDay, requestMoment, requestWallClock } from '../../../runtime/http/request';
+import { ranged } from '../../../runtime/http/ranged';
+import { requestDecimal, requestDay, requestMoment, requestWallClock } from '../../../runtime/http/request';
 import { nestDecorators, openApiPathSpec } from '../../../templates/_shared/openapi-operations.mjs';
 import { inputJsonSchema } from '../../../runtime/shared/openapi/registry';
 import { buildBackendLocals } from '../../../templates/entity/new/backend/entity-locals.js';
@@ -129,7 +130,7 @@ describe('backend search templates — prompt-extension wiring', () => {
       ['externalId', 'string', 'string'],
     ]);
     expect(searchQuery.filtersSchemaFields[0]).toBe('  id: z.guid().optional(),');
-    expect(searchQuery.filtersSchemaFields[1]).toBe('  createdAt: requestMoment.optional(),');
+    expect(searchQuery.filtersSchemaFields[1]).toBe('  createdAt: ranged(requestMoment).optional(),');
     expect(searchQuery.requestImports).toEqual(['requestMoment']);
   });
 
@@ -138,7 +139,7 @@ describe('backend search templates — prompt-extension wiring', () => {
       { ...baseEntity, behaviors: ['timestamps'], queries: [{ name: 'search', filters: ['created_at'] }] },
       withEntities({ behaviorsTimezone: false }),
     );
-    expect(searchQuery.filtersSchemaFields).toEqual(['  createdAt: requestMoment.optional(),', ...(searchQuery.searchField ? ['  search: z.string().optional(),'] : [])]);
+    expect(searchQuery.filtersSchemaFields).toEqual(['  createdAt: ranged(requestMoment).optional(),', ...(searchQuery.searchField ? ['  search: z.string().optional(),'] : [])]);
   });
 
   it.each([
@@ -221,7 +222,8 @@ describe('backend search templates — service and use-case rendering', () => {
     const output = render('service.ejs.t', buildBackendLocals(withNumber, withEntities()));
 
     for (const filter of ['userId', 'canonicalState', 'isClosed', 'channel', 'size']) {
-      expect(output).toContain(`if (searchInput.${filter} !== undefined) whereTerms.push(eq(t.${filter}, searchInput.${filter}));`);
+      const condition = filter === 'size' ? 'columnFilter' : 'eq';
+      expect(output).toContain(`if (searchInput.${filter} !== undefined) whereTerms.push(${condition}(t.${filter}, searchInput.${filter}));`);
       expect(output).toContain(`searchInput.${filter} !== undefined,`);
       // By truth, `size: 0` would be no filter at all, and the caller would get every row.
       expect(output).not.toContain(`if (searchInput.${filter})`);
@@ -292,7 +294,7 @@ describe('backend search templates — controller rendering', () => {
       withEntities(),
     ).searchQuery;
     const emitted = new Bun.Transpiler({ loader: 'ts' }).transformSync(`export default z.object({\n${filtersSchemaFields.join('\n')}\n});`);
-    const schema = new Function('z', 'requestDay', 'requestMoment', 'requestWallClock', emitted.replace('export default', 'return'))(z, requestDay, requestMoment, requestWallClock) as z.ZodType;
+    const schema = new Function('z', 'ranged', 'requestDecimal', 'requestDay', 'requestMoment', 'requestWallClock', emitted.replace('export default', 'return'))(z, ranged, requestDecimal, requestDay, requestMoment, requestWallClock) as z.ZodType;
 
     it.each([
       ['isClosed', 'false', false],
@@ -329,6 +331,8 @@ describe('backend search templates — controller rendering', () => {
       ['price', '', 'expected a number'],
       ['price', 'abc', 'expected a number'],
       ['price', null, 'expected a number'],
+      ['price', ['5'], 'expected a number'],
+      ['price', 12345678901234567000, 'expected a number; one this long or this large goes as text, "1200.50"'],
       ['dueOn', '', 'expected a day, as 2027-03-12'],
       ['dueOn', 'friday', 'expected a day, as 2027-03-12'],
       ['dueOn', '1', 'expected a day, as 2027-03-12'],
@@ -353,7 +357,7 @@ describe('backend search templates — controller rendering', () => {
         },
         withEntities(),
       ).searchQuery;
-      expect(filterParams.slice(0, 2)).toEqual([
+      expect(filterParams.filter((p) => !p.name.includes('.')).slice(0, 2)).toEqual([
         { name: 'opensAt', type: 'string', format: 'date-time', description: 'Only rows whose opensAt is this.' },
         { name: 'ringsAt', type: 'string', pattern: expect.stringContaining('T\\d{2}'), description: 'Only rows whose ringsAt is this.' },
       ]);
@@ -391,7 +395,7 @@ describe('backend search templates — a filter on a time', () => {
 
   it('imports the request schemas its filters name, sorted', () => {
     expect(output).toContain("import { requestMoment, requestWallClock } from '@shared/http/request';");
-    expect(output).toContain('ringsAt: requestWallClock.optional(),');
+    expect(output).toContain('ringsAt: ranged(requestWallClock).optional(),');
   });
 
   it('writes a wall clock’s pattern into the API document: a decorator and a registered path', () => {
@@ -407,6 +411,63 @@ describe('backend search templates — a filter on a time', () => {
 
   it('a search that filters by no time imports none', () => {
     expect(render('search-controller.ejs.t', buildBackendLocals(baseEntity, withEntities()))).not.toContain('@shared/http/request');
+  });
+});
+
+describe('backend search templates — a filter whose type has an order', () => {
+  const withFilters = (filters: string[]) =>
+    buildBackendLocals(
+      {
+        ...baseEntity,
+        fields: { ...baseEntity.fields, size: { type: 'integer' }, price: { type: 'decimal' }, due_on: { type: 'date' } },
+        queries: [{ name: 'search', filters }],
+      },
+      withEntities(),
+    );
+  const rendered = (locals: Record<string, any>) => ({
+    service: render('service.ejs.t', locals),
+    controller: render('search-controller.ejs.t', locals),
+    commands: render('commands.ejs.t', { ...locals, outputPaths: { ...locals.outputPaths, commands: 'opportunity.commands.ts' }, generatedBanner: '' }),
+  });
+
+  it('takes a range: in the schema, the query string and the statement', () => {
+    const { service, controller, commands } = rendered(withFilters(['size', 'price', 'due_on', 'provider']));
+
+    for (const file of [controller, commands]) {
+      expect(file).toContain("import { ranged } from '@shared/http/ranged';");
+      expect(file).toContain('size: ranged(z.union([');
+      expect(file).toContain('dueOn: ranged(requestDay).optional()');
+      expect(file).toContain('provider: z.string().optional()');
+    }
+    expect(controller).toContain("new ZodValidationPipe(OpportunityFiltersSchema, queryReader(['size', 'price', 'dueOn', 'provider'], false))");
+    expect(service).toContain('price?: RuntimeRanged<string>;');
+    expect(service).toContain('if (searchInput.price !== undefined) whereTerms.push(columnFilter(t.price, searchInput.price));');
+    expect(service).toContain('if (searchInput.provider !== undefined) whereTerms.push(eq(t.provider, searchInput.provider));');
+    // The words are the runtime's: no template prints one.
+    expect(service).not.toMatch(/\b(from|to|over|under):/);
+  });
+
+  it('imports no eq where every filter is compared by the runtime', () => {
+    expect(rendered(withFilters(['size'])).service).toContain("import { and, type SQL } from 'drizzle-orm';");
+  });
+
+  it('prints none of it where no filter has an order', () => {
+    const { service, controller, commands } = rendered(withFilters(['user_id', 'canonical_state', 'is_closed', 'provider']));
+    for (const file of [service, controller, commands]) expect(file).not.toMatch(/ranged|columnFilter|queryReader|Ranged/);
+    expect(service).toContain("import { and, eq, type SQL } from 'drizzle-orm';");
+    expect(controller).toContain('@Query(new ZodValidationPipe(OpportunityFiltersSchema))');
+  });
+
+  it('lists the four words of each in the API document', () => {
+    const { filterParams } = withFilters(['price', 'provider']).searchQuery;
+    expect(filterParams.map((p: any) => [p.name, p.type, p.description])).toEqual([
+      ['price', 'number', 'Only rows whose price is this.'],
+      ['price.from', 'number', 'Only rows whose price is this or more.'],
+      ['price.to', 'number', 'Only rows whose price is this or less.'],
+      ['price.over', 'number', 'Only rows whose price is more than this.'],
+      ['price.under', 'number', 'Only rows whose price is less than this.'],
+      ['provider', 'string', 'Only rows whose provider is this.'],
+    ]);
   });
 });
 

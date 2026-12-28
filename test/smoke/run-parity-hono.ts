@@ -88,6 +88,7 @@ const SIDES: Record<
 		init: string;
 		composeSubsystems: (dir: string) => void;
 		signIn: (dir: string) => void;
+		/** The time zone the app runs in. */
 		zone: string;
 		/** The ways in beside HTTP that this side has. */
 		waysIn: (dir: string) => void;
@@ -145,7 +146,7 @@ const SIDES: Record<
 			DRIZZLE_ORM,
 			'pg@8',
 			'zod@4',
-			'hono@4',
+			'hono@^4.13.0',
 			'@hono/node-server@1',
 			'@trpc/server@11',
 			'@modelcontextprotocol/server@2',

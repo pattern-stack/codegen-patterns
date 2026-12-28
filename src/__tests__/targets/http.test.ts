@@ -556,3 +556,8 @@ export const FEEDS = {
 		});
 	});
 });
+
+it("the Hono an app is asked for, and the one allowed, keep a query's `__proto__` (4.13.0)", async () => {
+	const { peerDependencies } = await Bun.file(`${import.meta.dir}/../../../package.json`).json();
+	expect([HTTP_LAYERS.hono.packages[0], peerDependencies.hono]).toEqual(['hono@^4.13.0', '^4.13.0']);
+});

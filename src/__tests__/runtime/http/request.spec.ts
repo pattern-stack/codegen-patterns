@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'bun:test';
 import { z } from 'zod';
 
-import { includeQuerySchema, isJsonBody, noQuerySchema, requestDay, requestMoment, requestSchema, requestWallClock } from '../../../../runtime/http/request';
+import { includeQuerySchema, isJsonBody, noQuerySchema, requestDecimal, requestDay, requestMoment, requestSchema, requestWallClock } from '../../../../runtime/http/request';
 
 /** Every problem a schema has with a value, in its words. */
 const said = (schema: z.ZodType, value: unknown): string[] => schema.safeParse(value).error?.issues.map((i) => i.message) ?? [];
@@ -122,6 +122,7 @@ const TAKES: ReadonlyArray<{
 			['2027-03-12T09:30Z', '2027-03-12T09:30:00.000Z'],
 			['2027-03-12T09:30+02:00', '2027-03-12T07:30:00.000Z'],
 			[new Date('2027-03-12T09:30:00Z'), '2027-03-12T09:30:00.000Z'],
+			['9999-12-31T23:59:59Z', '9999-12-31T23:59:59.000Z'],
 		],
 		refused: [
 			'2027-03-12T09:30:00',
@@ -193,6 +194,30 @@ describe('what each time type takes', () => {
 	});
 });
 
+describe("a decimal's filter", () => {
+	const read = (sent: unknown) => {
+		const got = requestDecimal.safeParse(sent);
+		return got.success ? got.data : got.error.issues.map((issue) => issue.message).join();
+	};
+
+	it('takes text of up to 100 digits and a number a double holds', () => {
+		const long = '12345678901234567890.123456789';
+		expect(read(`-0.${'1'.repeat(99)}`)).toBe(`-0.${'1'.repeat(99)}`);
+		for (const sent of ['1'.repeat(101), `0.${'1'.repeat(16_400)}`]) expect(read(sent)).toBe('expected a number of at most 100 digits');
+		expect([long, '-0.5', 5, 1200.5, 123456789012345, 1e3].map(read)).toEqual([long, '-0.5', '5', '1200.5', '123456789012345', '1000']);
+	});
+
+	it('refuses a number a double may have rounded', () => {
+		for (const sent of [JSON.parse('12345678901234567999'), 1234567890.1234567, 1e21, 1e-7]) {
+			expect(read(sent)).toBe('expected a number; one this long or this large goes as text, "1200.50"');
+		}
+	});
+
+	it('is never a list, nor anything else', () => {
+		for (const sent of [['5'], [5], true, null, {}, '', 'ten', '1e3', Number.NaN]) expect(read(sent)).toBe('expected a number');
+	});
+});
+
 describe('the years a moment or a time on a wall may be in', () => {
 	const YEARS =
 		'in a year from 100 to 9999 ("0001-01-01" is what some languages send for "not set": leave the field out or send null)';
@@ -205,6 +230,7 @@ describe('the years a moment or a time on a wall may be in', () => {
 			'0100-01-01T00:30+01:00',
 			'9999-12-31T23:00:00-05:00',
 			new Date('0001-01-01T00:00:00Z'),
+			new Date(Date.UTC(10000, 0, 1)),
 		]) {
 			expect(said(requestMoment, sent), String(sent)).toEqual([`${MOMENT}, ${YEARS}`]);
 		}

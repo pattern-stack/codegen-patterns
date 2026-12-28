@@ -156,6 +156,8 @@ GET /purchases?sort_by=fields.budget                                            
 |---|---|---|
 | Filter | `fields.stage=won` | `fields: { stage: 'won' }` |
 | Several options, all of them | `fields.tags=food&fields.tags=travel` | `fields: { tags: ['food', 'travel'] }` |
+| Over 100 | `fields.budget.over=100` | `fields: { budget: { over: '100' } }` |
+| In March | `fields.boughtOn.from=2027-03-01&fields.boughtOn.to=2027-03-31` | `fields: { boughtOn: { from: '2027-03-01', to: '2027-03-31' } }` |
 | Sort | `sort_by=fields.budget` | `sort_by: 'fields.budget'` |
 
 tRPC: `purchases.search` and `purchases.list`. MCP: `find_records` with `filters: { fields: { … } }` and `sort_by`. In code, through the service:
@@ -165,14 +167,20 @@ const page = await purchases.search({ fields: { tags: ['food'] }, sort_by: 'fiel
 page.items;                                                                    // and page.total: all that match
 ```
 
-- **A filter is an exact match,** as a column's is: no ranges, no "contains". Filters on different fields and columns must all hold.
+- **A filter is an exact match** or a range: there is no "contains". Filters on different fields and columns must all hold.
+- **A range:** `from` and `to` include the value, `over` and `under` leave it out. A `number`, a `date` and a `moment` take one, and so does a column of
+  such a type (`families-and-queries.md`). A moment needs its
+  offset, a day alone is refused: "in March" is `from=2027-03-01T00:00:00-05:00&under=2027-04-01T00:00:00-04:00`. A record without the field is in no
+  range. A range that can hold nothing (`from=200&to=100`) finds no records.
 - **Records without the field come last,** in both directions. An `option` sorts by its `position`.
-- **A search matches at most 20 values,** each option in a list being one.
+- **A search matches at most 20 values,** each option in a list and each end of a range being one.
 - **A 400 by name:** an unknown key, a value that doesn't fit, an empty one, `fields[stage]`, a sort by an unknown field or by an `options` field. So is a
   filter by another tenant's key, option or row, by a deleted row and by one that is private to somebody else: all in the words for one that isn't there.
+  And a range on a type without an order, an empty one, `from` with `over`, `to` with `under`, any other word, and a value and a range on one field.
   The role's `read` on the row's own entity isn't asked for, as it isn't in a write.
 - **It asks for the record's `read`.** Inside `withAllTenants()` it throws.
-- **Speed:** with 90,000 records in a tenant, a tag's filter takes 6 to 38 ms. Sorting them by a custom field with nothing filtered takes about a second.
+- **Speed:** with 90,000 records in a tenant, a tag's filter takes 6 to 38 ms. A sort by a custom field reads the value of every record that
+  passes the filter: all 90,000 take 0.7 s by a number and 1 to 2 s by an option, so filter first.
 
 ## When it is refused
 
@@ -216,7 +224,7 @@ access:
 
 ## Not yet
 
-- **No ranges** ("over 100", "in March") and no "contains".
+- **No "contains".**
 - **A sync doesn't save them.**
 - Postgres only. Not together with `eav: true` on one entity, `insert_only`, a family (`inherits:`) or a version.
 - `eav:` is the older way, and stays as it is. Start anything new with `custom_fields:`.

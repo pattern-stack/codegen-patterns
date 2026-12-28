@@ -845,3 +845,9 @@ describe('a body nobody reads to its end', () => {
 		}
 	}
 });
+
+it('hands on every name of a query as a key of its own, `__proto__` too', async () => {
+	const app = new Hono();
+	app.get('/q', (c) => c.json(Object.entries(queryOf(c))));
+	expect(await (await app.request('/q?__proto__=3&a=1&a=2')).json()).toEqual([['__proto__', '3'], ['a', ['1', '2']]]);
+});

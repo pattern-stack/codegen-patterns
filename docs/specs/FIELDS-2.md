@@ -170,7 +170,7 @@ holds them, which are the two reasons a column has to be declared.
 | Several choices, all of them | `fields.tags=food&fields.tags=travel` | `fields: { tags: ['food', 'travel'] }` |
 | Sort, on the list too | `sort_by=fields.budget` | the same |
 
-- A filter is an exact match, as a column's is. An unknown key, a wrong value and an empty one are 400s, as in a write. A query string is text, so
+- A filter is an exact match, as a column's is, or a range (Step 2b). An unknown key, a wrong value and an empty one are 400s, as in a write. A query string is text, so
   each type says how it is read from one (the table above).
 - **A filter by a row the caller can't read is a 400,** in the words for an id that names none, as in a write. An empty page would tell the two apart: it
   would find the record that names the hidden row. So a filter by a row deleted since is a 400 too.
@@ -202,6 +202,16 @@ Measured (Postgres, 100,000 records of 5 tenants; the whole `search` call, media
 
 Tag filters use `<entity>_field_choices_option_id_idx`, except where a tag is on half the records, when Postgres reads the table. The last two sorts by a
 custom field read a value for each record of the tenant, so they grow with it.
+
+## Step 2b: ranges
+
+The words, what is refused and how a client learns of it are a column's too: `RANGE-1.md`. For a custom field:
+
+- **Each type's row says how it is matched** (`custom-field-values.ts`): its exact match, and whether it has an order. `number`, `date` and `moment` do.
+- **Each end is read as an exact filter's value is.** A moment given as a day is refused with `2027-03-01T00:00:00-05:00`.
+- **One `EXISTS` for the field,** with both ends in it, found in the index on field, value and record. No new index.
+- **A query string's `fields.<key>.<word>` splits at the first dot:** a definition's CHECK holds a key to letters, digits and `_`.
+- Each end is one of the 20 values.
 
 ## Step 3: sync and live feeds
 
@@ -387,6 +397,6 @@ closed-value-table rules (EAV-1). An app that stored values needs FIELDS-1's mov
 
 ## Left
 
-- **Ranges** (`over 100`, `in March`) and "contains", for columns and custom fields together: a step of its own.
+- **"Contains"**, for columns and custom fields together: a step of its own.
 - `upsertByNaturalKey` with `fields`. Custom fields under a version, in a family, on SQLite (FIELDS-1 refuses them).
 - One tenant's values on a record every tenant shares (FIELDS-1 refuses it).

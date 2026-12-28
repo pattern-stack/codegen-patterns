@@ -5,6 +5,7 @@
  * all variables required by the backend template set.
  */
 
+import { RANGE_WORDS } from '../../../../runtime/base-classes/filter-ranges.js';
 import * as requestSchemas from '../../../../runtime/http/request.js';
 import { TIME_VALUES, timeValueOf } from '../../../../src/schema/field-time.js';
 import { rowFor } from '../../../../src/utils/keyed-row.js';
@@ -1285,34 +1286,41 @@ function processSearchQueries(apiSurface, queriesBlock, columns, entityName, ent
   // the column's type with an error, a 500: so a row refuses what its column can't hold.
   // `document` is what the API document says of the same key (HTTP-1), beside the chain that reads it; `tsType` is what the
   // service takes.
-  // The three time values are filtered as a body sends them (`request` names the schema's export), so a day is no
-  // moment and a moment no day. The document's form of each is the schema's own.
+  // A decimal and the three time values are read by a schema of `runtime/http/request.ts` (`request` names its export).
+  // The time values are filtered as a body sends them, so a day is no moment and a moment no day, and the document's form
+  // of each is the schema's own.
+  // `ordered`: its filter takes a range too (`amount.over`). Nothing else says which kinds do.
   const timeKind = (value) => {
     const { ts, request } = TIME_VALUES[value];
-    return { tsType: () => ts, request, chain: () => request, document: () => requestSchemas[request].meta().sentAs };
+    return { ordered: true, tsType: () => ts, request, chain: () => request, document: () => requestSchemas[request].meta().sentAs };
   };
   const FILTER_KINDS = {
-    uuid: { tsType: () => 'string', chain: () => 'z.guid()', document: () => ({ type: 'string', format: 'uuid' }) },
+    uuid: { ordered: false, tsType: () => 'string', chain: () => 'z.guid()', document: () => ({ type: 'string', format: 'uuid' }) },
     enum: {
+      ordered: false,
       tsType: (f) => f.choices.map(quoteLiteral).join(' | '),
       chain: (f) => `z.enum([${f.choices.map(quoteLiteral).join(', ')}])`,
       document: (f) => ({ enum: f.choices }),
     },
     boolean: {
+      ordered: false,
       tsType: () => 'boolean',
       chain: () => "z.union([z.boolean(), z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0'] })], 'expected true or false')",
       document: () => ({ type: 'boolean' }),
     },
     // The one number type, a 32-bit column.
     integer: {
+      ordered: true,
       tsType: () => 'number',
       chain: () => "z.union([z.int32(), z.string().regex(/^-?\\d+$/).transform(globalThis.Number).pipe(z.int32())], 'expected a whole number')",
       document: () => ({ type: 'integer' }),
     },
-    string: { tsType: () => 'string', chain: () => 'z.string()', document: () => ({ type: 'string' }) },
+    string: { ordered: false, tsType: () => 'string', chain: () => 'z.string()', document: () => ({ type: 'string' }) },
     decimal: {
+      ordered: true,
       tsType: () => 'string',
-      chain: () => "z.coerce.string<string | number>().regex(/^-?\\d+(\\.\\d+)?$/, 'expected a number')",
+      request: 'requestDecimal',
+      chain: () => 'requestDecimal',
       document: () => ({ type: 'number' }),
     },
     day: timeKind('day'),
@@ -1325,14 +1333,22 @@ function processSearchQueries(apiSurface, queriesBlock, columns, entityName, ent
     if (!column) throw new Error(`'${entityName}': its search filters by '${name}', and '${entityName}' has no such column.`);
     const kind = column.isArray ? `${column.kind}[]` : (column.time ?? column.kind);
     const f = { name, camelName: column.prop, kind, choices: column.choices };
-    return { ...f, tsType: filterRow(f).tsType(f) };
+    return { ...f, tsType: filterRow(f).tsType(f), ordered: filterRow(f).ordered };
   });
+  const ranged = resolvedFilters.some((f) => f.ordered);
+  const chain = (f) => (f.ordered ? `ranged(${filterRow(f).chain(f)})` : filterRow(f).chain(f));
+  // How both HTTP layers read the query, where a name in it may have a dot: the call of `queryReader` they print.
+  const columnNames = `[${resolvedFilters.map((f) => `'${f.camelName}'`).join(', ')}]`;
+  // With no filter that takes a range, no column's name has a dot to take out.
+  const queryReader = ranged || customFields ? `queryReader(${ranged ? columnNames : '[]'}${customFields ? '' : ', false'})` : null;
   const filtersSchemaFields = [
-    ...resolvedFilters.map((f) => `  ${f.camelName}: ${filterRow(f).chain(f)}.optional(),`),
+    ...resolvedFilters.map((f) => `  ${f.camelName}: ${chain(f)}.optional(),`),
     ...(searchField ? ['  search: z.string().optional(),'] : []),
     // FIELDS-2: every custom field its tenant has is a filter. Which ones there are, the store looks up.
     ...(customFields ? ['  fields: customFieldsFilterSchema.optional(),'] : []),
   ];
+
+  const rangeWords = Object.entries(RANGE_WORDS).map(([word, { says }]) => `${word} (${says})`).join(', ');
 
   return {
     filters: resolvedFilters,
@@ -1340,12 +1356,17 @@ function processSearchQueries(apiSurface, queriesBlock, columns, entityName, ent
     filterKeys: [...resolvedFilters.map((f) => f.camelName), ...(searchField ? ['search'] : []), ...(customFields ? ['fields.<key>'] : [])],
     // The same keys as the API document lists them.
     filterParams: [
-      ...resolvedFilters.map((f) => ({ name: f.camelName, ...filterRow(f).document(f), description: `Only rows whose ${f.camelName} is this.` })),
+      ...resolvedFilters.flatMap((f) => [
+        { name: f.camelName, ...filterRow(f).document(f), description: `Only rows whose ${f.camelName} is this.` },
+        ...(f.ordered ? Object.entries(RANGE_WORDS).map(([word, { says }]) => ({ name: `${f.camelName}.${word}`, ...filterRow(f).document(f), description: `Only rows whose ${f.camelName} is ${says}.` })) : []),
+      ]),
       ...(searchField ? [{ name: 'search', type: 'string', description: `Only rows whose ${camelCase(searchField)} contains this, in any case.` }] : []),
       // In words: the document is the same for everybody, and each tenant has its own keys.
-      ...(customFields ? [{ name: 'fields.{key}', type: 'string', description: `Only rows whose custom field {key} is this: fields.stage=won. An option is its key; a field with several options takes the parameter more than once, and only rows with all of them match. GET /${entityNamePlural}/custom-fields lists the keys.` }] : []),
+      ...(customFields ? [{ name: 'fields.{key}', type: 'string', description: `Only rows whose custom field {key} is this: fields.stage=won. An option is its key; a field with several options takes the parameter more than once, and only rows with all of them match. A number, a day or a moment also takes a range, as fields.budget.over=100, with ${rangeWords}. GET /${entityNamePlural}/custom-fields lists the keys.` }] : []),
     ],
     customFields,
+    ranged,
+    queryReader,
     filtersSchemaFields,
     requestImports: [...new Set(resolvedFilters.map((f) => filterRow(f).request).filter(Boolean))].sort(),
     searchField,

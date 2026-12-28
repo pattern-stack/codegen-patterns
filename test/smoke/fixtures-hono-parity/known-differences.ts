@@ -54,15 +54,14 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
 		reason: "Express's router (under Nest) matches a path in any case; Hono's matches it as written (404).",
 	},
 	{ at: 'list: a path in another case › body', reason: 'The same: a list on Nest, the unknown-route 404 body on Hono.' },
-	{
-		at: 'search: a bracket query key › body',
-		reason:
-			"Both refuse it (400), in other words: Express's query parser nests `status[in]=active` into " +
-			"`{ status: { in: 'active' } }`, whose value the filter refuses; Hono's reads `status[in]` as a key of its own, which " +
-			'the search does not take. The generated queries have no nested key.',
-	},
+	...['status', 'body'].map((part) => ({
+		at: `search: a filter named __proto__ › ${part}`,
+		reason: "Express's query parser (under Nest) drops a name `__proto__` before the app sees it, so the search answers without it; Hono hands it on, and it is refused (400).",
+	})),
 	...['fields[stage]', 'a bracket inside a key'].map((step) => ({
 		at: `custom fields: list: ${step} › body.issues.0.message`,
-		reason: "The same, on the list, which takes no filter: each names the key as its parser reads it (`fields`, `fields[stage]`).",
+		reason:
+			"Both refuse it (400): the list takes no filter, so each names the key as its parser reads it. Express's (under Nest) nests " +
+			"`fields[stage]=won` under `fields`, and Hono's has a key `fields[stage]`.",
 	})),
 ];

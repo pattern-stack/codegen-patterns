@@ -21,6 +21,12 @@ test('a row for each type a definition may have, in the column its table keeps i
 
 test("an option's key is as long here as its column lets it be", () => expect(MAX_OPTION_KEY).toBe(COLUMN_MAX));
 
+test('only a number, a day and a moment have an order, and so take a range', () => {
+	const ordered = Object.entries(CUSTOM_FIELD_VALUES).filter(([, row]) => row.range !== null).map(([type]) => type);
+	expect(ordered).toEqual(['number', 'date', 'moment']);
+	expect(referenceValue('warehouse', 'warehouseValue').range).toBeNull();
+});
+
 describe('what each type keeps', () => {
 	const cases: [CustomFieldValueType, unknown, unknown][] = [
 		['text', 'Corner Bakery', 'Corner Bakery'],
@@ -142,4 +148,9 @@ describe('what a filter is sent, from a query string', () => {
 		expect(CUSTOM_FIELD_VALUES.boolean.read('true').ok).toBe(false);
 		expect(CUSTOM_FIELD_VALUES.options.read('food').ok).toBe(false);
 	});
+});
+
+test('a moment may leave out its seconds, in a filter as in a write', () => {
+	const row = CUSTOM_FIELD_VALUES.moment;
+	expect(row.read(row.fromQuery('2027-03-12T09:30Z'))).toEqual({ ok: true, value: new Date('2027-03-12T09:30:00Z') });
 });

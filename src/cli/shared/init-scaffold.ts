@@ -220,6 +220,10 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'base-classes/pool-errors.ts', target: 'base-classes/pool-errors.ts' },
 	{ runtime: 'base-classes/table-columns.ts', target: 'base-classes/table-columns.ts' },
 	// FIELDS-2: what a custom field's value is, and every statement on the two tables of an entity that has some.
+	// The words of a range ("over 100"), which the values, the store and the schema read.
+	{ runtime: 'base-classes/filter-ranges.ts', target: 'base-classes/filter-ranges.ts' },
+	// The condition of a filter on a column, exact or range: a search with such a filter, and the custom fields' ranges.
+	{ runtime: 'base-classes/column-filter.ts', target: 'base-classes/column-filter.ts' },
 	{ runtime: 'base-classes/custom-field-values.ts', target: 'base-classes/custom-field-values.ts' },
 	{ runtime: 'base-classes/custom-fields.ts', target: 'base-classes/custom-fields.ts' },
 	// USER-1: what an encrypted column is; table-columns.ts asks it for a write's events.
@@ -348,6 +352,7 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'http/output.ts', target: 'http/output.ts' },
 	{ runtime: 'http/custom-fields.ts', target: 'http/custom-fields.ts' },
 	{ runtime: 'http/query-fields.ts', target: 'http/query-fields.ts' },
+	{ runtime: 'http/ranged.ts', target: 'http/ranged.ts' },
 	{ runtime: 'http/json-body.guard.ts', target: 'http/json-body.guard.ts', wirings: ['nest'] },
 	// The HTTP include allowlist resolver (REL-2 §5) — imported by EVERY generated
 	// controller, because the `?include=` parameter is validated on every read

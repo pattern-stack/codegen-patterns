@@ -58,6 +58,9 @@ import { <%= shapes.shapesConst %> } from './<%= entityFileStem %>.shapes';
 <% if (_search) { -%>
 import { listQuerySchema } from '<%= paginationImport %>';
 <% } -%>
+<% if (searchQuery?.ranged) { -%>
+import { ranged } from '<%= rangedImport %>';
+<% } -%>
 <% if (searchQuery?.customFields) { -%>
 import { customFieldsFilterSchema } from '<%= customFieldsBodyImport %>';
 <% } -%>

@@ -24,7 +24,7 @@ const DEPS = [
 	DRIZZLE_ORM,
 	'pg@8',
 	'zod@4',
-	'hono@4',
+	'hono@^4.13.0',
 	'@hono/node-server@1',
 	'@trpc/server@11',
 	'@trpc/client@11',
