@@ -315,7 +315,7 @@ The plan draft called out eight open questions before implementation. They are n
 
 Also resolved in implementation:
 
-- **EVT-Q7 (outbox sweeper):** no sweeper. `FOR UPDATE SKIP LOCKED` + same-transaction status update means nothing can strand in half-claimed state. See `outbox-and-transactions.md`.
+- **EVT-Q7 (outbox sweeper):** no sweeper. A same-transaction status update means nothing can strand in half-claimed state. See `outbox-and-transactions.md`.
 - **Multi-tenancy column is a scaffold-time conditional** (EVT-8). The runtime `domain-events.schema.ts` always declares `tenantId`; the Hygen scaffold template emits it only when `events.multi_tenant: true`. Mirrors the JOB-6 precedent for `jobs.tenant_id`.
 
 ## Do not

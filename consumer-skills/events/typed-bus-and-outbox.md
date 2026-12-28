@@ -63,12 +63,18 @@ New code should prefer `TypedEventBus`.
 `domain_events` is the outbox. Key columns: `id` (UUID, the idempotency key), `type`, `aggregate_id`, `aggregate_type`, `payload` (jsonb), `occurred_at`, `processed_at`, `status` (`pending | processed | failed`), `error`, `metadata`, and first-class `pool` / `direction` / `tier` columns (populated from `metadata` at insert so the drain can filter by lane without unpacking JSON). `tier` (`'domain'` | `'audit'`, default `'domain'`) is always emitted; the `domain_events_tier_routing_check` constraint enforces that `tier='audit'` rows have null `pool`/`direction`. `tenant_id` is the only conditional column — emitted only under `events.multi_tenant: true`.
 
 The drain loop (Drizzle backend):
-1. Claims a batch (default 50) of `pending` rows with `FOR UPDATE SKIP LOCKED`, optionally filtered by pool, ordered by `occurred_at ASC`. `SKIP LOCKED` keeps two claims from taking a row at the same moment, but the locks go when the claim commits, so a second drain can still claim a row not stamped yet. Step 2 decides which of them has it.
-2. For each row, one transaction stamps `status='processed'` and `processed_at` (and starts any bridge trigger's run). A drain whose stamp finds the row already stamped does nothing more with it: no run, no handler.
+1. One loop, which the 1s tick and a `listen_notify` wake both call, reads a batch and goes on while there is work; then it waits for the next tick or a wake. A batch is up to 50 `tier: domain` events, oldest first, filled up with audit events, oldest first, so a line of audit events never holds up an event that starts work. With `pools` set a process reads no audit event (it has no pool). The reads lock nothing: step 2 decides which process has a row, and a process that loses one leaves its batch and reads 50 further on.
+2. For each row, one transaction stamps `status='processed'` and `processed_at` (and starts any bridge trigger's run). A drain whose stamp finds the row already stamped, or held by another transaction, does nothing more with it: no run, no handler. No drain waits for another's row.
 3. After that commit, invokes every registered handler for `event.type`. A handler that throws does not stop the others.
-4. If any threw, writes each one's error name and message to the row's `error`, one a line, at most 2,000 characters. The row stays `processed` and **there is no retry**. Whether a failed subscriber should be retried is an open design question. Find them with `WHERE error IS NOT NULL`.
+4. If any threw, writes each one's error name and message to the row's `error`, one a line, at most 2,000 characters. The row stays `processed` and **there is no retry**. Whether a failed subscriber should be retried is an open design question. Find them with `WHERE error IS NOT NULL AND status = 'processed'`.
 
-Default poll interval is 1s, so there is a ~1s latency floor. There is no stale-event sweeper: an event whose transaction rolled back is still `pending`, so the next poll claims it.
+Audit events wait while domain events alone fill every batch, which happens only when those arrive faster than the process delivers them.
+
+A `pending` row with an `error` is another thing: its transaction (the stamp and the bridge) failed. It steps aside and holds up nothing behind it; 5 such rows, picked at random, are tried again at most once a second, and five more at once when one of them works. The stamp clears `error`. That is five a second at random, so behind N events that always fail, a good one that failed once waits N/5 seconds on average before it is tried again: mend the cause, or take those rows out of the queue (delete them, or set `status='failed'`).
+
+An idle process looks once a second, so without `listen_notify` there is a ~1s latency floor. There is no stale-event sweeper: an event whose transaction rolled back is still `pending`, so it is read again.
+
+`stop()` (Nest calls it on shutdown) waits for the event in hand, its subscribers included, and handles nothing after it. So a subscriber that never returns holds it, and a subscriber must not await it. It has no time limit of its own: with a pool that has no connection timeout and a database that is gone, it waits until the process is killed.
 
 The stamp comes before the handlers, so **a process that dies after it loses their work**: the row reads `processed`, `error` is null, and nothing runs them. Work that must not be lost belongs to a bridge trigger, whose run starts in the stamp's transaction.
 
@@ -136,7 +142,7 @@ export class AppModule {}
 
 - **`drizzle`** (default) — Postgres outbox; transactional, crash-safe; ~1s polling floor.
 - **`memory`** — synchronous, in-process, for tests. `publish` dispatches immediately (no `tx` semantics), **inside the write's transaction and before it commits**: a subscriber must not read or write the row it hears about, or the write fails or waits for ever. A subscriber that throws fails the write. It runs as `system`, as on Postgres, not as whoever published. It exposes `publishedEvents[]`, `publishedEventsForPool()`, `publishedEventsForDirection()`, and `clear()` for assertions. Because dispatch is synchronous, tests need no timers.
-- **`redis`** — present but not a scaffold default. **It does not participate in the Drizzle transaction** — passing `tx` is a silent no-op, so you lose the outbox guarantee: an event is sent before the commit, and stays sent when the write is rolled back. A subscriber that reads the row again reads the old one. Writes fail while Redis is down. Only reach for it after measuring an actual throughput bottleneck (the Drizzle outbox tops out around ~1000 events/s).
+- **`redis`** — present but not a scaffold default. **It does not participate in the Drizzle transaction** — passing `tx` is a silent no-op, so you lose the outbox guarantee: an event is sent before the commit, and stays sent when the write is rolled back. A subscriber that reads the row again reads the old one. Writes fail while Redis is down. Only reach for it after measuring an actual throughput bottleneck (one event is one transaction, so the database's commits set the rate).
 
 ### Multi-tenancy
 
