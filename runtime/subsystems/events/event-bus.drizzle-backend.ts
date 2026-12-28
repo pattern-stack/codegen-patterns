@@ -548,7 +548,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
       );
     }
 
-    // Keyset seek: WHERE (occurred_at, id) < (cursorOccurredAt, cursorId).
+    // Keyset seek: WHERE (occurred_at, seq) < (cursorOccurredAt, cursorSeq).
     if (query.cursor) {
       const keyset = decodeEventCursor(query.cursor);
       if (keyset) {
@@ -557,7 +557,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
             lt(domainEvents.occurredAt, keyset.occurredAt),
             and(
               eq(domainEvents.occurredAt, keyset.occurredAt),
-              lt(domainEvents.id, keyset.id),
+              lt(domainEvents.seq, keyset.seq),
             ),
           )!,
         );
@@ -568,7 +568,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
       .select()
       .from(domainEvents)
       .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(desc(domainEvents.occurredAt), desc(domainEvents.id))
+      .orderBy(desc(domainEvents.occurredAt), desc(domainEvents.seq))
       .limit(limit + 1)) as DomainEventRecord[];
 
     const hasMore = rows.length > limit;
@@ -577,7 +577,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
     const last = page[page.length - 1];
     const nextCursor =
       hasMore && last
-        ? encodeEventCursor({ occurredAt: last.occurredAt, id: last.id })
+        ? encodeEventCursor({ occurredAt: last.occurredAt, seq: last.seq })
         : null;
 
     return { items, nextCursor };
@@ -627,7 +627,8 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
   }
 
   /**
-   * Pending, due events of this process's pools that also meet `condition`, in `order`.
+   * Pending, due events of this process's pools that also meet `condition`, in `order`. By default the oldest first, and
+   * those of one millisecond in the order they were inserted (`seq`, EVENT-ORDER-1).
    *
    * The readiness gate (`occurred_at <= now`) is what makes a scheduler-materialised *future* slot wait. The
    * EventScheduler pre-inserts the next slot with `occurred_at = slotStart` in the future and does not NOTIFY-wake
@@ -638,7 +639,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
     condition: SQL<unknown>,
     limit: number,
     offset = 0,
-    order: SQL<unknown> = asc(domainEvents.occurredAt),
+    order: SQL<unknown>[] = [asc(domainEvents.occurredAt), asc(domainEvents.seq)],
   ): Promise<DomainEventRecord[]> {
     const pools = this.opts.pools;
     return (await this.db
@@ -652,7 +653,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
           condition,
         ),
       )
-      .orderBy(order)
+      .orderBy(...order)
       .limit(limit)
       .offset(offset)
       // A row another transaction holds is passed over: a read never waits for it.
@@ -719,7 +720,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
     let failed: DomainEventRecord[] = [];
     if (Date.now() >= this.retryAt) {
       this.retryAt = Date.now() + POLL_INTERVAL_MS;
-      failed = await this.readPending(isNotNull(domainEvents.error), RETRY_SIZE, 0, sql`random()`);
+      failed = await this.readPending(isNotNull(domainEvents.error), RETRY_SIZE, 0, [sql`random()`]);
     }
     const fresh = isNull(domainEvents.error);
     const domain = await this.readPending(and(eq(domainEvents.tier, 'domain'), fresh)!, BATCH_SIZE, offset);

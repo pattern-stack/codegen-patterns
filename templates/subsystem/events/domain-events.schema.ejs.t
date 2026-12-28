@@ -46,6 +46,7 @@ force: true
  *   - unique (type, metadata->>'scheduleSlot') — one scheduled event per slot (ADR-039).
  */
 import {
+  bigint,
   check,
   index,
   jsonb,
@@ -67,6 +68,11 @@ export const domainEvents = pgTable(
     aggregateType: text('aggregate_type').notNull(),
     payload: jsonb('payload').notNull().$type<Record<string, unknown>>(),
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    /**
+     * The order the rows were inserted in, given by the database: nothing names it. It breaks a tie of `occurred_at`,
+     * which is whole milliseconds, in the drain and in `listEvents` (EVENT-ORDER-1).
+     */
+    seq: bigint('seq', { mode: 'bigint' }).generatedAlwaysAsIdentity(),
     processedAt: timestamp('processed_at', { withTimezone: true }),
     /** Lifecycle status: pending | processed | failed */
     status: text('status').notNull().default('pending'),

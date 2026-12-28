@@ -213,7 +213,9 @@ export class MemoryEventBus implements IEventBus, IEventReadPort {
       return typeof v === 'string' ? v : null;
     };
 
-    const matched = this.publishedEvents.filter((e) => {
+    // An event's place among the published ones breaks a tie of `occurredAt`, as `seq` does on the Drizzle bus.
+    const published = this.publishedEvents.map((event, i) => ({ event, seq: BigInt(i + 1) }));
+    const matched = published.filter(({ event: e }) => {
       // First-class fields on `DomainEvent` — read directly, not via metadata.
       if (query.type && e.type !== query.type) return false;
       if (query.aggregateType && e.aggregateType !== query.aggregateType)
@@ -250,30 +252,30 @@ export class MemoryEventBus implements IEventBus, IEventReadPort {
       return true;
     });
 
-    // Order occurred_at DESC, id DESC to match the Drizzle backend keyset.
+    // Order occurred_at DESC, seq DESC to match the Drizzle backend keyset.
     matched.sort((a, b) => {
-      const dt = b.occurredAt.getTime() - a.occurredAt.getTime();
+      const dt = b.event.occurredAt.getTime() - a.event.occurredAt.getTime();
       if (dt !== 0) return dt;
-      return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+      return a.seq < b.seq ? 1 : -1;
     });
 
     const seeked = keyset
-      ? matched.filter((e) => {
-          const ct = e.occurredAt.getTime();
+      ? matched.filter(({ event, seq }) => {
+          const ct = event.occurredAt.getTime();
           const kt = keyset.occurredAt.getTime();
           if (ct < kt) return true;
           if (ct > kt) return false;
-          return e.id < keyset.id;
+          return seq < keyset.seq;
         })
       : matched;
 
     const hasMore = seeked.length > limit;
     const page = hasMore ? seeked.slice(0, limit) : seeked;
-    const items = page.map(toEventSummary);
+    const items = page.map(({ event }) => toEventSummary(event));
     const last = page[page.length - 1];
     const nextCursor =
       hasMore && last
-        ? encodeEventCursor({ occurredAt: last.occurredAt, id: last.id })
+        ? encodeEventCursor({ occurredAt: last.event.occurredAt, seq: last.seq })
         : null;
 
     return { items, nextCursor };
