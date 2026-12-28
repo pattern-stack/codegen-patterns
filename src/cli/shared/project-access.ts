@@ -82,7 +82,7 @@ export function accessProblems(issues: readonly AccessIssue[], fix: AccessFix | 
 			? []
 			: [
 					`${others.length} problem${others.length === 1 ? '' : 's'} in the access declarations ` +
-						`(codegen.config.yaml \`access:\` / \`contexts:\`, an entity's \`permissions:\`):\n${formatAccessIssues(others)}`,
+						`(codegen.config.yaml \`access:\` / \`contexts:\`, an entity's \`permissions:\` or \`tenant_scoped:\`):\n${formatAccessIssues(others)}`,
 				];
 	return [...wrong, ...(fix && others.length < issues.length ? [fix.text] : [])].join('\n\n');
 }
@@ -125,13 +125,32 @@ const WARNING_SAYS: Readonly<Partial<Record<AccessIssue['rule'], string>>> = {
 	unused: 'a declaration that reaches nothing',
 };
 
-/** One line for every warning. */
-export function accessWarningLine(warnings: readonly AccessIssue[]): string {
+/** The entities every tenant reads without a word that it is meant so (`tenant_unsaid`), which `entity new` also counts on its last line. */
+export const openToEveryTenant = (warnings: readonly AccessIssue[]): string[] =>
+	warnings.flatMap((i) => (i.rule === 'tenant_unsaid' ? [i.at.replace(/^entity (\S+): .*$/, '$1')] : []));
+
+/** Their own line: rows that are open are not one warning among others. */
+function openLine(open: readonly string[]): string {
+	return (
+		`access: every tenant reads every row of ${open.map((e) => `'${e}'`).join(', ')}, and nothing says that is meant. Write 'tenant_scoped: true' or ` +
+		"'tenant_scoped: false' on each. `codegen project access` says more of each; `--check` fails until then."
+	);
+}
+
+/** One line for every other warning. */
+function otherLine(warnings: readonly AccessIssue[]): string {
 	return (
 		`access: ${warnings.length} warning${warnings.length === 1 ? '' : 's'}: ` +
 		`${warnings.map((i) => `${i.at} (${WARNING_SAYS[i.rule] ?? i.rule})`).join('; ')}. ` +
 		'`codegen project access` says how to fix each; `--check` fails on them.'
 	);
+}
+
+/** The lines for the warnings: the open tables' last. */
+export function accessWarningLines(warnings: readonly AccessIssue[]): string[] {
+	const open = openToEveryTenant(warnings);
+	const others = warnings.filter((i) => i.rule !== 'tenant_unsaid');
+	return [...(others.length === 0 ? [] : [otherLine(others)]), ...(open.length === 0 ? [] : [openLine(open)])];
 }
 
 /** What the step reports: the `access` key of every `--json` payload. */
@@ -155,7 +174,7 @@ export function accessReportLines(cwd: string, result: RegenerateAccessResult): 
 			`access: ${access.catalog.permissions.length} permissions, ${access.table.roles.length} roles → ` +
 				`${path.relative(cwd, result.permissionsFile)}, ${path.relative(cwd, result.docFile)}`,
 		],
-		warnings: result.warnings.length === 0 ? [] : [accessWarningLine(result.warnings)],
+		warnings: accessWarningLines(result.warnings),
 	};
 }
 

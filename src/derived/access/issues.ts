@@ -22,6 +22,7 @@ export const ISSUE_RULES: Readonly<Record<AccessIssue['rule'], { severity: Acces
 	event_tenant: { severity: 'error' },
 	kind_unasked: { severity: 'error' },
 	synced_fields: { severity: 'warning' },
+	tenant_unsaid: { severity: 'warning' },
 	unused: { severity: 'warning' },
 };
 

@@ -42,6 +42,7 @@ function makeMockRepo(overrides: Partial<IBaseRepository<TestEntity>> = {}): IBa
     delete: mock(async (_id: string) => ({ id: _id, name: 'Deleted' })),
     findForWrite: mock(async () => null),
     tenantOf: () => undefined,
+    isTenantItself: false,
     isEncrypted: () => false,
     transaction: async (fn) => fn({}),
     ...overrides,

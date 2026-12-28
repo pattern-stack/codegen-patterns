@@ -27,7 +27,7 @@ import { NO_TENANT, requireRequester, withRequester, type RequesterContext } fro
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, errorBody, type AppError } from '../../../../../runtime/errors';
 import { IdentityConfigSchema } from '../../../../schema/codegen-config.schema';
 
-import { A, B, TX, W, fakeWorkspaces } from './fake-workspaces';
+import { A, B, TX, W, W2, fakeWorkspaces } from './fake-workspaces';
 
 describe('the registries', () => {
   it('every name has a row, and no row lacks a name', () => {
@@ -282,6 +282,19 @@ describe('the workspace operations', () => {
     expect(await withRequester({ userId: A }, () => t.service.listMine())).toEqual([
       { workspace: { id: W, name: 'Acme', slug: 'acme' }, role: 'owner' },
     ]);
+  });
+
+  it('somebody in two workspaces lists both, whichever one the request names, or none; and no other', async () => {
+    const t = setup();
+    await withRequester({ userId: A }, () => t.service.createWorkspace({ name: 'Acme', slug: 'acme' }));
+    await withRequester({ userId: A }, () => t.service.createWorkspace({ name: 'Beta', slug: 'beta' }));
+    await t.as(A, 'owner')(() => t.service.addMember({ userId: B, role: 'member' }));
+    for (const tenantId of [W, W2, null, undefined]) {
+      const mine = await withRequester({ userId: A, tenantId }, () => t.service.listMine());
+      expect(mine.map(({ workspace }) => workspace.name)).toEqual(['Acme', 'Beta']);
+      const theirs = await withRequester({ userId: B, tenantId }, () => t.service.listMine());
+      expect(theirs.map(({ workspace }) => workspace.name)).toEqual(['Acme']);
+    }
   });
 
   it('the rights table: a member adds nobody, an admin makes no owner, an unknown user is not found, twice is a conflict', async () => {

@@ -103,30 +103,26 @@ export async function analyzeDomain(
 	// child against its base, a `match:` against its target), so it runs over the
 	// whole set, over `ParsedEntity`, which carries these keys.
 	// `entity validate` and `project inspect --kind analyze` both come through here.
+	// #791, #868 — each entity's tenant column, as generation resolves it. TEN-2 — the tenant's own entity: which it is, and who
+	// names it without saying whose their rows are.
+	const project = {
+		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
+		tablePrefix: TablesConfigSchema.parse({ prefix: opts.tablePrefix }).prefix,
+	};
+	const definitions = loadEntitiesFromYaml(listEntityYamls(entitiesDir, opts.nonEntityDirs)).successes;
+	const { tenant, tenancy, issues: tenancyIssues } = validateTenancy(definitions, project);
 	const inheritanceIssues = validateInheritance(entities, {
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
 		syncMode: opts.syncMode ?? projectSyncMode(null),
 	});
-	// #791, #868 — each entity's tenant column, as generation resolves it.
-	const tenancyIssues = validateTenancy(entities, {
-		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
-	});
 	// ADR-048 / PART-1 — a part against its owner (P1–P8), over the whole set like inheritance.
-	// The raw definitions: `ParsedEntity` carries neither the columns nor the custom-field keys.
-	const sources = loadEntitiesFromYaml(listEntityYamls(entitiesDir, opts.nonEntityDirs)).successes;
-	const partIssues = validateParts(entities, {
-		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
-		definitions: sources.map((s) => s.definition),
-	});
-	// KEY-1 — whether each reference can be held to its row's tenant, and what stands beside it relied on.
-	const referenceIssues = validateReferences(entities, {
-		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
-	});
-	// EAV-1 — a custom-field value table left open, against the owners and the definitions it holds values of.
-	const customFieldIssues = validateCustomFields(sources, {
-		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
-		tablePrefix: TablesConfigSchema.parse({ prefix: opts.tablePrefix }).prefix,
-	});
+	const partIssues = validateParts(entities, { ...tenancy, definitions: definitions.map((s) => s.definition) });
+	// KEY-1 — whether each reference can be held to its row's tenant, and what stands beside it relied on. While nobody can tell
+	// which entity is the tenant, its advice could contradict that question.
+	const referenceIssues = tenant.kind === 'refused' ? [] : validateReferences(entities, tenancy);
+	// EAV-1 — a custom-field value table left open, against the owners and the definitions it holds values of. Raw
+	// definitions: `ParsedEntity` carries none of the keys.
+	const customFieldIssues = validateCustomFields(definitions, project);
 	// DDL-1 — index names are the database's, not a table's, so two entities can't share one.
 	const indexNameIssues = validateIndexNames(entities, {
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
@@ -164,8 +160,8 @@ export async function analyzeDomain(
 		...patternIssues,
 		...orchestrationProjectIssues,
 		...semanticIssues,
-		...inheritanceIssues,
 		...tenancyIssues,
+		...inheritanceIssues,
 		...partIssues,
 		...versionIssues,
 		...referenceIssues,
@@ -176,7 +172,7 @@ export async function analyzeDomain(
 	];
 	// PART-3 — a link against its two ends. It reads their scopes, so only over a set that passed every check above.
 	if (!allIssues.some((i) => i.severity === 'error')) {
-		allIssues.push(...validateLinks(entities, { tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column }));
+		allIssues.push(...validateLinks(entities, project));
 	}
 
 	// Determine validity (only errors make it invalid)

@@ -51,7 +51,7 @@ describe('pattern-stack: the access system', () => {
 	/** The composition over no entity: its registry, its systems, and nothing else to stand in for. */
 	const composition = Object.fromEntries(
 		planComposition({
-			relations: { entities: [], definitions: new Map(), junctions: [], tenancyColumn: 'tenant_id' },
+			relations: { entities: [], definitions: new Map(), junctions: [], tenancyColumn: 'tenant_id', tablePrefix: '' },
 			modulesDir: '/app/modules',
 			generatedDir: '/app/generated',
 			drizzleTypeImport: '@shared/types/drizzle',

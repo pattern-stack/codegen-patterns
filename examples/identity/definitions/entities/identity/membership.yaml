@@ -8,6 +8,10 @@ entity:
   plural: memberships
   context: identity
 
+# Not a workspace's own rows: the requester's workspace is found by reading them, before there is one (TEN-2). Nothing generated reads
+# or writes them for a request: `api: false`, and no writes or commands, below.
+tenant_scoped: false
+
 fields:
   role:
     type: enum

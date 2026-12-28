@@ -25,6 +25,7 @@ import { wholeSetReport } from '../shared/entity-new-report.js';
 import { preflightEntityTargets, printEmitsWarnings, renderEntityTargets } from '../shared/entity-render.js';
 import { reportRegenerationFailure } from '../shared/generated-file.js';
 import { guardOutput, type OutputGuard } from '../shared/output-guard.js';
+import { openToEveryTenant } from '../shared/project-access.js';
 import { projectLayout } from '../shared/project-layout.js';
 import {
 	printRejections,
@@ -342,8 +343,10 @@ export class EntityNewCommand extends Command {
 		} else {
 			report.text();
 			const total = validated.length + invalid.length;
-			if (failed.length === 0) printSuccess(`${total} entities · ${succeeded.length} succeeded`);
-			else printWarning(`${total} entities · ${succeeded.length} succeeded · ${failed.length} failed`);
+			const open = openToEveryTenant('access' in results.results ? results.results.access.warnings : []).length;
+			const last = `${total} entities · ${succeeded.length} succeeded${failed.length === 0 ? '' : ` · ${failed.length} failed`}`;
+			if (failed.length === 0 && open === 0) printSuccess(last);
+			else printWarning(open === 0 ? last : `${last} · ${open} open to every tenant, and nothing says that is meant`);
 		}
 		return failed.length === 0 ? 0 : 1;
 	}

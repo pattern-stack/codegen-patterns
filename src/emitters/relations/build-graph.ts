@@ -172,13 +172,22 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 	// missing definition is a broken context, not an unscoped entity. It throws:
 	// `null` here would emit the entity as UNSCOPED, an absent input read as
 	// permissive (CLAUDE.md gate rule (c)).
-	const scopeOf = (entityName: string): ScopeConfigLiteral | null =>
-		scopeOfEntity(entityName, {
-			definitions: () => ctx.definitions.values(),
-			definitionOf: (name) => ctx.definitions.get(name),
-			pluralOf: (name) => registry.get(name)?.plural,
-			tenancyColumn: ctx.tenancyColumn,
-		});
+	const scopes = new Map<string, ScopeConfigLiteral | null>();
+	const scopeOf = (entityName: string): ScopeConfigLiteral | null => {
+		if (!scopes.has(entityName)) {
+			scopes.set(
+				entityName,
+				scopeOfEntity(entityName, {
+					definitions: () => ctx.definitions.values(),
+					definitionOf: (name) => ctx.definitions.get(name),
+					pluralOf: (name) => registry.get(name)?.plural,
+					tenancyColumn: ctx.tenancyColumn,
+					tablePrefix: ctx.tablePrefix,
+				}),
+			);
+		}
+		return scopes.get(entityName)!;
+	};
 
 	// ── declared `relationships:` ────────────────────────────────────────────
 	for (const entity of ctx.entities) {

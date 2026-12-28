@@ -767,8 +767,16 @@ export function withTenantScope<T>(
  */
 export function aboutUntenantedRow<T>(publish: () => PromiseLike<T> | T): Promise<T> {
   const requester = tryGetRequester();
-  const named = requester?.tenantId !== undefined;
-  return withRequester(named ? requester : { ...requester, tenantId: null, tenantScope: 'tenant' }, publish);
+  return requester?.tenantId !== undefined ? withRequester(requester, publish) : aboutRowOf(null, publish);
+}
+
+/**
+ * Run `publish`, which records an event about a row of `tenantId`, in that tenant and still as the requester. For the
+ * writes whose row isn't in the requester's own: one made inside `withAllTenants()`, and one of the tenant's own table,
+ * where a new row is a tenant that nobody could have named yet, and there may be no requester (TEN-2).
+ */
+export function aboutRowOf<T>(tenantId: string | null, publish: () => PromiseLike<T> | T): Promise<T> {
+  return withRequester({ ...tryGetRequester(), tenantId, tenantScope: 'tenant' }, publish);
 }
 
 /**
@@ -782,7 +790,8 @@ export function aboutUntenantedRow<T>(publish: () => PromiseLike<T> | T): Promis
  *
  *   - an **insert** must name its owner. `tenantId` on the input is mandatory
  *     here and may be any tenant; without it `stampTenant()` throws
- *     `MissingTenantIdError`.
+ *     `MissingTenantIdError`. One into the tenant's own table names none: the
+ *     row it makes is the tenant (TEN-2).
  *   - a **by-id update or delete** is REFUSED outright
  *     (`CrossTenantWriteError`). With the filter dropped, `scopeAnd()` would
  *     match any tenant's row by id, so the statement's blast radius is every

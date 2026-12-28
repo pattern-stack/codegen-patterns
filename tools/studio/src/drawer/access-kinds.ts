@@ -19,6 +19,7 @@ export const ISSUE_RULES: Record<AccessIssue['rule'], { label: string }> = {
   event_tenant: { label: 'Says no tenant' },
   kind_unasked: { label: 'Goes round a kind' },
   synced_fields: { label: 'A sync can\'t save these' },
+  tenant_unsaid: { label: 'Open to every tenant' },
   unused: { label: 'Reaches nothing' },
 };
 

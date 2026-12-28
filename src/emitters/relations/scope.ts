@@ -11,6 +11,7 @@ import { foreignKeyColumnNullable } from '../../schema/field-nullability.js';
 import { inheritsOf } from '../../schema/inheritance.js';
 import { ownsTarget } from '../../schema/relationship-kinds.js';
 import { resolveChildTenancy, resolveTenancy } from '../../schema/tenancy.js';
+import { TENANT_ENTITY_COLUMN, tenantEntityName, type TenancyProject } from '../../schema/tenant-entity.js';
 
 /**
  * One table's declared scope posture, as the manifest carries it (REL-2 §3).
@@ -24,8 +25,8 @@ import { resolveChildTenancy, resolveTenancy } from '../../schema/tenancy.js';
 export interface ScopeConfigLiteral {
 	tenantScoped: boolean;
 	/**
-	 * The tenant column's property key (#791) — `'tenantId'`, `'organizationId'`.
-	 * Always present on a scoped entity (the runtime's `ScopeConfig` requires it
+	 * The tenant column's property key (#791) — `'tenantId'`, `'organizationId'`, or `'id'` on the tenant's own table
+	 * (TEN-2): its row is the tenant. Always present on a scoped entity (the runtime's `ScopeConfig` requires it
 	 * when `tenantScoped`) and always rendered; `undefined` only when unscoped.
 	 */
 	tenantColumn?: string;
@@ -41,8 +42,8 @@ export interface ScopeConfigLiteral {
 	/**
 	 * `part_of` (ADR-048 §2, PART-2): the OWNER's scope, on a part — a part is in scope exactly when its owner is.
 	 * `table` is the owner's schema export, `key` the part's key column prop, `scope` the owner's whole scope with its
-	 * tenant axis off (the part's tenant is pinned to the owner's by the composite key). Present only when that scope
-	 * can drop a row. The runtime renders it as one `EXISTS` on the owner row, nested for a chain.
+	 * tenant axis off (the part's tenant is pinned to the owner's by the composite key), except when the owner is the
+	 * tenant itself, whose `id` nothing pins (TEN-2). Present only when that scope can drop a row. The runtime renders it as one `EXISTS` on the owner row, nested for a chain.
 	 */
 	ownerScope?: FollowedScope & { key: string };
 	/**
@@ -124,21 +125,42 @@ export function hasUserAxis(cfg: ScopeConfigLiteral | null): boolean {
 }
 
 /**
- * The scope a row follows (a child's base, a part's owner): that row's scope with its tenant axis off (the follower's
- * tenant is pinned to it by a composite key), or `null` when what is left cannot drop a row (a tenant-only or unscoped
- * base or owner) — so such a family or part emits what it did before PART-2.
+ * Whether its rows are each one tenant's: by the entity's own column, or by that of a row it follows. A part of the tenant itself
+ * has no tenant column and is still read only with it (TEN-2), so `scope.tenantScoped` alone doesn't answer this.
  */
-function followed(table: string, scope: ScopeConfigLiteral | null): FollowedScope | null {
-	if (scope === null) return null;
-	const { tenantColumn: _tenantColumn, ...rest } = scope;
-	const off: ScopeConfigLiteral = { ...rest, tenantScoped: false };
-	return isUnscopedConfig(off) ? null : { table, scope: off };
+export function hasTenantAxis(cfg: ScopeConfigLiteral | null): boolean {
+	return cfg !== null && (cfg.tenantScoped || followedScopes(cfg).some((row) => hasTenantAxis(row.scope)));
 }
 
-/** The `ownerScope` key of a part's scope literal (PART-2), or none. */
+/** Whether this is the scope of the tenant's own table or of a kind of it (TEN-2): its axis is its `id`, not a tenant column. */
+const isTheTenants = (scope: ScopeConfigLiteral): boolean => scope.tenantScoped && scope.tenantColumn === TENANT_ENTITY_COLUMN;
+
+/** A scope with its tenant axis off, because the row that is read carries the same one, or `null` when what is left can drop no row. */
+function tenantAxisOff(scope: ScopeConfigLiteral): ScopeConfigLiteral | null {
+	const { tenantColumn: _tenantColumn, ...rest } = scope;
+	const off: ScopeConfigLiteral = { ...rest, tenantScoped: false };
+	return isUnscopedConfig(off) ? null : off;
+}
+
+/**
+ * The scope a child's row follows, its base's. The tenant axis is off: the child carries the base's tenant column, pinned by a
+ * composite key, or shares the `id` it is on (TEN-2). `null` when what is left cannot drop a row (a tenant-only or unscoped
+ * base), so such a family emits what it did before PART-2.
+ */
+function baseScopeOf(table: string, scope: ScopeConfigLiteral | null): FollowedScope | null {
+	const off = scope === null ? null : tenantAxisOff(scope);
+	return off === null ? null : { table, scope: off };
+}
+
+/**
+ * The `ownerScope` key of a part's scope literal (PART-2), or none. The owner's tenant axis is off, as a base's is: the part's
+ * composite key pins its tenant. Nothing pins a part's to an owner that is the tenant itself (TEN-2), so that axis stays, and the
+ * part is read only with its tenant's row, whether it is `tenant_scoped` or not.
+ */
 function ownerScopeOf(owner: EntityOwner | null): Pick<ScopeConfigLiteral, 'ownerScope'> {
-	const f = owner === null ? null : followed(owner.table, owner.scope);
-	return f === null ? {} : { ownerScope: { ...f, key: owner!.key } };
+	if (owner === null || owner.scope === null) return {};
+	const scope = isTheTenants(owner.scope) ? owner.scope : tenantAxisOff(owner.scope);
+	return scope === null ? {} : { ownerScope: { table: owner.table, scope, key: owner.key } };
 }
 
 /** A part's owner, as `entityScope` takes it: the owner's table export, the part's key prop, the owner's own scope. */
@@ -195,6 +217,11 @@ export function entityScope(
 	def: EntityDefinition,
 	tenancyColumn: string,
 	/**
+	 * The entity that is the tenant itself (TEN-2), `null` when the tenant is outside the app. Its scope is its own `id`, and
+	 * so is each of its kinds', which share it. Required: left out, that one table would read as everybody's.
+	 */
+	tenantEntity: string | null,
+	/**
 	 * A child's base (`inherits:`, RFC-0006 §2.3): the base's definition, table export and own scope. The child's
 	 * tenancy is the base's (`resolveChildTenancy`, the column it carries a copy of), and its lifecycle is the base's,
 	 * reached through `baseScope` — the child declares none of it (R5) — including a base's `ownerScope` when the base is
@@ -232,8 +259,8 @@ export function entityScope(
 					'its scope cannot be derived.',
 			);
 		}
-		const tenancy = resolveChildTenancy(base.def.entity.name, base.def, tenancyColumn);
-		const baseScope = followed(base.table, base.scope);
+		const tenancy = base.def.entity.name === tenantEntity ? { prop: TENANT_ENTITY_COLUMN } : resolveChildTenancy(base.def.entity.name, base.def, tenancyColumn);
+		const baseScope = baseScopeOf(base.table, base.scope);
 		const cfg: ScopeConfigLiteral = {
 			tenantScoped: tenancy !== null,
 			...(tenancy ? { tenantColumn: tenancy.prop } : {}),
@@ -247,7 +274,7 @@ export function entityScope(
 		return isUnscopedConfig(cfg) ? null : cfg;
 	}
 	const names = behaviorNames(def);
-	const tenancy = resolveTenancy(def.entity.name, def, tenancyColumn);
+	const tenancy = def.entity.name === tenantEntity ? { prop: TENANT_ENTITY_COLUMN } : resolveTenancy(def.entity.name, def, tenancyColumn);
 	const cfg: ScopeConfigLiteral = {
 		tenantScoped: tenancy !== null,
 		...(tenancy ? { tenantColumn: tenancy.prop } : {}),
@@ -260,11 +287,34 @@ export function entityScope(
 }
 
 /**
+ * What a tenant's row can still be dropped for when it is read by its own tenant, or `null` for nothing: its lifecycle, its user,
+ * and those of the rows it follows. The tenant axis of a followed row says nothing more here: a `tenant_scoped` part shares its
+ * owner's tenant, a kind its base's, and a part of the tenant itself is keyed by its tenant column (P5, TEN-2).
+ */
+function besidesItsTenant(scope: ScopeConfigLiteral): ScopeConfigLiteral | null {
+	const { baseScope, ownerScope, children, ...own } = scope;
+	const still = <T extends FollowedScope>(row: T | undefined): T[] => {
+		const rest = row === undefined ? null : besidesItsTenant(row.scope);
+		return rest === null ? [] : [{ ...row!, scope: rest }];
+	};
+	const [base] = still(baseScope);
+	const [owner] = still(ownerScope);
+	const kinds = (children ?? []).flatMap(({ table, ownerScope: of }) => still(of).map((rest) => ({ table, ownerScope: rest })));
+	return tenantAxisOff({
+		...own,
+		...(base === undefined ? {} : { baseScope: base }),
+		...(owner === undefined ? {} : { ownerScope: owner }),
+		...(kinds.length === 0 ? {} : { children: kinds }),
+	});
+}
+
+/**
  * Whether a hop's `where` can drop a row the FK points at — so a to-one
- * include can be `null` even over a NOT NULL FK.
+ * include can be `null` even over a NOT NULL FK. `key` is the source's key column, as a property.
  *
  * `softDelete` (the target row is deleted) and `userTracking` (it belongs to
- * another user) are ordinary states of valid data, so either one counts.
+ * another user) are ordinary states of valid data, so either one counts, on the target or on a row it follows (a child's
+ * base, a part's owner, a base's child's owner).
  *
  * The tenant axis counts only when the SOURCE is not tenant-scoped. A
  * tenant-scoped source row and its target are read under the same tenant, so
@@ -274,16 +324,17 @@ export function entityScope(
  * reader of valid data. An unscoped source (a global table) reads every
  * tenant's rows, so the hop drops each one whose target is outside the
  * requester's tenant: valid data, read as `null`.
+ *
+ * One target is another tenant's as a matter of course: the tenant itself (TEN-2). The source's own tenant column can't name
+ * another, but `transfer.to_household_id` or `household.parent_id` does, and so may a key onto a part of a household that has
+ * no tenant column.
  */
-export function hopCanDropTarget(
-	sourceScope: ScopeConfigLiteral | null,
-	targetScope: ScopeConfigLiteral | null,
-): boolean {
+export function hopCanDropTarget(sourceScope: ScopeConfigLiteral | null, targetScope: ScopeConfigLiteral | null, key: string): boolean {
 	if (targetScope === null) return false;
-	// Anything but the tenant axis: its own lifecycle and user, or a row it follows (a child's base, a part's owner, a
-	// base's child's owner) that is soft-deleted or another user's — the same ordinary states of valid data.
-	if (!isUnscopedConfig({ ...targetScope, tenantScoped: false })) return true;
-	return targetScope.tenantScoped && !(sourceScope?.tenantScoped ?? false);
+	// No tenant of its own that the source could share: whatever its scope has, it can drop a row.
+	if (!targetScope.tenantScoped) return !isUnscopedConfig(targetScope);
+	if (besidesItsTenant(targetScope) !== null || !(sourceScope?.tenantScoped ?? false)) return true;
+	return isTheTenants(targetScope) && key !== sourceScope?.tenantColumn;
 }
 
 /**
@@ -314,7 +365,7 @@ export function belongsToOptional(
 	return (
 		(rel.cross_tenant === true && targetScope?.tenantScoped === true) ||
 		foreignKeyColumnNullable(rel.nullable ?? undefined, def.fields[rel.foreign_key]) ||
-		hopCanDropTarget(sourceScope, targetScope)
+		hopCanDropTarget(sourceScope, targetScope, camelCase(rel.foreign_key))
 	);
 }
 
@@ -322,19 +373,22 @@ export function belongsToOptional(
  * An entity's scope by name, its family base supplied when it is a child — the one way the manifest scopes an entity
  * (`buildRelationGraph`'s hops), shared with the shapes' reference nullability (SHAPES-1), which reads
  * `belongsToOptional` over the same two scopes. `definitionOf` may hold raw YAML: `behaviors:` defaults to none, as
- * the schema defaults it. `definitions` is the whole set: a base's scope is read from its children's YAML (FAM-2).
+ * the schema defaults it. `definitions` is the whole set: a base's scope is read from its children's YAML (FAM-2), and which
+ * entity is the tenant itself from everybody's keys (TEN-2). It throws when that can't be said (`tenantEntityName`).
  */
-export function scopeOfEntity(
-	entityName: string,
-	input: {
-		definitions: () => Iterable<EntityDefinition>;
-		definitionOf: (name: string) => EntityDefinition | null | undefined;
-		pluralOf: (name: string) => string | undefined;
-		tenancyColumn: string;
-	},
-): ScopeConfigLiteral | null {
-	return scopeWalk(entityName, input, []);
+export function scopeOfEntity(entityName: string, input: ScopeSet): ScopeConfigLiteral | null {
+	return scopeWalk(entityName, { ...input, tenantEntity: tenantEntityName(input.definitions(), input) }, []);
 }
+
+/** The set a scope is derived over, and what the project says of tenancy. */
+export interface ScopeSet extends TenancyProject {
+	definitions: () => Iterable<EntityDefinition>;
+	definitionOf: (name: string) => EntityDefinition | null | undefined;
+	pluralOf: (name: string) => string | undefined;
+}
+
+/** The set, with the entity that is the tenant itself, found once for the whole walk. */
+type ScopeWalk = ScopeSet & { readonly tenantEntity: string | null };
 
 /**
  * A link's scope (`pattern: Junction`, LINK-1): in scope exactly when both its ends are. A junction declares nothing, so
@@ -357,7 +411,7 @@ export function scopeOfLink(
  */
 function scopeWalk(
 	entityName: string,
-	input: Parameters<typeof scopeOfEntity>[1],
+	input: ScopeWalk,
 	chain: readonly string[],
 	followedBase = false,
 ): ScopeConfigLiteral | null {
@@ -376,7 +430,7 @@ function scopeWalk(
 	const decl = inheritsOf(def);
 	if (decl === null) {
 		const children = followedBase || def.discriminator === undefined ? [] : childrenOf(entityName, input, chain);
-		return entityScope(def, input.tenancyColumn, null, owner, children);
+		return entityScope(def, input.tenancyColumn, input.tenantEntity, null, owner, children);
 	}
 	const baseDef = parsed(decl.base);
 	const basePlural = input.pluralOf(decl.base);
@@ -387,7 +441,7 @@ function scopeWalk(
 		);
 	}
 	const baseScope = scopeWalk(decl.base, input, [...chain, entityName], true);
-	return entityScope(def, input.tenancyColumn, { def: baseDef, table: basePlural, scope: baseScope }, owner);
+	return entityScope(def, input.tenancyColumn, input.tenantEntity, { def: baseDef, table: basePlural, scope: baseScope }, owner);
 }
 
 /**
@@ -396,7 +450,7 @@ function scopeWalk(
  */
 function childrenOf(
 	baseName: string,
-	input: Parameters<typeof scopeOfEntity>[1],
+	input: ScopeWalk,
 	chain: readonly string[],
 ): ChildScopeLiteral[] {
 	const out: ChildScopeLiteral[] = [];
@@ -422,7 +476,7 @@ function childrenOf(
 function ownerOf(
 	entityName: string,
 	def: EntityDefinition,
-	input: Parameters<typeof scopeOfEntity>[1],
+	input: ScopeWalk,
 	chain: readonly string[],
 ): EntityOwner | null {
 	const owned = partOfRelationship(def);

@@ -25,19 +25,18 @@ import type { EntityDefinition } from '../schema/entity-definition.schema.js';
 import { linkEdgesOf } from '../schema/links.js';
 import { USER_COLUMN, userColumnOf } from '../schema/user-column.js';
 import { versionTreesOf } from '../schema/versions.js';
+import type { TenancyProject } from '../schema/tenant-entity.js';
 import { tenancyInput } from './validate-inheritance.js';
 import { versionDefinitionOf } from './validate-versions.js';
 
-export interface ValidateLinksOptions {
-	/** The project's `tenancy.column`, resolved by the caller through `TenancyConfigSchema` (the one owner of the default). */
-	tenancyColumn: string;
-}
+/** The project's `tenancy.column` and `tables.prefix`, resolved by the caller. */
+export type ValidateLinksOptions = TenancyProject;
 
 /** The parsed entity as the scope derivation reads a definition. */
 function asDefinition(e: ParsedEntity): EntityDefinition {
 	return {
 		...tenancyInput(e),
-		entity: { name: e.name, plural: e.plural, pattern: e.pattern, patterns: e.patterns },
+		entity: { name: e.name, plural: e.plural, table: e.table, pattern: e.pattern, patterns: e.patterns },
 		inherits: e.inherits,
 		discriminator: e.discriminator,
 		relationships: Object.fromEntries(
@@ -55,7 +54,7 @@ const waysOut = (maker: ParsedRelationship): string =>
 	`If it is its maker's own, take '${maker.foreignKey}' out of the natural key.`;
 
 export function validateLinks(entities: readonly ParsedEntity[], options: ValidateLinksOptions): AnalysisIssue[] {
-	const { tenancyColumn } = options;
+	const { tenancyColumn, tablePrefix } = options;
 	const byName = new Map(entities.map((e) => [e.name, e]));
 	const definitions = new Map(entities.map((e) => [e.name, asDefinition(e)]));
 	const issue = (severity: 'error' | 'warning', type: string, on: ParsedEntity, message: string): AnalysisIssue => ({
@@ -72,7 +71,7 @@ export function validateLinks(entities: readonly ParsedEntity[], options: Valida
 	const rowsOf = (name: string, link: ParsedEntity): WhoseRows | null => {
 		if (!read.has(name)) {
 			try {
-				read.set(name, whoseRows(name, { definitions, tenancyColumn }));
+				read.set(name, whoseRows(name, { definitions, tenancyColumn, tablePrefix }));
 			} catch (err) {
 				read.set(name, null);
 				const why = err instanceof Error ? err.message : String(err);

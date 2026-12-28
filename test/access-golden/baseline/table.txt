@@ -154,3 +154,5 @@ What a read also shows (the check is on the entity asked for)
     customer: the customer, as a reference
   user.read
     person: the person, as a reference
+
+The tenant is `tenant` (`deal_state.fields.tenant_id` points at it): whatever their role, a requester reads and changes only the one that is their tenant.

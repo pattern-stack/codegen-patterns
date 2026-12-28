@@ -1,0 +1,22 @@
+# What a member's own table points at is the tenant (TEN-2): a person reads and changes the one household their request names.
+entity:
+  name: household
+  plural: households
+  context: home
+
+fields:
+  name: { type: string, required: true, max_length: 255 }
+  slug: { type: string, required: true, max_length: 63 }
+
+unique_indexes:
+  - fields: [slug] # over every household: a taken one is a 409
+    natural_key: true
+
+behaviors:
+  - timestamps
+  - soft_delete
+
+queries:
+  - name: search
+    filters: [slug]
+    search: name

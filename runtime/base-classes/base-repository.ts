@@ -36,6 +36,8 @@ import { assertFeedReadsWhatRepositoryReads, assertGeneratedReadsOwned, GENERATE
 import { askedOnce, assertChangeable, assertUpsertKeepsVersion, changeNeedsVersion, insertOnlyRefusal, VersionOperations, type ChangeById, type NewRow, type RowChange, type VersionTree } from './versions';
 import {
   assertUserInScope,
+  isTenantItself,
+  isUnderTheTenant,
   ownerOfNew,
   repositoryScope,
   scopeFilter,
@@ -130,8 +132,9 @@ export type RowsOf<Q extends AnyPgSelectQueryBuilder, TRow> = PgSelectKind<
  * Stating it is one line per literal, and the compiler asks for it.
  *
  * `tenantScoped: true` REQUIRES `tenantColumn` (the column's property key,
- * `'tenantId'` / `'organizationId'`): {@link TenantAxis} is a union, so a
- * literal that says scoped and omits the column does not compile (#791).
+ * `'tenantId'` / `'organizationId'`, or `'id'` on the tenant's own table, TEN-2):
+ * {@link TenantAxis} is a union, so a literal that says scoped and omits the
+ * column does not compile (#791).
  */
 export type BehaviorConfig = TenantAxis & {
   timestamps: boolean;
@@ -842,9 +845,13 @@ export abstract class BaseRepository<
       : { target };
   }
 
-  /** The columns of a declared unique as the table has them: the tenant column first on a tenant-scoped repository. */
+  /**
+   * The columns of a declared unique as the table has them: the tenant column first on a tenant-scoped repository. Not on
+   * the tenant's own table, whose uniques hold over all tenants (TEN-2): there {@link conflictGuard} alone keeps an upsert
+   * off another tenant's row.
+   */
   private keyColumns({ conflictTarget }: ConflictKey): readonly string[] {
-    if (!this.behaviors.tenantScoped) return conflictTarget;
+    if (!this.behaviors.tenantScoped || this.isTenantItself) return conflictTarget;
     return [this.tenantColumn, ...conflictTarget.filter((name) => name !== this.tenantColumn)];
   }
 
@@ -904,7 +911,8 @@ export abstract class BaseRepository<
   /**
    * Why the guard left a row of this statement alone: one under its key is of another kind, or out of scope. On a table
    * with no kinds it is the scope, and nothing is read. `ids` are the rows this batch has written: one of those, of
-   * another kind, is the batch's own key named twice.
+   * another kind, is the batch's own key named twice. A row the caller can't read is out of scope whatever its kind, or
+   * the answer would tell what kind it is.
    */
   protected async upsertRefusal(
     on: DrizzleClient,
@@ -917,10 +925,12 @@ export abstract class BaseRepository<
       const kind = this.insertedKind(values[0]!);
       const underItsKey = (row: Record<string, unknown>) =>
         and(...this.keyColumns(key).map((name) => holdsInserted(this.col(name), row[name])));
+      const theirs = this.scopeAnd(undefined);
+      const known = theirs === undefined || ids.size === 0 ? theirs : or(theirs, inArray(this.col('id'), [...ids]));
       const others = await on
         .select({ id: this.col('id') })
         .from(this.tableRef)
-        .where(and(ne(this.col(this.discriminator), kind), or(...values.map(underItsKey))))
+        .where(and(ne(this.col(this.discriminator), kind), or(...values.map(underItsKey)), known))
         .limit(1);
       if (others.some(({ id }) => ids.has(id))) return new RepeatedKeyError(this.entityName, this.keyColumns(key));
       if (others.length > 0) return new KindMismatchError(this.entityName, String(kind));
@@ -953,6 +963,11 @@ export abstract class BaseRepository<
     const tenantId = (row as Record<string, unknown>)[this.tenantColumn] as string | null | undefined;
     if (tenantId === undefined) throw new MissingTenantIdError(this.constructor.name);
     return tenantId;
+  }
+
+  /** Whether this repository's rows are the tenants themselves (TEN-2). Its service asks: a new row is in no requester's tenant. */
+  get isTenantItself(): boolean {
+    return isTenantItself(this.behaviors);
   }
 
   /** Whether `key` of a row is an encrypted column, a family child's base's too: what its events leave out (LAYER-3). */
@@ -1081,7 +1096,7 @@ export abstract class BaseRepository<
           // rather than frozen.
           row: (where) => (one.kind === 'restore' ? this.deletedAnd(where) : this.scopeAnd(where, { softDelete: true })),
           lock: one.kind === 'update' ? this.lockFor(one.input, this.tableRef) : 'update',
-          tenant: (table) => tenantAxisPredicate(table, this.scopeConfigFor(), this.constructor.name),
+          tenant: (table) => this.tenantAxisAbove(table, this.constructor.name),
         });
         if (!there) return null;
       }
@@ -1470,6 +1485,7 @@ export abstract class BaseRepository<
     tx?: DrizzleTx,
     opts: { lifecycle?: boolean; current?: Record<string, unknown> } = {},
   ): Promise<void> {
+    this.assertHasTenantToName('a write');
     for (const { of, table, key, scope } of this.followed()) {
       const id = input[key];
       if (id === undefined || id === null || id === opts.current?.[key]) continue;
@@ -1482,8 +1498,7 @@ export abstract class BaseRepository<
           and(
             eq(rowId, id),
             scopeFilter(table, opts.lifecycle === false ? withoutLifecycle(scope) : scope, owner),
-            // A part's owner scope has its tenant axis off (the key pins it); the owner has the part's tenant column (P5).
-            tenantAxisPredicate(table, this.scopeConfigFor(), owner),
+            scope.tenantScoped ? undefined : this.tenantAxisAbove(table, owner),
           ),
         )
         .limit(1);
@@ -1504,8 +1519,22 @@ export abstract class BaseRepository<
   }
 
   /**
+   * The tenant axis on a row above this one, on `table`: a part's owner, the version it is under, or that one's owner.
+   * An owner's scope has its axis off, because the key pins it. It is asked here on the part's own tenant column, which
+   * the owner has too (P5). The tenant's own table has no such column and keeps its axis in the scope, on `id`, so there
+   * that one is asked (TEN-2). What the tenant itself is a part of has no tenant, and is asked for none.
+   */
+  private tenantAxisAbove(table: PgTable, owner: string): SQL | undefined {
+    for (let above = this.behaviors.ownerScope; above !== undefined; above = above.scope.ownerScope) {
+      if (above.table === table && above.scope.tenantScoped) return tenantAxisPredicate(table, above.scope, owner);
+    }
+    return this.isTenantItself ? undefined : tenantAxisPredicate(table, this.scopeConfigFor(), owner);
+  }
+
+  /**
    * Stamp the tenant column onto an insert from the ambient tenant. No-op
-   * unless `behaviors.tenantScoped`.
+   * unless `behaviors.tenantScoped`, and on the tenant's own table: a new row
+   * there is a new tenant, so it is in nobody's and asks for none (TEN-2).
    *
    * An explicitly-supplied tenant value does NOT win. The point of an ambient
    * scope is that ordinary request-scope code cannot name a tenant, and a
@@ -1526,7 +1555,7 @@ export abstract class BaseRepository<
    * hatch) unambiguous.
    */
   protected stampTenant(input: Record<string, unknown>): Record<string, unknown> {
-    if (!this.behaviors.tenantScoped) return input;
+    if (!this.behaviors.tenantScoped || this.isTenantItself) return input;
     const owner = this.constructor.name;
     const key = this.tenantColumn;
     const dbColumn = this.tenantColumnRef(owner).name;
@@ -1610,12 +1639,26 @@ export abstract class BaseRepository<
    * name the owner, and must.
    */
   protected assertTenantWritable(operation: string): void {
+    this.assertHasTenantToName(operation);
     if (!this.behaviors.tenantScoped) return;
     if (tryGetRequester()?.tenantScope !== 'all') return;
     throw new CrossTenantWriteError(
       this.constructor.name,
       `${operation} by id is not available inside withAllTenants() — with the ` +
         'tenant filter dropped it would match whichever tenant owns that id',
+    );
+  }
+
+  /**
+   * No write of a part of the tenant that has no tenant column runs inside `withAllTenants()`, an insert included (TEN-2).
+   * Its key names a row above it, so nothing in the write says whose row it is, or whose its event is. A link has the same
+   * rule ({@link JunctionIntegrationRepository}).
+   */
+  private assertHasTenantToName(operation: string): void {
+    if (tryGetRequester()?.tenantScope !== 'all' || !isUnderTheTenant(this.scopeConfigFor())) return;
+    throw new CrossTenantWriteError(
+      this.constructor.name,
+      `${operation} is not available inside withAllTenants(), because the row has no tenant column to name its tenant in`,
     );
   }
 

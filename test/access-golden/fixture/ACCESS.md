@@ -5,6 +5,8 @@
 Who can do what in this app. Derived from the entity YAML (the permissions) and the `access:` and `contexts:`
 blocks of `codegen.config.yaml` (the roles and their grants). `codegen project access` prints the same table.
 
+The tenant is outside the app: no entity is 'tenant_scoped'.
+
 ## Roles
 
 | Role | About | Includes |

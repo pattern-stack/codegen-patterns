@@ -14,6 +14,8 @@ import { inheritanceCounterparts, validateInheritance } from '../../parser/valid
 import { familyWith, loadFamily, parseRaw, type Mutations, type RawYaml } from './inheritance-family';
 
 const OPTS = { tenancyColumn: 'tenant_id', syncMode: 'electric' } as const;
+/** No entity of the family is the tenant itself. */
+const outside = { tenancyColumn: 'tenant_id', tenantEntity: null };
 
 function errorsFor(mutations: Mutations) {
 	return validateInheritance(familyWith(mutations), OPTS).filter((i) => i.severity === 'error');
@@ -771,9 +773,9 @@ describe('inheritanceCounterparts — what a render must also re-render', () => 
 	// SHAPES-1: an entity's referrers come too (their shapes print its `api:` and scope); each case lists them apart.
 	it('a child brings its base; a match: referrer brings its targets', () => {
 		// meeting_transcript refers to meeting.
-		expect(inheritanceCounterparts(entities(), new Set(['meeting']), 'tenant_id').sort()).toEqual(['communication', 'meeting_transcript']);
+		expect(inheritanceCounterparts(entities(), new Set(['meeting']), outside).sort()).toEqual(['communication', 'meeting_transcript']);
 		// transcript_communication_part refers to communication_participant.
-		expect(inheritanceCounterparts(entities(), new Set(['communication_participant']), 'tenant_id').sort()).toEqual([
+		expect(inheritanceCounterparts(entities(), new Set(['communication_participant']), outside).sort()).toEqual([
 			'communication',
 			'communication_participant_role',
 			'transcript_communication_part',
@@ -781,7 +783,7 @@ describe('inheritanceCounterparts — what a render must also re-render', () => 
 	});
 	it("a key that cascades brings its target, whose delete walks what hangs under it (FAM-1), and so does one held to the tenant (KEY-1)", () => {
 		// transcript → meeting_transcript cascades; participant → communication_participant is `restrict`, and held.
-		expect(inheritanceCounterparts(entities(), new Set(['transcript_communication_part']), 'tenant_id').sort()).toEqual([
+		expect(inheritanceCounterparts(entities(), new Set(['transcript_communication_part']), outside).sort()).toEqual([
 			'communication_part',
 			'communication_participant',
 			'meeting_transcript',
@@ -789,7 +791,7 @@ describe('inheritanceCounterparts — what a render must also re-render', () => 
 	});
 	it("a base brings its children (FAM-2) and its referrers; a plain entity brings its referrers; nothing already rendered repeats", () => {
 		// email and meeting read its scope; meeting_transcript refers to meeting, email_communication_part to email.
-		expect(inheritanceCounterparts(entities(), new Set(['communication']), 'tenant_id').sort()).toEqual([
+		expect(inheritanceCounterparts(entities(), new Set(['communication']), outside).sort()).toEqual([
 			'communication_note',
 			'communication_part',
 			'communication_participant',
@@ -798,8 +800,8 @@ describe('inheritanceCounterparts — what a render must also re-render', () => 
 			'meeting',
 			'meeting_transcript',
 		]);
-		expect(inheritanceCounterparts(entities(), new Set(['email_thread']), 'tenant_id')).toEqual(['email']);
-		expect(inheritanceCounterparts(entities(), new Set(['meeting', 'communication']), 'tenant_id').sort()).toEqual([
+		expect(inheritanceCounterparts(entities(), new Set(['email_thread']), outside)).toEqual(['email']);
+		expect(inheritanceCounterparts(entities(), new Set(['meeting', 'communication']), outside).sort()).toEqual([
 			'communication_note',
 			'communication_part',
 			'communication_participant',
@@ -825,7 +827,7 @@ describe("inheritanceCounterparts — what reads the rendered entity's scope (FA
 		raw('order', refers('belongs_to', 'item')),
 		raw('receipt', refers('belongs_to', 'order')),
 	].map((r, i) => parseRaw(r, `e${i}.yaml`));
-	const with_ = (name: string) => inheritanceCounterparts(entities, new Set([name]), 'tenant_id').sort();
+	const with_ = (name: string) => inheritanceCounterparts(entities, new Set([name]), outside).sort();
 
 	it("an owner brings its part, the part's base, that base's children, parts and referrers; not a referrer's referrer", () => {
 		expect(with_('reel')).toEqual(['clip', 'item', 'order', 'photo', 'tag', 'tag_note']);
@@ -836,5 +838,35 @@ describe("inheritanceCounterparts — what reads the rendered entity's scope (FA
 	it('a child that is a part brings what follows its base; a child that is not brings its base alone', () => {
 		expect(with_('clip')).toEqual(['item', 'order', 'photo', 'reel', 'tag', 'tag_note']);
 		expect(with_('photo')).toEqual(['item']);
+	});
+});
+
+describe("inheritanceCounterparts — a render that says who the tenant is renders the tenant's own table (TEN-2)", () => {
+	const refers = (type: string, target: string, foreign_key = `${target}_id`) => ({ type, target, foreign_key, ...(type === 'part_of' ? { inverse: 'parts' } : {}) });
+	const raw = (name: string, more: RawYaml = {}): RawYaml => ({ entity: { name, plural: `${name}s` }, fields: {}, ...more });
+	const of = (...rels: ReturnType<typeof refers>[]) => ({ relationships: Object.fromEntries(rels.map((r) => [r.foreign_key.replace(/_id$/, ''), r])) });
+	const entities = [
+		raw('household'),
+		raw('task', { tenant_scoped: true, ...of(refers('belongs_to', 'household')) }),
+		raw('note', { tenant_scoped: true }),
+		raw('member', { tenant_scoped: false, fields: { household_id: { type: 'uuid', foreign_key: 'households.id' } } }),
+		raw('address', of(refers('part_of', 'household', 'home_id'))),
+		raw('transfer', { tenant_scoped: true, ...of(refers('belongs_to', 'household'), refers('belongs_to', 'household', 'to_household_id')) }),
+		raw('delivery', of(refers('belongs_to', 'address'))),
+		raw('country'),
+	].map((r, i) => parseRaw(r, `e${i}.yaml`));
+	const with_ = (name: string, tenantEntity: string | null = 'household') =>
+		inheritanceCounterparts(entities, new Set([name]), { tenancyColumn: 'household_id', tenantEntity }).sort();
+
+	it('one that names it brings it, its part, and who can now read a null: not who refers over their own tenant column', () => {
+		expect(with_('task')).toEqual(['address', 'delivery', 'household', 'transfer']);
+	});
+	it("so does one that is only 'tenant_scoped', and a shared one with the key as a field: either can be what makes it the tenant", () => {
+		expect(with_('note')).toEqual(['address', 'delivery', 'household', 'transfer']);
+		expect(with_('member')).toEqual(['address', 'delivery', 'household', 'transfer']);
+	});
+	it('one with no say in it brings nothing, and neither does any when the tenant is outside the app', () => {
+		expect(with_('country')).toEqual([]);
+		expect(with_('note', null)).toEqual([]);
 	});
 });

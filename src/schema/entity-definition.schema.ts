@@ -1741,6 +1741,7 @@ export const EntityDefinitionSchema = z
     // Deciding that per hop by inspecting the table's columns would be
     // re-deriving what this declaration already says (charter I1), so the answer
     // travels as generated data — a per-entity constant in the emitted manifest.
+    // No default: `false` is an answer, and saying nothing on an entity that names the tenant is warned about (TEN-2).
     tenant_scoped: z
       .union([
         z.boolean(),
@@ -1755,8 +1756,7 @@ export const EntityDefinitionSchema = z
           .strict()
           .refine((d) => d.column !== undefined || d.nullable !== undefined, "tenant_scoped: write 'true', '{ column: … }' or '{ nullable: true }'"),
       ])
-      .optional()
-      .default(false),
+      .optional(),
 
     // Plain indexes beyond a field's `index: true` (DDL-1, #819): several columns, an order, an expression, live rows only,
     // gin. What an entry can't say on its own (does the column exist, does the database have the method) is checked where

@@ -1,4 +1,8 @@
 {
+	"tenant": {
+		"entity": "tenant",
+		"because": "deal_state.fields.tenant_id"
+	},
 	"actions": [
 		{
 			"name": "read",

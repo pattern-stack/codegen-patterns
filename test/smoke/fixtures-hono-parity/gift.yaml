@@ -1,0 +1,25 @@
+# Hono parity (TEN-2): a row of one household that names another. Whoever reads it is told the other's id, and nothing else of it.
+entity:
+  name: gift
+  plural: gifts
+  context: home
+
+tenant_scoped: true
+
+fields:
+  title: { type: string, required: true, max_length: 255 }
+
+relationships:
+  household:
+    type: belongs_to
+    target: household
+    foreign_key: household_id
+  to_household:
+    type: belongs_to
+    target: household
+    foreign_key: to_household_id
+
+api:
+  includes:
+    find_by_id: { max_depth: 1, paths: [household, to_household] }
+    list: { max_depth: 1, paths: [household, to_household] }

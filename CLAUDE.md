@@ -185,6 +185,14 @@ entity declares it. `created_by` / `updated_by` are ordinary fields.
 - The app's own work outside a request (a seed, a script, a timer) runs in
   `withRequester(systemActor(tenantId), fn)`. Never add an exception to the rule.
 
+**The tenant's own table (TEN-2, `docs/specs/TEN-2.md`).** The entity the tenant column points at is the tenant:
+`tenantEntityOf` (`src/schema/tenant-entity.ts`) is the one derivation, and nothing in the YAML names it. Its scope is
+`{ tenantScoped: true, tenantColumn: 'id' }`, its kinds' too, and a part of it is read only with it. A set that can't say
+which entity it is, is refused, so no table is printed unscoped because the generator couldn't tell. In an app with
+tenants, an entity every tenant reads that doesn't write `tenant_scoped` is warned of (`tenant_unsaid`); `tenant_scoped: false`
+is an answer, so the schema has no default. A key onto the tenant is a plain key; one from it to a tenant's row is refused.
+`scope.tenantScoped` doesn't mean there is a tenant column; `ownTenantColumn` says that.
+
 ### Links (`pattern: Junction`, LINK-1, `docs/specs/LINK-1.md`)
 
 **A link is in scope exactly when both its ends are.** A junction declares no scope and has no tenant column; its scope

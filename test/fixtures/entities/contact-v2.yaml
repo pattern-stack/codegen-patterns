@@ -7,6 +7,8 @@ entity:
   plural: contacts
   pattern: Integrated
 
+tenant_scoped: false  # every tenant reads it (TEN-2)
+
 fields:
   user_id:
     type: uuid

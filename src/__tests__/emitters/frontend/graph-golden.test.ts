@@ -123,6 +123,7 @@ describe('the client descriptor IS the REL-1 graph (charter I1)', () => {
 		definitions: ctx.definitions ?? new Map(),
 		junctions: ctx.junctions ?? [],
 		tenancyColumn: ctx.config.tenancyColumn,
+		tablePrefix: ctx.config.tablePrefix,
 	});
 	const clientGraph = buildClientGraph(ctx);
 

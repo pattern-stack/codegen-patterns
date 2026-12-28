@@ -1335,7 +1335,6 @@
       "additionalProperties": false
     },
     "tenant_scoped": {
-      "default": false,
       "anyOf": [
         {
           "type": "boolean"

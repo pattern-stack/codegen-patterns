@@ -112,10 +112,8 @@ export function loadRelationsEmitContext(
 	const outDir = path.resolve(cwd, config?.paths?.generated ?? GENERATED_DIRNAME);
 
 	const { nonEntityDirs, modules } = projectLayout(cwd, config);
-	const { registry, issues } = loadEntityRegistry(entitiesDir, {
-		tablePrefix: TablesConfigSchema.parse(config?.tables ?? {}).prefix,
-		nonEntityDirs,
-	});
+	const tablePrefix = TablesConfigSchema.parse(config?.tables ?? {}).prefix;
+	const { registry, issues } = loadEntityRegistry(entitiesDir, { tablePrefix, nonEntityDirs });
 	assertNoInvalidDefinitions(issues);
 	const mode: RuntimeMode = config?.runtime === 'vendored' ? 'vendored' : 'package';
 
@@ -128,6 +126,7 @@ export function loadRelationsEmitContext(
 			versionsImport: runtimeImport(mode, 'base-classes/versions'),
 			modulesImport: path.relative(outDir, modules).split(path.sep).join('/'),
 			tenancyColumn: TenancyConfigSchema.parse(config?.tenancy ?? {}).column,
+			tablePrefix,
 		},
 		outDir,
 	};

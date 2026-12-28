@@ -32,15 +32,14 @@ import { cascadeSteps, deepestUnder, levelsUnder } from '../derived/cascades/ind
 import { familyRelationKey } from '../schema/inheritance.js';
 import { holdsKey, ownsTarget } from '../schema/relationship-kinds.js';
 import { memberTenantColumn, tenantLine } from '../schema/tenancy.js';
+import type { ProjectTenant } from '../schema/tenant-entity.js';
 import { versionTreesOf } from '../schema/versions.js';
 import { followedParts, ownerName } from './scope-steps.js';
 import { versionDefinitionOf } from './validate-versions.js';
 
-export interface ValidatePartsOptions {
-	/** The project's `tenancy.column`, resolved by the caller through `TenancyConfigSchema` (the one owner of the default). */
-	tenancyColumn: string;
+export interface ValidatePartsOptions extends ProjectTenant {
 	/** The set's definitions, as loaded: `ParsedEntity` doesn't say which columns a table has. */
-	definitions: readonly EntityDefinition[];
+	readonly definitions: readonly EntityDefinition[];
 }
 
 /**
@@ -352,7 +351,19 @@ export function validateParts(entities: ParsedEntity[], options: ValidatePartsOp
 		// P5
 		const ownerTenant = tenantColumnOf(owner);
 		const partTenant = tenantColumnOf(part);
-		if (ownerTenant !== partTenant) {
+		if (owner.name === options.tenantEntity) {
+			// TEN-2: the tenant itself has no tenant column. A part that has one is keyed by it, or it could say it is one
+			// tenant's and be a part of another; a part without one is read with its owner's row all the same.
+			if (partTenant !== null && rel.foreignKey !== partTenant) {
+				error(
+					part,
+					'part_of_tenancy',
+					`P5 — ${where}: '${owner.name}' is the tenant itself, so a 'tenant_scoped' part of it is keyed by its tenant column: ` +
+						`write 'foreign_key: ${partTenant}', or leave 'tenant_scoped' out: '${part.name}' is read only with its '${owner.name}' anyway.`,
+					rel.name,
+				);
+			}
+		} else if (ownerTenant !== partTenant) {
 			const say = (col: string | null) => (col === null ? 'not tenant_scoped' : `tenant_scoped on '${col}'`);
 			error(
 				part,

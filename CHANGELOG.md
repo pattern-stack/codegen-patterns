@@ -39,6 +39,14 @@ before it is frozen. What your app shows itself, such as a name, is yours to ask
 An entity read over REST has one collection for all its hooks, and that collection asks for the first page by itself. Each
 time that answer came, every other row went: a record opened by its id, and the second page of a list, which stayed empty.
 Now a row stays while something on the page reads it.
+### The tenant's own table is no longer open
+
+The entity your tenant column points at (`household`, for `household_id`) is read and changed only by its own tenant. Before,
+anybody with the permission reached every row. Code that reads them all, such as a sign-up check, an admin page or a nightly
+loop, says so with `withAllTenants`. A reference to it may now be `null`. `entity new` stops when it can't tell which entity it
+is. In an app with tenants it also warns of every entity that all of them read and that doesn't write `tenant_scoped`: write `true`,
+or `false` when that is meant, as on identity's `user.yaml`. `project access --check` fails until each has said. No migration. What to write is in the entities skill, "The tenant's own table".
+
 ### MCP tells a client more
 
 - `describe_entities` gives a number's lowest and highest value (`min`, `max`), from the YAML. For a decimal nothing said so before the write was refused.

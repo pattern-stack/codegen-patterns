@@ -13,7 +13,7 @@
 import { requirementsFor, type LinkAsk } from '../access/requirements.js';
 import { exposure } from '../api/exposure.js';
 import { outputColumns } from '../tables/columns.js';
-import { entityTableColumns, ownTenantColumn, type DefinitionOf } from '../tables/entity.js';
+import { entityTableColumns, type DefinitionOf } from '../tables/entity.js';
 import { junctionTable } from '../tables/junction.js';
 import { junctionTableName } from '../../config/junction-naming.js';
 import { sqlTableName } from '../../config/table-naming.js';
@@ -121,10 +121,10 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 		}
 
 		const columns = entityTableColumns({ definition, definitionOf, tenancyColumn, behaviorsTimezone });
-		const tenantColumn = ownTenantColumn({ definition, definitionOf, tenancyColumn });
-		if (tenantColumn !== null && !columns.some((c) => c.name === tenantColumn)) {
-			throw new Error(`[codegen] sync: '${name}' is scoped on '${tenantColumn}', which is no column of its table.`);
-		}
+		// The column its rule filters on, so it is read from the rule's scope: the `id`, for the tenant's own table (TEN-2).
+		const scopedOn = rows[0]!.scope?.tenantColumn;
+		const tenantColumn = scopedOn === undefined ? null : columns.find((c) => c.prop === scopedOn)?.name;
+		if (tenantColumn === undefined) throw new Error(`[codegen] sync: '${name}' is scoped on '${scopedOn}', which is no column of its table.`);
 		feeds.push({
 			id: plural,
 			entity: name,

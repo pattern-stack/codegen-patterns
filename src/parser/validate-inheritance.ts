@@ -35,9 +35,11 @@ import { VERSION_COLUMNS, versionTreesOf, versionTreeWith, type VersionTreeFacts
 import { versionDefinitionOf } from './validate-versions.js';
 import {
 	baseTenantColumnIssue,
+	memberTenantColumn,
 	tenantColumnName,
 	type TenancyEntityInput,
 } from '../schema/tenancy.js';
+import type { ProjectTenant } from '../schema/tenant-entity.js';
 import { userColumnOf } from '../schema/user-column.js';
 import { holdsKey, isVersionOf, onDeleteOf } from '../schema/relationship-kinds.js';
 import { resolveSync } from '../derived/sync/mode.js';
@@ -58,7 +60,15 @@ export function tenancyInput(e: ParsedEntity): TenancyEntityInput {
 		behaviors: e.behaviors,
 		tenant_scoped: e.tenantScoped,
 		fields: Object.fromEntries(
-			[...e.fields].map(([n, f]) => [n, { type: f.type, required: f.required, nullable: f.nullabilityUndeclared ? undefined : f.nullable }]),
+			[...e.fields].map(([n, f]) => [
+				n,
+				{
+					type: f.type,
+					required: f.required,
+					nullable: f.nullabilityUndeclared ? undefined : f.nullable,
+					foreign_key: f.foreignKey && `${f.foreignKey.table}.${f.foreignKey.column}`,
+				},
+			]),
 		),
 		relationships: Object.fromEntries(
 			[...e.relationships].map(([n, r]) => [n, { type: r.type, foreign_key: r.foreignKey, nullable: r.nullable }]),
@@ -604,10 +614,28 @@ export function validateInheritance(
  *
  * FIELDS-1: the entities with custom fields, the definitions, the option and what a custom field may point at, all
  * together: each prints keys, uniques or checks read from the others.
+ *
+ * TEN-2: with an entity that has a say in who the tenant is (`tenant_scoped`, or a key over a tenant column), the tenant's own.
+ * One new line in `task.yaml` can make `household` the tenant, and a render of `task` alone must not leave it open. So also what
+ * reads its scope, and the referrers whose hop can now be null: not those over their own tenant column, which can't.
  */
-export function inheritanceCounterparts(entities: ParsedEntity[], rendered: ReadonlySet<string>, tenancyColumn: string): string[] {
-	const context = keySetOf(entities, tenancyColumn);
+export function inheritanceCounterparts(entities: ParsedEntity[], rendered: ReadonlySet<string>, tenancy: ProjectTenant): string[] {
+	const byName = new Map(entities.map((e) => [e.name, e]));
+	const context = keySetOf(entities, tenancy.tenancyColumn);
 	const followersOf = scopeFollowers(entities);
+	const tenantColumnOf = (e: ParsedEntity) => memberTenantColumn(e.tenantScoped, byName.get(e.inherits?.base ?? '')?.tenantScoped, tenancy.tenancyColumn);
+	const tenantColumns = new Set(entities.map(tenantColumnOf));
+	const saysWhoTheTenantIs = (e: ParsedEntity): boolean =>
+		tenantColumnOf(e) !== null ||
+		[...e.relationships.values()].some((r) => holdsKey(r) && tenantColumns.has(r.foreignKey)) ||
+		[...e.fields.values()].some((f) => f.foreignKey !== undefined && tenantColumns.has(f.name));
+	const readsTheTenant = tenancy.tenantEntity === null ? [] : [tenancy.tenantEntity, ...followersOf(tenancy.tenantEntity)];
+	const withTheTenant = [
+		...readsTheTenant,
+		...entities
+			.filter((e) => [...e.relationships.values()].some((r) => holdsKey(r) && readsTheTenant.includes(r.target) && r.foreignKey !== tenantColumnOf(e)))
+			.map((e) => e.name),
+	];
 	const trees = versionTreesOf(entities.map(versionDefinitionOf));
 	const customFields = new Set(
 		entities.flatMap((e) => [
@@ -631,7 +659,8 @@ export function inheritanceCounterparts(entities: ParsedEntity[], rendered: Read
 			.filter((other) => [...other.relationships.values()].some((r) => holdsKey(r) && followed.has(r.target)))
 			.map((other) => other.name);
 		const together = customFields.has(name) ? customFields : [];
-		for (const c of [...(base === undefined ? [] : [base]), ...keyed, ...followers, ...referrers, ...below, ...together]) {
+		const theTenants = saysWhoTheTenantIs(byName.get(name)!) ? withTheTenant : [];
+		for (const c of [...(base === undefined ? [] : [base]), ...keyed, ...followers, ...referrers, ...below, ...together, ...theTenants]) {
 			if (c === name || rendered.has(c) || out.includes(c) || !context.definition(c)) continue;
 			out.push(c);
 		}

@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from 'bun:test';
 
+import { deriveEntityKeys } from '../../derived/constraints/keys';
+import { keySetOf } from '../../parser/validate-inheritance';
 import { validateReferences } from '../../parser/validate-references';
 import { parseRaw, schemaIssues, type RawYaml } from './inheritance-family';
 
@@ -20,7 +22,7 @@ const entity = (name: string, more: Partial<RawYaml> = {}): RawYaml => ({
 });
 const shared = (name: string, more: Partial<RawYaml> = {}) => entity(name, { tenant_scoped: false, ...more });
 
-const issuesOf = (...raws: RawYaml[]) => validateReferences(raws.map((r) => parseRaw(r)), { tenancyColumn: 'tenant_id' });
+const issuesOf = (...raws: RawYaml[]) => validateReferences(raws.map((r) => parseRaw(r)), { tenancyColumn: 'tenant_id', tenantEntity: null });
 /** The refusals. A warning is asked for by name (`warnings`), so no case passes over one in silence. */
 const messages = (...raws: RawYaml[]): string[] => {
 	expect(issuesOf(...raws).filter((i) => i.severity !== 'error')).toEqual([]);
@@ -87,11 +89,9 @@ describe('a reference and the tenant', () => {
 		expect(messages(line(true), entity('order', { tenant_scoped: { nullable: true } }))).toEqual([]);
 	});
 
-	it('the tenant itself is not inside a tenant', () => {
+	it('the key that is the tenant column has nothing beside it; a tenant that is tenant_scoped too is `validateTenancy`’s to refuse', () => {
 		const note = entity('note', { tenant_scoped: { column: 'workspace_id' }, relationships: { workspace: ref('workspace') } });
-		expect(only(note, entity('workspace'))).toBe(
-			"'note' relationship 'workspace': 'workspace' is the tenant itself, so it can't be inside one: remove 'tenant_scoped' from 'workspace'",
-		);
+		expect(messages(note, entity('workspace'))).toEqual([]);
 		expect(messages(note, shared('workspace'))).toEqual([]);
 	});
 
@@ -364,5 +364,78 @@ describe('cross_tenant: what one file says', () => {
 	it('a message that offers cross_tenant to a cascading reference says to drop the cascade too', () => {
 		const cascading = { relationships: { customer: ref('customer', { on_delete: 'cascade' }) } };
 		expect(only(shared('product', cascading), entity('customer'))).toContain("or write 'cross_tenant: true' and 'on_delete: restrict'");
+	});
+});
+
+describe('the tenant itself (TEN-2), which is scoped by its id and has no tenant column', () => {
+	const plain = (name: string, more: Partial<RawYaml> = {}): RawYaml => {
+		const { tenant_scoped: _, ...raw } = entity(name, more);
+		return raw;
+	};
+	const mine = (name: string, more: Partial<RawYaml> = {}) => entity(name, { ...more, relationships: { tenant: ref('tenant'), ...more.relationships } });
+	const of = (...raws: RawYaml[]) =>
+		validateReferences(raws.map((r) => parseRaw(r)), { tenancyColumn: 'tenant_id', tenantEntity: 'tenant' }).map((i) => [i.severity, i.message]);
+	const account = mine('account');
+	const says = (crossed: string) =>
+		`'tenant' is the tenant itself, and no key can hold its row to its own 'account' rows: say it on 'account' instead ` +
+		`(a field there, as 'is_main' would be), or write ${crossed}, and it can name any tenant's account`;
+
+	it('is named by a plain key: over the tenant column, and by a second one beside it', () => {
+		const gift = mine('gift', { relationships: { to_tenant: ref('tenant', { foreign_key: 'to_tenant_id' }) } });
+		expect(of(plain('tenant'), gift)).toEqual([]);
+		const set = keySetOf([plain('tenant'), gift].map((r) => parseRaw(r)), 'tenant_id');
+		expect(deriveEntityKeys(set.definition('gift')!, set).map((k) => [k.column, k.beside])).toEqual([
+			['tenant_id', []],
+			['to_tenant_id', []],
+		]);
+	});
+
+	it('can’t name a row of its own by a key, and is never told to be tenant_scoped; cross_tenant lets it name any tenant’s', () => {
+		const tenant = (more: object = {}) => plain('tenant', { relationships: { main: ref('account', { nullable: true, ...more }) } });
+		expect(of(tenant(), account)).toEqual([['error', `'tenant' relationship 'main': ${says("'cross_tenant: true'")}`]]);
+		expect(of(tenant({ cross_tenant: true }), account)).toEqual([]);
+	});
+
+	it('…nor by a field, nor by the other side of a reference nobody declared', () => {
+		const table = (raw: RawYaml) => parseRaw(raw).table;
+		const field = plain('tenant', { fields: { account_id: { type: 'uuid', nullable: true, foreign_key: `${table(account)}.id` } } });
+		const declare = (target: string, key: string) => `declare a belongs_to with 'target: ${target}, foreign_key: ${key}' and 'cross_tenant: true'`;
+		expect(of(field, account)).toEqual([['error', `'tenant' field 'account_id': ${says(declare('account', 'account_id'))}`]]);
+		const bare = plain('tenant', { fields: { account_id: { type: 'uuid', nullable: true } } });
+		const [[, message]] = of(bare, mine('account', { relationships: { tenants: { type: 'has_many', target: 'tenant', foreign_key: 'account_id' } } })) as [[string, string]];
+		expect(message).toContain("'tenant.account_id' is a plain column, and 'tenant' is the tenant itself");
+		expect(message).not.toContain('tenant_scoped');
+	});
+
+	it('a kind of it is the same row, and a part of it is told to be tenant_scoped alone', () => {
+		const farm = plain('farm', { inherits: 'tenant', relationships: { account: ref('account') } });
+		expect(of(plain('tenant'), farm, account)[0]![1]).toContain("'farm' is the tenant itself");
+		const room = plain('room', { relationships: { tenant: { ...ref('tenant'), type: 'part_of', inverse: 'rooms' }, account: ref('account') } });
+		expect(of(plain('tenant'), room, account)).toEqual([
+			[
+				'error',
+				"'room' relationship 'account': 'room' is not tenant_scoped and 'account' is, so nothing holds the account it names to its own tenant: " +
+					"make 'room' tenant_scoped, or write 'cross_tenant: true'",
+			],
+		]);
+	});
+
+	it('a link with no tenant onto a part of it is warned of, though that part has no tenant column; onto the row itself `validateTenancy` asks', () => {
+		const address = plain('address', { relationships: { tenant: { ...ref('tenant', { foreign_key: 'home_id' }), type: 'part_of', inverse: 'addresses' } } });
+		const topic = shared('topic');
+		const link = (end: string) =>
+			plain('tagging', {
+				relationships: { [end]: ref(end), topic: ref('topic') },
+				unique_indexes: [{ fields: [`${end}_id`, 'topic_id'], natural_key: true }],
+			});
+		expect(of(plain('tenant'), address, topic, link('address'))).toEqual([
+			[
+				'warning',
+				"'tagging' links 'address', whose rows are a tenant's, and its own rows are not: every tenant that can list it sees which rows belong together. " +
+					"Write 'tenant_scoped: true' on 'tagging'.",
+			],
+		]);
+		expect(of(plain('tenant'), address, topic, { ...link('address'), tenant_scoped: true })).toEqual([]);
+		expect(of(plain('tenant'), topic, link('tenant'))).toEqual([]);
 	});
 });

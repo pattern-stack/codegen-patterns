@@ -118,6 +118,8 @@ export interface RelationsEmitContext {
 	 * leave it to a default.
 	 */
 	tenancyColumn: string;
+	/** The project's `tables.prefix`: a key onto the tenant's own entity may name its SQL table (TEN-2). Required, as the column is. */
+	tablePrefix: string;
 }
 
 /** Canonical entity order for deterministic emission: ascending by `name`. */

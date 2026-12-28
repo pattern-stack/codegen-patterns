@@ -20,8 +20,8 @@ afterAll(() => {
 const ends = {
 	company: 'entity: { name: company, plural: companies }\ntenant_scoped: true\nfields: {}\n',
 	memo: 'entity: { name: memo, plural: memos }\nbehaviors: [user_tracking]\nfields: {}\n',
-	topic: 'entity: { name: topic, plural: topics }\nfields: {}\n',
-	user: 'entity: { name: user, plural: users }\nfields: {}\n',
+	topic: 'entity: { name: topic, plural: topics }\ntenant_scoped: false\nfields: {}\n',
+	user: 'entity: { name: user, plural: users }\ntenant_scoped: false\nfields: {}\n',
 };
 const link = (a: string, b: string, extra = '') =>
 	`entity: { name: ${a}_${b}, plural: ${a}_${b}s }\n${extra}fields: {}\nrelationships:\n` +

@@ -19,14 +19,10 @@ import { linkEdgesOf } from '../schema/links.js';
 import { tenantSayersOf } from '../schema/parts.js';
 import { holdsKey, ownsTarget } from '../schema/relationship-kinds.js';
 import { tenantLine } from '../schema/tenancy.js';
+import { placeInTenant, type ProjectTenant } from '../schema/tenant-entity.js';
 import { keyDefinition, keySetOf } from './validate-inheritance.js';
 
-export interface ValidateReferencesOptions {
-	/** The project's `tenancy.column`, resolved by the caller through `TenancyConfigSchema` (the one owner of the default). */
-	tenancyColumn: string;
-}
-
-export function validateReferences(entities: ParsedEntity[], options: ValidateReferencesOptions): AnalysisIssue[] {
+export function validateReferences(entities: ParsedEntity[], options: ProjectTenant): AnalysisIssue[] {
 	const issues: AnalysisIssue[] = [];
 	const byName = new Map(entities.map((e) => [e.name, e]));
 	const byTable = new Map(entities.map((e) => [e.table, e]));
@@ -42,8 +38,22 @@ export function validateReferences(entities: ParsedEntity[], options: ValidateRe
 					base: e.inherits?.base ?? null,
 					owners: [...e.relationships.values()].filter((rel) => ownsTarget(rel)).map((rel) => rel.target),
 				})),
+				options.tenantEntity,
 			),
 		);
+	/** What a link with no tenant gives away, and the line that ends it. */
+	const linksATenants = (link: string, ends: ReadonlyArray<{ target: ParsedEntity }>, column: string): string =>
+		`'${link}' links ${quoted(ends.map(({ target }) => target.name))}, whose rows are a tenant's, and its own rows are not: ` +
+		`every tenant that can list it sees which rows belong together. Write ${tenantLine(column, options.tenancyColumn)} on ${sayersOf(link)}.`;
+	const placeOf = (name: string) => placeInTenant(name, options.tenantEntity, ctx.definition);
+	/** Why a row with no tenant can't name a tenant's: every tenant reads it, or, for a part of the tenant (TEN-2), nothing holds the two together. */
+	const noTenantNames = (entity: string, target: string): string =>
+		`'${entity}' is not tenant_scoped and '${target}' is, so ` +
+		(placeOf(entity) === 'part' ? `nothing holds the ${target} it names to its own tenant` : `a row every tenant reads would name one tenant's ${target}`);
+	/** The same for the tenant's own row, which has no tenant column to be held by and can't be given one (TEN-2). */
+	const tenantNames = (entity: string, target: string, crossed: string): string =>
+		`'${entity}' is the tenant itself, and no key can hold its row to its own '${target}' rows: ` +
+		`say it on '${target}' instead (a field there, as 'is_main' would be), or write ${crossed}, and it can name any tenant's ${target}`;
 
 	for (const entity of entities) {
 		const def = keyDefinition(entity);
@@ -69,25 +79,35 @@ export function validateReferences(entities: ParsedEntity[], options: ValidateRe
 		const mayBeShared = !entity.eavValueTable;
 		const sharing = own !== null ? [] : targets.filter(({ rel, theirs }) => theirs !== null && !rel.crossTenant && !ownsTarget(rel));
 		if (sharing.length > 0 && !targets.some(({ rel, theirs }) => theirs !== null && ownsTarget(rel))) {
+			const itself = placeOf(entity.name) === 'itself';
 			const ends: readonly ParsedRelationship[] = linkEdgesOf(entity, options.tenancyColumn) ?? [];
 			const scopedEnds = sharing.filter(({ rel }) => ends.includes(rel));
-			if (scopedEnds.length > 0) {
+			if (itself) {
+				for (const { rel, target } of sharing) {
+					error(rel.name, `'${entity.name}' relationship '${rel.name}': ${tenantNames(entity.name, target.name, crossing(rel))}`);
+				}
+			} else if (scopedEnds.length > 0) {
 				error(
 					scopedEnds[0]!.rel.name,
-					`'${entity.name}' links ${quoted(scopedEnds.map(({ target }) => target.name))}, whose rows are a tenant's, and its own rows are not: ` +
-						'every tenant that can list it sees which rows belong together. ' +
-						`Write ${tenantLine(scopedEnds[0]!.theirs!, options.tenancyColumn)} on ${sayersOf(entity.name)}. ` +
+					`${linksATenants(entity.name, scopedEnds, scopedEnds[0]!.theirs!)} ` +
 						`If every tenant is meant to see that, write ${crossingAll(sharing.map(({ rel }) => rel))} instead.`,
 				);
 			} else {
 				for (const { rel, target } of sharing) {
 					error(
 						rel.name,
-						`'${entity.name}' relationship '${rel.name}': ${sharedRow(entity.name, target.name)}: make ${sayersOf(entity.name)} tenant_scoped` +
+						`'${entity.name}' relationship '${rel.name}': ${noTenantNames(entity.name, target.name)}: make ${sayersOf(entity.name)} tenant_scoped` +
 							(mayBeShared ? `, or write ${crossing(rel)}` : ''),
 					);
 				}
 			}
+		}
+		// The same link onto a part of the tenant itself that has no tenant column (TEN-2). A key has nothing to be held to there, so
+		// nothing is refused: the link is only warned of.
+		if (own === null && sharing.length === 0 && placeOf(entity.name) === null) {
+			const ends: readonly ParsedRelationship[] = linkEdgesOf(entity, options.tenancyColumn) ?? [];
+			const parts = targets.filter(({ rel, target, theirs }) => theirs === null && ends.includes(rel) && placeOf(target.name) === 'part');
+			if (parts.length > 0) warn(parts[0]!.rel.name, linksATenants(entity.name, parts, options.tenancyColumn));
 		}
 		for (const key of keys) {
 			const rel = entity.relationships.get(key.relationship)!;
@@ -123,10 +143,12 @@ export function validateReferences(entities: ParsedEntity[], options: ValidateRe
 			const declare = `declare a belongs_to with 'target: ${target.name}, foreign_key: ${name}'`;
 			error(
 				name,
-				own === null
-					? `'${entity.name}' field '${name}': ${sharedRow(entity.name, target.name)}: make ${sayersOf(entity.name)} tenant_scoped and ${declare}` +
+				placeOf(entity.name) === 'itself'
+					? `'${entity.name}' field '${name}': ${tenantNames(entity.name, target.name, `${declare} and 'cross_tenant: true'`)}`
+					: own === null
+						? `'${entity.name}' field '${name}': ${noTenantNames(entity.name, target.name)}: make ${sayersOf(entity.name)} tenant_scoped and ${declare}` +
 							(mayBeShared ? `, or ${declare} and 'cross_tenant: true'` : '')
-					: `'${entity.name}' field '${name}': a field's foreign_key is not held to the tenant, so it could name another tenant's ${target.name}: ${declare}`,
+						: `'${entity.name}' field '${name}': a field's foreign_key is not held to the tenant, so it could name another tenant's ${target.name}: ${declare}`,
 			);
 		}
 
@@ -142,10 +164,12 @@ export function validateReferences(entities: ParsedEntity[], options: ValidateRe
 			const declare = `declare the belongs_to on '${target.name}', with 'target: ${entity.name}, foreign_key: ${rel.foreignKey}'`;
 			error(
 				rel.name,
-				tenantOf(target) === null
-					? `${plain}, and ${sharedRow(target.name, entity.name)}: make ${sayersOf(target.name)} tenant_scoped and ${declare}` +
+				placeOf(target.name) === 'itself'
+					? `${plain}, and ${tenantNames(target.name, entity.name, `${declare} and 'cross_tenant: true'`)}`
+					: tenantOf(target) === null
+						? `${plain}, and ${noTenantNames(target.name, entity.name)}: make ${sayersOf(target.name)} tenant_scoped and ${declare}` +
 							(target.eavValueTable ? '' : `, or ${declare} and 'cross_tenant: true'`)
-					: `${plain}, so nothing holds it to its tenant, or to an existing ${entity.name}: ${declare}`,
+						: `${plain}, so nothing holds it to its tenant, or to an existing ${entity.name}: ${declare}`,
 			);
 		}
 	}
@@ -170,9 +194,6 @@ function crossingAll(rels: readonly ParsedRelationship[]): string {
 
 /** `'a'`, `'a' and 'b'`, `'a', 'b' and 'c'`, each name once. */
 const quoted = (names: readonly string[]): string => [...new Set(names)].map((n) => `'${n}'`).join(', ').replace(/, (?=[^,]*$)/, ' and ');
-
-const sharedRow = (entity: string, target: string): string =>
-	`'${entity}' is not tenant_scoped and '${target}' is, so a row every tenant reads would name one tenant's ${target}`;
 
 /** What an author writes to hold a reference to a target that has the tenant's column, `holds`, without being tenant_scoped. */
 function howToHold(
@@ -231,10 +252,8 @@ function tenantProblems(
 	}
 	const owns = ownsTarget(rel);
 	// A shared row's reference into a tenant is the entity's own mistake, said once for all of them; a part's tenancy is its owner's (P5).
-	if (rel.crossTenant || theirs === null || own === null) return [];
-	if (rel.foreignKey === own) {
-		return [`'${target.name}' is the tenant itself, so it can't be inside one: remove 'tenant_scoped' from '${target.name}'`];
-	}
+	// The reference that is this row's tenant names the tenant itself, which `validateTenancy` refuses as `tenant_scoped`.
+	if (rel.crossTenant || theirs === null || own === null || rel.foreignKey === own) return [];
 	if (matched.some(([local]) => local === own)) {
 		return [`the key is already held to the tenant, because '${target.name}' is tenant_scoped too: remove '${own}' from 'match'`];
 	}

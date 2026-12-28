@@ -1,0 +1,15 @@
+# Hono parity (TEN-2): a part of the household, with no tenant column of its own. It is read only with its household.
+entity:
+  name: room
+  plural: rooms
+  context: home
+
+fields:
+  name: { type: string, required: true, max_length: 255 }
+
+relationships:
+  household:
+    type: part_of
+    target: household
+    foreign_key: household_id
+    inverse: rooms

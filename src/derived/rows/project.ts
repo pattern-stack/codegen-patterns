@@ -16,7 +16,7 @@ import { junctionTable } from '../tables/junction.js';
 import { linkFields, tableFields } from './fields.js';
 import type { EntityRows, ProjectRows, RowField, RowHop, ShapeName, ShapeNode } from './types.js';
 
-export interface ProjectRowsInput extends Pick<RelationsEmitContext, 'definitions' | 'junctions' | 'tenancyColumn'> {
+export interface ProjectRowsInput extends Pick<RelationsEmitContext, 'definitions' | 'junctions' | 'tenancyColumn' | 'tablePrefix'> {
 	/** The project's `behaviors.timezone`. */
 	behaviorsTimezone: boolean;
 }
@@ -30,7 +30,7 @@ interface Facts {
 }
 
 export function deriveProjectRows(input: ProjectRowsInput): ProjectRows {
-	const { definitions, junctions, tenancyColumn, behaviorsTimezone } = input;
+	const { definitions, junctions, tenancyColumn, tablePrefix, behaviorsTimezone } = input;
 	const all = [...definitions.values()];
 	const definitionOf: DefinitionOf = (name, why) => {
 		const found = definitions.get(name);
@@ -42,6 +42,7 @@ export function deriveProjectRows(input: ProjectRowsInput): ProjectRows {
 		definitionOf: (name: string) => definitions.get(name) ?? null,
 		pluralOf: (name: string) => definitions.get(name)?.entity.plural,
 		tenancyColumn,
+		tablePrefix,
 	};
 	const columnsOf = (definition: EntityDefinition) => entityTableColumns({ definition, definitionOf, tenancyColumn, behaviorsTimezone });
 

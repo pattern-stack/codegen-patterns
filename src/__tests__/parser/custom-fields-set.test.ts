@@ -63,7 +63,7 @@ const load = () => loadEntities(entitiesDir, { tablePrefix: '', nonEntityDirs: [
 describe('what the four are rendered with', () => {
 	test.each(['customer', 'warehouse', 'field_definition', 'field_option'])('%s brings the other three', (name) => {
 		const others = ['customer', 'warehouse', 'field_definition', 'field_option'].filter((n) => n !== name);
-		expect(inheritanceCounterparts(load(), new Set([name])).sort()).toEqual(others.sort());
+		expect(inheritanceCounterparts(load(), new Set([name]), { tenancyColumn: 'tenant_id', tenantEntity: null }).sort()).toEqual(others.sort());
 	});
 });
 
@@ -130,6 +130,14 @@ describe('the refusals over the set', () => {
 		[
 			"a shared entity, a tenant's reference",
 			(d) => (shared(d.customer), shared(d.field_definition), shared(d.field_option)),
+			["'customer' is shared by every tenant, so its custom fields can't point at 'warehouse', which is a tenant's."],
+		],
+		[
+			'a shared entity, and a reference to the tenant itself (TEN-2)',
+			(d) => {
+				Object.values(d).forEach(shared);
+				d.order = { ...entity('order'), tenant_scoped: true, relationships: { warehouse: { type: 'belongs_to', target: 'warehouse', foreign_key: 'tenant_id' } } };
+			},
 			["'customer' is shared by every tenant, so its custom fields can't point at 'warehouse', which is a tenant's."],
 		],
 	])('%s', (_name, edit, expected) => {

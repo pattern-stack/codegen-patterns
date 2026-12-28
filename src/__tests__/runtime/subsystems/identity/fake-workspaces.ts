@@ -3,9 +3,11 @@
  * evicted, and which transaction each lock was read in. The smoke's Postgres leg runs the real thing.
  */
 import { WorkspaceService, type MembershipRecord, type MembershipRows } from '../../../../../runtime/subsystems/identity/core';
-import { withRequester } from '../../../../../runtime/base-classes/tenant-context';
+import { requireRequester, withRequester } from '../../../../../runtime/base-classes/tenant-context';
 
 export const W = '11111111-1111-4111-8111-111111111111';
+/** The second workspace made. */
+export const W2 = '22222222-2222-4222-8222-222222222222';
 export const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 export const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 /** The transaction every change runs in. */
@@ -44,11 +46,15 @@ export function fakeWorkspaces() {
     db: { transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(TX) } as never,
     workspaces: {
       create: async (input) => {
-        const w = { id: W, ...input };
+        const w = { id: workspaces.length === 0 ? W : W2, ...input };
         workspaces.push(w);
         return w;
       },
-      findByIds: async (ids) => workspaces.filter((w) => ids.includes(w.id)),
+      // As the repository scopes them (TEN-2): the one the request names, or all of them inside `withAllTenants`.
+      findByIds: async (ids) => {
+        const { tenantScope, tenantId } = requireRequester();
+        return workspaces.filter((w) => ids.includes(w.id) && (tenantScope === 'all' || w.id === tenantId));
+      },
     },
     memberships: rows,
     users: { findById: async (id) => (users.has(id) ? { id } : null) },

@@ -36,6 +36,8 @@ const plain = (name: string, plural: string) =>
 const scoped = (name: string, plural: string, column?: string) =>
 	`${plain(name, plural)}  ${column ?? 'tenant_id'}:\n    type: uuid\n    required: true\n` +
 	(column ? `tenant_scoped: { column: ${column} }\n` : 'tenant_scoped: true\n');
+/** The same, whose tenant column says which entity is the tenant (TEN-2). */
+const pointing = (yaml: string, column: string, table: string) => yaml.replace(`  ${column}:\n    type: uuid\n`, `$&    foreign_key: ${table}.id\n`);
 
 const ENTITIES: Record<string, string> = {
 	contact: scoped('contact', 'contacts'),
@@ -154,7 +156,7 @@ describe('tenancy: the link is scoped when either end is', () => {
 	});
 	it('the tenant itself as an end: its key IS the tenant column, written once', () => {
 		const own = mkProject('paths:\n  entities: entities\ntenancy:\n  column: organization_id\n');
-		fs.writeFileSync(path.join(own, 'entities', 'contact.yaml'), scoped('contact', 'contacts').replace('tenant_id', 'organization_id'));
+		fs.writeFileSync(path.join(own, 'entities', 'contact.yaml'), pointing(scoped('contact', 'contacts').replace('tenant_id', 'organization_id'), 'organization_id', 'organizations'));
 		const { yaml } = preview(own, link('contact', 'organization'));
 		expect(yaml.tenant_scoped).toBe(true);
 		expect(yaml.fields).toEqual({});
@@ -325,6 +327,7 @@ describe('the files generate', () => {
 	beforeAll(() => {
 		// `depot` scopes its rows by `operator_id`, and `operator` is an entity: the tenant itself as an end.
 		fs.writeFileSync(path.join(root, 'entities', 'operator.yaml'), plain('operator', 'operators'));
+		fs.writeFileSync(path.join(root, 'entities', 'depot.yaml'), pointing(ENTITIES.depot!, 'operator_id', 'operators'));
 		const written = [
 			link('contact', 'opportunity', { types: ['champion', 'blocker'] }),
 			link('organization', 'organization', { types: ['partner_of', 'parent_of'] }),

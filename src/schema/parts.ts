@@ -67,9 +67,10 @@ export interface TenantKin {
 /**
  * The entities that have to say `tenant_scoped` for `name` to have a tenant, sorted. A row and its parts share one (P5), so
  * what it is part of says it and every part of that; a family keeps it on the base (R5), so a child is never among them.
+ * Nor is the tenant itself (`tenant`, `null` when it is outside the app): it can't say it, and its parts share nothing through it.
  */
-export function tenantSayersOf(name: string, set: Iterable<TenantKin>): string[] {
-	const all = [...set];
+export function tenantSayersOf(name: string, set: Iterable<TenantKin>, tenant: string | null): string[] {
+	const all = [...set].filter((e) => e.name !== tenant).map((e) => ({ ...e, owners: e.owners.filter((owner) => owner !== tenant) }));
 	const sharing = new Set([name]);
 	for (let size = 0; size !== sharing.size; ) {
 		size = sharing.size;

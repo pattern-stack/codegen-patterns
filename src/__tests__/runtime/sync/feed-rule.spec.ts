@@ -10,6 +10,7 @@ import { PgDialect, pgSchema, pgTable, primaryKey, text, timestamp, uuid } from 
 import { scopeFilter, tableScope, UNSCOPED, type ScopeConfig } from '../../../../runtime/base-classes/scope-filters';
 import { MissingTenantIdError, withRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
 import { FeedRefusedError, feedRule, type FeedRefusal } from '../../../../runtime/sync/feed-rule';
+import { households, HOUSEHOLDS_SCOPE, notices, rooms } from '../base-classes/_household';
 
 const TENANT = '11111111-1111-4111-8111-111111111111';
 const MEMBER: RequesterContext = { userId: 'user-1', tenantId: TENANT };
@@ -206,6 +207,30 @@ describe('feedRule: a row that follows another', () => {
 				'"id" IS NOT NULL AND "workspace_id" IS NOT NULL AND "workspace_id" = $1)',
 		);
 		expect(feedRule(tableScope(optional, whole), MEMBER, 'Optional').where).toBe('"workspace_id" IS NOT NULL AND "workspace_id" = $1');
+	});
+});
+
+describe("feedRule: the tenant's own table, and its parts (TEN-2)", () => {
+	const HOUSEHOLD = '"tenant_own_table"."households" WHERE "deleted_at" IS NULL AND "id" = $1';
+	const ownerScope = { table: households, key: 'householdId', scope: HOUSEHOLDS_SCOPE };
+	const FEEDS = [
+		['the household: the one row that is the caller’s tenant', HOUSEHOLDS_SCOPE, '"deleted_at" IS NULL AND "id" = $1'],
+		[
+			'a part with a tenant column: by that column, and by its household',
+			tableScope(rooms, { ...UNSCOPED, tenantScoped: true, tenantColumn: 'householdId', ownerScope }),
+			`"household_id" = $1 AND "household_id" IN (SELECT "id" FROM ${HOUSEHOLD})`,
+		],
+		['a part without one: by its household, whose `id` is the tenant', tableScope(notices, { ...UNSCOPED, ownerScope }), `"household_id" IN (SELECT "id" FROM ${HOUSEHOLD})`],
+	] as const;
+
+	it.each(FEEDS)('%s', (_which, s, where) => {
+		expect(feedRule(s, MEMBER, 'Tasks')).toMatchObject({ where, params: { '1': TENANT } });
+	});
+
+	it.each(FEEDS)('%s; no feed for a caller in no one tenant', (_which, s) => {
+		expect(() => feedRule(s, { userId: 'user-1' }, 'Tasks')).toThrow(MissingTenantIdError);
+		expect(refusal(() => feedRule(s, { userId: 'user-1', tenantId: null }, 'Tasks'))).toBe('system_partition');
+		expect(refusal(() => feedRule(s, { ...MEMBER, tenantScope: 'all' }, 'Tasks'))).toBe('every_tenant');
 	});
 });
 

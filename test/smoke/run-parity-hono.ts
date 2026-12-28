@@ -6,18 +6,23 @@
  * Both apps have the same sign-in (ACCESS-2b-2): an API key, looked up in a user-tracked entity; a public route each,
  * that reads a tenant-scoped and a user-tracked entity; and they connect the same made-up provider (AUTH-2): one
  * `definitions/providers/` YAML, one entity on its surface, the `auth-integrations` starter and one strategy.
+ * The tenant's own table is the app's `household` (TEN-2): a request that says a user (`x-user`) is signed in by the guide's
+ * code (`usage/households/`), which makes them a member of the household it names (`x-household`). The household, its rooms and
+ * its gifts have live feeds, asked of a made-up Electric.
  *
  * 1. Two fresh tmp projects from `fixtures-hono-parity/` (account, contact, and a price list with versions): the Nest target (`project init`'s
- *    default) and `--wiring pattern-stack --http hono`, each with `openapi.enabled: true` and its own deps.
+ *    default) and `--wiring pattern-stack --http hono`, each with `openapi.enabled: true` and its own deps. The Hono app has
+ *    tRPC and MCP too.
  * 2. On the Postgres `--postgres <url>` names (the integration job's), a database each, the schema pushed; each app's
  *    own `main.ts` serves on a free port.
  * 3. Somebody signed in who holds nothing asks for every route of each app's `/docs-json` (`fixtures-hono-parity/refusals.ts`,
  *    ACCESS-2c-2): a 403 that names the route's permission, the same bytes on both, and no table changed.
- * 4. The request script (`fixtures-hono-parity/requests.ts`) runs against each; each answer's status, content type,
- *    body, `location` and `set-cookie` lines (no redirect is followed; ids, timestamps and random parts masked) are
+ * 4. The two request scripts (`fixtures-hono-parity/households.ts`, then `requests.ts`) run against each; each answer's status,
+ *    content type, body, `location` and `set-cookie` lines (no redirect is followed; ids, timestamps and random parts masked) are
  *    compared, and so are `/docs-json` and the rows a finished connect saved. Its connect steps state their own answers,
  *    and each app is held to them. Both apps have the events subsystem: the
  *    script states what its writes record, each app is held to it, and the event rows are compared as answers are.
+ *    In `households.ts`, Ann and Bob each try the other's household, and each answer is stated; on Hono by tRPC and MCP too.
  * 5. The differences are held to `fixtures-hono-parity/known-differences.ts`: each entry present, nothing else.
  * 6. The gate fails on its own subject: the Hono app is changed (the create's status, the malformed-id body, an update that
  *    asks for no permission, a callback that takes no cookie, a connect with no requester step), its database emptied and
@@ -32,14 +37,16 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
+import { parse, parseDocument } from 'yaml';
 import { grantEverything } from '../_grant-everything';
 import { addTripwire, holdActors, watched } from './_actor-report';
 import { composeSubsystemModules } from './_compose-subsystems';
 import { describe, diffTranscripts, holdToKnown, type Answer, type Transcript } from './_parity-diff';
 import { KNOWN_DIFFERENCES } from './fixtures-hono-parity/known-differences';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
+import { households, otherWaysIn } from './fixtures-hono-parity/households';
 import { refusals, refusedDifferently, type Refusal } from './fixtures-hono-parity/refusals';
-import { connectRunsBehindItsStep, requests, type AppDatabase, type Send } from './fixtures-hono-parity/requests';
+import { connectRunsBehindItsStep, requests, type AppDatabase, type Resident, type Send, type Who } from './fixtures-hono-parity/requests';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI = `bun ${path.join(REPO_ROOT, 'src', 'cli', 'index.ts')}`;
@@ -49,6 +56,13 @@ const POSTGRES_URL = (() => {
 	return i === -1 ? null : (process.argv[i + 1] ?? null);
 })();
 const KEEP = process.env.KEEP_SMOKE_DIR === '1';
+/** The entities with a live feed, which the fixtures leave to the runner: `sync:` goes under each one's `context:`. */
+const SYNCED = ['household', 'room', 'gift'];
+/** What the app's author adds to the config for households of their own, as the guide has it. */
+const HOUSEHOLDS = parse(fs.readFileSync(path.join(FIXTURES_DIR, 'usage', 'households', 'access.yaml'), 'utf8')) as {
+	tenancy: { column: string };
+	access: { roles: Record<string, unknown> };
+};
 /** The surface the provider serves has its canonical types in a package of its own. */
 const MAIL_SURFACE = `@pattern-stack/codegen-mail@file:${path.join(REPO_ROOT, 'packages', 'codegen-mail')}`;
 /** Where a provider sends the browser back (AUTH-2): the same text for both apps, and nothing calls it. */
@@ -61,8 +75,9 @@ type Side = 'nest' | 'hono';
 /**
  * What each side's project is: its deps (the smokes' pins), its `project init` flags, and what its author does to put an
  * installed subsystem in the app (Nest: its modules in `app.module.ts`, as the install prints; the composition has
- * them), and its sign-in (ACCESS-2b-2): what the author writes, from `fixtures-hono-parity/usage/`. Without one, a generated
- * route is a 401 on both sides. One row per side.
+ * them), its sign-in (ACCESS-2b-2) and its households (TEN-2): what the author writes, from `fixtures-hono-parity/usage/`.
+ * Without a sign-in, a generated route is a 401 on both sides. `waysIn`: the ways in beside HTTP that this side has (tRPC
+ * and MCP are the Hono target's). One row per side.
  */
 const SIDES: Record<
 	Side,
@@ -72,6 +87,8 @@ const SIDES: Record<
 		init: string;
 		composeSubsystems: (dir: string) => void;
 		signIn: (dir: string) => void;
+		/** The ways in beside HTTP that this side has. */
+		waysIn: (dir: string) => void;
 		/** What it takes to connect the provider (AUTH-2): the subsystems, and what the author writes. */
 		connect: (dir: string) => void;
 		/** What this side alone is asked, outside the comparison: each step not answered as it states. */
@@ -97,17 +114,23 @@ const SIDES: Record<
 		signIn: (dir) => {
 			run(`${CLI} subsystem install auth --yes`, dir);
 			run(`${CLI} project upgrade-auth`, dir);
-			usage(dir, 'api-keys.ts', 'nest-sign-in.ts');
+			usage(dir, ...signInFiles('nest'));
 			const appModule = path.join(dir, 'src/app.module.ts');
-			edit(appModule, "import { GENERATED_MODULES } from './generated/modules';\n", "import { GENERATED_MODULES } from './generated/modules';\nimport { ApiKeySignIn, PublicController } from './nest-sign-in';\nimport { AUTH_USER_CONTEXT } from './shared/constants/tokens';\n");
-			edit(appModule, '\n})\nexport class AppModule {}', '\n  controllers: [PublicController],\n  providers: [{ provide: AUTH_USER_CONTEXT, useClass: ApiKeySignIn }],\n})\nexport class AppModule {}');
+			edit(appModule, "import { GENERATED_MODULES } from './generated/modules';\n", "import { GENERATED_MODULES } from './generated/modules';\nimport { MyHouseholdsModule } from './households/nest';\nimport { HouseholdsModule } from './modules/home/households/households.module';\nimport { ApiKeySignIn, PublicController, TriesController } from './nest-sign-in';\nimport { AUTH_USER_CONTEXT } from './shared/constants/tokens';\n");
+			edit(appModule, '...GENERATED_MODULES]', '...GENERATED_MODULES, HouseholdsModule, MyHouseholdsModule]');
+			edit(appModule, '\n})\nexport class AppModule {}', '\n  controllers: [PublicController, TriesController],\n  providers: [{ provide: AUTH_USER_CONTEXT, useClass: ApiKeySignIn }],\n})\nexport class AppModule {}');
+			// The guide's routes are the app's own, and the Hono ones are in no document: these are hidden to match.
+			const signIn = path.join(dir, 'src/nest-sign-in.ts');
+			edit(signIn, "import { MyHouseholds } from './households/my-households';\nimport { SignIn } from './households/nest';\n", "import { MyHouseholds } from './households/my-households';\nimport { MyHouseholdsController, SignIn } from './households/nest';\n");
+			fs.appendFileSync(signIn, '\nApiExcludeController()(MyHouseholdsController);\n');
 		},
+		waysIn: () => {},
 		// The starter's module, the controller on and a strategy registry of the author's.
 		connect: (dir) => {
 			run(`${CLI} subsystem install auth-integrations --yes`, dir);
 			usage(dir, 'nest-connect.ts');
 			const appModule = path.join(dir, 'src/app.module.ts');
-			edit(appModule, "import { ApiKeySignIn, PublicController } from './nest-sign-in';\n", "import { ApiKeySignIn, PublicController } from './nest-sign-in';\nimport { ProviderStrategiesModule } from './nest-connect';\nimport { ConnectionsAuthModule } from './modules/connections/connections-auth.module';\n");
+			edit(appModule, "import { ApiKeySignIn, PublicController, TriesController } from './nest-sign-in';\n", "import { ApiKeySignIn, PublicController, TriesController } from './nest-sign-in';\nimport { ProviderStrategiesModule } from './nest-connect';\nimport { ConnectionsAuthModule } from './modules/connections/connections-auth.module';\n");
 			edit(appModule, "AuthModule.forRoot({ encryptionKey: 'env', oauthStateStore: 'memory' })", "AuthModule.forRoot({ encryptionKey: 'env', oauthStateStore: 'drizzle', enableController: true, redirectUriBase: process.env.AUTH_REDIRECT_URI_BASE }), ProviderStrategiesModule, ConnectionsAuthModule");
 		},
 		alone: async () => [],
@@ -119,6 +142,8 @@ const SIDES: Record<
 			'zod@4',
 			'hono@4',
 			'@hono/node-server@1',
+			'@trpc/server@11',
+			'@modelcontextprotocol/server@2',
 			`@pattern-stack/wiring@file:${path.join(REPO_ROOT, 'packages', 'wiring')}`,
 			MAIL_SURFACE,
 		],
@@ -126,10 +151,14 @@ const SIDES: Record<
 		init: '--runtime vendored --wiring pattern-stack --http hono',
 		composeSubsystems: () => {},
 		signIn: (dir) => {
-			usage(dir, 'api-keys.ts', 'hono-sign-in.ts');
+			usage(dir, ...signInFiles('hono'));
 			const main = path.join(dir, 'src/main.ts');
 			edit(main, "import { createApp } from './generated/http';\n", "import { served } from './hono-sign-in';\n");
 			edit(main, 'createApp(app, { listenOn, stopping: stopping.signal }).fetch', 'served(app, { listenOn, stopping: stopping.signal }).fetch');
+		},
+		waysIn: (dir) => {
+			edit(path.join(dir, 'codegen.config.yaml'), '\ngenerate:\n', '\ngenerate:\n  trpc: true\n  mcp: true\n');
+			run(`${CLI} project update --force --skip-skills --skip-subsystems`, dir);
 		},
 		// No route, registry or module by hand: the generated `http.ts` mounts the two, or the gate fails.
 		connect: (dir) => {
@@ -199,7 +228,10 @@ function generate(side: Side, dir: string): void {
 	for (const f of fs.readdirSync(FIXTURES_DIR).filter((f) => f.endsWith('.yaml'))) {
 		fs.copyFileSync(path.join(FIXTURES_DIR, f), path.join(entitiesDir, f));
 	}
+	for (const name of SYNCED) edit(path.join(entitiesDir, `${name}.yaml`), '  context: home\n', '  context: home\n  sync: electric\n');
 	row.signIn(dir);
+	const configPath = path.join(dir, 'codegen.config.yaml');
+	configure(configPath, [[['tenancy'], HOUSEHOLDS.tenancy]]);
 	const providers = path.join(dir, 'definitions', 'providers');
 	fs.mkdirSync(providers, { recursive: true });
 	fs.cpSync(path.join(FIXTURES_DIR, 'providers'), providers, { recursive: true });
@@ -207,25 +239,62 @@ function generate(side: Side, dir: string): void {
 	fs.copyFileSync(path.join(FIXTURES_DIR, 'usage', 'acme-mail.ts'), path.join(dir, 'src', 'shared', 'acme-mail.ts'));
 	row.connect(dir);
 	grantEverything(dir, CLI);
-	// After what is granted is decided: a role for the person who holds nothing.
-	edit(path.join(dir, 'codegen.config.yaml'), '\n  roles:\n', '\n  roles:\n    visitor:\n      about: Is signed in, and may do nothing.\n      grants: []\n');
+	// After what is granted is decided: a role for the person who holds nothing, and the guide's two. A role that held
+	// `household.create` first would leave the owner without it.
+	edit(configPath, '\n  roles:\n', '\n  roles:\n    visitor:\n      about: Is signed in, and may do nothing.\n      grants: []\n');
+	configure(configPath, Object.entries(HOUSEHOLDS.access.roles).map(([name, role]) => [['access', 'roles', name], role]));
+	row.waysIn(dir);
 	run(`${CLI} entity new --all`, dir);
 	addTripwire(dir);
 }
 
-/** What the project's author writes for its sign-in: the look-up both targets share, and the target's own half. */
-function usage(dir: string, ...files: string[]): void {
-	for (const f of files) fs.copyFileSync(path.join(FIXTURES_DIR, 'usage', f), path.join(dir, 'src', f));
+/** Values set in the project's `codegen.config.yaml`, at their paths. */
+function configure(file: string, values: ReadonlyArray<readonly [string[], unknown]>): void {
+	const document = parseDocument(fs.readFileSync(file, 'utf8'));
+	for (const [at, value] of values) document.setIn(at, document.createNode(value));
+	fs.writeFileSync(file, document.toString({ lineWidth: 0 }));
 }
 
+/** What the project's author writes, by its path under `usage/` and under `src/`. */
+function usage(dir: string, ...files: string[]): void {
+	for (const f of files) {
+		const to = path.join(dir, 'src', f);
+		fs.mkdirSync(path.dirname(to), { recursive: true });
+		fs.copyFileSync(path.join(FIXTURES_DIR, 'usage', f), to);
+	}
+}
+
+/**
+ * For its sign-in, the key look-up both targets share and the target's own half; for its households, the guide's two files, the
+ * session they read, and the two routes of `/tries`.
+ */
+const signInFiles = (side: Side): string[] =>
+	['api-keys.ts', `${side}-sign-in.ts`, 'session.ts', 'household-tries.ts', 'households/my-households.ts', `households/${side}.ts`];
+
+/**
+ * A made-up Electric: it answers with what it was asked, so a script sees whose rows a feed asks for. The feed's own mark in
+ * the `where` is a digest over this run's ids and the time, so it is named and not compared.
+ */
+const madeUpElectric = () =>
+	Bun.serve({
+		port: 0,
+		hostname: '127.0.0.1',
+		fetch(request) {
+			const asked = new URL(request.url).searchParams;
+			const params = [...asked].filter(([name]) => /^params\[\d+\]$/.test(name)).map(([, value]) => value);
+			const where = asked.get('where')?.replace(/'([\w-]{22})' = '\1'/, "'<mark>' = '<mark>'") ?? null;
+			return Response.json({ table: asked.get('table'), where, params }, { headers: { 'electric-handle': 'made-up', 'electric-offset': '0_0' } });
+		},
+	});
+
 /** `bun src/main.ts` on a free port, once it says it listens. */
-async function serve(side: Side, dir: string, dbUrl: string): Promise<{ base: string; child: ChildProcess; report: string }> {
+async function serve(side: Side, dir: string, dbUrl: string, electricUrl: string): Promise<{ base: string; child: ChildProcess; report: string }> {
 	const port = await freePort();
 	// Every statement on an entity runs as somebody whose grants were resolved, the sign-in's own look-up included (ACCESS-2b-2).
 	const { flag, env, report } = watched(dir, side, 'resolved');
 	const child = spawn('bun', [...flag, 'src/main.ts'], {
 		cwd: dir,
-		env: { ...env, PORT: String(port), DATABASE_URL: dbUrl, INTEGRATION_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'), AUTH_REDIRECT_URI_BASE: REDIRECT_URI_BASE },
+		env: { ...env, PORT: String(port), DATABASE_URL: dbUrl, INTEGRATION_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'), AUTH_REDIRECT_URI_BASE: REDIRECT_URI_BASE, ELECTRIC_URL: electricUrl, ELECTRIC_INSECURE: 'true' },
 	});
 	let out = '';
 	let spawnError: Error | null = null;
@@ -274,6 +343,13 @@ const refusalsOf = (base: string, dbUrl: string) =>
 		},
 	});
 
+/** The headers that say who sends a request: an API key, or a user and the household they name. */
+const signedInAs = (as: Who | Resident): Record<string, string> => {
+	if (as === null) return {};
+	if (typeof as === 'string') return { 'x-api-key': as };
+	return { 'x-user': as.user, ...(as.household === undefined ? {} : { 'x-household': as.household }) };
+};
+
 /** A step's rows in the transcript, compared like an answer. */
 const rowsAnswer = (rows: Record<string, unknown>[]): Answer => ({
 	status: rows.length,
@@ -286,7 +362,7 @@ const rowsAnswer = (rows: Record<string, unknown>[]): Answer => ({
 });
 
 /**
- * The script against one app: each step's answer as a client reads it, the rows its writes left, and where a connect
+ * The scripts against one app: each step's answer as a client reads it, the rows its writes left, and where a connect
  * step was not answered as it states.
  */
 async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<{ answers: Transcript; problems: string[] }> {
@@ -304,7 +380,7 @@ async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<{ 
 		// `type: null` sends no header of its own, so `fetch` picks one from the body (text is text/plain).
 		const type = body && 'raw' in body && body.type !== undefined ? body.type : 'application/json';
 		init.headers = {
-			...(as === null ? {} : { 'x-api-key': as }),
+			...signedInAs(as),
 			...(body && type !== null ? { 'content-type': type } : {}),
 			...(cookie === undefined ? {} : { cookie }),
 		};
@@ -336,7 +412,7 @@ async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<{ 
 	const seen = new Set<unknown>();
 	const database: AppDatabase = {
 		recorded: async (step, types) => {
-			const all = await query(dbUrl, 'SELECT id, type, aggregate_id, aggregate_type, payload, metadata FROM domain_events ORDER BY type, payload->>\'fieldName\', occurred_at');
+			const all = await query(dbUrl, 'SELECT id, type, aggregate_id, aggregate_type, tenant_id, payload, metadata FROM domain_events ORDER BY type, payload->>\'fieldName\', occurred_at');
 			const rows = all.filter((r) => !seen.has(r.id));
 			for (const r of rows) seen.add(r.id);
 			const got = rows.map((r) => String(r.type));
@@ -353,6 +429,19 @@ async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<{ 
 		sql: (statement) => query(dbUrl, statement),
 		wrong: (problem) => problems.push(`${side}: ${problem}`),
 	};
+	const sides = await households(send, database, base);
+	if (side === 'hono') {
+		const ask = async (urlPath: string, as: Resident, json?: unknown) => {
+			const res = await fetch(`${base}${urlPath}`, {
+				method: json === undefined ? 'GET' : 'POST',
+				headers: { ...signedInAs(as), 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+				body: json === undefined ? undefined : JSON.stringify(json),
+				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+			});
+			return { status: res.status, text: await res.text() };
+		};
+		log(`${side}: ${await otherWaysIn(ask, database, sides)} tries at another's household by tRPC and MCP`);
+	}
 	await requests(send, database);
 	return { answers: out, problems };
 }
@@ -372,9 +461,10 @@ async function transcripts(dirs: Record<Side, string>, dbNames: Record<Side, str
 	const unrefused: string[] = [];
 	const misconnected: string[] = [];
 	const refused = {} as Record<Side, Refusal[]>;
+	const electric = madeUpElectric();
 	for (const side of ['nest', 'hono'] as const) {
 		const url = await freshDatabase(dirs[side], dbNames[side]);
-		const app = await serve(side, dirs[side], url);
+		const app = await serve(side, dirs[side], url, `http://127.0.0.1:${electric.port}`);
 		try {
 			const { answers, problems } = await refusalsOf(app.base, url);
 			refused[side] = answers;
@@ -388,6 +478,7 @@ async function transcripts(dirs: Record<Side, string>, dbNames: Record<Side, str
 		holdActors(side, app.report);
 		log(`${side}: ${refused[side].length} requests of somebody who holds nothing, then ${out[side].length} answers; each statement on an entity run as somebody`);
 	}
+	electric.stop(true);
 	unrefused.push(...refusedDifferently(refused.nest, refused.hono));
 	return { answers: out, unrefused, misconnected };
 }

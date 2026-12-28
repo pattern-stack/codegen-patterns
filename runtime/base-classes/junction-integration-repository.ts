@@ -24,7 +24,7 @@ import type { AnyRelations } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { DrizzleTx } from '../types/drizzle';
 import { BaseRepository, type BehaviorConfig } from './base-repository';
-import { scopeFilter, tenantAxisPredicate, type LinkEnd } from './scope-filters';
+import { isUnderTheTenant, scopeFilter, tenantAxisPredicate, type LinkEnd } from './scope-filters';
 import { column } from './table-columns';
 import { CrossTenantWriteError, tryGetRequester } from './tenant-context';
 
@@ -70,11 +70,11 @@ export abstract class JunctionIntegrationRepository<
   }
 
   /**
-   * No link write runs inside `withAllTenants()` when an end is tenant-scoped. An entity's insert may name its tenant
+   * No link write runs inside `withAllTenants()` when an end is one tenant's. An entity's insert may name its tenant
    * there; a link has no tenant column to name one in, so nothing would say whose rows it may join.
    */
   protected override assertTenantWritable(operation: string): void {
-    if (!this.behaviors.ends?.some((end) => end.scope.tenantScoped)) return;
+    if (!this.behaviors.ends?.some(({ scope }) => scope.tenantScoped || isUnderTheTenant(scope))) return;
     if (tryGetRequester()?.tenantScope !== 'all') return;
     throw new CrossTenantWriteError(
       this.constructor.name,

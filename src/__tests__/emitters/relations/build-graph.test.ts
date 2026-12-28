@@ -80,6 +80,7 @@ function context(
 		definitions: new Map(entries.map((e) => [e.entry.name, e.def])),
 		junctions,
 		tenancyColumn: 'tenant_id',
+		tablePrefix: '',
 	};
 }
 
@@ -671,7 +672,7 @@ describe('entityScope', () => {
 		try {
 			const def = definition('a', 'as');
 			def.entity.pattern = 'ReadOneSoftDeleting';
-			expect(entityScope(def, 'tenant_id')).toEqual({
+			expect(entityScope(def, 'tenant_id', null)).toEqual({
 				tenantScoped: false,
 				softDelete: true,
 				userTracking: false,
@@ -683,9 +684,9 @@ describe('entityScope', () => {
 	});
 
 	it('is null when nothing is declared — the manifest maps it to UNSCOPED', () => {
-		expect(entityScope(definition('a', 'as'), 'tenant_id')).toBeNull();
+		expect(entityScope(definition('a', 'as'), 'tenant_id', null)).toBeNull();
 		expect(
-			entityScope(definition('a', 'as', {}, {}, { behaviors: ['timestamps'] }), 'tenant_id'),
+			entityScope(definition('a', 'as', {}, {}, { behaviors: ['timestamps'] }), 'tenant_id', null),
 		).toBeNull();
 	});
 
@@ -694,6 +695,7 @@ describe('entityScope', () => {
 			entityScope(
 				definition('a', 'as', {}, {}, { behaviors: ['timestamps', 'soft_delete'] }),
 				'tenant_id',
+				null,
 			),
 		).toEqual({
 			tenantScoped: false,
@@ -701,7 +703,7 @@ describe('entityScope', () => {
 			userTracking: false,
 		});
 		expect(
-			entityScope(definition('a', 'as', {}, {}, { behaviors: ['user_tracking'] }), 'tenant_id'),
+			entityScope(definition('a', 'as', {}, {}, { behaviors: ['user_tracking'] }), 'tenant_id', null),
 		).toEqual({
 			tenantScoped: false,
 			softDelete: false,
@@ -714,6 +716,7 @@ describe('entityScope', () => {
 			entityScope(
 				definition('a', 'as', {}, {}, { behaviors: [{ name: 'soft_delete' }] }),
 				'tenant_id',
+				null,
 			)?.softDelete,
 		).toBe(true);
 	});
@@ -904,15 +907,15 @@ describe('the tenant column travels with the scope (#791)', () => {
 
 	it('entityScope always carries tenantColumn on a scoped entity', () => {
 		const [account, contact] = entries();
-		expect(entityScope(account!.def, 'tenant_id')).toEqual({
+		expect(entityScope(account!.def, 'tenant_id', null)).toEqual({
 			tenantScoped: true,
 			tenantColumn: 'tenantId',
 			softDelete: false,
 			userTracking: false,
 		});
-		expect(entityScope(account!.def, 'organization_id')?.tenantColumn).toBe('organizationId');
+		expect(entityScope(account!.def, 'organization_id', null)?.tenantColumn).toBe('organizationId');
 		// The entity's own column wins over the project default.
-		expect(entityScope(contact!.def, 'organization_id')?.tenantColumn).toBe('teamId');
+		expect(entityScope(contact!.def, 'organization_id', null)?.tenantColumn).toBe('teamId');
 	});
 
 	it('the manifest constants render it, from the project default and the override', () => {
@@ -1077,7 +1080,7 @@ describe('buildRelationGraph — a part follows its owner (PART-2)', () => {
 	});
 
 	it('a part given no owner throws, as a child given no base does', () => {
-		expect(() => entityScope(line.def, 'tenant_id')).toThrow(/is part_of 'order' but its owner was not supplied/);
+		expect(() => entityScope(line.def, 'tenant_id', null)).toThrow(/is part_of 'order' but its owner was not supplied/);
 	});
 
 	// The review's case: `order_line` is a part AND a family base. Its child's scope follows the base's whole scope, so

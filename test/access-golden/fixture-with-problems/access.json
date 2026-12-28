@@ -1,4 +1,8 @@
 {
+	"tenant": {
+		"entity": null,
+		"because": "no entity is 'tenant_scoped'"
+	},
 	"actions": [
 		{
 			"name": "read",

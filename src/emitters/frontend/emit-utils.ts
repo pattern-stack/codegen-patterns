@@ -39,6 +39,7 @@ export function projectSurface(ctx: FrontendEmitContext): ProjectApiSurface | nu
 					definitions: ctx.definitions,
 					junctions: ctx.junctions ?? [],
 					tenancyColumn: ctx.config.tenancyColumn,
+					tablePrefix: ctx.config.tablePrefix,
 				},
 			})
 		: null;

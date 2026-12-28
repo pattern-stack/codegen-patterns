@@ -212,6 +212,7 @@ describe("definitions whose every row is one person's pass, open: nobody else re
 				definitionOf: (name) => byName.get(name),
 				pluralOf: (name) => byName.get(name)?.entity.plural,
 				tenancyColumn: 'tenant_id',
+				tablePrefix: '',
 			});
 			const rowsOf = (userId: string, tenantId: string) =>
 				withRequester({ userId, tenantId }, () => new PgDialect().sqlToQuery(scopeFilter(tables.field_definitions!, bound(scope!), 'FieldDefinitionRepository')!));

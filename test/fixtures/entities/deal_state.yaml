@@ -5,6 +5,8 @@ entity:
   name: deal_state
   plural: deal_states
 
+tenant_scoped: false  # it names its tenant in a plain column, and every tenant reads it (TEN-2)
+
 fields:
   tenant_id:
     type: uuid

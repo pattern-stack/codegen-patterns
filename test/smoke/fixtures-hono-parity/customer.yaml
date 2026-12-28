@@ -8,7 +8,7 @@ entity:
 tenant_scoped: true
 
 fields:
-  tenant_id: { type: uuid, required: true }
+  household_id: { type: uuid, required: true }
   name: { type: string, required: true }
   status: { type: enum, choices: [open, won, lost], required: true, index: true }
 

@@ -50,6 +50,9 @@ interface Route {
 	readonly permission: string;
 }
 
+/** The household Ann's key acts in (`PEOPLE`), which she could not make under an id of her own choosing: a statement does (TEN-2). */
+const HOUSEHOLD = 'aaaaaaaa-0000-4000-8000-00000000000a';
+
 /** The rows, written by Ann, and a request for each route of theirs. An owner comes before its parts. */
 async function seed(create: (path: string, json: object) => Promise<string>): Promise<Record<string, RoutesOf>> {
 	const account = await create('/accounts', { name: 'Initech', status: 'active' });
@@ -61,12 +64,23 @@ async function seed(create: (path: string, json: object) => Promise<string>): Pr
 	// A list has one draft at most, so the new version goes to a list without one.
 	const listWithNoDraft = await create('/price_lists', { name: 'Trade' });
 	const version = await create('/price_list_versions', { priceListId: list, currency: 'EUR' });
+	const member = (user: string) => ({ userId: `00000000-0000-4000-8000-0000000000${user}`, role: 'member' });
 	const warehouse = await create('/warehouses', { name: 'North' });
 	const definition = await create('/field_definitions', { entityType: 'customer', key: 'stage', type: 'option', label: 'Stage' });
 	await create('/field_definitions', { entityType: 'customer', key: 'note', type: 'text', label: 'Note' });
 	const option = await create('/field_options', { fieldId: definition, key: 'won', position: 1, label: 'Won' });
 	const customer = await create('/customers', { name: 'Initech', status: 'open', fields: { stage: 'won', note: 'x' } });
 	return {
+		households: { entity: 'household', id: HOUSEHOLD, create: { name: 'The cabin', slug: 'cabin' }, update: { name: 'Home 2' }, search: 'slug=home' },
+		members: { entity: 'member', id: await create('/members', member('c1')), create: member('c2'), update: { role: 'owner' } },
+		rooms: {
+			entity: 'household',
+			part: true,
+			id: await create('/rooms', { name: 'attic', householdId: HOUSEHOLD }),
+			create: { name: 'cellar', householdId: HOUSEHOLD },
+			update: { name: 'loft' },
+		},
+		gifts: { entity: 'gift', id: await create('/gifts', { title: 'a lamp', toHouseholdId: HOUSEHOLD }), create: { title: 'a rug', toHouseholdId: HOUSEHOLD }, update: { title: 'two lamps' } },
 		warehouses: { entity: 'warehouse', id: warehouse, create: { name: 'South' }, update: { name: 'North 2' }, customFields: true },
 		field_definitions: {
 			entity: 'field_definition',
@@ -150,6 +164,7 @@ const tablesOf = async (query: App['query']): Promise<string[]> =>
 /** What each request was answered, and what is wrong with it, each problem under its route's name. */
 export async function refusals({ fetch, query }: App): Promise<{ answers: Refusal[]; problems: string[] }> {
 	for (const insert of keysFor(['ann', ...HOLD_NOTHING])) await query(insert);
+	await query(`INSERT INTO households (id, name, slug) VALUES ('${HOUSEHOLD}', 'Home', 'home')`);
 	const rows = await seed(async (path, json) => {
 		const { status, text } = await fetch('POST', path, 'ann', json);
 		if (status >= 300) throw new Error(`refusals: the seed's POST ${path} answered ${status}: ${text}`);
