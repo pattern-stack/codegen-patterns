@@ -143,8 +143,12 @@ class S3Driver {
   /**
    * Sends the request that makes the file be there. When it fails, that need not be so: an answer may be lost on the way,
    * and with `onlyIfNew` the client's own retry is then refused for the file it made itself. So look whose file is there.
+   *
+   * Refused as taken, and nothing there: the file may just have been deleted, so it is sent once more. SeaweedFS goes on
+   * refusing `a` where `a/b` is or was. Writing without the condition would get through, and let two writers win.
    */
   async #decide(key: FileKey, id: string, onlyIfNew: boolean, send: () => Promise<unknown>): Promise<void> {
+    let refusedForNothing = false;
     for (let tries = 1; ; tries++) {
       try {
         await send();
@@ -154,10 +158,13 @@ class S3Driver {
           await new Promise((done) => setTimeout(done, 50 * 2 ** tries));
           continue;
         }
-        const there = await this.#look(key).catch(() => null);
+        // `undefined`: it couldn't be looked at.
+        const there = await this.#look(key).catch(() => undefined);
         if (there?.Metadata?.[WRITE_ID] === id) return;
-        if (onlyIfNew && (there || statusOf(error) === 412)) throw new FileExistsError(key);
-        throw error;
+        if (onlyIfNew && there) throw new FileExistsError(key);
+        if (!onlyIfNew || there !== null || statusOf(error) !== 412) throw error;
+        if (refusedForNothing) throw new StoreUnavailableError('it calls the key taken, though no file is there');
+        refusedForNothing = true;
       }
     }
   }
