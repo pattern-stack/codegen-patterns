@@ -72,7 +72,8 @@ reads) gets a `part_of` as the `belongs_to` it stores.
 ## Rules across files
 
 In `src/parser/validate-parts.ts`, beside `validate-inheritance.ts`, run wherever that runs (`entity new`, `entity
-validate`, Studio's write check). Each error names the part, the owner and the key.
+validate`, Studio's Validate button; Studio's write check reads one file against the schema and runs none of them). Each
+error names the part, the owner and the key.
 
 | # | Rule |
 |---|---|
@@ -83,7 +84,68 @@ validate`, Studio's write check). Each error names the part, the owner and the k
 | P5 | A part is `tenant_scoped` exactly when its owner is, on the same column. A family member's tenancy is its base's (R5), so a part of a child entity works. |
 | P6 | The owner declares no `has_many` / `has_one` onto the part over the same key. `inverse` already is that edge, so two would be two names for one edge. |
 | P7 | `inverse` collides with no relation key on the owner (declared, roles, inheritance edges, another part's `inverse`), nor with a column of the owner's table or its base's, under the name the code reads it by (`createdAt`, `tenantId`; `entityTableColumns` lists them). `push` throws on a collision between relations, and Drizzle refuses a relation named like a column when the app starts; P7 says both at generation. |
-| P8 | *(Gone, 2026-12-23, KEY-1.)* It asked for a NOT NULL tenant column on both sides. A part's key is an ordinary held reference now, and `validateReferences` refuses a part whose own rows may belong to no tenant. The owner's may: such an owner has no parts. |
+| P8 | A reference that holds (`restrict`, the default, or `no_action`: a `belongs_to`, a role, or a `fields:` `foreign_key`) between two rows one delete of an owner takes may not leave the referring row a whole step below the named one. Two deletes don't count, below: one that takes no other row of its owner's kind, for a part's reference to that kind; and one of an owner with `soft_delete` whose rows nothing above deletes. |
+
+### P8: a reference can't stop its owner's delete
+
+One delete of an owner takes the rows under it in steps, and Postgres checks a `restrict` or `no_action` key when the
+step that deletes the named row is done. A referring row one step further down goes through or not by the order the two
+keys were created in, which a dump and restore changes; two or more steps down it is always refused; at the same step or
+higher it always passes.
+
+- **The row that refers is taken at its latest, the row it names at its soonest.** A row may belong to a delete by one
+  of its keys and name a row outside it by another, so the referring row's step is its longest way down by ownership
+  alone (`deepestUnder`, `src/derived/cascades/`): a cascade written on a reference never brings it higher. The named
+  row's step is its shortest way down by any cascade (`levelsUnder`). Every owner is asked, both rows being the owner or
+  under it by `part_of`. A reference is reported once, naming the lowest owner whose delete it can stop.
+- **Another row of the owner's kind.** A part may refer to another row of its direct owner's kind with `restrict`: a
+  `task_dependency` is a part of a task and `depends_on` another, and a task others depend on should not be deleted. So
+  a delete of that kind of row doesn't count against a reference to it from a part whose own `part_of` names it, as long
+  as it takes no other row of that kind. A kind with no `part_of` of its own has its base's. In a family the base and its
+  kinds are one kind, so an album that takes its photos (both items) does count against a photo's mark naming a photo.
+  Where the owner and the named entity are one and the same kind, the delete counts only if it takes more of that kind or
+  of the base: a page of an album may name another album, though the album takes photos. A
+  higher owner's delete that takes both rows counts too (with a task part of a project, `depends_on` is refused and the
+  project named), and so does a reference from further down.
+- **`soft_delete`.** A delete that starts at an entity with `soft_delete` (its own, or its base's) doesn't count: that
+  row isn't deleted by its own delete, which only sets `deleted_at`. A cascade from above does delete it. So the delete
+  counts where a written `cascade` of the entity, its base or its kinds names an entity whose row can be deleted for
+  real: one without `soft_delete`, or one that is itself deleted so, however far up. A higher owner that is deleted for
+  real counts too. A purge by hand isn't checked.
+- **Families.** A kind reached by a key of its own has its base row deleted in the same statement as the row deleted,
+  so that base row and its kind go no later than half a step and a step and a half. No other base row is in the
+  statement: one that goes by its base's own owner goes as deep as that owner puts it, and its kind a step further. The
+  half step is for the kinds with a key of their own; a row of another kind counts from the base's own owner. A
+  kind's own delete is by its base row, so the kind is one step down. One base row is one kind's: parts of two kinds
+  don't meet under it.
+- Under `version_of` P8 says nothing: `validate-versions.ts` has a stricter rule for those references.
+
+What stays open, accepted though it can stop a delete:
+
+- A reference that names the holder's own owner: a dependency of a task on itself. So does one naming a task above its
+  owner, where deleting a task takes its subtasks by a cascade.
+- Owners that nest by a written cascade: a `folder` with `parent` (`cascade`), where a link in a child folder names a
+  document of the folder above. Rows a delete takes only by a written cascade are not asked about, with or without
+  `part_of`.
+- A link that is part of nothing, or a junction, between two parts of one owner: `restrict` by default, it stops the
+  owner's delete, and P8 reads only rows the owner's `part_of` reaches.
+- Under a version a written `on_delete: restrict` to a sibling a step above.
+- The half step relies on an order Postgres has but doesn't promise.
+- A base row that a cascade written on a base reaches first is not named in the statement, so its kind goes three steps
+  down and not a step and a half: in a library, a photo part of an album, whose item names a `box` by `cascade`, is
+  refused on its `desk` reference where the box is there.
+- A kind and its base that both have an owner: the part's-own-kind exception and the steps look at the kind's owner,
+  though the base's owner is another row. A photo on one shelf, in a box on another, naming the box's shelf as its first
+  shelf, stops that shelf's delete.
+- Under a version, a `fields:` key to a row beside the version, not above or inside it: a step of a plan version naming a
+  resource of the plan's project. Neither P8 nor the version rule looks at it.
+
+Refused though it always goes through: two base rows of one delete that refer to each other from a step apart (a note's
+kind naming a photo's, both with bases of their own). It rests on the order Postgres runs the parts of one statement in,
+so it stays refused. A few other models with a family are refused and no delete was found that fails; their shapes are not
+worked out.
+
+"A shipped line can't be deleted but the order can" is not built: it needs a key checked at commit.
 
 P4 is an agreement check, not a derivation (Doug, 2026-11-28). Deriving a part's context from its owner would need
 the owner's YAML at every naming site (`entityModuleNaming`, wiring, the barrels). ADR-048 says `part_of` implies the
@@ -161,7 +223,7 @@ owners. The include allowlist (`api.includes`) can name the inverse path.
   does not come back; P-3 the database refuses a part under another tenant's owner (23503, the pin); P-4 it refuses a
   part with no owner (23502); P-5 a hard delete of the owner deletes its parts.
 - **Unit:** `src/__tests__/parser/validate-parts.test.ts` (the kinds table, each schema refusal, P1–P7, `partsOf`,
-  `keyPairsOf`); `build-graph.test.ts` (both edges, the shared origin, a colliding inverse refused); `family-reads.
+  `keyPairsOf`); `validate-parts-references.test.ts` (P8, and on Postgres `test/scaffold/tests/parts-references.test.ts`); `build-graph.test.ts` (both edges, the shared origin, a colliding inverse refused); `family-reads.
   test.ts` (the include gate counts parts); Studio's `spine-order.test.ts` (the `part_of` tier in both orders).
 - Gates, after the last edit, under the shared lock: listed in the PR body.
 

@@ -469,6 +469,24 @@ relationships:
   refused), and `cross_tenant:` is refused too: a part lives in its owner's tenant.
 - Not derived from `on_delete: cascade`: a task can cascade from its opportunity without being part of it. Use
   `belongs_to` for "refers to", `part_of` for "is part of".
+- **A reference between rows one delete takes** must not stop that delete. An `order` has `lines` and `shipments`, and
+  each line of a shipment names an order line. Deleting the order deletes both, but the shipment's line is a step
+  further down: with `restrict` (the default) or `no_action` the database then refuses, or does so by the order its keys
+  were created in. Generation refuses the model and names the line to write: `on_delete: cascade` (deleting an order line
+  deletes the shipment lines naming it), or on an optional reference without `match:` `on_delete: set_null` with
+  `nullable: true`. "A shipped line can't be deleted but the order can" is not built. A referring row that can go no
+  further down by `part_of` than the row it names goes needs nothing; an extra `cascade` written on the referring row
+  doesn't bring it higher.
+  Roles follow the same rule; a `fields:` `foreign_key` in such a place moves to `relationships:`. The delete of an owner
+  with `soft_delete` only marks it, so it doesn't count, unless a written `cascade` from above deletes that owner's row
+  for real (an account that cascades to its orders). Under `version_of` that rule applies instead.
+  **Not checked:** rows a delete takes only by a written `cascade`. A `folder` whose `parent` cascades takes the child
+  folders' links with it, and a link there naming a document of the folder above still stops that delete.
+- **A part may name another row of its owner's kind and keep `restrict`.** A `task_dependency` is part of a task and
+  `depends_on` another: a task is deleted with its dependencies, and a task others depend on can't be deleted (a 409).
+  A dependency that names its own task stops that task's delete too. In a family the base and its kinds are one kind,
+  and a kind with no `part_of` of its own has its base's. Where one delete takes more than one row of that kind (tasks
+  are part of a project; an album, an item, takes its photos, items too), generation still refuses, and names it.
 - Today a part is read back as a list on its owner, and it keeps its own module, service and routes.
 
 ### `version_of` — versions of an entity: one draft, one live, frozen once published

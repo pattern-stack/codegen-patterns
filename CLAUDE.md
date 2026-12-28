@@ -136,9 +136,9 @@ in the same file, and the name check reads it too.
 - The owner's edge to its parts (`r.many`, keyed by `inverse`) is read from the part's YAML: `partsOf` (`src/schema/
   parts.ts`) is the one whole-set reader, and `hasTypedInclude` counts it, so an owner has a typed `with`. Both edges
   share the part's origin, as `inherits:` does. The owner is a render counterpart of its parts.
-- Cross-file rules P1–P7 (`src/parser/validate-parts.ts`, run beside inheritance's): one owner, it exists and is not
+- Cross-file rules P1–P8 (`src/parser/validate-parts.ts`, run beside inheritance's): one owner, it exists and is not
   the part, no cycle, the owner's context (an agreement check; deriving it is a follow-up), the owner's tenancy, no
-  `has_many` repeating the inverse, and no key collision.
+  `has_many` repeating the inverse, no key collision, and no held reference that would stop an owner's delete (P8).
 - **The tenant pin.** A held reference between two tenant-scoped entities, a part's key included, is composite,
   `(owner_id, tenant) → owner(id, tenant)`: `keyPairsOf(rel, { own, target })` adds the pair to the `match:` pairs unless
   the reference says `cross_tenant: true` or is the tenant column itself, so the composite FK, the target's

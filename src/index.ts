@@ -111,7 +111,7 @@ export async function analyzeDomain(
 	const tenancyIssues = validateTenancy(entities, {
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
 	});
-	// ADR-048 / PART-1 — a part against its owner (P1–P7), over the whole set like inheritance.
+	// ADR-048 / PART-1 — a part against its owner (P1–P8), over the whole set like inheritance.
 	// The raw definitions: `ParsedEntity` carries neither the columns nor the custom-field keys.
 	const sources = loadEntitiesFromYaml(listEntityYamls(entitiesDir, opts.nonEntityDirs)).successes;
 	const partIssues = validateParts(entities, {

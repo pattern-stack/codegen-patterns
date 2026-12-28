@@ -209,6 +209,31 @@ const FAULTS: Record<string, Fault> = {
 		names: 'note.yaml',
 		why: 'is 94 bytes; Postgres keeps 63',
 	},
+	"a reference between parts that stops their owner's delete": {
+		project: {
+			files: {
+				'entities/order.yaml': entity('order', 'orders', TITLE),
+				'entities/order_line.yaml': entity(
+					'order_line',
+					'order_lines',
+					`${TITLE}relationships:\n  order: { type: part_of, target: order, foreign_key: order_id, inverse: lines }\n`,
+				),
+				'entities/shipment.yaml': entity(
+					'shipment',
+					'shipments',
+					`${TITLE}relationships:\n  order: { type: part_of, target: order, foreign_key: order_id, inverse: shipments }\n`,
+				),
+				'entities/shipment_line.yaml': entity(
+					'shipment_line',
+					'shipment_lines',
+					`${TITLE}relationships:\n  shipment: { type: part_of, target: shipment, foreign_key: shipment_id, inverse: lines }\n` +
+						'  order_line: { type: belongs_to, target: order_line, foreign_key: order_line_id }\n',
+				),
+			},
+		},
+		names: 'shipment_line.relationships.order_line',
+		why: "deleting an 'order' deletes both rows",
+	},
 	'a unique on an unknown column': {
 		project: { files: { 'entities/note.yaml': entity('note', 'notes', `${TITLE}unique_indexes:\n  - fields: [nope]\n`) } },
 		names: 'note.yaml',

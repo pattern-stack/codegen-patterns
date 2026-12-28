@@ -35,12 +35,12 @@ export interface ValidateVersionsOptions {
 	tenancyColumn: string;
 }
 
-/** A parsed entity as the version facts read it (`src/schema/versions.ts` takes the YAML's shape). */
+/** A parsed entity as the version facts and the cascade steps read it: both take the YAML's shape. */
 export function versionDefinitionOf(e: ParsedEntity): VersionDefinitionInput {
 	return {
 		entity: { name: e.name },
 		relationships: Object.fromEntries(
-			[...e.relationships].map(([name, r]) => [name, { type: r.type, target: r.target, foreign_key: r.foreignKey, inverse: r.inverse }]),
+			[...e.relationships].map(([name, r]) => [name, { type: r.type, target: r.target, foreign_key: r.foreignKey, inverse: r.inverse, on_delete: r.onDelete }]),
 		),
 		...(e.inherits ? { inherits: e.inherits } : {}),
 	};
@@ -51,13 +51,7 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 	const byName = new Map(entities.map((e) => [e.name, e]));
 	const trees = versionTreesOf(entities.map(versionDefinitionOf));
 	if (trees.length === 0) return issues;
-	const steps = cascadeSteps(
-		entities.map((e) => ({
-			entity: { name: e.name },
-			...(e.inherits ? { inherits: e.inherits } : {}),
-			relationships: Object.fromEntries([...e.relationships].map(([name, r]) => [name, { type: r.type, target: r.target, foreign_key: r.foreignKey, on_delete: r.onDelete }])),
-		})),
-	);
+	const steps = cascadeSteps(entities.map(versionDefinitionOf));
 	const membersOf = (tree: VersionTreeFacts): string[] => [tree.version, ...tree.parts.map((p) => p.entity)];
 	// What an edit of a draft can delete: a row of any version's tree, and everything that goes with it.
 	const goesWithADraft = takenWith(trees.flatMap(membersOf).map((name) => ({ name })), steps);

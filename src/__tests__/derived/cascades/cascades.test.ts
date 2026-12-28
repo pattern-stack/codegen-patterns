@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'bun:test';
 
-import { cascadeSteps, deriveCascades, isCascadeTarget, takenWith } from '../../../derived/cascades';
+import { cascadeSteps, deriveCascades, isCascadeTarget, levelsUnder, takenWith } from '../../../derived/cascades';
 import { EntityDefinitionSchema, type EntityDefinition } from '../../../schema/entity-definition.schema';
 
 type Rel = Record<string, unknown>;
@@ -204,6 +204,45 @@ describe('takenWith — what goes in one delete', () => {
 		const ways = taken(defs, { name: 'page' });
 		expect(ways['asset']).toEqual(['page', 'photo', 'asset']);
 		expect(ways['clip']).toEqual(['page', 'asset', 'clip']);
+	});
+});
+
+describe('levelsUnder — how far down one delete takes each entity', () => {
+	const cascade = (...targets: string[]) =>
+		Object.fromEntries(targets.map((target) => [target, { type: 'belongs_to', target, foreign_key: `${target}_id`, on_delete: 'cascade' }]));
+	const levels = (name: string, defs: EntityDefinition[]) => Object.fromEntries(levelsUnder(name, cascadeSteps(defs)));
+
+	it('counts by the shortest way down', () => {
+		const defs = [entity('a'), entity('b', cascade('a')), entity('c', cascade('b')), entity('d', cascade('c', 'a'))];
+		expect(levels('a', defs)).toEqual({ a: 0, b: 1, d: 1, c: 2 });
+		expect(levels('b', defs)).toEqual({ b: 0, c: 1, d: 2 });
+	});
+
+	// shelf ─ roll ─ photo, a kind of item; tag hangs on item.
+	const family = [
+		entity('shelf'),
+		entity('roll', cascade('shelf')),
+		base('item', ['photo', 'clip']),
+		entity('photo', cascade('roll'), { inherits: 'item' }),
+		entity('clip', {}, { inherits: 'item' }),
+		entity('tag', cascade('item')),
+		entity('mark', cascade('photo')),
+	];
+
+	it("puts the base row of a kind reached by its own key half a step down, and the kind under that", () => {
+		expect(levels('shelf', family)).toEqual({ shelf: 0, item: 0.5, roll: 1, photo: 1.5, tag: 1.5, mark: 2.5 });
+	});
+
+	it("deletes a kind by its base's row, and takes no other kind of it", () => {
+		expect(levels('photo', family)).toEqual({ item: 0, photo: 1, tag: 1, mark: 2 });
+	});
+
+	it('takes every kind of a base that is deleted by itself', () => {
+		expect(levels('item', family)).toEqual({ item: 0, photo: 1, clip: 1, tag: 1, mark: 2 });
+	});
+
+	it('ends on a circle', () => {
+		expect(levels('a', [entity('a', cascade('b')), entity('b', cascade('a'))])).toEqual({ a: 0, b: 1 });
 	});
 });
 
