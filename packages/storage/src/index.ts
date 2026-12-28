@@ -17,6 +17,7 @@ export {
   FileStoreError,
   FileTooLargeError,
   RangeNotSatisfiableError,
+  ReportFileError,
   StoreUnavailableError,
 } from './errors.ts';
 export type {

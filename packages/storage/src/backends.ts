@@ -5,6 +5,8 @@ type RawSettings = Readonly<Record<string, unknown>>;
 
 /** A kind of store: how its settings are checked, and how it opens. */
 interface Backend<Settings> {
+  /** Whether the files are still there when the process has ended. */
+  lasting: boolean;
   /** Throws `BadSettingsError` naming the setting, never its value: it may be a secret. */
   check(raw: RawSettings): Settings;
   /** Checks, then opens. What the store needs is imported here, so an app loads only the store it uses. */
@@ -12,15 +14,17 @@ interface Backend<Settings> {
 }
 
 function backend<Settings>(
+  lasting: boolean,
   check: (raw: RawSettings) => Settings,
   open: (settings: Settings) => Promise<FileStore>,
 ): Backend<Settings> {
-  return { check, open: async (raw) => open(check(raw)) };
+  return { lasting, check, open: async (raw) => open(check(raw)) };
 }
 
 /** Every store there is. A new one is a row here. */
 export const STORAGE_BACKENDS = {
   memory: backend(
+    false,
     (raw) => {
       onlySettings(raw, []);
       return {};
@@ -28,6 +32,7 @@ export const STORAGE_BACKENDS = {
     async () => (await import('./memory.ts')).memoryStore(),
   ),
   local: backend(
+    true,
     (raw) => {
       onlySettings(raw, ['folder']);
       return { folder: requiredText(raw, 'folder') };
@@ -35,6 +40,7 @@ export const STORAGE_BACKENDS = {
     async (settings) => (await import('./local.ts')).localStore(settings),
   ),
   s3: backend(
+    true,
     (raw) => {
       onlySettings(raw, ['bucket', 'region', 'endpoint', 'accessKeyId', 'secretAccessKey', 'pathStyle']);
       const { endpoint, pathStyle } = raw;

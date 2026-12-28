@@ -64,7 +64,9 @@ export interface FilePage {
 /**
  * Where an app keeps its files. Every store does exactly this; what one can't do isn't here.
  *
- * A file is there whole or not at all, and the old one stays readable until the new one is complete.
+ * A file is there whole or not at all: until a new one is complete, whoever opens the key gets the old one. Somebody who is
+ * in the middle of a file when it is written over or deleted gets the rest of the old one, or a `StoreUnavailableError`
+ * because the rest is gone (S3). Never a mix of the two.
  */
 export interface FileStore {
   /** Keeps a file. The source is used up, also when this fails; an error of the source is thrown on as it is. */

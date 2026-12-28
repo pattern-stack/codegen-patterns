@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { type AddressInfo, connect, createServer, type Socket } from 'node:net';
 import { after, test } from 'node:test';
 import { ListMultipartUploadsCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
@@ -149,6 +150,31 @@ test(`${name}: a write whose answer is lost is no failure, and is not taken for 
     for (const socket of sockets) socket.destroy();
     proxy.close();
   }
+});
+
+test(`${name}: a new file beside a folder of its name, and where that folder was`, async () => {
+  // SeaweedFS 4.59 takes the folder for a file, and keeps it when it is empty. If it is written there now, that is mended:
+  // say so in the README, and drop this difference.
+  const refuses = name === 'seaweedfs';
+  for (const size of [3, 6 * MB]) {
+    for (const deleted of [false, true]) {
+      const key = `own/beside-${randomUUID()}`;
+      await store.put(`${key}/b`, bytes(3));
+      if (deleted) await store.delete(`${key}/b`);
+      const writing = store.put(key, streamed(bytes(size)), { onlyIfNew: true });
+      if (refuses) {
+        await assert.rejects(writing, (error) => error instanceof StoreUnavailableError && error.reason === 'it calls the key taken, though no file is there');
+        assert.equal(await store.head(key), null);
+        await store.put(key, streamed(bytes(size)));
+      } else {
+        await writing;
+      }
+      await assert.rejects(store.put(key, bytes(3), { onlyIfNew: true }), FileExistsError);
+      assert.equal((await store.head(key))?.size, size);
+      for (const each of [key, `${key}/b`]) await store.delete(each);
+    }
+  }
+  assert.deepEqual(await unfinished(), []);
 });
 
 test(`${name}: what the key may not do is an error without secrets, never 'not there'`, async () => {

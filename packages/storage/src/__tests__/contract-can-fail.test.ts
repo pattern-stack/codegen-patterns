@@ -100,6 +100,28 @@ const FAULTS: Record<string, Fault> = {
     }),
     found: ['the old file is readable until the new one is whole', 'a source that breaks leaves the old file, or none, and its own error'],
   },
+  'opens the file anew for each piece': {
+    store: (good) => ({
+      ...good,
+      get: async (key, options) => {
+        const file = await good.get(key, options);
+        const { offset, length } = file.range;
+        await file.body.cancel();
+        let at = 0;
+        const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
+          async pull(controller) {
+            if (at === length) return controller.close();
+            const range = { offset: offset + at, length: Math.min(1024 * 1024, length - at) };
+            const piece = new Uint8Array(await new Response((await good.get(key, { range })).body).arrayBuffer());
+            at += piece.length;
+            controller.enqueue(piece);
+          },
+        });
+        return { ...file, body };
+      },
+    }),
+    found: ['a file written over or deleted while it is read: the old one or an error, never a mix'],
+  },
   'looks first and writes later': {
     store: (good) => ({
       ...good,
