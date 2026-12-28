@@ -5,7 +5,7 @@
  *
  * Each case has a page of its own (`_live-page.ts`), which keeps what every render held, and workspaces of its own, so all of
  * them run at once: they are started together, and each test waits for its case. Every case has a page whose feeds all wait for
- * their next change, as over HTTP/2; three have one whose feeds take turns too, as an app has over HTTP/1.1.
+ * their next change, as over HTTP/2; four have one whose feeds take turns too, as an app has over HTTP/1.1.
  *
  * What the feeds' rules allow is `feed-follows`'s subject, what a request is answered with `feeds`'s, and what a page does with
  * every kind of answer the frontend smoke's, over an Electric that is made up. This one's is all of it together.
@@ -39,6 +39,7 @@ const pages: { close(): void }[] = [];
 
 /** What there is to read of a workspace now, by number. */
 interface Holds {
+	/** In the order of their titles. */
 	notes: number[];
 	lines: number[];
 	links: number[];
@@ -75,9 +76,10 @@ const insertLink = (at: Workspace, n: number) => {
 	return `INSERT INTO app_note_topics (note_id, topic_id) VALUES ('${note}', '${topic}')`;
 };
 const insertTopic = (at: Workspace, n: number) => `INSERT INTO app_topics (id, name, workspace_id) VALUES ('${idOf(at, 'topic', n)}', 'any', '${at.id}')`;
+const titleOf = (n: number): string => String(n).padStart(3, '0');
 /** A note with all that hangs on it, in one transaction: each of the four feeds has a change. */
 const insertAll = (at: Workspace, n: number): string =>
-	[`INSERT INTO app_notes (id, title, stage, workspace_id) VALUES ('${idOf(at, 'note', n)}', 'any', 'open', '${at.id}')`, insertLine(at, n), insertTopic(at, n), insertLink(at, n)].join('; ');
+	[`INSERT INTO app_notes (id, title, stage, workspace_id) VALUES ('${idOf(at, 'note', n)}', '${titleOf(n)}', 'open', '${at.id}')`, insertLine(at, n), insertTopic(at, n), insertLink(at, n)].join('; ');
 
 async function change(at: Workspace, ...statements: string[]): Promise<void> {
 	await pool!.query(statements.join('; '));
@@ -95,16 +97,17 @@ async function workspace(name: string): Promise<Workspace> {
 	return at;
 }
 
-/** What each place of a page shows of a workspace. A list is a page of ids asked for over REST, so it has none of a row added since: `listed`. */
-function shownOf(at: Workspace, listed: Holds = at.holds): Rows {
+/** What each place of a page shows of a workspace. */
+function shownOf(at: Workspace): Rows {
 	const { notes, lines, links, topics } = at.holds;
 	const rows = (kind: keyof typeof KINDS, numbers: number[]) => numbers.map((n) => `${at.name}: ${kind} ${n}`);
 	const both = (one: number[], other: number[]) => one.filter((n) => other.includes(n));
 	const linked = links.map((n) => `${at.name}: link ${n}`);
 	return {
-		'the list of notes': rows('note', both(notes, listed.notes)),
-		'the list of lines': rows('line', both(lines, listed.lines)),
-		'the list of topics': rows('topic', both(topics, listed.topics)),
+		'the list of notes': rows('note', notes),
+		'the first two notes by title': rows('note', notes.slice(0, 2)),
+		'the list of lines': rows('line', lines),
+		'the list of topics': rows('topic', topics),
 		'a topic': rows('topic', both(topics, [1])),
 		'a line': rows('line', both(lines, [1])),
 		...Object.fromEntries(
@@ -344,6 +347,35 @@ const CASES: Readonly<Record<string, (run: Run) => Promise<void>>> = {
 		expect(said.unheard).toEqual([]);
 	},
 
+	'what one person adds, renames and deletes is on the page of another, in its lists as in its queries': async (run) => {
+		const north = await workspace('north');
+		const [ada, cam] = [member(`ada-8-${run.who}`, north), member(`cam-8-${run.who}`, north)];
+		const both = await Promise.all([ada, cam].map(async (person) => ({ person, page: await Page.open(run, person) })));
+		const bothShow = () => Promise.all(both.map(({ page, person }) => page.shows(person, shownOf(north))));
+		await bothShow();
+
+		/** What Ada sends, and which notes there are then. */
+		const send = async (method: string, path: string, body: object | undefined, notes: number[]): Promise<{ id?: string }> => {
+			const answer = await fetch(`${apps.get(run.target)!.url}${path}`, { method, headers: { authorization: ada.signIn, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+			const text = await answer.text();
+			if (!answer.ok) throw new Error(`${method} ${path} on ${run.target}: ${answer.status} ${text}`);
+			north.holds = { ...north.holds, notes };
+			north.changed = Date.now();
+			return text === '' ? {} : (JSON.parse(text) as { id?: string });
+		};
+		const { id } = await send('POST', '/notes', { title: titleOf(0), stage: 'open' }, [0, 1, 2, 3]);
+		called.set(id!, 'north: note 0');
+		await bothShow();
+		// Behind all others by its title, so the page of two has another in its place.
+		await send('PATCH', `/notes/${idOf(north, 'note', 1)}`, { title: titleOf(9) }, [0, 2, 3, 1]);
+		await bothShow();
+		await send('DELETE', `/notes/${id}`, undefined, [2, 3, 1]);
+		for (const said of await bothShow()) {
+			expect(said.renders.filter(({ of }) => of !== null).flatMap(({ problems }) => problems)).toEqual([]);
+			expect(said.unheard).toEqual([]);
+		}
+	},
+
 	'one person goes to another workspace and comes back: no render holds a row of the other': async (run) => {
 		const [north, south] = [await workspace('north'), await workspace('south')];
 		const [inNorth, inSouth] = [member(`ada-2-${run.who}`, north), member(`ada-2-${run.who}`, south)];
@@ -405,15 +437,14 @@ const CASES: Readonly<Record<string, (run: Run) => Promise<void>>> = {
 		await page.shows(ada, shownOf(north));
 
 		members.set(ada.signIn, { requester: { userId: `ada-4-${run.who}`, tenantId: north.id, roles: ['topics_only'] } });
-		const listed = north.holds;
 		// A change in each feed, so none waits for the server to end its request.
 		await add(north, 4);
 		// A link is there for whoever may read one of its ends, as over REST. The memos are what the page read before.
 		north.holds = { ...north.holds, notes: [], lines: [] };
-		await page.until((now) => differences(now, ada, shownOf(north, listed)));
+		await page.until((now) => differences(now, ada, shownOf(north)));
 		await change(north, insertTopic(north, 5));
 		north.holds = { ...north.holds, topics: [...north.holds.topics, 5] };
-		const said = await page.until((now) => differences(now, ada, shownOf(north, listed)));
+		const said = await page.until((now) => differences(now, ada, shownOf(north)));
 
 		expect(FEEDS.map((feed) => [feed, lastAsked(said, feed, ada)!.status])).toEqual([['notes', 403], ['note_lines', 403], ['topics', undefined], ['note_topics', undefined]]);
 		const { problems } = lastOf(said, 'inside')!;
@@ -429,15 +460,15 @@ const CASES: Readonly<Record<string, (run: Run) => Promise<void>>> = {
 
 		const failed = Date.now();
 		members.set(ada.signIn, failingFirst({ requester: { userId: `ada-5-${run.who}`, tenantId: north.id } }));
-		const listed = north.holds;
+		const held = north.holds;
 		await add(north, 4);
 		// The page asks once more a second after a 401. By then the sign-in works again.
 		await page.until((now) => (now.asked.some((one) => one.status === 401) ? [] : ['no request was answered 401']));
 		await add(north, 5);
-		const said = await page.shows(ada, shownOf(north, listed));
+		const said = await page.shows(ada, shownOf(north));
 
 		const during = since(said, failed);
-		const before = shownOf({ ...north, holds: listed });
+		const before = shownOf({ ...north, holds: held });
 		expect(during.flatMap((render) => differences({ ...said, renders: [render] }, ada, before, [render.where]).filter((what) => what.includes(' lacks ')))).toEqual([]);
 		expect(during.flatMap(({ problems, loading }) => [...problems, ...loading])).toEqual([]);
 	},
@@ -490,8 +521,9 @@ const CASES: Readonly<Record<string, (run: Run) => Promise<void>>> = {
 /** When the change of person comes, in steps of the promises' queue after an answer's last byte: from the first to past the one in which its row is on the page. */
 const MOMENTS = [0, 1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 40] as const;
 
-/** The cases that have a page whose feeds take turns as well: rows that come and go, another person, and one who is refused. */
+/** The cases that have a page whose feeds take turns as well: rows that come and go, what another person writes, somebody else, and one who is refused. */
 const TAKING_TURNS = [
+	'what one person adds, renames and deletes is on the page of another, in its lists as in its queries',
 	'a note that is hidden goes with its line and its link, and a line and a link that are deleted go; undone, all of it is back',
 	'one person goes to another workspace and comes back: no render holds a row of the other',
 	'somebody who is taken out of the workspace keeps no row of a feed once its next request is refused',

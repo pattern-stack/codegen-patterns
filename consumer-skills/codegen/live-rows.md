@@ -94,6 +94,13 @@ point a browser at Electric, and never write a route that proxies it.
 (`<Session of={…}>`, "Whose page it is" there). Until then the problem is `no_session` and the lists are empty.
 
 - A refused feed is emptied and says why. One that can't be reached, or hasn't begun to answer after 20 seconds, says `unavailable`, keeps its rows and is asked for again until it comes back.
+- **`use<Entity>List` shows what others add, change and delete.** It is a page that the server sorted and counted, so it is asked for again over REST when the feed's rows change: at once for the first change, then at most twice a second from each open page, however
+  many changes come, and none from a tab in the background. For a table that changes all day on many open pages, or to show every row, write a query of your own over the feed. It asks the server for nothing more:
+
+  ```tsx
+  const { data: tasks } = useLiveQuery((q) => q.from({ task: taskCollection }).orderBy(({ task }) => task.title)); // from '@tanstack/react-db'
+  const problem = useFeedProblem('tasks');
+  ```
 - An entity with `load: on_demand`, and its whole family, is read over REST there for now: a table too big to load whole.
 - **Serve the page over HTTP/2 when it reads five or more live tables.** Over HTTP/1.1 only four of its feeds wait for a change; each of the others is asked every 5 seconds, so a change there, your own save too, shows up to
   about 5 seconds later. The console says once which these are. On a plain `http:` address that isn't `localhost` it is two for each window.

@@ -142,10 +142,14 @@ const list = (said: { data?: unknown; isLoading: boolean; error: unknown }): Sho
 	problem: said.error as Shown['problem'],
 });
 
+/** One object for all renders: the list hook asks anew for each other one. */
+const FIRST_TWO = { pageSize: 2, orderBy: { field: 'title', direction: 'asc' } } as const;
+
 /** Each hook, graph and query over a live entity, and inside `<Session>` what is read over REST. */
 function Everything({ where, person }: { where: 'inside' | 'beside'; person: Person }): ReturnType<typeof createElement> {
 	const shown: Record<string, Shown> = {
 		'the list of notes': list(generated.useNoteList()),
+		'the first two notes by title': list(generated.useNoteList(FIRST_TWO)),
 		'the list of lines': list(generated.useNoteLineList()),
 		'the list of topics': list(generated.useTopicList()),
 		'a topic': list(generated.useTopic(person.topic)),
