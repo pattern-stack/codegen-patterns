@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### MCP tells a client more
+
+- `describe_entities` gives a number's lowest and highest value (`min`, `max`), from the YAML. For a decimal nothing said so before the write was refused.
+- A tool that needs a workspace on a connection that names none now says where to name it (the `X-Workspace` header, or the path), since no tool takes one.
+  Run `codegen entity new --all`, and with `runtime: vendored` `codegen project update` first.
+
 ### A row can only point at a row in its own tenant (KEY-1)
 
 Spec: `docs/specs/KEY-1.md`; the author's view is "A reference stays inside its tenant", "What happens when the parent is

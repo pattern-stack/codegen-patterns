@@ -16,6 +16,7 @@ import type { RelationsEmitContext } from '../../emitters/relations/types.js';
 import { descriptionOf } from '../../schema/description.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import type { WayIn } from '../../schema/expose.js';
+import { numericRange } from '../../schema/field-range.js';
 import { inheritsOf, matchPairsOf } from '../../schema/inheritance.js';
 import { partsOf } from '../../schema/parts.js';
 import { holdsKey, ownsTarget } from '../../schema/relationship-kinds.js';
@@ -161,13 +162,17 @@ export function describeEntities(relations: RelationsEmitContext, exposed: (defi
 		);
 		return shownColumns(definition).map((column): McpField => {
 			const target = named(keys.get(column.name) ?? '');
-			const about = descriptionOf(definition.fields?.[column.name]);
+			const declared = definition.fields?.[column.name];
+			const about = descriptionOf(declared);
+			const range = numericRange(declared ?? {}, String(declared?.type), column.choices !== null);
 			const hidden = hiddenKinds(definition, column.name);
 			return {
 				name: column.prop,
 				type: FIELD_TYPES[column.kind],
 				...(about === null ? {} : { about }),
 				...(column.choices ? { one_of: column.choices.filter((choice) => !hidden.includes(choice)) } : {}),
+				...(range.min === null ? {} : { min: range.min }),
+				...(range.max === null ? {} : { max: range.max }),
 				...(column.isArray ? { list: true } : {}),
 				...(column.nullable ? { may_be_empty: true } : {}),
 				...(target === null ? {} : { points_at: target }),

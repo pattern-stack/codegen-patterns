@@ -22,6 +22,11 @@ codegen entity new --all
 `createApp` now answers at `/mcp`, and at `/w/<workspace id>/mcp` too when `identity.workspace_from` is `path`. Give a client that URL and the
 headers your sign-in reads. A request from nobody is 401, as it is over REST.
 
+**One connection works in one workspace.** No tool takes a workspace, so say which one where you set the client up: with
+`identity.workspace_from: header`, an `X-Workspace: <workspace id>` header beside the sign-in's; with `path`, the URL. Somebody in two
+workspaces sets up two connections. A connection that names none can still make a workspace and list its own; a tool that needs one tells the
+client what is missing. `list_my_workspaces` gives the ids.
+
 ## The tools
 
 | Tool | What it does | A client is told it |
@@ -76,7 +81,8 @@ fields:
     description: Before tax, in the account's currency.
 ```
 
-A sentence or two each; both are printed in the API docs too. `entity new` names the entities that have none in one warning.
+A sentence or two each; both are printed in the API docs too. A number's `min:` and `max:` are told as well, so a client knows the range
+before it writes. `entity new` names the entities that have none in one warning.
 
 ## The workspace operations
 

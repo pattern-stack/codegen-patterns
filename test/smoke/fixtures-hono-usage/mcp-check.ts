@@ -242,7 +242,8 @@ export async function mcpCheck(url: string): Promise<void> {
     await asAda.refused('not-found', 'update_record', { entity: 'account', id: nothing, values: { name: 'x' } });
     await asAda.refused('foreign-key-violation', 'create_record', { entity: 'contact', values: { email: 'x', accountId: nothing } });
     await asAda.refused('still-referenced', 'delete_record', { entity: 'account', id: account.id });
-    await newcomer.refused('bad-request', 'find_records', { entity: 'project' });
+    const homeless = await newcomer.refused('bad-request', 'find_records', { entity: 'project' });
+    assert(homeless.instead!.includes("send the workspace's id in the X-Workspace header"), `a client is told where the workspace goes: ${JSON.stringify(homeless)}`);
     same((await asAda.call('find_records', { entity: 'account' })).total, 25, 'what was refused changed nothing');
 
     // A filter whose value counts as false is a filter. One of the wrong kind is refused, never read as something else.
