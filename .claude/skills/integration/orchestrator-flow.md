@@ -17,28 +17,26 @@ execute(input)
   ├─ for await (change of source.listChanges(sub, cursorBefore)):
   │    recordsFound++
   │
-  │    try:
-  │      if loopback.isEchoOfOwnWrite(…): recordItem({operation:'noop', status:'skipped'}); continue
-  │
-  │      if change.operation === 'deleted':
-  │        result = sink.softDeleteByExternalId(…)
-  │        recordItem({operation: result ? 'deleted' : 'noop', status:'success', localId: result?.id})
-  │      else:
+  │    try:                                       ← run a second time when the error isn't the record's own
+  │      if change.operation !== 'deleted':
   │        existing = sink.findByExternalId(…)
   │        diff = differ.diff(existing, change.record, change.providerChangedFields)
-  │        if diff === 'noop':
-  │          recordItem({operation:'noop', status:'success'})
-  │        else:
-  │          { id } = sink.upsertByExternalId(…)
-  │          recordItem({operation: existing===null ? 'created' : 'updated', status:'success', localId: id, changedFields: diff})
+  │        if diff === 'noop' and the sink has no reprojectsOnNoop:
+  │          recordItem({operation:'noop', status:'success'}); done
+  │      recorder.transaction(tx):
+  │        sink.upsertByExternalId(…, tx)         or sink.softDeleteByExternalId(…, tx)
+  │        emitter?.emitChange({…, tx})           for a created, updated or deleted row
+  │        recorder.recordItem({…}, tx)           ← last
   │      recordsProcessed++
-  │    catch:
+  │    not the record's error, twice:
+  │      stop the run before this record (no audit row)
+  │    the record's own:
   │      recordsFailed++
   │      recordItem({status:'failed', error})
   │      if the error is about who is asking: stop the run before this record
   │    settle the record's cursor
   │
-  ├─ if any record was processed: cursors.put(subId, <last settled>, tenantId)
+  ├─ if any record was processed: cursors.put(subId, <position>, tenantId)
   └─ recorder.completeRun(runId, { status, counts, cursorAfter, durationMs, error })
 ```
 
@@ -60,14 +58,13 @@ A record is settled once it was processed or failed on its own account
 (`RunCursor`, `run-cursor.ts`). The cursor is persisted in `cursors.put()`
 once at the end, when at least one record was processed.
 
-Consequence: a source that yields 10 records and throws on record 11
-still persists the cursor of record 10. Re-running picks up at record
-11, not back at the beginning.
+A run that stops at a record saves a position before it; a source that throws, one before the last settled time.
 
 ### 3. The cursor never passes a record the run had no right to skip
 
 | What happened | The run | The cursor |
 |---|---|---|
+| An error that **isn't the record's own** (`isPassing`, `runtime/passing-error.ts`), twice | stops there, `failed`, `error: "stopped before record '…': …"` | before that record |
 | A record is **refused**: its error is about who is asking, not about the record (`saysNonRetryable`, `runtime/errors.ts`) | stops there, `failed`, `error: "stopped at record '…': …"` | before that record |
 | **Every** record failed | `failed`, `error: 'all N records failed'` | stays where it was |
 | Some failed, some were processed | `success` | moves on; `recordsPassedOver` counts the failures it is now past, and one warning is logged |
@@ -76,12 +73,11 @@ still persists the cursor of record 10. Re-running picks up at record
 records can share one. A record that always fails is tried again by every
 run until another one is processed beside it (CURSOR-1).
 
-### 4. Source-iterator throws persist last-good cursor
+### 4. A source that throws keeps the cursor before the last settled time
 
-If `source.listChanges(...)` throws mid-iteration (auth expiry,
-network error, upstream rate-limit), the orchestrator catches,
-marks the run `status='failed'`, persists the cursor of the last record
-settled, and runs `completeRun` in the finally clause.
+If `source.listChanges(...)` throws mid-iteration (auth expiry, network error, upstream rate-limit), the orchestrator
+catches, marks the run `status='failed'`, saves the position before the last settled time (`RunCursor.beforeLatest`: a
+record not yet read may share it), and runs `completeRun` in the finally clause.
 
 > **Atomic-cursor caveat (RFC-0003 R2).** Saving a record's cursor
 > mid-walk is correct *only* for divisible cursors. For atomic opaque
@@ -92,8 +88,7 @@ settled, and runs `completeRun` in the finally clause.
 > unresumable mid-walk token. The gating lives in the base, not here —
 > the orchestrator lifecycle is unchanged.
 
-Consequence: partial runs don't lose progress. Re-running resumes
-after the last record settled.
+Consequence: partial runs don't lose progress. The records of the last time are read again, as `noop`.
 
 Source throws BEFORE any yield (e.g. connect timeout) → cursor is not
 advanced; `cursors.put()` is skipped;
@@ -106,33 +101,40 @@ A thrown `startRun` / sink call / whatever still reaches
 `status='running'`. Operator cleanup queries work against `completed_at
 IS NULL` filters.
 
-## Per-item failure does not fail the run
+## One record, one transaction (SYNC-TX-1)
 
-The orchestrator's try/catch is per-record. One bad record increments
-`recordsFailed` and logs it; the loop continues. A run with 9
+The row, the change event and the audit row commit together. The existing row is read and compared before the
+transaction opens, and an unchanged record opens none. The audit row is last: Postgres refuses every statement after a
+failed one, so an error somebody caught before it can't be lost in silence.
+
+- `isPassing` says whose an error is. Not the record's: any publish failure, a SQLSTATE outside classes 21, 22, 23, 44,
+  54 and P0 (an unknown one too), a connection error. It gets one second try, from the read.
+- A sink whose write declares no `tx` (read from the method's `length`) is called before the transaction opens, and
+  is warned of once, when the runner is made. Its row can then be kept without the event.
+- A delete read again is a `noop`: `softDeleteByExternalId` takes only a live row.
+- Such a sink's write is kept for the second try, which runs the transaction alone, unless the commit's outcome is unknown.
+- A class 22 error is the record's even from the publish; a record with no usable external id is passed over, and its log row names the one before it.
+- The `redis` bus sends before the commit (twice, or an event with no row); the memory recorder and bus roll nothing back.
+
+## A record's own failure does not fail the run
+
+One bad record increments `recordsFailed`, is rolled back and logged; the loop continues. A run with 9
 successes + 1 failure is `status='success'` with
 `recordsProcessed: 9, recordsFailed: 1`.
 
 `recordsPassedOver: 1` says the saved cursor is past it. The run gets
-`status='failed'` when **every** record fails, or when one is refused
-(see design decision 3).
+`status='failed'` when **every** record fails, when one is refused, or when it stops before a record.
 
 ## Loopback filter
 
-When `INTEGRATION_LOOPBACK_FINGERPRINT_STORE` is bound, every change goes
-through `isEchoOfOwnWrite(entityType, externalId, record)` first. An
-echo is recorded as `operation='noop', status='skipped'` with empty
-`changed_fields` — the audit log shows the skip so you can verify the
-suppression is working, but the sink is never called.
-
-Absent binding (`@Optional()` yields undefined), the check is skipped
-and all changes proceed normally.
+The orchestrator has no echo check. A consumer with outbound writes composes `createLoopbackMiddleware(store)` into the
+source's middleware chain, which drops an echo before it reaches the loop.
 
 ## Deletion branch
 
 `change.operation === 'deleted'` short-circuits the diff path. The
 orchestrator calls `sink.softDeleteByExternalId(userId, externalId)`;
-if the sink returns null (no local row), the item is recorded as
+if the sink returns null (no live local row), the item is recorded as
 `operation='noop', status='success'` — deletion of a never-integrated
 record is not an error. If the sink returns `{ id }`, the item is
 recorded as `operation='deleted'` with the local id.
@@ -143,7 +145,7 @@ the change; per-field before/after would be redundant.
 ## Noop emission
 
 `differ.diff(existing, incoming, ...) === 'noop'` short-circuits
-before the sink write. The item is recorded with
+before the sink write (unless the sink has `reprojectsOnNoop`). The item is recorded with
 `operation='noop', status='success'` and no sink call. This is the
 common case on cursor-over-poll runs where the differ-ignore list
 covers every upstream-updated field (e.g. SFDC bumps `SystemModstamp`
@@ -162,14 +164,13 @@ re-process every record. Failing loudly surfaces the cursor problem.
 
 ## What the orchestrator does NOT do
 
-- **Does not emit events.** That's a consumer concern. Wire
-  `TypedEventBus.publish(...)` inside your `IIntegrationSink.upsertByExternalId`
-  transaction — after the row is saved, before the transaction commits.
+- **Does not invent events.** It publishes only through a bound `INTEGRATION_CHANGE_EMITTER` (`emit_changes: true`),
+  on the record's `tx`. For any other event, publish from your sink on the `tx` it is given.
 - **Does not schedule itself.** Scheduling (a cron, a job, a webhook
   handler) is the caller's concern. Consumers typically wire
   `ExecuteIntegrationUseCase` to a scheduled job in the `events_inbound` pool.
-- **Does not retry.** Per-item failures are recorded and skipped;
-  run-level failures bubble up to the caller. Retry policies (dead-
+- **Does not retry a run.** A record gets one second try; a run that ends `failed` is returned, not thrown, so a job
+  has to throw on it. Retry policies (dead-
   letter queues, manual re-integration, backoff) are caller-owned.
 - **Does not resolve subscriptions.** `input.subscription` is passed in
   by the caller. Subscription lookup / filtering / enabled-check is

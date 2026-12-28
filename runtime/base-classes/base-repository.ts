@@ -516,10 +516,11 @@ export abstract class BaseRepository<
 
   /**
    * List entities with optional filtering, pagination, and ordering.
-   * `where` is a {@link RowFilter} — handed this repository's own table here.
+   * `where` is a {@link RowFilter} — handed this repository's own table here. `tx` is the caller's transaction: a read
+   * inside one has to use its connection.
    */
-  async list(options?: ListOptions<TTable>): Promise<TEntity[]> {
-    let query = this.baseQuery(options?.where?.(this.table));
+  async list(options?: ListOptions<TTable>, tx?: DrizzleTx): Promise<TEntity[]> {
+    let query = this.baseQuery(options?.where?.(this.table), tx);
 
     const sorted = this.orderByOn(this.tableRef, options?.sort);
     if (sorted) {
@@ -1256,8 +1257,8 @@ export abstract class BaseRepository<
    * shipped (SCOPE-0, #616), and `src/__tests__/templates/no-basequery-where.test.ts`
    * now fails the build on the shape anywhere under `templates/` or `runtime/`.
    */
-  protected baseQuery(extra?: SQL) {
-    const query = this.db.select().from(this.tableRef).$dynamic();
+  protected baseQuery(extra?: SQL, tx?: DrizzleTx) {
+    const query = this.runner(tx).select().from(this.tableRef).$dynamic();
     const where = this.scopeAnd(extra, { softDelete: true });
     const scoped = where ? query.where(where) : query;
     // The builder was fed the WIDENED table (`tableRef`), so Drizzle types its

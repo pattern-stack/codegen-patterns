@@ -1158,7 +1158,8 @@ _%>
   ): Promise<void> {
 <%- _asks(m) -%>
     if (!<%= _fields %> || globalThis.Object.keys(<%= _fields %>).length === 0) return;
-    const allDefs = await this.<%= eavDefinitionRepoProperty %>.list();
+    // On the caller's transaction: a second connection while it holds one can stop a small pool.
+    const allDefs = await this.<%= eavDefinitionRepoProperty %>.list(undefined, <%= _tx %>);
     const defs = allDefs.filter((d) => (d as any).entityType === <%= _type %>);
     const defIdByKey = new globalThis.Map(defs.map((d) => [d.key, d.id]));
     const rows = toEavRows(<%= _eid %>, <%= _type %>, <%= _uid %>, <%= _fields %>, defIdByKey);

@@ -92,10 +92,9 @@ the entity name IS known. The orchestrator injects the port `@Optional()`:
 - **not opted-in** → token unbound → `this.emitter === null` → nothing publishes.
 
 Emission fires only on REAL changes: never on a `noop` diff (canonical
-unchanged) and never on a delete that hit no local row. A failed publish is
-logged but never aborts the run (the row is already written; emission is
-best-effort — the outbox `tx`, when the orchestrator drives one, gives the
-at-least-once guarantee).
+unchanged) and never on a delete that hit no live local row. The publish is in the
+record's transaction with the row and its audit row (SYNC-TX-1): a publish that
+fails rolls all three back, is tried once more, and then stops the run.
 
 ## Event generation
 
@@ -157,10 +156,6 @@ the payload against the generated schema.
 
 ## Punted / out of scope
 
-- **Driving the publish on the sink's transaction.** `IntegrationChangeNotification.tx`
-  is reserved; today the sink owns its own transaction, so the publish is
-  post-commit best-effort. Threading a single orchestrator-owned transaction
-  through sink + emit (for a true in-transaction outbox guarantee) is a follow-up.
 - **Custom payload per entity.** The triad payload is fixed. Authors wanting a
   richer payload override via a top-level `events/<entity>_created.yaml` (the
   mergeEvents top-level-wins seam). A per-entity payload-shape knob is not built.

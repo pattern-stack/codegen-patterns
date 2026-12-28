@@ -221,9 +221,11 @@ export class ToteRepository extends BaseRepository<Tote, typeof totes, Relations
    */
   override async list<W extends ToteInclude = ToteNoInclude, C extends ToteColumns | undefined = undefined>(
     query?: ListOptions<typeof totes> & ReadOptions<W, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<ToteResult<W, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.totes.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.totes.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,

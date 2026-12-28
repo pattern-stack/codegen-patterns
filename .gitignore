@@ -30,6 +30,7 @@ test/gen/
 # entries are a safety net for an interrupted run.
 /generated/
 /shared/
+/integrations/
 
 # Codegen output packages (not our source packages).
 # packages/graph-components/ is real source; everything else under

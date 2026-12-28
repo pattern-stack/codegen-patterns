@@ -184,9 +184,11 @@ export class CustomerRepository extends BaseRepository<Customer, typeof customer
    */
   override async list<C extends CustomerColumns | undefined = undefined, X extends RuntimeReadsCustomFields | undefined = undefined>(
     query?: ListOptions<typeof customers> & ReadOptions<never, C> & { extras?: X },
+    tx?: DrizzleTx,
   ): Promise<Array<(CustomerResult<CustomerNoInclude, C> & RuntimeFieldsRead<X>)>> {
     const sort = query?.sort;
-    const rows = await this.db.query.customers.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.customers.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       extras: query?.extras,

@@ -182,9 +182,11 @@ export class CrateRepository extends BaseRepository<Crate, typeof crates, Relati
    */
   override async list<W extends CrateInclude = CrateNoInclude, C extends CrateColumns | undefined = undefined>(
     query?: ListOptions<typeof crates> & ReadOptions<W, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<CrateResult<W, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.crates.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.crates.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,

@@ -177,7 +177,6 @@ describe('backend eav_value_table — repository emission', () => {
 
     expect(output).not.toContain('upsertCurrentValues');
     expect(output).not.toContain('upsertRows');
-    expect(output).not.toContain('DrizzleTx');
   });
 });
 

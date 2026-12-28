@@ -182,9 +182,11 @@ export class BinRepository extends BaseRepository<Bin, typeof bins, Relations> {
    */
   override async list<W extends BinInclude = BinNoInclude, C extends BinColumns | undefined = undefined>(
     query?: ListOptions<typeof bins> & ReadOptions<W, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<BinResult<W, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.bins.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.bins.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,

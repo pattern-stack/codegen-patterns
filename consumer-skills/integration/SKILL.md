@@ -33,7 +33,7 @@ subsystem owns; step 1 is the only thing you write per provider:
 2. **diff** against local state *(subsystem — `IFieldDiffer<T>`, default `DeepEqualDiffer`)*
 3. **apply** the upsert or soft-delete *(your sink, called by the orchestrator)*
 4. **record** the structured delta into `integration_run_items` *(subsystem)*
-5. **emit** an event on success *(you — wired in your sink, optional)*
+5. **emit** an event on success *(subsystem with `emit_changes`, else your sink; optional)*
 
 Three detection modes (poll / CDC / webhook) converge on the single
 `IChangeSource<T>` port; per-mode differences live in `Change<T>` metadata, not
@@ -108,23 +108,25 @@ export class AppModule {}
    and do not author entity YAMLs for them (that produces redundant
    repositories/services shadowing the subsystem).
 
-6. **A run doesn't lose records it failed to write.** If every record fails (an
-   outage), the run is `status='failed'` and the cursor stays, so the next run
-   reads them again. A record refused for who is asking (a `ForbiddenError`, say)
-   stops the run with the cursor before it. If some fail and others are written,
-   the run moves past them and `recordsPassedOver` says how many: watch it.
+6. **A record is all there or not at all, and a run doesn't lose one it could
+   not write.** Its row, event and log row are one transaction: a sink takes
+   `tx` and uses it for every statement. An error that isn't the record's own is
+   tried once more, then the run stops before the record, `failed`. A record's own
+   error is logged and passed over (`recordsPassedOver`: watch it); if every
+   record fails the cursor stays. A job that runs a sync throws when `status` is
+   `failed`. See `audit-and-detection.md`.
 
 7. **Event emission is an opt-in seam; scheduling/retry/subscription-resolution
    stay consumer concerns.** Declare `integration.sink.emit_changes: true` on an
    entity and codegen generates `<entity>_created` / `<entity>_edited` /
    `<entity>_deleted` typed events plus a `<entity>.change-emitter.ts` the
    assembly binds to `INTEGRATION_CHANGE_EMITTER`; the orchestrator then publishes
-   after every real sink write/soft-delete (payload carries
+   in the transaction of every real sink write/soft-delete (payload carries
    `source: 'integration'` for loop-breaking). Omit the flag (the default) and the
    orchestrator emits nothing — hand-roll emission in your sink if you need a
    bespoke payload, or override the generated event via a top-level
    `events/<entity>_created.yaml`. Scheduling is still a job/webhook concern;
-   retry semantics are still caller-owned. See `docs/specs/EMIT-CHANGES-1.md`.
+   retrying a run is still caller-owned. See `docs/specs/EMIT-CHANGES-1.md`.
 
 ## Do not
 

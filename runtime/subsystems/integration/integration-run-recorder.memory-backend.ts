@@ -29,6 +29,7 @@ import type {
   StartRunInput,
   IntegrationRunSummary,
 } from './integration-run-recorder.protocol';
+import type { DrizzleTx } from '../../types/drizzle';
 import { FieldDiffSchema } from './integration-field-diff.protocol';
 import { assertTenantId } from './integration-errors';
 
@@ -117,6 +118,11 @@ export class MemoryRunRecorder implements IIntegrationRunRecorder {
     });
     this.items.set(id, []);
     return { id };
+  }
+
+  /** No transaction here: `work` gets none, and a throw rolls nothing back. */
+  transaction<R>(work: (tx?: DrizzleTx) => Promise<R>): Promise<R> {
+    return work(undefined);
   }
 
   async recordItem(input: RecordItemInput): Promise<void> {

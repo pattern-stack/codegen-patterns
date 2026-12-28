@@ -221,9 +221,11 @@ export class ParcelRepository extends BaseRepository<Parcel, typeof parcels, Rel
    */
   override async list<W extends ParcelInclude = ParcelNoInclude, C extends ParcelColumns | undefined = undefined>(
     query?: ListOptions<typeof parcels> & ReadOptions<W, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<ParcelResult<W, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.parcels.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.parcels.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,

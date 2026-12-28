@@ -1,0 +1,23 @@
+# SYNC-TX-1: an entity a sync writes, with a change event, for tests/sync-record.test.ts.
+entity:
+  name: ticket
+  plural: tickets
+  surface: crm
+  pattern: Integrated
+behaviors:
+  - timestamps
+  - soft_delete
+fields:
+  title:
+    type: string
+    required: true
+  amount:
+    type: decimal
+    nullable: true
+integration:
+  providers:
+    helpdesk:
+      remote_entity: ticket
+      direction: inbound
+  sink:
+    emit_changes: true

@@ -170,9 +170,11 @@ export class CatalogEntryRepository extends BaseRepository<CatalogEntry, typeof 
    */
   override async list<C extends CatalogEntryColumns | undefined = undefined>(
     query?: ListOptions<typeof catalog_entries> & ReadOptions<never, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<CatalogEntryResult<CatalogEntryNoInclude, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.catalog_entries.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.catalog_entries.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       orderBy: sort === undefined || sort.length === 0 ? undefined : (t) => this.orderByOn(t, sort) ?? [],

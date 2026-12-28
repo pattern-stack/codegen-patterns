@@ -1,0 +1,19 @@
+# SYNC-TX-1: a synced entity with custom fields (`eav: true`), whose write reads the definitions inside the sync's
+# transaction, for tests/sync-record.test.ts.
+entity:
+  name: dossier
+  plural: dossiers
+  pattern: Integrated
+
+eav: true
+
+fields:
+  name:
+    type: string
+    required: true
+  user_id:
+    type: uuid
+    required: true
+
+behaviors:
+  - timestamps

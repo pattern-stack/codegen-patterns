@@ -39,13 +39,9 @@
  *
  * ## Transactionality
  *
- * `emitChange` receives the same `tx` the sink wrote under (when the sink exposes
- * one — today the sink owns its own transaction internally, so `tx` is reserved
- * for the future where the orchestrator drives the transaction). The generated
- * adapter forwards `tx` into `TypedEventBus.publish(type, id, payload, { tx })`,
- * so the event lands in the outbox iff the row commits (the events subsystem's
- * outbox guarantee). When `tx` is absent the publish is post-commit best-effort,
- * matching today's sink-owns-its-own-transaction reality.
+ * `emitChange` receives the transaction the runner wrote the row in (SYNC-TX-1). The generated adapter forwards it into
+ * `TypedEventBus.publish(type, id, payload, { tx })`, so with the `drizzle` bus the event is in the outbox iff the row
+ * and its audit row commit. A publish that fails rolls all three back, and the runner tries the record once more.
  */
 
 /** The data-level action the orchestrator observed. Maps onto the generated
@@ -75,11 +71,8 @@ export interface IntegrationChangeNotification {
   readonly changedFields?: Record<string, unknown>;
   /** Multi-tenant deployments thread the tenant id through to the event metadata. */
   readonly tenantId?: string | null;
-  /** The transaction the sink wrote under, when the orchestrator drives one.
-   *  Forwarded to `TypedEventBus.publish(..., { tx })` for the outbox guarantee.
-   *  Reserved: today the sink owns its own transaction, so this is usually
-   *  `undefined` and the publish is post-commit. Typed `unknown` here so the
-   *  port stays free of a Drizzle type dependency (the generated adapter narrows). */
+  /** The record's transaction, for `TypedEventBus.publish(..., { tx })`. `undefined` with a recorder that has none
+   *  (memory). Typed `unknown` so the port stays free of a Drizzle type dependency (the generated adapter narrows). */
   readonly tx?: unknown;
 }
 
@@ -99,9 +92,8 @@ export interface IIntegrationChangeEmitter {
    * (no tombstone created). Implementations should treat a call as "this thing
    * happened" and publish unconditionally.
    *
-   * Errors are the orchestrator's concern: it wraps the call so a failed publish
-   * does not abort the run (the row is already written; emission is best-effort
-   * unless ridden on the outbox tx). See `ExecuteIntegrationUseCase.processChange`.
+   * Don't catch a database error here: throw it. The runner rolls the record back, tries it once more, and then
+   * stops the run before it. See `IntegrationRunner`.
    */
   emitChange(notification: IntegrationChangeNotification): Promise<void>;
 }

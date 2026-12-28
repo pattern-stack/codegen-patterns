@@ -176,9 +176,11 @@ export class PriceListLineRepository extends BaseRepository<PriceListLine, typeo
    */
   override async list<W extends PriceListLineInclude = PriceListLineNoInclude, C extends PriceListLineColumns | undefined = undefined>(
     query?: ListOptions<typeof price_list_lines> & ReadOptions<W, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<PriceListLineResult<W, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.price_list_lines.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.price_list_lines.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,

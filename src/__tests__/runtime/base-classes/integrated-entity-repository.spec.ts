@@ -387,6 +387,18 @@ describe('IntegratedEntityRepository.softDeleteByExternalId', () => {
 
     expect(await repo.softDeleteByExternalId('ghost', 'hubspot')).toBeNull();
   });
+
+  it('takes only a row that is not deleted, so a delete read again changes nothing (SYNC-TX-1)', async () => {
+    const whereSql = async (softDelete: boolean) => {
+      const m = makeMock();
+      m.enqueue([]);
+      await new AccountRepository(m.db, { ...baseConfig, softDelete }).softDeleteByExternalId('ext-1', 'hubspot');
+      return new PgDialect().sqlToQuery((m.db as any).where.mock.calls[0][0]).sql;
+    };
+
+    expect(await whereSql(true)).toContain('"deleted_at" is null');
+    expect(await whereSql(false)).not.toContain('"deleted_at" is null');
+  });
 });
 
 describe('IntegratedEntityRepository.integrationUpsert (batch)', () => {

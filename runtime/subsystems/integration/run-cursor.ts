@@ -38,6 +38,14 @@ export class RunCursor {
     return this.latest;
   }
 
+  /**
+   * The position when nothing says what comes next (the source threw): before the last time settled, because a record
+   * that was never read may share it (SYNC-TX-1).
+   */
+  get beforeLatest(): RunPosition {
+    return this.earlier;
+  }
+
   /** The position before a record that must be read again. */
   before(cursor: unknown): RunPosition {
     return isDeepStrictEqual(cursor, this.latest.cursor) ? this.earlier : this.latest;

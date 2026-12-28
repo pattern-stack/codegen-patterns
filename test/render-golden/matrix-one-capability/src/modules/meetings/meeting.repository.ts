@@ -3,7 +3,7 @@ import { Injectable, Inject } from '@nestjs/common';
 
 import { eq, inArray } from 'drizzle-orm';
 import { DRIZZLE } from '@shared/constants/tokens';
-import type { DrizzleClient } from '@shared/types/drizzle';
+import type { DrizzleClient, DrizzleTx } from '@shared/types/drizzle';
 // REL-2 (#587): the generated relation graph. `Relations` binds the repository's
 // third type parameter; `IncludeOf`/`ResultOf` are what make a `with` include
 // typed. Generated code reaching a generated manifest — the runtime package never
@@ -185,9 +185,11 @@ export class MeetingRepository extends WithCommunication(ActivityEntityRepositor
    */
   override async list<W extends MeetingInclude = MeetingNoInclude, C extends MeetingColumns | undefined = undefined>(
     query?: ListOptions<typeof meetings> & ReadOptions<W, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<MeetingResult<W, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.meetings.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.meetings.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,

@@ -54,7 +54,9 @@ One row per invocation of `ExecuteIntegrationUseCase.execute()`.
 
 ### `integration_run_items`
 
-One row per upstream change the orchestrator processed within a run.
+One row per upstream change the orchestrator processed or failed within a run; none for the record a run stopped before.
+A `success` row commits with the record's row and event. A record whose commit answer was lost can have two
+(`created` and `noop`).
 
 | Column | Type | Notes |
 |---|---|---|

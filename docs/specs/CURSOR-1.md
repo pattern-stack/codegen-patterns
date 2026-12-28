@@ -16,7 +16,7 @@ next run began after those records, so they were not read again until they chang
 | A record is **refused** (its error `saysNonRetryable`: it is about who is asking, not about the record) | Stops there, `failed` | Before that record |
 | **Every** record failed | `failed`, as before | Stays where it was |
 | Some failed, some were processed | `success`, as before | Moves on, as before |
-| The source, or the run's own log, throws | `failed`, as before | After the last record settled, if any was processed |
+| The source, or the run's own log, throws | `failed`, as before | Before the last settled time, if any was processed (SYNC-TX-1) |
 
 - **The result says what it passed over.** `recordsPassedOver` is the number of failed records the saved cursor is now
   past, and a run with any logs one warning with the count. It is 0 when the cursor stayed. On the run's row it is
@@ -24,8 +24,8 @@ next run began after those records, so they were not read again until they chang
 - **"Before that record" is the last cursor that differs from its own.** Records can share one, a timestamp for example,
   and a cursor equal to the refused record's would skip it. A source whose cursor holds only for a whole read
   (`syncToken`) gives none until its last record, so a run stopped earlier saves none and reads it all again.
-- **A database outage in the middle of a run stops it**, because the failed record's own row can't be written either. The
-  cursor is then after the last record settled.
+- **A database outage in the middle of a run stops it** before the record it was on (SYNC-TX-1: an error that isn't the
+  record's own is tried again once, then the run stops).
 - **The cost:** a record that always fails is tried again by every run until another one is processed beside it.
 
 ## `nonRetryable`

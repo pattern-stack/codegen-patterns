@@ -109,7 +109,7 @@ const _inhValues = [...new Set([
 const _inhTypes = [...(_child || _base ? ['Flattened'] : []), ...(_createGuard ? ['PairWrite'] : []), ...(_derived ? ['DerivedColumn'] : [])].sort();
 // VERSION-1 — the operations on a version (`version_operation` entries), forwarded to the runtime's `VersionOperations`.
 const _versionOps = _methods.filter((m) => m.kind === 'version_operation');
-const _needsTx = eavValueTable || hasIntegrationSurface || _child || _baseWrites || _createGuard || _upsert || customFieldStore !== null || _methods.some((m) => m.kind === 'definition_update') || _versionOps.length > 0;
+const _needsTx = _methods.some((m) => m.kind === 'list') || eavValueTable || hasIntegrationSurface || _child || _baseWrites || _createGuard || _upsert || customFieldStore !== null || _methods.some((m) => m.kind === 'definition_update') || _versionOps.length > 0;
 // Parent tables a derived column is read from, not already imported by the entity / family blocks.
 const _tableAlready = new Set([entityNamePlural, ...(_child ? [_child.baseTable] : []), ...(_base ? _base.children.map((c) => c.plural) : [])]);
 const _parentImports = [...new Map(matchFills.flatMap((f) => f.sources).filter((x) => !_tableAlready.has(x.parentTable)).map((x) => [x.parentTable, x])).values()];
@@ -721,9 +721,11 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
    */
   override async <%= m.name %><%- _readGenerics %>(
     <%= m.params[0].name %>?: ListOptions<typeof <%= entityNamePlural %>> & <%- _readOpts %>,
+    tx?: DrizzleTx,
   ): Promise<Array<<%- _readResult %>>> {
     const sort = <%= m.params[0].name %>?.sort;
-    const rows = await this.db.query.<%= entityNamePlural %>.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.<%= entityNamePlural %>.findMany({
       where: { RAW: this.rootFilter(<%= m.params[0].name %>?.where) },
       columns: this.checkColumns<C>(<%= m.params[0].name %>?.columns),<%- _alsoReads(m.params[0].name) %>
       orderBy: sort === undefined || sort.length === 0 ? undefined : (t) => this.orderByOn(t, sort) ?? [],

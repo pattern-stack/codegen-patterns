@@ -231,9 +231,11 @@ export class ShipmentRepository extends BaseRepository<Shipment, typeof shipment
    */
   override async list<W extends ShipmentInclude = ShipmentNoInclude, C extends ShipmentColumns | undefined = undefined>(
     query?: ListOptions<typeof shipments> & ReadOptions<W, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<ShipmentResult<W, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.shipments.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.shipments.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,

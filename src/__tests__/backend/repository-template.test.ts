@@ -199,7 +199,8 @@ describe('backend repository template — every shaped read carries its predicat
   it('every relational read has exactly one root predicate, and it is rootFilter', () => {
     const output = renderRepository(buildBackendLocals(queriesEntity, withEntities()));
     expect(output).not.toMatch(/baseQuery\(\s*\)\s*\.where\s*\(/);
-    const reads = output.match(/this\.db\.query\.contacts\.find(First|Many)\(/g) ?? [];
+    // `list` reads on the caller's transaction when it is given one (SYNC-TX-1).
+    const reads = output.match(/(this\.db|\(this\.runner\(tx\) as typeof this\.db\))\.query\.contacts\.find(First|Many)\(/g) ?? [];
     const roots = output.match(/where: \{ RAW: this\.rootFilter\(/g) ?? [];
     // findById, findByIds, list, findByEmail, findByUserId
     expect(reads.length).toBe(5);

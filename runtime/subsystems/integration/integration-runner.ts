@@ -14,23 +14,20 @@
  *
  *   1. `recorder.startRun(...)` — opens a `integration_runs` row in 'running'.
  *   2. for each change yielded by `source.listChanges(subscription, cursorBefore)`:
- *        a. differ.diff(existing, incoming) → 'noop' short-circuits to
- *           a noop audit row (no sink write).
- *        b. sink.upsertByExternalId / softDeleteByExternalId → records
- *           the local id on the audit row.
- *        c. per-item try/catch — a failed item increments the failed
- *           counter and records `status: 'failed'` with `error`, but
- *           does NOT abort the run. One exception: a REFUSED item, whose
- *           error is about who is asking and not about the item
- *           (`saysNonRetryable`), stops the run there.
+ *        a. the existing row is read and compared. An unchanged record opens no transaction: one noop audit row.
+ *        b. otherwise one transaction (SYNC-TX-1), in this order: the sink's write, the change event, the audit row.
+ *           All three are there, or none. A sink whose method takes no `tx` is called before it opens.
+ *        c. an error that isn't the record's own (`isPassing`) is tried once more from the read; then the run stops
+ *           before that record, which gets no audit row. A record's own error is rolled back, logged `failed` on its
+ *           own, and does NOT abort the run. An error about who is asking (`saysNonRetryable`) stops the run at once.
  *        d. settle the item's cursor (`RunCursor`).
  *   3. `cursors.put(subscription.id, …)` when at least one item was processed.
  *      The cursor never passes an item the run had no right to skip
- *      (CURSOR-1): it stops before a refused one, and when every item
+ *      (CURSOR-1): it stops before the record the run stopped at, and when every item
  *      failed it stays where it was. An item that failed beside others that
  *      were processed is passed over, and counted (`recordsPassedOver`). When
- *      the source iterator throws (auth expiry, network error), the next run
- *      resumes after the last item settled.
+ *      the source iterator throws (auth expiry, network error), it stops before
+ *      the last time settled, which an unread item may share (SYNC-TX-1).
  *   4. `finally { recorder.completeRun(...) }` — always terminates the run.
  *
  * Loopback suppression — when a consumer's writes echo back on the next
@@ -57,7 +54,11 @@
 import type { GrantResolver } from '../../access/grant-resolver';
 import { systemActor, tenantOfStart } from '../../base-classes/tenant-context';
 import { saysNonRetryable } from '../../errors';
+import { failureReason, failureText, sqlStateOf, storableText, storableValue } from '../../failure-reason';
+import { triesOf } from '../../given-up';
 import { createLogger } from '../../logger';
+import { isPassing, type FailureFrom } from '../../passing-error';
+import type { DrizzleTx } from '../../types/drizzle';
 import type { IChangeSource, Change } from './integration-change-source.protocol';
 import type { ICursorStore } from './integration-cursor-store.protocol';
 import type { IFieldDiffer, FieldDiff } from './integration-field-diff.protocol';
@@ -70,6 +71,12 @@ import type {
 import { assertTenantId } from './integration-errors';
 import { RunCursor, type RunPosition } from './run-cursor';
 import { crashLine } from '../../database-steps';
+
+/** What a row's `error` column, the run's and a log line keep of an error. */
+const ERROR_MAX_LENGTH = 2000;
+
+/** Postgres's words and code, without the value it refused and without the statement (SYNC-TX-1). */
+const reasonOf = (err: unknown): string => storableText(failureReason(err, { named: false }), ERROR_MAX_LENGTH);
 
 // ============================================================================
 // Inputs + result
@@ -117,6 +124,71 @@ export interface ExecuteIntegrationResult {
   readonly error?: string | null;
 }
 
+/** What the sink's write did with a record: what its audit row says, and the event it is, if any. */
+interface Written {
+  readonly localId: string | null;
+  readonly operation: 'created' | 'updated' | 'deleted' | 'noop';
+  readonly changedFields: FieldDiff;
+  readonly event: IntegrationChangeAction | null;
+}
+
+/** Where one try of a record got to. */
+interface Reached {
+  from: FailureFrom;
+  /** Everything in the transaction was done, so what is left is its commit. */
+  committing: boolean;
+}
+
+/** What a sink with no `tx` has written and committed for the record in hand: the next try does not write it again. */
+interface Kept {
+  written?: Written;
+}
+
+/** Why `tryChange` gave a record up. */
+interface Failure {
+  readonly error: unknown;
+  /** Nothing says it is the record's doing. */
+  readonly passing: boolean;
+  /** A sink with no `tx` kept the row, and its event was not published. */
+  readonly rowWithoutEvent: boolean;
+}
+
+/** Why an external id names no record, or `null` when it does. A source is someone else's code: its type is not asked. */
+function unusableId(id: unknown): string | null {
+  if (id === null || id === undefined) return `it is ${String(id)}`;
+  if (String(id) === '') return 'it is empty';
+  return String(id).includes('\u0000') ? 'it has a NUL character' : null;
+}
+
+/** What the log calls a record that came with no external id at all. */
+const NO_ID = '(no id)';
+
+/** The failure of a record with no usable external id: its own, so the run passes it over. `previous` says where to look. */
+function unnamed(why: string, previous: string | null): Failure {
+  const where = previous === null ? 'the first of the run' : `the one after '${previous}'`;
+  return { error: new Error(`the source sent a record with no usable external id (${why}): ${where}`), passing: false, rowWithoutEvent: false };
+}
+
+/** The log row of a record that failed could not be written, so the run stops: a record must not go missing in silence. */
+class LogRowError extends Error {
+  constructor(externalId: string, cause: unknown) {
+    super(`the log row of record '${externalId}' could not be written: ${failureText(cause, { named: false })}`, { cause });
+  }
+}
+
+/** The sink's write for one record. */
+interface RowWrite {
+  /** False for a method that declares no `tx`: called inside, it would take a second connection while one is held. */
+  readonly takesTx: boolean;
+  readonly row: (tx?: DrizzleTx) => Promise<Written>;
+}
+
+/**
+ * The sink's writes, and the parameters each has before `tx`. A method with no parameters at all (`...args`: a wrapper,
+ * a test double) counts as taking it.
+ */
+const SINK_WRITES = { upsertByExternalId: 3, softDeleteByExternalId: 2 } as const;
+
 // ============================================================================
 // IntegrationRunner
 // ============================================================================
@@ -158,6 +230,7 @@ export class IntegrationRunner<T> {
   private readonly recorder: IIntegrationRunRecorder;
   private readonly multiTenant: boolean;
   private readonly emitter: IIntegrationChangeEmitter | null;
+  private readonly takesTx: Readonly<Record<keyof typeof SINK_WRITES, boolean>>;
 
   constructor(parts: IntegrationRunnerParts<T>) {
     this.access = parts.access;
@@ -168,6 +241,21 @@ export class IntegrationRunner<T> {
     this.recorder = parts.recorder;
     this.multiTenant = parts.multiTenant ?? false;
     this.emitter = parts.emitter ?? null;
+    this.takesTx = {
+      upsertByExternalId: this.readTakesTx('upsertByExternalId'),
+      softDeleteByExternalId: this.readTakesTx('softDeleteByExternalId'),
+    };
+  }
+
+  private readTakesTx(method: keyof typeof SINK_WRITES): boolean {
+    const { length } = this.sink[method];
+    const takes = length === 0 || length > SINK_WRITES[method];
+    if (!takes) {
+      this.logger.warn(
+        `${this.sink.constructor.name}.${method} takes no \`tx\`: its row is written before the log row and the event, and can be kept without them.`,
+      );
+    }
+    return takes;
   }
 
   async execute(input: ExecuteIntegrationInput<T>): Promise<ExecuteIntegrationResult> {
@@ -210,38 +298,59 @@ export class IntegrationRunner<T> {
     let recordsProcessed = 0;
     let recordsFailed = 0;
     const cursor = new RunCursor(cursorBefore);
-    /** The change whose write was refused: the run stops before it. */
-    let refused: Change<T> | null = null;
+    /** The change the run stopped at: the cursor stays before it. */
+    let stoppedAt: Change<T> | null = null;
     let runError: string | null = null;
+    /** The source (or the log) threw: the run does not know what comes next. */
+    let broken = false;
     let status: 'success' | 'no_changes' | 'failed' = 'no_changes';
 
     try {
+      let previous: string | null = null;
       for await (const change of source.listChanges(input.subscription, cursorBefore)) {
         recordsFound++;
 
+        // A record nobody can name is never written. Its log row says where it stood, under an id that can be stored.
+        const unusable = unusableId(change.externalId);
+        const loggedAs = unusable === null ? change.externalId : storableText(String(change.externalId ?? ''), ERROR_MAX_LENGTH) || NO_ID;
+
         let outcome: 'processed' | 'failed' = 'processed';
-        try {
-          await this.processChange(runId, input, change);
+        const failure = unusable === null ? await this.tryChange(runId, input, change) : unnamed(unusable, previous);
+        previous = loggedAs;
+        if (failure === null) {
           recordsProcessed++;
-        } catch (err) {
+        } else if (failure.passing) {
+          // Nothing was decided about this record: no audit row, and it isn't counted as failed.
+          stoppedAt = change;
+          const kept = failure.rowWithoutEvent ? '. Its row is written and its event is not' : '';
+          runError = `stopped before record '${change.externalId}': ${reasonOf(failure.error)}${kept}`;
+          this.logger.error(
+            `integration run stopped: subscription=${input.subscription.id} entity=${input.subscription.domain}: ${runError}`,
+          );
+          break;
+        } else {
           outcome = 'failed';
           recordsFailed++;
-          const message = err instanceof Error ? err.message : String(err);
+          const message = reasonOf(failure.error);
           this.logger.warn(
-            `integration item failed: subscription=${input.subscription.id} externalId=${change.externalId}: ${message}`,
+            `integration item failed: subscription=${input.subscription.id} externalId=${loggedAs}: ${message}`,
           );
-          await this.recorder.recordItem({
-            integrationRunId: runId,
-            entityType: input.subscription.domain,
-            externalId: change.externalId,
-            operation: change.operation === 'deleted' ? 'deleted' : 'updated',
-            status: 'failed',
-            changedFields: {},
-            error: message,
-            tenantId: input.tenantId,
-          });
-          if (saysNonRetryable(err)) {
-            refused = change;
+          try {
+            await this.recorder.recordItem({
+              integrationRunId: runId,
+              entityType: input.subscription.domain,
+              externalId: loggedAs,
+              operation: change.operation === 'deleted' ? 'deleted' : 'updated',
+              status: 'failed',
+              changedFields: {},
+              error: message,
+              tenantId: input.tenantId,
+            });
+          } catch (err) {
+            throw new LogRowError(loggedAs, err);
+          }
+          if (saysNonRetryable(failure.error)) {
+            stoppedAt = change;
             runError = `stopped at record '${change.externalId}': ${message}`;
             break;
           }
@@ -249,7 +358,7 @@ export class IntegrationRunner<T> {
         cursor.settle(change.cursor, outcome);
       }
 
-      if (refused !== null) {
+      if (stoppedAt !== null) {
         status = 'failed';
       } else if (recordsFailed > 0 && recordsProcessed === 0 && recordsFound > 0) {
         // Every record we saw failed — call the run a failure, not a
@@ -263,16 +372,18 @@ export class IntegrationRunner<T> {
         status = 'success';
       }
     } catch (err) {
-      // Source iterator itself threw: `cursor` holds the last item settled.
-      // Persist it (below) so the next run resumes there.
+      // The source iterator (or the log) threw. A record that was never read may share the last time settled, so the
+      // run saves the position before that time (below), and the next one reads those records again.
       status = 'failed';
-      runError = err instanceof Error ? err.message : String(err);
-      this.logger.error(crashLine(`integration source failed: subscription=${input.subscription.id}`, err));
+      broken = true;
+      runError = reasonOf(err);
+      const what = err instanceof LogRowError ? 'log' : 'source';
+      this.logger.error(crashLine(`integration ${what} failed: subscription=${input.subscription.id}`, err));
     }
 
     // Persist the cursor only when the run processed something and the position moved: with nothing processed, the next
     // run reads every item again.
-    const reached = refused === null ? cursor.position : cursor.before(refused.cursor);
+    const reached = stoppedAt !== null ? cursor.before(stoppedAt.cursor) : broken ? cursor.beforeLatest : cursor.position;
     let saved: RunPosition = { cursor: cursorBefore, passedOver: 0 };
     if (recordsProcessed > 0 && reached.cursor !== cursorBefore) {
       try {
@@ -285,7 +396,7 @@ export class IntegrationRunner<T> {
           );
         }
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = reasonOf(err);
         this.logger.error(crashLine(`cursor put failed: subscription=${input.subscription.id}`, err));
         if (status !== 'failed') {
           status = 'failed';
@@ -319,33 +430,60 @@ export class IntegrationRunner<T> {
     };
   }
 
+  /**
+   * One record's write, tried again once from the read when the error isn't the record's own. `null`: it is written.
+   *
+   * A sink with no `tx` has committed its row before the rest: the next try keeps that write and runs the transaction
+   * alone, so that the event still says what happened. Not after a commit whose answer was lost, when the event may be
+   * there already: then the record is read again.
+   */
+  private async tryChange(runId: string, input: ExecuteIntegrationInput<T>, change: Change<T>): Promise<Failure | null> {
+    const kept: Kept = {};
+    for (let tried = 1; ; tried++) {
+      const at: Reached = { from: 'work', committing: false };
+      try {
+        await this.processChange(runId, input, change, at, kept);
+        return null;
+      } catch (error) {
+        // Postgres answering a commit with a code has rolled it back.
+        if (at.committing && sqlStateOf(error) === null) delete kept.written;
+        const rowWithoutEvent = this.emitter !== null && kept.written !== undefined && kept.written.event !== null;
+        if (saysNonRetryable(error) || !isPassing(error, at.from)) return { error, passing: false, rowWithoutEvent };
+        // A `GivenUpError` that says how often it ran was already tried again, by a sink's own transaction.
+        if (tried > 1 || triesOf(error) > 0) return { error, passing: true, rowWithoutEvent };
+      }
+    }
+  }
+
+  /** Reads and compares, then writes. `at` says where an error that leaves it came from. */
   private async processChange(
     runId: string,
     input: ExecuteIntegrationInput<T>,
     change: Change<T>,
+    at: Reached,
+    kept: Kept,
   ): Promise<void> {
+    const { written } = kept;
+    if (written !== undefined) {
+      await this.together(runId, input, change.externalId, at, kept, { takesTx: false, row: async () => written });
+      return;
+    }
+
     // Deletion branch — no diff, no upsert; soft-delete via sink.
     if (change.operation === 'deleted') {
-      const result = await this.sink.softDeleteByExternalId(
-        input.userId,
-        change.externalId,
-      );
-      await this.recorder.recordItem({
-        integrationRunId: runId,
-        entityType: input.subscription.domain,
-        externalId: change.externalId,
-        localId: result?.id ?? null,
-        operation: result ? 'deleted' : 'noop',
-        status: 'success',
-        changedFields: {},
-        tenantId: input.tenantId,
+      await this.together(runId, input, change.externalId, at, kept, {
+        takesTx: this.takesTx.softDeleteByExternalId,
+        row: async (tx) => {
+          const result = await this.sink.softDeleteByExternalId(input.userId, change.externalId, tx);
+          // A delete that hit no live row is a noop: nothing changed, nothing to emit.
+          return {
+            localId: result?.id ?? null,
+            operation: result ? 'deleted' : 'noop',
+            changedFields: {},
+            event: result ? 'deleted' : null,
+          };
+        },
       });
-      // EMIT-CHANGES: a real tombstone (a local row existed and was soft-deleted)
-      // is a `<entity>_deleted` event. A delete that hit no local row is a noop —
-      // nothing changed, nothing to emit.
-      if (result) {
-        await this.emitChange(input, change.externalId, result.id, 'deleted');
-      }
       return;
     }
 
@@ -360,36 +498,14 @@ export class IntegrationRunner<T> {
       change.providerChangedFields,
     );
 
-    if (diff === 'noop') {
-      // Sinks that declare `reprojectsOnNoop` reproject side data the differ
-      // can't see (e.g. EAV field_values) — so fall through to the idempotent
-      // upsert instead of short-circuiting. The canonical state is unchanged,
-      // so the audit `operation` stays `'noop'`, but we capture the local id
-      // returned by the upsert. Sinks without the flag keep today's behavior.
-      if (!this.sink.reprojectsOnNoop) {
-        await this.recorder.recordItem({
-          integrationRunId: runId,
-          entityType: input.subscription.domain,
-          externalId: change.externalId,
-          localId: null,
-          operation: 'noop',
-          status: 'success',
-          changedFields: {},
-          tenantId: input.tenantId,
-        });
-        return;
-      }
-
-      const { id: noopLocalId } = await this.sink.upsertByExternalId(
-        input.userId,
-        change.record,
-        input.provider,
-      );
+    // Sinks that declare `reprojectsOnNoop` reproject side data the differ can't see (e.g. EAV field_values), so they
+    // are called anyway. The canonical state is unchanged: the audit `operation` stays `'noop'` and no event is sent.
+    if (diff === 'noop' && !this.sink.reprojectsOnNoop) {
       await this.recorder.recordItem({
         integrationRunId: runId,
         entityType: input.subscription.domain,
         externalId: change.externalId,
-        localId: noopLocalId,
+        localId: null,
         operation: 'noop',
         status: 'success',
         changedFields: {},
@@ -398,71 +514,63 @@ export class IntegrationRunner<T> {
       return;
     }
 
-    const { id: localId } = await this.sink.upsertByExternalId(
-      input.userId,
-      change.record,
-      input.provider,
-    );
-
-    const action: IntegrationChangeAction =
-      existing === null ? 'created' : 'updated';
-
-    await this.recorder.recordItem({
-      integrationRunId: runId,
-      entityType: input.subscription.domain,
-      externalId: change.externalId,
-      localId,
-      operation: action,
-      status: 'success',
-      changedFields: diff as FieldDiff,
-      tenantId: input.tenantId,
+    await this.together(runId, input, change.externalId, at, kept, {
+      takesTx: this.takesTx.upsertByExternalId,
+      row: async (tx) => {
+        const { id } = await this.sink.upsertByExternalId(input.userId, change.record, input.provider, tx);
+        if (diff === 'noop') return { localId: id, operation: 'noop', changedFields: {}, event: null };
+        const action = existing === null ? 'created' : 'updated';
+        // The event's payload and the log row are `jsonb`: a text cut inside a character is mended for both.
+        return { localId: id, operation: action, changedFields: storableValue(diff), event: action };
+      },
     });
-
-    // EMIT-CHANGES: a real create/update (the diff was NOT noop) publishes a
-    // typed `<entity>_created` / `<entity>_edited` event. The noop-reproject path
-    // above intentionally does NOT emit — the canonical state is unchanged.
-    await this.emitChange(
-      input,
-      change.externalId,
-      localId,
-      action,
-      diff as FieldDiff,
-    );
   }
 
   /**
-   * Publish one typed data-level change event via the optional emitter
-   * (EMIT-CHANGES seam). No-op when no emitter is bound (the back-compat
-   * default). A failed publish is logged but never aborts the run — the row is
-   * already written; emission is best-effort (the outbox tx, when the generated
-   * adapter rides on one, gives the at-least-once guarantee, not this try/catch).
+   * The record's row, its event and its audit row in one transaction (SYNC-TX-1). The audit row is last: Postgres
+   * refuses every statement after a failed one, so an error somebody caught before it can't be lost in silence.
    */
-  private async emitChange(
+  private async together(
+    runId: string,
     input: ExecuteIntegrationInput<T>,
     externalId: string,
-    entityId: string,
-    action: IntegrationChangeAction,
-    changedFields?: FieldDiff,
+    at: Reached,
+    kept: Kept,
+    write: RowWrite,
   ): Promise<void> {
-    if (this.emitter === null) return;
-    try {
-      await this.emitter.emitChange({
-        entityId,
-        externalId,
-        provider: input.provider,
-        action,
-        changedFields:
-          action === 'deleted'
-            ? undefined
-            : (changedFields as Record<string, unknown> | undefined),
-        tenantId: input.tenantId,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.logger.warn(
-        `integration change-emit failed: subscription=${input.subscription.id} ` +
-          `externalId=${externalId} action=${action}: ${message}`,
+    const before = write.takesTx ? null : (kept.written = await write.row());
+    at.from = 'transaction';
+    await this.recorder.transaction(async (tx) => {
+      at.from = 'work';
+      const written = before ?? (await write.row(tx));
+      if (written.event !== null && this.emitter !== null) {
+        at.from = 'publish';
+        await this.emitter.emitChange({
+          entityId: written.localId as string,
+          externalId,
+          provider: input.provider,
+          action: written.event,
+          changedFields: written.event === 'deleted' ? undefined : (written.changedFields as Record<string, unknown>),
+          tenantId: input.tenantId,
+          tx,
+        });
+        at.from = 'work';
+      }
+      await this.recorder.recordItem(
+        {
+          integrationRunId: runId,
+          entityType: input.subscription.domain,
+          externalId,
+          localId: written.localId,
+          operation: written.operation,
+          status: 'success',
+          changedFields: written.changedFields,
+          tenantId: input.tenantId,
+        },
+        tx,
       );
-    }
+      at.from = 'transaction';
+      at.committing = true;
+    });
   }
 }

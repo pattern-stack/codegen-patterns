@@ -164,9 +164,11 @@ export class TaskRepository extends BaseRepository<Task, typeof tasks, Relations
    */
   override async list<W extends TaskInclude = TaskNoInclude, C extends TaskColumns | undefined = undefined>(
     query?: ListOptions<typeof tasks> & ReadOptions<W, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<TaskResult<W, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.tasks.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.tasks.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,

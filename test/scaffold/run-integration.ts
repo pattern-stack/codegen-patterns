@@ -109,6 +109,9 @@ async function run() {
       const configBackup = `${configPath}.integration-bak`;
       const existingConfig = Bun.file(configPath);
       const hadConfig = await existingConfig.exists();
+      // `subsystem install auth` writes it.
+      const envConfig = `${REPO_ROOT}/.env.config`;
+      const hadEnvConfig = await Bun.file(envConfig).exists();
       if (hadConfig) {
         await Bun.write(configBackup, existingConfig);
       }
@@ -137,6 +140,8 @@ async function run() {
           // (account · contact · opportunity + the opportunity×contact
           // junction) so the round-trip test has a graph to traverse.
           '  entities: test/scaffold/entities',
+          // SYNC-TX-1: one provider, so that `ticket` (surface: crm) gets a sink and a change emitter.
+          '  providers: test/scaffold/definitions/providers',
           '',
         ].join('\n'),
       );
@@ -144,6 +149,11 @@ async function run() {
       try {
         // Who may do what, into the throwaway config above (ACCESS-2c-1).
         grantEverything(REPO_ROOT);
+
+        // A provider that serves a surface is refused without the subsystems its adapter imports (SYNC-TX-1). What they
+        // vendor goes under `shared/`, which no alias of this harness reads: the generated code gets the real runtime.
+        await $`cd ${REPO_ROOT} && bun src/cli/index.ts subsystem install auth --yes`.quiet();
+        await $`cd ${REPO_ROOT} && bun src/cli/index.ts subsystem install integration --yes`.quiet();
 
         // Invoke the CLI entrypoint directly, as every other harness does.
         // `bun codegen …` resolved a package script that does not exist
@@ -179,6 +189,7 @@ async function run() {
         } else {
           await $`rm -f ${configPath}`.quiet();
         }
+        if (!hadEnvConfig) await $`rm -f ${envConfig}`.quiet();
       }
     } else if (legs.has('scaffold')) {
       console.log('==> Skipping codegen (--skip-codegen)');
@@ -210,7 +221,7 @@ async function run() {
       // already-generated scaffold.
       if (!skipCodegen) {
         console.log('==> Removing generated scaffold from the repo root...');
-        for (const dir of ['modules', 'generated', 'shared', 'junctions']) {
+        for (const dir of ['modules', 'generated', 'shared', 'junctions', 'integrations']) {
           // Never delete tracked sources: if a repo-root dir of this name ever
           // holds a tracked file, it is not (only) the harness's output (#688).
           // `.nothrow()`: a non-zero git (e.g. not a repo) must not throw out of

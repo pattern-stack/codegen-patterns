@@ -11,7 +11,7 @@
  *   - delete miss (no row)     → NO emit (nothing changed)
  *   - noop diff                → NO emit (canonical unchanged)
  *   - no emitter bound         → NO emit, run still succeeds (back-compat)
- *   - emitter throws           → run does NOT fail (best-effort emission)
+ *   - emitter throws           → tried once more, then the run stops before the record (SYNC-TX-1)
  */
 import 'reflect-metadata';
 import { describe, it, expect } from 'bun:test';
@@ -35,6 +35,13 @@ import type {
   IIntegrationChangeEmitter,
   IntegrationChangeNotification,
 } from '../../../../runtime/subsystems/integration/integration-change-emitter.protocol';
+import { IntegrationRunner } from '../../../../runtime/subsystems/integration/integration-runner';
+import { MemoryRunRecorder } from '../../../../runtime/subsystems/integration/integration-run-recorder.memory-backend';
+import { MemoryCursorStore } from '../../../../runtime/subsystems/integration/integration-cursor-store.memory-backend';
+import { DeepEqualDiffer } from '../../../../runtime/subsystems/integration/deep-equal.differ';
+import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
+import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
+import { testAccess } from '../../../../runtime/access/testing';
 
 // ─── Canonical + fakes ──────────────────────────────────────────────────────
 
@@ -141,6 +148,21 @@ async function runWith(opts: {
   const result = await orch.execute(input());
   await moduleRef.close();
   return result;
+}
+
+/** An emitter as the generated one is: it publishes one event of the bus for a change. */
+function publishingTo(publish: (event: DomainEvent) => Promise<void>): IIntegrationChangeEmitter {
+  return {
+    emitChange: (n) =>
+      publish({
+        id: crypto.randomUUID(),
+        type: `message_${n.action}`,
+        aggregateId: n.entityId,
+        aggregateType: 'message',
+        payload: {},
+        occurredAt: new Date(),
+      }),
+  };
 }
 
 function created(externalId: string): Change<CanonicalMsg> {
@@ -251,14 +273,52 @@ describe('ExecuteIntegrationUseCase — EMIT-CHANGES seam', () => {
     expect(result.recordsProcessed).toBe(1);
   });
 
-  it('a throwing emitter does NOT fail the run (best-effort emission)', async () => {
+  it('a publish that throws is tried once more, then stops the run before the record (SYNC-TX-1)', async () => {
     const emitter = new SpyEmitter(true);
-    const result = await runWith({ changes: [created('ext-7')], emitter });
-    // emit threw, but the item + run still succeeded.
-    expect(emitter.calls).toHaveLength(1);
-    expect(result.status).toBe('success');
-    expect(result.recordsProcessed).toBe(1);
-    expect(result.recordsFailed).toBe(0);
+    const result = await runWith({ changes: [created('ext-7'), created('ext-7b')], emitter });
+
+    expect(emitter.calls.map((c) => c.externalId)).toEqual(['ext-7', 'ext-7']);
+    expect(result).toMatchObject({
+      status: 'failed',
+      error: "stopped before record 'ext-7': emit boom. Its row is written and its event is not",
+      recordsProcessed: 0,
+      recordsFailed: 0,
+    });
+  });
+
+  // The `memory` line of the spec's bus table: subscribers run inside the publish.
+  it('a subscriber of the memory bus that throws stops the run (SYNC-TX-1)', async () => {
+    const bus = new MemoryEventBus(testAccess());
+    bus.subscribe('message_created', async () => {
+      throw new Error('subscriber boom');
+    });
+    const result = await runWith({ changes: [created('ext-9')], emitter: publishingTo((event) => bus.publish(event)) });
+
+    expect(result).toMatchObject({ status: 'failed', error: "stopped before record 'ext-9': subscriber boom. Its row is written and its event is not" });
+  });
+
+  // The `redis` line: the event is sent before the commit and can't be taken back.
+  it('with a bus that cannot take back, a record tried again is sent twice (SYNC-TX-1)', async () => {
+    const sent: string[] = [];
+    const recorder = new MemoryRunRecorder();
+    const record = recorder.recordItem.bind(recorder);
+    let cuts = 1;
+    recorder.recordItem = async (item) => {
+      if (cuts-- > 0) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+      return record(item);
+    };
+    const result = await new IntegrationRunner<CanonicalMsg>({
+      access: testAccess(),
+      source: new ScriptedSource([created('ext-10')]),
+      cursors: new MemoryCursorStore(),
+      differ: new DeepEqualDiffer<CanonicalMsg>(),
+      sink: new MapSink(),
+      recorder,
+      emitter: publishingTo(async (event) => void sent.push(event.aggregateId)),
+    }).execute(input());
+
+    expect(result).toMatchObject({ status: 'success', recordsProcessed: 1 });
+    expect(sent).toEqual(['local-ext-10', 'local-ext-10']);
   });
 
   it('threads tenantId through to the emitter when multi-tenant', async () => {

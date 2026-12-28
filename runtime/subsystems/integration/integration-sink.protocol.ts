@@ -10,9 +10,13 @@
  * mapping (canonical → local write, EAV dual-write, FK resolution) stays
  * inside the sink implementation.
  *
- * Implementations compose the entity's service + (when the entity has EAV)
- * `FieldValueService` inside a single transaction. ADR-13-revised.
+ * The two writes take the runner's transaction, `tx`, last (SYNC-TX-1). A sink uses it for every statement: one that
+ * takes another connection from the pool can wait for ever. Don't catch a database error on `tx`, unless the statement
+ * stands in a transaction of its own on it (`tx.transaction`). A method that declares no `tx` still fits this port
+ * (TypeScript can't demand it); its write is then not part of the record's transaction.
  */
+import type { DrizzleTx } from '../../types/drizzle';
+
 export interface IIntegrationSink<TCanonical> {
   /**
    * Canonical-shaped view of local state, or `null` when no local row exists.
@@ -25,7 +29,7 @@ export interface IIntegrationSink<TCanonical> {
 
   /**
    * Insert-or-update by `external_id`. Must:
-   *   - run EAV dual-write in a single transaction when the entity has `fields`
+   *   - write on `tx` when given one, the EAV dual-write included when the entity has `fields`
    *   - resolve FK references (e.g. `account_id` from `accountExternalId`)
    *     via a repository lookup
    *   - stamp `user_id` and `provider` from caller / context
@@ -42,6 +46,7 @@ export interface IIntegrationSink<TCanonical> {
     userId: string,
     record: TCanonical,
     provider: string,
+    tx?: DrizzleTx,
   ): Promise<{ id: string; saved: TCanonical }>;
 
   /**
@@ -51,6 +56,7 @@ export interface IIntegrationSink<TCanonical> {
   softDeleteByExternalId(
     userId: string,
     externalId: string,
+    tx?: DrizzleTx,
   ): Promise<{ id: string } | null>;
 
   /**

@@ -179,9 +179,11 @@ export class PriceListVersionRepository extends BaseRepository<PriceListVersion,
    */
   override async list<W extends PriceListVersionInclude = PriceListVersionNoInclude, C extends PriceListVersionColumns | undefined = undefined>(
     query?: ListOptions<typeof price_list_versions> & ReadOptions<W, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<PriceListVersionResult<W, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.price_list_versions.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.price_list_versions.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,

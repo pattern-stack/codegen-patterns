@@ -27,6 +27,7 @@ import { Test } from '@nestjs/testing';
 import { MemoryCursorStore } from '../../../../runtime/subsystems/integration/integration-cursor-store.memory-backend';
 import { DeepEqualDiffer } from '../../../../runtime/subsystems/integration/deep-equal.differ';
 import { ForbiddenError } from '../../../../runtime/errors';
+import { GivenUpError } from '../../../../runtime/given-up';
 import { testAccess } from '../../../../runtime/access/testing';
 import { SYSTEM_TENANT } from '@pattern-stack/jobs';
 import { NO_TENANT, StartedByNobodyError, systemActor, tryGetRequester, withNoRequester, withRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
@@ -143,6 +144,9 @@ class FakeRecorder implements IIntegrationRunRecorder {
     return { id };
   }
 
+  transaction<R>(work: () => Promise<R>): Promise<R> {
+    return work();
+  }
   async recordItem(input: RecordItemInput): Promise<void> {
     this.items.push(input);
   }
@@ -582,10 +586,11 @@ describe('ExecuteIntegrationUseCase', () => {
         if (item.status === 'failed') throw new Error('connection lost');
         return record(item);
       };
-      const result = await run(at('a', { v: 1 }), at('b', { v: 2 }), at('c', { v: 3 }));
+      const result = await run(at('a0', { v: 0 }), at('a', { v: 1 }), at('b', { v: 2 }), at('c', { v: 3 }));
 
-      expect(result).toMatchObject({ status: 'failed', error: 'connection lost', recordsFound: 2, recordsPassedOver: 0 });
-      expect(await cursors.get(SUB.id)).toEqual({ v: 1 });
+      // `a0`'s time, not `a`'s: nothing says `a` was the last record of its time.
+      expect(result).toMatchObject({ status: 'failed', error: "the log row of record 'b' could not be written: connection lost", recordsFound: 3, recordsPassedOver: 0 });
+      expect(await cursors.get(SUB.id)).toEqual({ v: 0 });
     });
 
     it('the source throws after a failure and nothing written: the cursor stays', async () => {
@@ -599,27 +604,36 @@ describe('ExecuteIntegrationUseCase', () => {
   });
 
   describe('source iterator throw', () => {
-    it('persists the last-good cursor and marks the run failed', async () => {
-      const goodChange: Change<CanonicalOpp> = {
-        externalId: 'ext-1',
-        operation: 'created',
-        record: { external_id: 'ext-1', amount: 100 },
-        cursor: { v: 1 },
-        source: 'poll',
-      };
-      const source = new ThrowingChangeSource(
-        [goodChange],
-        new Error('session expired'),
-      );
-      const orch = makeOrchestrator(source, sink, recorder, cursors);
-      const result = await orch.execute(makeInput());
+    const change = (externalId: string, v: number): Change<CanonicalOpp> => ({
+      externalId,
+      operation: 'created',
+      record: { external_id: externalId, amount: 100 },
+      cursor: { v },
+      source: 'poll',
+    });
+    const throwAfter = (...changes: Array<Change<CanonicalOpp>>) =>
+      makeOrchestrator(new ThrowingChangeSource(changes, new Error('session expired')), sink, recorder, cursors).execute(makeInput());
 
-      expect(result.status).toBe('failed');
-      expect(result.error).toContain('session expired');
-      expect(result.recordsProcessed).toBe(1);
-      // Cursor is the last successful change the iterator yielded.
+    it('saves the position before the last time settled and marks the run failed', async () => {
+      const result = await throwAfter(change('ext-1', 1), change('ext-2', 2));
+
+      expect(result).toMatchObject({ status: 'failed', recordsProcessed: 2, cursorAfter: { v: 1 } });
+      expect(result.error).toBe('session expired');
       expect(await cursors.get(SUB.id)).toEqual({ v: 1 });
       expect(recorder.completions[0]?.input.status).toBe('failed');
+    });
+
+    it('records that share a time are read again when the source breaks among them', async () => {
+      // `ext-4` shares the time of `ext-2` and `ext-3`, and the source never gave it.
+      await throwAfter(change('ext-1', 1), change('ext-2', 2), change('ext-3', 2));
+
+      expect(await cursors.get(SUB.id)).toEqual({ v: 1 });
+    });
+
+    it('the source throws with one time settled: the cursor stays', async () => {
+      await throwAfter(change('ext-1', 1), change('ext-2', 1));
+
+      expect(await cursors.get(SUB.id)).toBeNull();
     });
 
     it('handles source throwing before any change yields', async () => {
@@ -823,6 +837,189 @@ describe('ExecuteIntegrationUseCase', () => {
       expect(source.seenCursors).toEqual([
         { systemModstamp: '2026-04-21T10:00:00Z' },
       ]);
+    });
+  });
+
+  describe('one transaction for a record (SYNC-TX-1)', () => {
+    const change = (externalId: string, v: number): Change<CanonicalOpp> => ({
+      externalId,
+      operation: 'created',
+      record: { external_id: externalId, amount: 1 },
+      cursor: { v },
+      source: 'poll',
+    });
+    const run = (...changes: Change<CanonicalOpp>[]) =>
+      makeOrchestrator(new ArrayChangeSource(changes), sink, recorder, cursors).execute(makeInput());
+    const cut = () => Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+    /** `upsertByExternalId` throws `error()` the first `times` times. */
+    const failing = (times: number, error: () => Error) => {
+      const upsert = sink.upsertByExternalId.bind(sink);
+      let left = times;
+      sink.upsertByExternalId = async (userId, record, provider) => {
+        if (left-- > 0) {
+          sink.upsertCalls++;
+          throw error();
+        }
+        return upsert(userId, record, provider);
+      };
+    };
+    let transactions: number;
+    beforeEach(() => {
+      transactions = 0;
+      const open = recorder.transaction.bind(recorder);
+      recorder.transaction = (work) => {
+        transactions++;
+        return open(work);
+      };
+    });
+
+    it('an unchanged record opens none', async () => {
+      sink.rows.set('a', { external_id: 'a', amount: 1 });
+      const result = await run(change('a', 1));
+
+      expect(transactions).toBe(0);
+      expect(recorder.items.map((i) => i.operation)).toEqual(['noop']);
+      expect(result.status).toBe('success');
+    });
+
+    it("an error that isn't the record's own is tried once more, from the read", async () => {
+      failing(1, cut);
+      const result = await run(change('a', 1));
+
+      expect(result).toMatchObject({ status: 'success', recordsProcessed: 1, recordsFailed: 0 });
+      expect(sink.upsertCalls).toBe(2);
+      expect(recorder.items.map((i) => i.status)).toEqual(['success']);
+    });
+
+    it('twice: the run stops before that record, which gets no log row', async () => {
+      sink.rows.set('a', { external_id: 'a', amount: 0 });
+      const upsert = sink.upsertByExternalId.bind(sink);
+      sink.upsertByExternalId = async (userId, record, provider) => {
+        if (record.external_id === 'b') throw cut();
+        return upsert(userId, record, provider);
+      };
+      const result = await run(change('a', 1), change('b', 2), change('c', 3));
+
+      expect(result).toMatchObject({
+        status: 'failed',
+        error: "stopped before record 'b': socket hang up",
+        recordsFound: 2,
+        recordsProcessed: 1,
+        recordsFailed: 0,
+        cursorAfter: { v: 1 },
+      });
+      expect(recorder.items.map((i) => i.externalId)).toEqual(['a']);
+      expect(recorder.completions[0]?.input.error).toBe(result.error ?? '');
+    });
+
+    it('a write a sink already ran twice itself is not run again', async () => {
+      failing(5, () => new GivenUpError(2, Object.assign(new Error('deadlock detected'), { code: '40P01' })));
+      const result = await run(change('a', 1));
+
+      expect(sink.upsertCalls).toBe(1);
+      expect(result.error).toStartWith("stopped before record 'a': ");
+    });
+
+    it('a refusal gets no second try, whatever its cause', async () => {
+      failing(5, () => Object.assign(new ForbiddenError('may not write a'), { cause: cut() }));
+      const result = await run(change('a', 1));
+
+      expect(sink.upsertCalls).toBe(1);
+      expect(result.error).toBe("stopped at record 'a': may not write a");
+      expect(recorder.items.map((i) => i.status)).toEqual(['failed']);
+    });
+
+    it('a record with no usable external id is passed over: never written, and its log row says where it stood', async () => {
+      const cases = [
+        [null, 'it is null', '(no id)'],
+        ['', 'it is empty', '(no id)'],
+        ['x\u0000', 'it has a NUL character', 'x'],
+      ] as const;
+      for (const [id, why, loggedAs] of cases) {
+        recorder.items.length = 0;
+        const result = await run(change('a', 1), { ...change('b', 2), externalId: id as unknown as string }, change('c', 3));
+
+        expect(result).toMatchObject({ status: 'success', recordsFound: 3, recordsProcessed: 2, recordsFailed: 1, cursorAfter: { v: 3 } });
+        expect([...sink.rows.keys()].sort()).toEqual(['a', 'c']);
+        expect(recorder.items.filter((i) => i.status === 'failed')).toMatchObject([
+          { externalId: loggedAs, error: `the source sent a record with no usable external id (${why}): the one after 'a'` },
+        ]);
+      }
+    });
+
+    it('one that comes first says so', async () => {
+      await run({ ...change('b', 2), externalId: '' }, change('c', 3));
+      expect(recorder.items[0]?.error).toEndWith(': the first of the run');
+    });
+
+    it('a transaction that cannot be opened or committed is not the record’s', async () => {
+      // A failover, as the driver says it: no code, and no failed query around it.
+      const lost = () => new Error('the server went away');
+      for (const when of ['opening', 'committing'] as const) {
+        recorder.transaction = async (work) => {
+          if (when === 'opening') throw lost();
+          await work(undefined as never);
+          sink.rows.delete(when); // rolled back with the rest
+          throw lost();
+        };
+        const result = await run(change(when, 1));
+
+        expect(result).toMatchObject({ status: 'failed', recordsFailed: 0, error: `stopped before record '${when}': the server went away` });
+      }
+    });
+
+    /** A sink whose write takes no `tx`, and an emitter that notes what it was given. */
+    const noTxSink = () => {
+      const upsert = sink.upsertByExternalId.bind(sink);
+      sink.upsertByExternalId = async (userId: string, record: CanonicalOpp, provider: string) => upsert(userId, record, provider);
+    };
+    const published: string[] = [];
+    let publishFails = 0;
+    const emitter: IIntegrationChangeEmitter = {
+      emitChange: async (event) => {
+        if (publishFails-- > 0) throw cut();
+        published.push(`${event.action} ${event.externalId}`);
+      },
+    };
+    const emitting = (...changes: Change<CanonicalOpp>[]) =>
+      makeOrchestrator(new ArrayChangeSource(changes), sink, recorder, cursors, emitter).execute(makeInput());
+
+    it('a sink that takes no `tx`, its publish failing once: the second try sends what the first one wrote', async () => {
+      noTxSink();
+      published.length = 0;
+      publishFails = 1;
+      const result = await emitting(change('a', 1));
+
+      expect(result).toMatchObject({ status: 'success', recordsProcessed: 1 });
+      expect(sink.upsertCalls).toBe(1);
+      expect(published).toEqual(['created a']);
+      expect(recorder.items.map((i) => i.operation)).toEqual(['created']);
+    });
+
+    it('failing twice: the run says the row is there and its event is not', async () => {
+      noTxSink();
+      publishFails = 2;
+      const result = await emitting(change('a', 1));
+
+      expect(result.error).toBe("stopped before record 'a': socket hang up. Its row is written and its event is not");
+      expect(sink.upsertCalls).toBe(1);
+    });
+
+    it('a commit whose answer is lost: the record is read again, so that no event is sent twice', async () => {
+      noTxSink();
+      published.length = 0;
+      publishFails = 0;
+      let commits = 0;
+      recorder.transaction = async (work) => {
+        const done = await work(undefined as never);
+        if (++commits === 1) throw cut();
+        return done;
+      };
+      const result = await emitting(change('a', 1));
+
+      expect(result.status).toBe('success');
+      expect(published).toEqual(['created a']);
+      expect(recorder.items.map((i) => i.operation)).toEqual(['created', 'noop']);
     });
   });
 
