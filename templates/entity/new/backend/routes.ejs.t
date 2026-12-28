@@ -17,6 +17,9 @@ const _ordered = [
   ..._routed.filter(({ c }) => !c.http.path.includes('/:')),
   ..._routed.filter(({ c }) => c.http.path.includes('/:')),
 ];
+// FIELDS-2: a search's `fields.<key>` are one key of its command.
+const _foldsFields = searchQuery?.customFields && _routed.some(({ c }) => c.kind === 'search');
+const _query = (c) => (c.kind === 'search' && _foldsFields ? 'queryWithFields(queryOf(c))' : 'queryOf(c)');
 _%>
 /**
  * <%= classNames.entity %>'s HTTP routes (H-1b), as views of its commands: each hands its command what the request sent,
@@ -25,6 +28,9 @@ _%>
  */
 import { Hono, type MiddlewareHandler } from 'hono';
 import { <% if (_routed.some(({ c }) => c.http.binding.body)) { %>jsonBody, <% } %><% if (_routed.some(({ c }) => c.http.binding.query === 'all')) { %>queryOf, <% } %>runRouted } from '<%= httpRuntimeImport %>';
+<% if (_foldsFields) { -%>
+import { queryWithFields } from '<%= queryFieldsImport %>';
+<% } -%>
 import type { OpenApiRegistry } from '<%= openApiImport %>';
 import { <%= apiSurface.commandsConst %> } from './<%= entityFileStem %>.commands';
 import type { <%= classNames.entity %>Services } from './<%= entityFileStem %>.wiring';
@@ -39,7 +45,7 @@ export function <%= apiSurface.http.routesFunction %>(useCases: <%= classNames.e
     const read = await jsonBody(c);
     if (!read.ok) return read.response;
 <% } -%>
-    return runRouted(c, <%= apiSurface.commandsConst %>[<%= index %>], useCases, { sent: <%- c.http.binding.body ? 'read.body' : c.http.binding.query === 'all' ? 'queryOf(c)' : '{}' %><%- c.http.binding.path.includes('id') ? ", id: c.req.param('id')" : '' %> }, <%= c.http.success %>);
+    return runRouted(c, <%= apiSurface.commandsConst %>[<%= index %>], useCases, { sent: <%- c.http.binding.body ? 'read.body' : c.http.binding.query === 'all' ? _query(c) : '{}' %><%- c.http.binding.path.includes('id') ? ", id: c.req.param('id')" : '' %> }, <%= c.http.success %>);
   });
 <% }) -%>
   return app;

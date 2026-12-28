@@ -325,3 +325,153 @@ d('custom fields, who may', () => {
 		expect(await rowsOf(A)).toEqual(before);
 	});
 });
+
+d('custom fields, filter and sort', () => {
+	/** A's records, made in this order, so that newest first is one order. `four` has no field. */
+	let id: Record<string, string> = {};
+	let entry: string;
+	let colleagues: string;
+
+	beforeAll(async () => {
+		if (!SHOULD_RUN_SCAFFOLD) return;
+		await pool.query('delete from customers where tenant_id = $1', [A]);
+		const define = async (key: string, type: string) => made(A, '/field_definitions', { entityType: 'customer', key, type, label: key });
+		await define('budget', 'number');
+		await define('paid', 'boolean');
+		await define('due_day', 'date');
+		await define('called', 'moment');
+		await define('filed', 'catalog_entry');
+		for (const [key, position] of [['rent', 2], ['food', 3]] as const) await made(A, '/field_options', { fieldId: a.tags, key, position, label: key });
+		await made(A, '/field_options', { fieldId: a.stage, key: 'theirs_too', position: 0, label: 'x' });
+		entry = await made(A, '/catalog_entries', { sku: 'f-1', title: 'mine' });
+		colleagues = (await as(A, undefined, COLLEAGUE).post('/catalog_entries', { sku: 'f-2', title: 'theirs' }).expect(201)).body.id;
+		id = {};
+		for (const [name, status, fields] of [
+			['one', 'open', { budget: '10', tags: ['rent', 'food'], note: 'alpha', paid: true, due_day: '2027-01-03', called: '2027-01-01T10:00:00+02:00', stage: 'ours', filed: entry }],
+			['two', 'won', { budget: '9', tags: ['food'], note: 'bravo', paid: false, due_day: '2027-01-02', called: '2027-01-01T09:00:00Z', stage: 'theirs_too' }],
+			['three', 'open', { budget: '100', tags: ['rent'], note: 'alphabet', due_day: '2027-01-04' }],
+			['four', 'open', {}],
+		] as const) {
+			id[name] = await made(A, '/customers', { name, status, fields });
+		}
+	});
+
+	const names = async (query: string, path = '/customers/search', tenant = A): Promise<[string[], number]> => {
+		const body = (await as(tenant).get(`${path}?${query}`).expect(200)).body;
+		return [body.items.map((row: any) => row.name), body.total];
+	};
+	/** A 400, by the paths it names, and its words. */
+	const no = async (query: string, path = '/customers/search', tenant = A): Promise<{ paths: string[]; words: string }> => {
+		const body = (await as(tenant).get(`${path}?${query}`).expect(400)).body;
+		return { paths: body.issues.map((i: any) => i.path).sort(), words: body.issues.map((i: any) => i.message).join(' ') };
+	};
+
+	test.each([
+		['fields.note=alpha', ['one']],
+		['fields.budget=10.00', ['one']],
+		['fields.paid=true', ['one']],
+		['fields.paid=false', ['two']],
+		['fields.due_day=2027-01-04', ['three']],
+		['fields.called=2027-01-01T08%3A00%3A00Z', ['one']],
+		['fields.stage=ours', ['one']],
+		['fields.tags=food', ['two', 'one']],
+		['fields.tags=food&fields.tags=rent', ['one']],
+		['fields.tags=food&status=open', ['one']],
+		['fields.tags=food&fields.note=bravo', ['two']],
+	])('%s', async (query, expected) => {
+		// This entity has no `created_at`, so a list without a sort has no order to hold.
+		const [got, total] = await names(query);
+		expect([[...got].sort(), total]).toEqual([[...expected].sort(), expected.length]);
+	});
+
+	test('by a row, and by a row that is one person\'s', async () => {
+		expect(await names(`fields.filed=${entry}`)).toEqual([['one'], 1]);
+		expect((await names('sort_by=fields.filed&sort_order=asc'))[0][0]).toBe('one');
+		expect((await names('sort_by=fields.filed&sort_order=desc'))[0][0]).toBe('one');
+	});
+
+	test.each([
+		['fields.budget', ['two', 'one', 'three']],
+		['fields.note', ['one', 'three', 'two']],
+		['fields.due_day', ['two', 'one', 'three']],
+		['fields.stage', ['two', 'one']],
+	])('sort_by=%s, both ways, the empty ones last', async (by, up) => {
+		for (const [order, first] of [['asc', up], ['desc', [...up].reverse()]] as const) {
+			const [got, total] = await names(`sort_by=${by}&sort_order=${order}`);
+			expect([order, got.slice(0, first.length), total]).toEqual([order, [...first], 4]);
+		}
+	});
+
+	test('a filter and a sort in pages, which do not overlap; the list sorts too', async () => {
+		const sorted = 'sort_by=fields.budget&sort_order=asc';
+		expect(await names(`${sorted}&pageSize=2&page=1`)).toEqual([['two', 'one'], 4]);
+		expect(await names(`${sorted}&pageSize=2&page=2`)).toEqual([['three', 'four'], 4]);
+		expect(await names(`fields.tags=rent&${sorted}&pageSize=1&page=2`)).toEqual([['three'], 2]);
+		expect(await names(sorted, '/customers')).toEqual([['two', 'one', 'three', 'four'], 4]);
+	});
+
+	test('records alike in the field come by id, so that no page repeats one or leaves one out', async () => {
+		// None of them has this field.
+		const pages = [1, 2, 3, 4].map(async (page) => (await as(A).get(`/customers/search?sort_by=fields.main_warehouse&sort_order=asc&pageSize=1&page=${page}`).expect(200)).body.items[0].id);
+		expect(await Promise.all(pages)).toEqual(Object.values(id).sort().reverse());
+	});
+
+	test.each([
+		['fields.budget=many', ['fields.budget']],
+		['fields.paid=yes', ['fields.paid']],
+		['fields.due_day=2027-02-30', ['fields.due_day']],
+		['fields.called=2027-01-01T08%3A00%3A00', ['fields.called']],
+		['fields.stage=maybe', ['fields.stage']],
+		['fields.tags=food&fields.tags=maybe', ['fields.tags']],
+		['fields.filed=north', ['fields.filed']],
+		['fields.note=', ['fields.note']],
+		['fields.colour=red', ['fields.colour']],
+		['fields.__proto__=x', ['fields.__proto__']],
+		['fields%5Bstage%5D=ours', ['fields']],
+		['sort_by=fields.colour', ['sort_by']],
+		['sort_by=fields.tags', ['sort_by']],
+	])('refused, by name: %s', async (query, paths) => {
+		expect((await no(query)).paths).toEqual(paths);
+	});
+
+	test('at most 20 values', async () => {
+		const tags = (n: number) => Array.from({ length: n }, () => 'fields.tags=food').join('&');
+		expect((await no(tags(21))).words).toContain('at most 20');
+		expect((await no(tags(20))).paths).toEqual(['fields.tags']);
+	});
+
+	test("another tenant's key, option and row, and a colleague's private row, are told like what nobody has", async () => {
+		const told = async (key: string, value: string) => (await no(`fields.${key}=${value}`)).words.replaceAll(value, '<asked>');
+		for (const [key, theirs, nobodys] of [
+			['main_warehouse', b.warehouse, NOBODY],
+			['filed', colleagues, NOBODY],
+			['tags', 'theirs', 'nobodys'],
+		] as const) {
+			expect([key, await told(key, theirs)]).toEqual([key, await told(key, nobodys)]);
+		}
+		// A record names it, and then it is the colleague's: a filter must not find the record.
+		await pool.query('update catalog_entries set user_id = $1 where id = $2', [COLLEAGUE, entry]);
+		expect(await told('filed', entry)).toEqual(await told('filed', NOBODY));
+		await pool.query('update catalog_entries set user_id = $1 where id = $2', [USER, entry]);
+		// A key only A has defined.
+		expect((await no('fields.budget=1', '/customers/search', B)).words).toEqual((await no('fields.no_ones=1', '/customers/search', B)).words);
+		expect((await no('sort_by=fields.budget', '/customers', B)).words).toEqual((await no('sort_by=fields.no_ones', '/customers', B)).words);
+	});
+
+	test('each tenant finds and counts its own alone', async () => {
+		const ofB = 'record of theirs';
+		expect(await names('fields.tags=theirs', '/customers/search', B)).toEqual([[ofB], 1]);
+		expect(await names('sort_by=fields.note', '/customers', B)).toEqual([[ofB], 1]);
+		expect(await names('', '/customers/search', B)).toEqual([[ofB], 1]);
+		expect((await names('fields.tags=food'))[1]).toBe(2);
+	});
+
+	test('without read on the record, no search and no sorted list', async () => {
+		for (const role of ['writes', 'warehouses']) {
+			await as(A, role).get('/customers/search?fields.budget=10').expect(403);
+			await as(A, role).get('/customers/search?fields.colour=x').expect(403);
+			await as(A, role).get('/customers?sort_by=fields.budget').expect(403);
+		}
+		await as(A, 'reads').get('/customers/search?fields.budget=10').expect(200);
+	});
+});

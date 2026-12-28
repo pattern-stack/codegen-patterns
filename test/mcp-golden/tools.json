@@ -99,7 +99,7 @@
           "minLength": 1
         },
         "sort_by": {
-          "description": "A field to sort by, by the name describe_entities lists. Records where that field is empty come first in desc order and last in asc.",
+          "description": "A field to sort by, by the name describe_entities lists. Records where that field is empty come first in desc order and last in asc. A custom field is fields.<key>: records without it come last in both.",
           "type": "string"
         },
         "sort_order": {

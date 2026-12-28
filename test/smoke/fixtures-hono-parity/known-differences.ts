@@ -60,4 +60,8 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
 			"`{ status: { in: 'active' } }`, whose value the filter refuses; Hono's reads `status[in]` as a key of its own, which " +
 			'the search does not take. The generated queries have no nested key.',
 	},
+	...['fields[stage]', 'a bracket inside a key'].map((step) => ({
+		at: `custom fields: list: ${step} › body.issues.0.message`,
+		reason: "The same, on the list, which takes no filter: each names the key as its parser reads it (`fields`, `fields[stage]`).",
+	})),
 ];

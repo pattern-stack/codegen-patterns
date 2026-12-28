@@ -25,6 +25,10 @@ import { z } from 'zod';
 import { SignedInGuard } from '<%= signedInGuardImport %>';
 import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
 import { listQuerySchema, type Page } from '<%= paginationImport %>';
+<% if (searchQuery.customFields) { -%>
+import { customFieldsFilterSchema } from '<%= customFieldsBodyImport %>';
+import { queryWithFields } from '<%= queryFieldsImport %>';
+<% } -%>
 import { <%= _search.useCase %> } from './use-cases/search-<%= entityPluralFileStem %>.use-case';
 <% if (isInheritanceChild) { -%>
 <% if (answers.picks) { -%>
@@ -38,7 +42,7 @@ import type { <%= classNames.entity %>ApiSummary } from './<%= entityFileStem %>
 
 /**
  * The list endpoint's query (page / pageSize / cursor / sort_by / sort_order)
- * extended with the filters declared in <%= entityName %>.yaml — so search pages
+ * extended with <% if (searchQuery.filters.length > 0) { %>the filters declared in <%= entityName %>.yaml<% if (searchQuery.customFields) { %> and its custom fields<% } %><% } else { %>its custom fields<% } %> — so search pages
  * and sorts exactly as `GET /<%= entityNamePlural %>` does (#744). Any other key is refused by name (HTTP-1).
  */
 const <%= searchQuery.filtersSchemaName %> = listQuerySchema({
@@ -48,8 +52,10 @@ const <%= searchQuery.filtersSchemaName %> = listQuerySchema({
 });
 
 /**
+<% if (searchQuery.filters.length > 0) { -%>
  * Filtered search controller — generated from the `queries: - name: search`
- * block in <%= entityName %>.yaml. Returns the same `Page<T>` envelope as the
+ * block in <%= entityName %>.yaml. Returns<% } else { -%>
+ * Search by custom fields (`custom_fields:` in <%= entityName %>.yaml). Returns<% } -%> the same `Page<T>` envelope as the
  * list endpoint.
  */
 @ApiBearerAuth()
@@ -62,7 +68,7 @@ export class <%= _search.controller %> {
 <%- _docs() %>
   @Get('<%= _search.path.slice(_prefix.length + 1) %>')
   async <%= _search.handler %>(
-    @Query(new ZodValidationPipe(<%= searchQuery.filtersSchemaName %>))
+    @Query(new ZodValidationPipe(<%= searchQuery.filtersSchemaName %><% if (searchQuery.customFields) { %>, queryWithFields<% } %>))
     query: z.infer<typeof <%= searchQuery.filtersSchemaName %>>,
   ): Promise<Page<<%- isInheritanceChild ? answers.type(`${classNames.entity}Flat`) : `${classNames.entity}ApiSummary` %>>> {
     return <%- isInheritanceChild ? answers.page('this.searchUseCase.execute(query)') : 'this.searchUseCase.execute(query)' %>;

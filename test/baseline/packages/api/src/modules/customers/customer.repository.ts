@@ -12,7 +12,7 @@ import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/
 import { CASCADES, SCOPES } from '../../generated/relations';
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
-import { CustomFieldStore, type CustomFieldDescription as RuntimeCustomFieldDescription, type CustomFieldInputs as RuntimeCustomFieldInputs, type FieldsRead as RuntimeFieldsRead, type ReadsCustomFields as RuntimeReadsCustomFields, type WithCustomFields as RuntimeWithCustomFields } from '@shared/base-classes/custom-fields';
+import { CustomFieldStore, type CustomFieldDescription as RuntimeCustomFieldDescription, type CustomFieldInputs as RuntimeCustomFieldInputs, type CustomFieldSearch as RuntimeCustomFieldSearch, type CustomFieldsFound as RuntimeCustomFieldsFound, type FieldsRead as RuntimeFieldsRead, type ReadsCustomFields as RuntimeReadsCustomFields, type WithCustomFields as RuntimeWithCustomFields } from '@shared/base-classes/custom-fields';
 import { CustomerFieldTables } from './customer.field-values';
 import { customers, type Customer } from './customer.entity';
 // SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
@@ -239,6 +239,11 @@ export class CustomerRepository extends BaseRepository<Customer, typeof customer
   /** The fields the caller's tenant has now. Refused inside `withAllTenants()`: one key is another field in each tenant. */
   async customFields(): Promise<RuntimeCustomFieldDescription[]> {
     return this.fieldStore.describe(this.db, this.tenantOf(this.stampTenant({}) as Customer));
+  }
+
+  /** What `list` and `count` take to match and to sort by the caller's custom fields. Refused inside `withAllTenants()`, as the list of them is. */
+  async customFieldsSearch(asked: RuntimeCustomFieldSearch): Promise<RuntimeCustomFieldsFound> {
+    return this.fieldStore.search(this.db, () => this.tenantOf(this.stampTenant({}) as Customer), asked);
   }
 
   // Inherited from BaseRepository:

@@ -801,6 +801,12 @@
 					{
 						"entity": "customer",
 						"layer": "service",
+						"name": "search",
+						"kind": "search"
+					},
+					{
+						"entity": "customer",
+						"layer": "service",
 						"name": "customFields",
 						"kind": "custom_fields"
 					},
@@ -833,6 +839,12 @@
 						"layer": "use_case",
 						"name": "ListCustomerCustomFieldsUseCase",
 						"kind": "custom_fields"
+					},
+					{
+						"entity": "customer",
+						"layer": "use_case",
+						"name": "SearchCustomersUseCase",
+						"kind": "search"
 					}
 				]
 			},
@@ -5185,6 +5197,17 @@
 			{
 				"entity": "customer",
 				"layer": "service",
+				"name": "search",
+				"kind": "search",
+				"requires": [
+					{
+						"permission": "customer.read"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "service",
 				"name": "customFields",
 				"kind": "custom_fields",
 				"requires": [
@@ -5278,6 +5301,17 @@
 				"requires": [
 					{
 						"permission": "customer.delete"
+					}
+				]
+			},
+			{
+				"entity": "customer",
+				"layer": "use_case",
+				"name": "SearchCustomersUseCase",
+				"kind": "search",
+				"requires": [
+					{
+						"permission": "customer.read"
 					}
 				]
 			},

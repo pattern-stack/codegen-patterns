@@ -138,6 +138,9 @@ export interface EntityDefinitionInput {
 /** The method that lists the custom fields there are, on the repository and the service (FIELDS-2). */
 const CUSTOM_FIELDS_METHOD = 'customFields';
 
+/** The repository's own, which a page and a search ask to match and to sort by custom fields. */
+const CUSTOM_FIELDS_SEARCH_METHOD = 'customFieldsSearch';
+
 /**
  * The YAML declaration that turns the write side off — create / update / delete use cases, their routes and
  * their module providers, and the service's own three and its upsert — or `null` when writes are emitted: `generate.writes: false`. A child's `inherits:` is no
@@ -427,7 +430,13 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	const queries = (definition.queries ?? []).map((q, index) => ({ q, index }));
 	const finders = findersOf(definition);
 	const searchQuery = queries.find(({ q }) => q != null && q.name === 'search');
-	const hasSearch = searchQuery !== undefined && (searchQuery.q.filters ?? []).length > 0;
+	const hasCustomFields = definition.custom_fields !== undefined;
+	const declaresSearch = searchQuery !== undefined && (searchQuery.q.filters ?? []).length > 0;
+	/**
+	 * What gives the entity its search: the YAML's own, or its custom fields, each of which is a filter (FIELDS-2). `null`: it
+	 * has none.
+	 */
+	const searchOrigin = declaresSearch ? fromYaml(['queries', searchQuery.index]) : hasCustomFields ? fromYaml(['custom_fields']) : null;
 
 	// ── The queries: × belongs_to precedence (repository) ───────────────────
 	// A plain, non-unique finder whose name an FK finder also takes loses to the FK finder (it takes `opts`, a
@@ -574,13 +583,14 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 			{ name: FAMILY_METHOD.findForWrite, kind: 'find_for_write', emitted: true, params: [{ name: 'id' }, { name: 'patch' }, { name: 'tx' }], returns: 'one', readOptions: 'none', origin: inheritsOrigin },
 		);
 	}
-	if (definition.custom_fields !== undefined) {
+	if (hasCustomFields) {
 		const fieldsOrigin = fromYaml(['custom_fields']);
 		repository.push(
 			{ name: FAMILY_METHOD.create, kind: 'fields_create', emitted: true, params: [{ name: 'input' }, { name: 'tx' }], returns: 'one', readOptions: 'none', origin: fieldsOrigin },
 			{ name: FAMILY_METHOD.update, kind: 'fields_update', emitted: true, params: [{ name: 'id' }, { name: 'patch' }, { name: 'tx' }], returns: 'one', readOptions: 'none', origin: fieldsOrigin },
 			{ name: FAMILY_METHOD.findForWrite, kind: 'fields_find_for_write', emitted: true, params: [{ name: 'id' }, { name: 'patch' }, { name: 'tx' }], returns: 'one', readOptions: 'none', origin: fieldsOrigin },
 			{ name: CUSTOM_FIELDS_METHOD, kind: 'fields_describe', emitted: true, params: [], returns: 'many', readOptions: 'none', origin: fieldsOrigin },
+			{ name: CUSTOM_FIELDS_SEARCH_METHOD, kind: 'fields_search', emitted: true, params: [{ name: 'asked' }], returns: 'none', readOptions: 'none', origin: fieldsOrigin },
 		);
 	}
 	if (definition.defines_custom_fields !== undefined && definition.custom_fields === undefined) {
@@ -830,11 +840,11 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 			// base-rooted (`listFlat` / `countFlat`) otherwise. Both paths are named.
 			alsoCalls: family.child
 				? [repoRef(entityName, 'count'), repoRef(entityName, FAMILY_METHOD.listFlat), repoRef(entityName, FAMILY_METHOD.countFlat)]
-				: [repoRef(entityName, 'count')],
+				: [repoRef(entityName, 'count'), ...(hasCustomFields ? [repoRef(entityName, CUSTOM_FIELDS_SEARCH_METHOD)] : [])],
 			origin: BASE,
 		},
 	);
-	if (hasSearch && searchQuery) {
+	if (searchOrigin !== null) {
 		service.push({
 			name: API_READ_METHOD.search,
 			kind: 'search',
@@ -843,7 +853,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 			returns: 'many',
 			// A search is the list with a `where`, so paging, sort and the envelope are the list's own (#744).
 			delegatesTo: serviceRef(entityName, API_READ_METHOD.page),
-			origin: fromYaml(['queries', searchQuery.index]),
+			origin: searchOrigin,
 		});
 	}
 
@@ -928,7 +938,6 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 
 	const eav = definition.eav === true;
 	const eavValueTable = definition.eav_value_table === true;
-	const hasCustomFields = definition.custom_fields !== undefined;
 	if (hasCustomFields) {
 		service.push({ name: CUSTOM_FIELDS_METHOD, kind: 'custom_fields', emitted: true, params: [], returns: 'many', delegatesTo: repoRef(entityName, CUSTOM_FIELDS_METHOD), origin: fromYaml(['custom_fields']) });
 	}
@@ -1073,12 +1082,12 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 			origin: fromYaml(['queries', f.index]),
 		});
 	}
-	if (hasSearch && searchQuery) {
+	if (searchOrigin !== null) {
 		useCases.push({
 			className: useCaseClassName('search', entityName, plural),
 			kind: 'search',
 			calls: serviceRef(entityName, API_READ_METHOD.search),
-			origin: fromYaml(['queries', searchQuery.index]),
+			origin: searchOrigin,
 		});
 	}
 
@@ -1167,7 +1176,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 				);
 			}
 		}
-		if (hasSearch && searchQuery) {
+		if (searchOrigin !== null) {
 			routes.push({
 				verb: 'GET',
 				path: routePath(plural, 'search'),
@@ -1175,7 +1184,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 				handler: 'search',
 				operationId: operationId('search', entityName, plural),
 				useCase: useCaseClassName('search', entityName, plural),
-				origin: fromYaml(['queries', searchQuery.index]),
+				origin: searchOrigin,
 			});
 		}
 	}

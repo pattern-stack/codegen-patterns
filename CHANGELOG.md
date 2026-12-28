@@ -763,6 +763,26 @@ grant it, it is a 403 that names the permission. Roles and grants are the `acces
 
 **Breaking.** Opening a feed asks for what the entity's service asks for. Without it the answer is a 403 `not_granted` that names the permission. A part's feed opens on its owner's `read`, or, for a version or a log (`insert_only`) that names a `read` of its own, on that. A link's opens on either end's. A base's asks for its own `read` and that of each kind a grant on the base doesn't reach. `codegen project sync` prints it for each feed.
 
+### Filter and sort by custom fields (FIELDS-2)
+
+An entity with `custom_fields:` now has a search, `GET /<plural>/search`, whether or not its YAML declares one; `queries: - name: search` adds columns to it.
+Every live custom field is a filter and, `options` aside, a sort, on REST, tRPC, MCP, commands and the service, on Nest and Hono:
+
+```
+GET /purchases/search?shop=Corner%20Bakery&fields.tags=food&fields.tags=travel&sort_by=fields.budget
+```
+
+- **A filter is an exact match.** Several options of one field must all be there. `sort_by=fields.<key>` works on the list too.
+- **Records without the field come last,** in both directions.
+- **A search matches at most 20 values,** each option in a list being one.
+- **Whose keys, options and rows:** the caller's own tenant's. Anything else is a 400 in the words for something that isn't there, and so is a filter by a row
+  the caller can't read, a deleted one too.
+- **Speed:** a tag's filter uses its index. A sort by a custom field reads a value for each record the filters leave, so with nothing filtered it grows with
+  the tenant: about a second for 90,000 records.
+
+**Upgrading:** generate again; there is no migration. `SortTerm` (the runtime's base repository) has a second form, so code of your own that reads
+`term.column` from any term no longer compiles.
+
 ### Custom field values: write them and read them (FIELDS-2)
 
 An entity with `custom_fields:` (below) had tables and nothing that used them. Now `fields` is in its create, its update and every answer, on REST, tRPC and
@@ -781,7 +801,7 @@ POST /purchases   { "shop": "Corner Bakery", "fields": { "budget": "1200.50", "t
 - **No new permission:** the record's own create, update and read. A field, an option or a row of another tenant is answered
   as one that isn't there, and so is a deleted row or somebody's private one that a field would point at.
 - **Refused when it generates:** `soft_delete` on the entity that holds the options.
-- Not yet: filtering and sorting by them, syncing them, live feeds, and `fields` in the generated browser client. `upsertByNaturalKey` takes none.
+- Not yet: syncing them, live feeds, and `fields` in the rows of the generated browser hooks. `upsertByNaturalKey` takes none.
 
 **Upgrading:** an entity without `custom_fields:` generates what it did. With them, generate again and run your migration: an option's `key` gets a limit
 of 255 characters. Spec: `docs/specs/FIELDS-2.md`; how to use them: the `entities` skill's `custom-fields.md`; to try them: `examples/custom-fields/`.

@@ -357,4 +357,176 @@ export async function customFields(send: Send, { sql, recorded }: AppDatabase): 
 		...['updated', 'field_changed', 'updated', 'field_changed', 'updated', 'field_changed'].map((write) => `field_definition.${write}`),
 		'field_option.deleted',
 	]);
+
+	// ------------------------------------------------------------------------
+	// Filter and sort by custom fields, over the records of this block alone.
+	await sql('DELETE FROM customers');
+	option['tags.travel'] = await post('add the option travel again', '/field_options', { fieldId: field.tags, key: 'travel', position: 2, label: 'TRAVEL' });
+	const mine = await post('create a memo to file', '/memos', { title: 'to file' });
+	const bobs = await post("create another memo of Bob's", '/memos', { title: 'kept by Bob' }, 'bob');
+	// Made in this order, so the default order (newest first) is the same on both targets.
+	const RECORDS: [name: string, status: string, fields: object][] = [
+		['one', 'open', { budget: '10', tags: ['rent', 'food'], note: 'alpha', vip: true, start_day: '2027-01-03', call: '2027-01-01T10:00:00+02:00', stage: 'won', main_warehouse: home, diary: mine }],
+		['two', 'won', { budget: '9', tags: ['food'], note: 'bravo', vip: false, start_day: '2027-01-02', call: '2027-01-01T09:00:00Z', stage: 'lost', main_warehouse: other }],
+		['three', 'open', { budget: '100', tags: ['rent'], note: 'alphabet', start_day: '2027-01-04', stage: 'won' }],
+		['four', 'open', {}],
+		['five', 'lost', { budget: '50', tags: ['travel', 'food', 'rent'], note: 'Alpha', start_day: '2027-01-01' }],
+	];
+	for (const [name, status, fields] of RECORDS) await post(`create the record ${name}`, '/customers', { name, status, fields });
+
+	type Found = { items: (Row & { name: string })[]; total: number };
+	/** The names on a page, in the order they came, and how many there are in all. */
+	const found = async (step: string, query: string, names: string[], total = names.length, path = '/customers/search', as?: Who): Promise<void> => {
+		const body = (await ask(200, step, 'GET', `${path}?${query}`, undefined, as)).body as Found;
+		same([body.items.map((row) => row.name), body.total], [names, total], step);
+	};
+	const NEWEST = ['five', 'four', 'three', 'two', 'one'];
+	await found('search with nothing', '', NEWEST);
+	await found('by text, exactly', 'fields.note=alpha', ['one']);
+	await found('by a text that is not there', 'fields.note=alph', []);
+	await found('by a number, however its zeros are written', 'fields.budget=10.00', ['one']);
+	await found('by a number nobody has', 'fields.budget=11', []);
+	await found('by true', 'fields.vip=true', ['one']);
+	await found('by false', 'fields.vip=false', ['two']);
+	await found('by a day', 'fields.start_day=2027-01-04', ['three']);
+	await found('by a moment in another offset', 'fields.call=2027-01-01T08%3A00%3A00Z', ['one']);
+	await found('by an option', 'fields.stage=won', ['three', 'one']);
+	await found('by one tag', 'fields.tags=food', ['five', 'two', 'one']);
+	await found('by two tags, both there', 'fields.tags=food&fields.tags=rent', ['five', 'one']);
+	await found('by three tags', 'fields.tags=food&fields.tags=rent&fields.tags=travel', ['five']);
+	await found('by a list written with brackets', 'fields.tags%5B%5D=food&fields.tags%5B%5D=rent', ['five', 'one']);
+	await found('by a row', `fields.main_warehouse=${other}`, ['two']);
+	await found('by a tag and a column', 'fields.tags=food&status=open', ['one']);
+	await found('by two fields', 'fields.stage=won&fields.budget=100', ['three']);
+	await found('a column alone', 'status=won', ['two']);
+
+	const BY_BUDGET = ['two', 'one', 'five', 'three', 'four'];
+	await found('by number, up', 'sort_by=fields.budget&sort_order=asc', BY_BUDGET);
+	await found('by number, down, the empty one still last', 'sort_by=fields.budget&sort_order=desc', ['three', 'five', 'one', 'two', 'four']);
+	await found('by number, the way left out', 'sort_by=fields.budget', ['three', 'five', 'one', 'two', 'four']);
+	await found('the list by number', 'sort_by=fields.budget&sort_order=asc', BY_BUDGET, 5, '/customers');
+	await found('by a key with an underscore', 'sort_by=fields.start_day&sort_order=asc', ['five', 'two', 'one', 'three', 'four']);
+	await found('a tag, by number up', 'fields.tags=rent&sort_by=fields.budget&sort_order=asc', ['one', 'five', 'three']);
+	await found('a tag, by number down', 'fields.tags=rent&sort_by=fields.budget&sort_order=desc', ['three', 'five', 'one']);
+	await found('by text, one tag', 'fields.tags=rent&sort_by=fields.note&sort_order=asc&fields.budget=10', ['one']);
+	// won is first by position and last by its letters; the tag leaves one record of each, and one without.
+	await found('by option, by position', 'fields.tags=food&sort_by=fields.stage&sort_order=asc', ['one', 'two', 'five']);
+	await found('by option, down', 'fields.tags=food&sort_by=fields.stage&sort_order=desc', ['two', 'one', 'five']);
+	for (const [page, names] of [[1, ['two', 'one']], [2, ['five', 'three']], [3, ['four']], [4, []]] as const) {
+		await found(`page ${page} by number`, `sort_by=fields.budget&sort_order=asc&pageSize=2&page=${page}`, [...names], 5);
+	}
+	await found('a tag, page 2 of 1', 'fields.tags=food&pageSize=1&page=2', ['two'], 3);
+
+	/** A search refused: a 400 that names these paths, with what it said. */
+	const no = async (step: string, query: string, paths: string[], path = '/customers/search', as?: Who): Promise<string> => {
+		const body = (await ask(400, step, 'GET', `${path}?${query}`, undefined, as)).body as Refused;
+		same((body.issues ?? []).map((i) => i.path).sort(), [...paths].sort(), step);
+		return (body.issues ?? []).map((i) => i.message).join(' ');
+	};
+	for (const [step, query, key] of [
+		['text in a number', 'fields.budget=many', 'budget'],
+		['text in a boolean', 'fields.vip=yes', 'vip'],
+		['a day that is none', 'fields.start_day=2027-02-30', 'start_day'],
+		['a moment without its offset', 'fields.call=2027-01-01T08%3A00%3A00', 'call'],
+		['an option there is not', 'fields.stage=maybe', 'stage'],
+		['one tag there is not', 'fields.tags=food&fields.tags=maybe', 'tags'],
+		['two values for a text', 'fields.note=alpha&fields.note=bravo', 'note'],
+		['a zero byte', 'fields.note=a%00b', 'note'],
+		['a row that is no id', 'fields.main_warehouse=north', 'main_warehouse'],
+		['an empty text', 'fields.note=', 'note'],
+		['an empty number', 'fields.budget=', 'budget'],
+		['a key nobody defined', 'fields.colour=red', 'colour'],
+		['the key __proto__', 'fields.__proto__=x', '__proto__'],
+		['the key constructor', 'fields.constructor=x', 'constructor'],
+	] as const) {
+		await no(`search: ${step}`, query, [`fields.${key}`]);
+	}
+	await no('search: every wrong filter at once', 'fields.budget=x&fields.colour=y&sort_by=fields.nothing', ['fields.budget', 'fields.colour', 'sort_by']);
+	for (const [step, query] of [
+		['fields[stage]', 'fields%5Bstage%5D=won'],
+		['fields alone', 'fields=won'],
+		['a bracket inside a key', 'fields.stage%5Ba%5D=won'],
+	] as const) {
+		await no(`search: ${step}`, query, ['fields']);
+		// The list takes no filter, so it refuses these as it does any key; both targets must say it alike.
+		await ask(400, `list: ${step}`, 'GET', `/customers?${query}`);
+	}
+	await ask(400, 'the list takes no filter by a custom field', 'GET', '/customers?fields.budget=10');
+	const tags = (n: number) => Array.from({ length: n }, () => 'fields.tags=food').join('&');
+	const cap = await no('search: 21 values', tags(21), ['fields']);
+	if (!cap.includes('at most 20')) throw new Error(`custom fields: 21 values are refused without the limit: ${cap}`);
+	// 20 pass the limit, and are refused for saying one option twice.
+	await no('search: 20 values, all one option', tags(20), ['fields.tags']);
+	for (const [step, query, path] of [
+		['an unknown field', 'sort_by=fields.colour', '/customers/search'],
+		['a field of several options', 'sort_by=fields.tags', '/customers/search'],
+		['the key __proto__', 'sort_by=fields.__proto__', '/customers/search'],
+		['no key', 'sort_by=fields.', '/customers/search'],
+		['on the list, an unknown field', 'sort_by=fields.colour', '/customers'],
+		['on the list, a field of several options', 'sort_by=fields.tags', '/customers'],
+	] as const) {
+		const words = await no(`sort: ${step}`, query, ['sort_by'], path);
+		if (words === '') throw new Error(`custom fields: 'sort: ${step}' says nothing`);
+	}
+
+	// What a filter names that the caller may not see is told like what nobody has.
+	const alike = async (step: string, key: string, theirs: string, nobodys: string): Promise<void> => {
+		const told = async (named: string, value: string): Promise<string> =>
+			(await no(named, `fields.${key}=${value}`, [`fields.${key}`])).replaceAll(value, '<asked>');
+		same(await told(`${step}: theirs`, theirs), await told(`${step}: nobody's`, nobodys), step);
+	};
+	await alike("another workspace's row as a filter", 'main_warehouse', theirs, MISSING);
+	await alike("somebody else's private row as a filter", 'diary', bobs, MISSING);
+	// A record names it, and then it is Bob's: a filter must not find the record.
+	await found('a memo of her own', `fields.diary=${mine}`, ['one']);
+	await sql(`UPDATE memos SET user_id = (SELECT user_id FROM memos WHERE id = '${bobs}') WHERE id = '${mine}'`);
+	await alike("a named row that is now somebody else's", 'diary', mine, '00000000-0000-4000-8000-0000000000fe');
+
+	// Another workspace, with the same keys and records of its own.
+	const bobField = async (key: string, type: string) =>
+		post(`Bob defines ${key}`, '/field_definitions', { entityType: 'customer', key, type, label: key }, 'bob');
+	const bobTags = await bobField('tags', 'options');
+	await bobField('budget', 'number');
+	await bobField('only_bob', 'text');
+	for (const [key, position] of [['food', 1], ['rail', 2]] as const) {
+		await post(`Bob adds the option ${key}`, '/field_options', { fieldId: bobTags, key, position, label: key }, 'bob');
+	}
+	await post("create Bob's record", '/customers', { name: 'six', status: 'open', fields: { tags: ['food'], budget: '10' } }, 'bob');
+	await found('the same tag is each their own', 'fields.tags=food', ['five', 'two', 'one']);
+	await found("Bob's own tag", 'fields.tags=food', ['six'], 1, '/customers/search', 'bob');
+	await found('the same number', 'fields.budget=10', ['one']);
+	await found("Bob's number", 'fields.budget=10', ['six'], 1, '/customers/search', 'bob');
+	await found("Bob's sorted list", 'sort_by=fields.budget', ['six'], 1, '/customers', 'bob');
+	await found('Ann, by number, without Bob', 'sort_by=fields.budget&sort_order=asc', BY_BUDGET);
+	same(
+		(await no("Bob's key, to Ann", 'fields.only_bob=x', ['fields.only_bob'])).replaceAll('only_bob', '<asked>'),
+		(await no('no key, to Ann', 'fields.no_ones=x', ['fields.no_ones'])).replaceAll('no_ones', '<asked>'),
+		"the words for another workspace's key",
+	);
+	same(
+		(await no("Bob's option, to Ann", 'fields.tags=rail', ['fields.tags'])).replaceAll('rail', '<asked>'),
+		(await no('no option, to Ann', 'fields.tags=none', ['fields.tags'])).replaceAll('none', '<asked>'),
+		"the words for another workspace's option",
+	);
+	await no("Ann's key, to Bob", 'fields.stage=won', ['fields.stage'], '/customers/search', 'bob');
+	await no("sort by Ann's key, to Bob", 'sort_by=fields.stage', ['sort_by'], '/customers', 'bob');
+
+	for (const query of ['fields.budget=10', 'sort_by=fields.budget', 'fields.colour=x']) {
+		await ask(403, `without read, search?${query}`, 'GET', `/customers/search?${query}`, undefined, 'a role that grants nothing');
+	}
+	await ask(403, 'without read, the sorted list', 'GET', '/customers?sort_by=fields.budget', undefined, 'a role that grants nothing');
+
+	// Steps after this one count the memos.
+	await sql('DELETE FROM customers');
+	await sql("DELETE FROM memos WHERE title IN ('to file', 'kept by Bob')");
+
+	await recorded('custom fields: events of the filters and sorts', [
+		'field_option.created',
+		'memo.created',
+		'memo.created',
+		...RECORDS.map(() => 'customer.created'),
+		...Array.from({ length: 3 }, () => 'field_definition.created'),
+		...Array.from({ length: 2 }, () => 'field_option.created'),
+		'customer.created',
+	]);
 }

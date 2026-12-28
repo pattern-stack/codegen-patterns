@@ -1,6 +1,6 @@
 # FIELDS-2: custom field values, written, read, searched and synced
 
-**Status:** step 1 built, steps 2 and 3 specified · **Builds on:** FIELDS-1 (the tables), ACCESS-2c-2 (services ask for permissions), LAYER-3b (a
+**Status:** steps 1 and 2 built, step 3 specified · **Builds on:** FIELDS-1 (the tables), ACCESS-2c-2 (services ask for permissions), LAYER-3b (a
 service's writes), HTTP-1 (a request's keys), SHAPES-1, CURSOR-1 (the runner), SYNC-4 (rows that follow other rows), CURSOR-2 (step 3 brings the part of it that a sync needs)
 
 FIELDS-1 made the tables: one row per value, in a column of its own type, held to its record, its field and its tenant by keys.
@@ -172,7 +172,11 @@ holds them, which are the two reasons a column has to be declared.
 
 - A filter is an exact match, as a column's is. An unknown key, a wrong value and an empty one are 400s, as in a write. A query string is text, so
   each type says how it is read from one (the table above).
-- **One function folds the query's `fields.<key>` into `fields: { <key> }`** (`runtime/http/request.ts`), before the strict schema, on Nest and Hono. It refuses
+- **A filter by a row the caller can't read is a 400,** in the words for an id that names none, as in a write. An empty page would tell the two apart: it
+  would find the record that names the hidden row. So a filter by a row deleted since is a 400 too.
+- **A search matches at most 20 values,** each option in a list being one; more is a 400. Each is a condition of its own, and the time Postgres takes to plan
+  them grows with their square: 20 took a fifth of a second on a busy machine, 50 took one and a half, 100 took three.
+- **One function folds the query's `fields.<key>` into `fields: { <key> }`** (`runtime/http/query-fields.ts`), before the strict schema, on Nest and Hono. It refuses
   `fields[stage]`, which Express would nest and Hono wouldn't. The API document lists `fields.{key}` in words: a tenant's keys aren't known to it.
 - **`sort_by=fields.<key>` is taken apart before a column's name is turned to camelCase,** so `fields.due_date` stays that key. `SortTerm` gets a second
   form, a custom field with its value's column, and MCP's `find_records` lets it through.
@@ -182,7 +186,22 @@ holds them, which are the two reasons a column has to be declared.
 - **Records without the field come last, in both directions.** A column's empty values come first in `desc`, and MCP's text says both. An option sorts by its `position`. `options` can't be sorted by: a 400.
 - The record's id breaks ties, so pages don't overlap.
 
-Measured before it is called done: 100,000 records of 5 tenants, by tag, by tag and column, sorted by a number, with the plan of each.
+Measured (Postgres, 100,000 records of 5 tenants; the whole `search` call, median of 5):
+
+| | tenant of 90,000 | tenant of 2,500 |
+|---|---|---|
+| a tag on 1 record in 10: page 1, last page | 27, 38 ms | 7, 6 ms |
+| a tag on 1 in 1,000 | 6 ms | 3 ms |
+| a tag and a column (no index on the column) | 23, 31 ms | 4 ms |
+| two tags | 19, 16 ms | 5 ms |
+| a text, an option, a number | 4, 21, 6 ms | 5, 7, 3 ms |
+| a tag, sorted by a number | 57, 60 ms | 8 ms |
+| sorted by a number, nothing filtered | 732, 717 ms | 14, 17 ms |
+| sorted by an option, nothing filtered | 970, 1,170 ms | 43, 35 ms |
+| sorted by a column without an index, for comparison | 59, 132 ms | 17, 16 ms |
+
+Tag filters use `<entity>_field_choices_option_id_idx`, except where a tag is on half the records, when Postgres reads the table. The last two sorts by a
+custom field read a value for each record of the tenant, so they grow with it.
 
 ## Step 3: sync and live feeds
 

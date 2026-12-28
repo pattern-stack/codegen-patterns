@@ -2,7 +2,7 @@
  * Base classes barrel export
  */
 export { BaseRepository } from './base-repository';
-export type { BehaviorConfig, ConflictKey, ListOptions, ReadOptions, RowFilter, RowsOf, SortTerm } from './base-repository';
+export type { BehaviorConfig, ConflictKey, ListOptions, ReadOptions, RowFilter, RowsOf, RowValue, SortTerm } from './base-repository';
 export { column, hasColumn } from './table-columns';
 
 // The scope predicate, for one table (REL-2 §3). `hopScope` is what the

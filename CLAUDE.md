@@ -241,7 +241,9 @@ no way in, feed or manifest has them. The one entity with `defines_custom_fields
 every loader of a set (`withCustomFieldColumns`). The four are rendered together. `CustomFieldStore`
 (`runtime/base-classes/custom-fields.ts`) holds every statement on the two tables, called by the record's own repository in the
 write's transaction (FIELDS-2, `docs/specs/FIELDS-2.md`); what each type takes and answers is a row of `CUSTOM_FIELD_VALUES`.
-Not yet: filters and sorting, syncs, live feeds.
+`CustomFieldStore.search` looks the keys of a filter and a sort up in the caller's tenant and gives the list its `where` and
+its order; `fields.<key>` in a query is read by `runtime/http/query-fields.ts` alone. An entity with custom fields always has
+a search. Not yet: syncs, live feeds.
 
 ### Shapes (`shapes:`, ADR-048 §3, `docs/specs/SHAPES-1.md`)
 

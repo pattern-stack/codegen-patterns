@@ -81,7 +81,7 @@ async function seed(create: (path: string, json: object) => Promise<string>): Pr
 			update: { name: 'loft' },
 		},
 		gifts: { entity: 'gift', id: await create('/gifts', { title: 'a lamp', toHouseholdId: HOUSEHOLD }), create: { title: 'a rug', toHouseholdId: HOUSEHOLD }, update: { title: 'two lamps' } },
-		warehouses: { entity: 'warehouse', id: warehouse, create: { name: 'South' }, update: { name: 'North 2' }, customFields: true },
+		warehouses: { entity: 'warehouse', id: warehouse, create: { name: 'South' }, update: { name: 'North 2' }, customFields: true, search: 'sort_by=name' },
 		field_definitions: {
 			entity: 'field_definition',
 			id: definition,
@@ -101,6 +101,7 @@ async function seed(create: (path: string, json: object) => Promise<string>): Pr
 			create: { name: 'Hooli', status: 'open', fields: { note: 'y' } },
 			update: { fields: { note: 'z', stage: null } },
 			customFields: true,
+			search: 'fields.stage=won&status=open',
 		},
 		accounts: { entity: 'account', id: accountOfNobody, create: { name: 'Hooli', status: 'active' }, update: { name: 'Initrode 2' }, search: 'status=active' },
 		contacts: { entity: 'contact', id: contactInNoNote, create: { email: 'e@initech.test', accountId: account }, update: { email: 'f@initech.test' } },

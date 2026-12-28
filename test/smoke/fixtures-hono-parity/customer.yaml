@@ -17,3 +17,7 @@ behaviors:
 
 custom_fields:
   references: [warehouse, memo]
+
+queries:
+  - name: search
+    filters: [status]

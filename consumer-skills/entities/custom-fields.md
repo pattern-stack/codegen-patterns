@@ -113,6 +113,38 @@ const row = await purchases.findById(saved.id, { extras: PurchaseFields });     
 
 Inside `withAllTenants()` it throws: one key is another field in each tenant. Name one with `withTenantScope(tenantId, fn)`.
 
+## Filter and sort
+
+An entity with custom fields has a search, whether or not its YAML declares one; `queries: - name: search` adds columns to it. Every live field is a filter,
+and every one but an `options` field is a sort.
+
+```
+GET /purchases/search?fields.tags=food&fields.tags=travel&shop=Corner%20Bakery&sort_by=fields.budget&sort_order=asc
+GET /purchases?sort_by=fields.budget                                                the list sorts too; it takes no filter
+```
+
+| | REST | tRPC, MCP, a command |
+|---|---|---|
+| Filter | `fields.stage=won` | `fields: { stage: 'won' }` |
+| Several options, all of them | `fields.tags=food&fields.tags=travel` | `fields: { tags: ['food', 'travel'] }` |
+| Sort | `sort_by=fields.budget` | `sort_by: 'fields.budget'` |
+
+tRPC: `purchases.search` and `purchases.list`. MCP: `find_records` with `filters: { fields: { … } }` and `sort_by`. In code, through the service:
+
+```ts
+const page = await purchases.search({ fields: { tags: ['food'] }, sort_by: 'fields.budget', sort_order: 'asc', page: 1, pageSize: 20 });
+page.items;                                                                    // and page.total: all that match
+```
+
+- **A filter is an exact match,** as a column's is: no ranges, no "contains". Filters on different fields and columns must all hold.
+- **Records without the field come last,** in both directions. An `option` sorts by its `position`.
+- **A search matches at most 20 values,** each option in a list being one.
+- **A 400 by name:** an unknown key, a value that doesn't fit, an empty one, `fields[stage]`, a sort by an unknown field or by an `options` field. So is a
+  filter by another tenant's key, option or row, by a deleted row and by one that is private to somebody else: all in the words for one that isn't there.
+  The role's `read` on the row's own entity isn't asked for, as it isn't in a write.
+- **It asks for the record's `read`.** Inside `withAllTenants()` it throws.
+- **Speed:** with 90,000 records in a tenant, a tag's filter takes 6 to 38 ms. Sorting them by a custom field with nothing filtered takes about a second.
+
 ## When it is refused
 
 - **400**, with `issues`: each has the path `fields.<key>` and what the field takes. All that is wrong comes at once, and nothing is saved. A
@@ -155,7 +187,8 @@ access:
 
 ## Not yet
 
-- **No filter and no sort by a custom field,** and a sync doesn't save them. Live feeds don't have them, and the rows of the generated
+- **No ranges** ("over 100", "in March") and no "contains".
+- **A sync doesn't save them.** Live feeds don't have them, and the rows of the generated
   browser hooks don't have them in their type: read them with `purchaseApi.get(id)` or `.list()`. Its `create`, `update` and hooks take `fields`.
 - Postgres only. Not together with `eav: true` on one entity, `insert_only`, a family (`inherits:`) or a version.
 - `eav:` is the older way, and stays as it is. Start anything new with `custom_fields:`.

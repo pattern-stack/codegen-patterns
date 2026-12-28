@@ -58,6 +58,16 @@ function numbered(kind: string): (value: string) => string {
 	};
 }
 
+/** A page's cursor holds its last row's time and id in base64url: opened, so that the two are masked, and compared, as any other. */
+function opened(cursor: unknown): unknown {
+	if (typeof cursor !== 'string') return cursor;
+	try {
+		return JSON.parse(Buffer.from(cursor, 'base64url').toString());
+	} catch {
+		return cursor;
+	}
+}
+
 /**
  * The run's ids, timestamps and random parts masked: each distinct lower-case uuid, wherever it appears in a string (an
  * id, a message naming it), becomes `<id:N>` in order of first appearance across the whole transcript, so the same row has
@@ -74,7 +84,7 @@ export function normalise(transcript: Transcript): Transcript {
 		if (typeof value === 'string') return ISO_TIMESTAMP.test(value) ? '<timestamp>' : uuids(value);
 		if (Array.isArray(value)) return value.map(mask);
 		if (value !== null && typeof value === 'object') {
-			return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mask(v)]));
+			return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mask(k === 'nextCursor' ? opened(v) : v)]));
 		}
 		return value;
 	};

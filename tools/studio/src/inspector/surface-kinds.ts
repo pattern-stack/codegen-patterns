@@ -104,6 +104,7 @@ export const REPOSITORY_KINDS: Record<RepositoryKind, KindDescriptor> = {
   fields_find_for_write: { label: 'locked read with custom fields', section: 'repository', order: 30 },
   fields_describe: { label: 'custom fields there are', section: 'repository', order: 31 },
   definition_update: { label: 'update a custom field', section: 'repository', order: 32 },
+  fields_search: { label: 'match and sort by custom fields', section: 'repository', order: 33 },
 };
 
 export const SERVICE_KINDS: Record<ServiceKind, KindDescriptor> = {

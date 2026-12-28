@@ -109,3 +109,33 @@ test('null, an empty text and an empty list clear a field; false, 0 and a space 
 	expect([null, '', []].map(clearsField)).toEqual([true, true, true]);
 	expect([false, 0, ' ', [''], undefined].map(clearsField)).toEqual([false, false, false, false, false]);
 });
+
+describe('what a filter is sent, from a query string', () => {
+	const filter = (type: CustomFieldValueType, sent: unknown) => CUSTOM_FIELD_VALUES[type].fromQuery(sent);
+
+	test("true and false are written as text, and no other word is one", () => {
+		expect(['true', 'false', true, false].map((sent) => filter('boolean', sent))).toEqual([true, false, true, false]);
+		for (const other of ['yes', '1', 'TRUE', '', 1, 0, null]) {
+			expect(filter('boolean', other)).toBe(other);
+			expect(CUSTOM_FIELD_VALUES.boolean.read(filter('boolean', other)).ok).toBe(false);
+		}
+	});
+
+	test('one choice is a list of one; an empty one stays empty, and a list stays as it is', () => {
+		expect(filter('options', 'food')).toEqual(['food']);
+		expect(filter('options', '')).toBe('');
+		expect(filter('options', ['food', 'rent'])).toEqual(['food', 'rent']);
+	});
+
+	test('of every other type, what was sent is what it reads', () => {
+		for (const type of Object.keys(CUSTOM_FIELD_VALUES) as CustomFieldValueType[]) {
+			if (type !== 'boolean' && type !== 'options') expect([type, filter(type, 'true'), filter(type, ['x'])]).toEqual([type, 'true', ['x']]);
+		}
+		expect(referenceValue('warehouse', 'warehouseValue').fromQuery('true')).toBe('true');
+	});
+
+	test('a write reads none of it: there, "true" is no yes and a choice is a list', () => {
+		expect(CUSTOM_FIELD_VALUES.boolean.read('true').ok).toBe(false);
+		expect(CUSTOM_FIELD_VALUES.options.read('food').ok).toBe(false);
+	});
+});

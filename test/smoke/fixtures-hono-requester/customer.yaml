@@ -20,3 +20,7 @@ behaviors:
 
 custom_fields:
   references: [project]
+
+queries:
+  - name: search
+    filters: [name]

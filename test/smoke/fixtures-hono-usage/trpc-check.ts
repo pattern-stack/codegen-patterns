@@ -8,6 +8,7 @@ import { serve, type ServerType } from '@hono/node-server';
 import { createTRPCClient, httpBatchLink, httpLink, TRPCClientError } from '@trpc/client';
 import { composeApp } from './compose';
 import { createApp } from './generated/http';
+import { ROLE_GRANTS } from './generated/permissions';
 import { systemActor } from './shared/base-classes/tenant-context';
 import type { AppRouter } from './generated/trpc';
 
@@ -47,6 +48,16 @@ export async function types(trpc: Client): Promise<void> {
   await trpc.customers.update.mutate({ id: customer.id, fields: { budget: 2 } });
   const described: { key: string; type: string; options?: readonly { key: string }[] }[] = await trpc.customers.customFields.query();
 
+  // A search filters and sorts by them, beside the columns its YAML names.
+  const hits = await trpc.customers.search.query({ name: 'a', fields: { budget: '1', tags: ['x', 'y'], vip: true }, sort_by: 'fields.budget', sort_order: 'asc', page: 2, pageSize: 5 });
+  const found: Record<string, string | boolean | string[] | undefined> | undefined = hits.items[0]?.fields;
+  await trpc.customers.list.query({ sort_by: 'fields.budget' });
+  // @ts-expect-error: a filter's value is never an object.
+  await trpc.customers.search.query({ fields: { budget: { over: 1 } } });
+  // @ts-expect-error: the filters are an object, by key.
+  await trpc.customers.search.query({ fields: 'budget' });
+  // @ts-expect-error: a list takes no filter.
+  await trpc.customers.list.query({ fields: { budget: '1' } });
   // @ts-expect-error: a custom field's value is never an object.
   await trpc.customers.create.mutate({ name: 'a', fields: { budget: { amount: 1 } } });
   // @ts-expect-error: `fields` is an object, by key.
@@ -91,7 +102,8 @@ type Refused = (code: string, call: Promise<unknown>, answered: ReturnType<Rest>
 async function customFields(
   asAda: Client,
   asBen: Client,
-  { ada, ben, north, south }: Record<'ada' | 'ben' | 'north' | 'south', string>,
+  asCleo: Client,
+  { ada, ben, cleo, north, south }: Record<'ada' | 'ben' | 'cleo' | 'north' | 'south', string>,
   rest: Rest,
   refused: Refused,
 ): Promise<void> {
@@ -152,11 +164,73 @@ async function customFields(
   same(byKey((await asAda.customers.find.query({ id: made.id })).fields), { budget: '7', site }, 'nothing refused was written');
   same((await asAda.customers.list.query()).items.length, 1, 'nothing refused was created');
 
+  // Filter and sort. Newest first, unless a sort says otherwise.
+  for (const [name, fields] of [['two', { budget: '10', tags: ['food', 'rent'] }], ['three', { tags: ['food'] }], ['four', { budget: '2', tags: ['rent'] }]] as const) {
+    await asAda.customers.create.mutate({ name, fields: { ...fields, tags: [...fields.tags] } });
+  }
+  type Search = Parameters<Client['customers']['search']['query']>[0];
+  const restSearch = (query: string, who = ada, workspace = north, path = '/customers/search') => rest('GET', `${path}?${query}`, { who, workspace });
+  const names = async (what: string, input: Search, query: string, expected: string[], total = expected.length): Promise<void> => {
+    const got = await asAda.customers.search.query(input);
+    same([got.items.map((c) => c.name), got.total], [expected, total], what);
+    // By key: the order of the keys in `fields` is no promise.
+    const read = (page: unknown) => {
+      const { items, ...rest } = page as { items: { fields: unknown }[] };
+      return { ...rest, items: items.map((item) => ({ ...item, fields: byKey(item.fields) })) };
+    };
+    same(read(got), read((await restSearch(query)).body), `${what}, beside REST`);
+  };
+  await names('a number', { fields: { budget: 10 } }, 'fields.budget=10', ['two']);
+  await names('one tag', { fields: { tags: ['food'] } }, 'fields.tags=food', ['three', 'two']);
+  await names('two tags', { fields: { tags: ['food', 'rent'] } }, 'fields.tags=food&fields.tags=rent', ['two']);
+  await names('a tag and a column', { name: 'three', fields: { tags: ['food'] } }, 'name=three&fields.tags=food', ['three']);
+  await names('a row', { fields: { site } }, `fields.site=${site}`, ['acme']);
+  await names('up, the empty one last', { sort_by: 'fields.budget', sort_order: 'asc' }, 'sort_by=fields.budget&sort_order=asc', ['four', 'acme', 'two', 'three']);
+  await names('down, the empty one last', { sort_by: 'fields.budget', sort_order: 'desc' }, 'sort_by=fields.budget&sort_order=desc', ['two', 'acme', 'four', 'three']);
+  await names('a tag, sorted', { fields: { tags: ['rent'] }, sort_by: 'fields.budget', sort_order: 'asc' }, 'fields.tags=rent&sort_by=fields.budget&sort_order=asc', ['four', 'two']);
+  await names('page 1', { sort_by: 'fields.budget', sort_order: 'asc', pageSize: 2, page: 1 }, 'sort_by=fields.budget&sort_order=asc&pageSize=2&page=1', ['four', 'acme'], 4);
+  await names('page 2', { sort_by: 'fields.budget', sort_order: 'asc', pageSize: 2, page: 2 }, 'sort_by=fields.budget&sort_order=asc&pageSize=2&page=2', ['two', 'three'], 4);
+  same(
+    (await asAda.customers.list.query({ sort_by: 'fields.budget', sort_order: 'asc' })).items.map((c) => c.name),
+    ['four', 'acme', 'two', 'three'],
+    'the list, sorted',
+  );
+
+  const no = (what: string, input: Search, query: string): Promise<void> => refused('BAD_REQUEST', asAda.customers.search.query(input), restSearch(query), `a search with ${what}`);
+  await no('a wrong number', { fields: { budget: 'many' } }, 'fields.budget=many');
+  await no('an unknown key', { fields: { colour: 'red' } }, 'fields.colour=red');
+  await no('an unknown option', { fields: { tags: ['nobodys'] } }, 'fields.tags=nobodys');
+  await no('the key __proto__', { fields: JSON.parse('{"__proto__":"x"}') as Record<string, string> }, 'fields.__proto__=x');
+  await no('21 values', { fields: { tags: Array.from({ length: 21 }, () => 'food') } }, Array.from({ length: 21 }, () => 'fields.tags=food').join('&'));
+  await no('a sort by no field', { sort_by: 'fields.colour' }, 'sort_by=fields.colour');
+  await no('a sort by several options', { sort_by: 'fields.tags' }, 'sort_by=fields.tags');
+  await no("another workspace's row", { fields: { site: theirSite } }, `fields.site=${theirSite}`);
+  const told = async (value: string): Promise<string> =>
+    asAda.customers.search.query({ fields: { site: value } }).then(
+      () => 'answered',
+      (err: TRPCClientError<AppRouter>) => JSON.stringify(err.data?.refusal?.body).replaceAll(value, '<asked>'),
+    );
+  same(await told(theirSite), await told(nothing), "another workspace's row is told like no row");
+
+  // Ben, with the same key and a record of his own: each finds and counts their own.
+  await refused('BAD_REQUEST', asBen.customers.search.query({ fields: { budget: '10' } }), restSearch('fields.budget=10', ben, south), "Ben filters by Ada's key");
+  await asBen.fieldDefinitions.create.mutate({ entityType: 'customer', key: 'budget', type: 'number', label: 'budget' });
+  await asBen.customers.create.mutate({ name: 'theirs', fields: { budget: '10' } });
+  const theirs = await asBen.customers.search.query({ fields: { budget: '10' } });
+  same([theirs.items.map((c) => c.name), theirs.total], [['theirs'], 1], 'Ben finds their own');
+  await names("without Ben's", { fields: { budget: '10' } }, 'fields.budget=10', ['two']);
+
+  // A member without read on the record.
+  await refused('FORBIDDEN', asCleo.customers.search.query({ fields: { budget: '10' } }), restSearch('fields.budget=10', cleo), 'a search without read');
+  await refused('FORBIDDEN', asCleo.customers.list.query({ sort_by: 'fields.budget' }), restSearch('sort_by=fields.budget', cleo, north, '/customers'), 'a sorted list without read');
+
   await asAda.projects.delete.mutate({ id: site });
   same((await asAda.customers.find.query({ id: made.id })).fields, { budget: '7' }, 'a row deleted for good takes the references to it along');
 }
 
 export async function trpcCheck(url: string): Promise<void> {
+  // A member who may not read customers (FIELDS-2), so that one caller is refused a search by their custom fields.
+  delete (ROLE_GRANTS.member as Record<string, unknown>)['customer.read'];
   const app = composeApp({ databaseUrl: url });
   await app.start();
   const server = await new Promise<ServerType>((resolve) => {
@@ -337,7 +411,7 @@ export async function trpcCheck(url: string): Promise<void> {
     );
     same([(await asAda.notes.find.query({ id: note.id })).draftId, (await asAda.drafts.find.query({ id: draft.id })).title], [draft.id, 'mine'], 'nothing refused was written');
 
-    await customFields(asAda, as(ben, south), { ada, ben, north, south }, rest, refused);
+    await customFields(asAda, as(ben, south), as(cleo, north), { ada, ben, cleo, north, south }, rest, refused);
 
     // An entity hidden from tRPC has no procedure, whatever a client asks for; REST has it.
     const hidden = await fetch(`${base}/trpc/ledgers.list`, { headers: headersOf(ada) });

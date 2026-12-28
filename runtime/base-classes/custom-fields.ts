@@ -12,7 +12,8 @@ import { constraintViolationOf, driverErrorOf } from '../db-constraint-errors';
 import { BadRequestError, ConflictError } from '../errors';
 import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
 import { InvalidInputError, type ValidationIssueInput } from '../validation-error';
-import { clearsField, CUSTOM_FIELD_VALUES, type CustomFieldValueRow, isStorable, MAX_CHOICES, MAX_OPTION_KEY, referenceValue } from './custom-field-values';
+import { clearsField, CUSTOM_FIELD_VALUES, type CustomFieldValueRow, isStorable, MAX_CHOICES, MAX_MATCHES, MAX_OPTION_KEY, referenceValue } from './custom-field-values';
+import type { RowFilter, RowValue } from './base-repository';
 import { inTransaction } from './inheritance';
 import { rowsNamed, type ScopeConfig, scopeFilter } from './scope-filters';
 import { column, hasColumn } from './table-columns';
@@ -82,6 +83,20 @@ export interface CustomFieldDescription {
   readonly type: string;
   readonly options?: ReadonlyArray<{ readonly key: string; readonly label?: string }>;
 }
+
+/** What a search asks by custom fields: values to match and a field to sort by, each by its key. */
+export interface CustomFieldSearch {
+  readonly fields?: CustomFieldInputs | undefined;
+  readonly sortBy?: string | undefined;
+}
+
+/** The same, as a list takes it. Each is there when it was asked for. */
+export interface CustomFieldsFound {
+  readonly where?: RowFilter<PgTable>;
+  readonly sort?: RowValue;
+}
+
+type Defined = ReadonlyMap<string, { fieldId: string; type: string; optionIds: Map<string, string> }>;
 
 /**
  * What could be the keys of options in a value, whose field's type isn't known yet. A list longer than a field takes is
@@ -199,20 +214,14 @@ export class CustomFieldStore {
 
   /** Every field of the request, ready to write; refuses with all that is wrong, by key. `record` is the one an update changes. */
   private async check(on: DrizzleClient, tenant: Tenant, fields: CustomFieldInputs, record: string | null): Promise<readonly FieldWrite[]> {
-    const sent = Object.keys(fields).length;
-    if (sent > MAX_FIELDS_SENT) {
-      throw new InvalidInputError([{ path: ['fields'], code: 'too_big', message: `At most ${MAX_FIELDS_SENT} custom fields in one request; this has ${sent}.` }]);
-    }
-    const { writes, wrong } = await this.checked(on, tenant, fields, record);
+    const asked = asMany(Object.entries(fields));
+    const { writes, wrong } = await this.checked(on, tenant, asked, await this.lookUp(on, tenant, asked), record);
     if (wrong.length > 0) throw new InvalidInputError(wrong.map((one) => this.issueOf(one)));
     return writes;
   }
 
   /** What each field sent is to do, and what is wrong with the rest. Reads, and writes nothing. */
-  private async checked(on: DrizzleClient, tenant: Tenant, fields: CustomFieldInputs, record: string | null): Promise<Checked> {
-    const asked = Object.entries(fields);
-    // A key Postgres couldn't take names no field.
-    const defined = await this.lookUp(on, tenant, asked.filter(([key]) => isStorable(key)));
+  private async checked(on: DrizzleClient, tenant: Tenant, asked: ReadonlyArray<readonly [key: string, sent: unknown]>, defined: Defined, record: string | null): Promise<Checked> {
     const writes: FieldWrite[] = [];
     const wrong: Wrong[] = [];
     const pointing: Pointing[] = [];
@@ -275,7 +284,7 @@ export class CustomFieldStore {
     on: DrizzleClient,
     tenant: Tenant,
     asked: ReadonlyArray<readonly [key: string, sent: unknown]>,
-  ): Promise<Map<string, { fieldId: string; type: string; optionIds: Map<string, string> }>> {
+  ): Promise<Defined> {
     const { definitions, options } = this.of;
     const d = (name: string) => column(definitions.table, name, this.name);
     const o = (name: string) => column(options.table, name, this.name);
@@ -284,7 +293,7 @@ export class CustomFieldStore {
       .select({ key: d('key'), fieldId: d('id'), type: d('type'), option: o('key'), optionId: o('id') })
       .from(definitions.table)
       .leftJoin(options.table, and(eq(o('fieldId'), d('id')), named.length === 0 ? sql`false` : inArray(o('key'), named), this.inTenant(options, tenant)))
-      .where(and(this.live(tenant), inArray(d('key'), asked.map(([key]) => key))));
+      .where(and(this.live(tenant), inArray(d('key'), asked.map(([key]) => key).filter(isStorable))));
     const found = new Map<string, { fieldId: string; type: string; optionIds: Map<string, string> }>();
     for (const row of rows as { key: string; fieldId: string; type: string; option: string | null; optionId: string | null }[]) {
       const field = found.get(row.key) ?? { fieldId: row.fieldId, type: row.type, optionIds: new Map<string, string>() };
@@ -331,6 +340,76 @@ export class CustomFieldStore {
   /** What a read of the target asks beside its tenant: that is the record's here, not the caller's (`withAllTenants()`). */
   private readable(target: { readonly table: PgTable; readonly scope: ScopeConfig }): SQL | undefined {
     return scopeFilter(target.table, { ...target.scope, tenantScoped: false, tenantColumn: undefined }, this.name);
+  }
+
+  // ==========================================================================
+  // A search
+  // ==========================================================================
+
+  /**
+   * What a list takes to match and to sort by custom fields. The keys are looked up once, in the caller's tenant, and what is
+   * wrong with any of them is told at once, in a write's words: another tenant's key, option or row is told like one that never
+   * was, and so is a row the caller can't read. A filter that found nothing for it would tell those two apart, by finding the
+   * record that names the hidden one. The tenant is asked for only when a field is: a page that asks for none has no key to
+   * look up, so it needs none.
+   */
+  async search(on: DrizzleClient, tenantOf: () => Tenant, { fields = {}, sortBy }: CustomFieldSearch): Promise<CustomFieldsFound> {
+    // As a column's filter: `undefined` alone means there is none.
+    const filters = Object.entries(fields).filter(([, sent]) => sent !== undefined);
+    refuseManyMatches(filters.map(([, sent]) => sent));
+    if (filters.length === 0 && sortBy === undefined) return {};
+    const tenant = tenantOf();
+    const defined = await this.lookUp(on, tenant, sortBy === undefined ? filters : [...filters, [sortBy, null]]);
+    const asked = filters.map(([key, sent]) => {
+      const field = defined.get(key);
+      return [key, field === undefined ? sent : this.valueRow(field.type).fromQuery(sent)] as const;
+    });
+    const { writes, wrong } = await this.checked(on, tenant, asked, defined, null);
+    const issues = [...wrong, ...writes.filter((w) => w.write === 'clear').map(({ key }) => ({ key, takes: 'a value to match' }))].map((one) => this.issueOf(one));
+    const sorted = sortBy === undefined ? undefined : defined.get(sortBy);
+    if (sortBy !== undefined) {
+      if (sorted === undefined) issues.push({ path: ['sort_by'], code: 'unrecognized_keys', message: 'There is no such custom field.' });
+      else if (this.valueRow(sorted.type).prop === null) issues.push({ path: ['sort_by'], code: 'invalid_value', message: 'This field holds several options, so it gives no order.' });
+    }
+    if (issues.length > 0) throw new InvalidInputError(issues);
+    return {
+      ...(writes.length === 0 ? {} : { where: (table) => and(...writes.flatMap((w) => this.matches(table, tenant, w))) }),
+      ...(sorted === undefined ? {} : { sort: (table) => this.sortValue(table, tenant, sorted) }),
+    };
+  }
+
+  /** The rows of `table` that have this value: one condition for each option of several. */
+  private matches(table: PgTable, tenant: Tenant, field: FieldWrite): SQL[] {
+    const { values, choices } = this.of;
+    if (field.write === 'clear') return [];
+    if (field.write === 'choices') {
+      return field.optionIds.map((id) => sql`exists (select 1 from ${choices} cf_v where ${this.ofRow(table, choices, tenant, field.fieldId)} and ${aliased('cf_v', choices, this.name)('optionId')} = ${id})`);
+    }
+    const value = aliased('cf_v', values, this.name)(field.prop);
+    const sent = sql`${sql.param(field.value, column(values, field.prop, this.name))}`;
+    return [sql`exists (select 1 from ${values} cf_v where ${this.ofRow(table, values, tenant, field.fieldId)} and ${(EQUALS[field.type] ?? equal)(value, sent)})`];
+  }
+
+  /** The value a row of `table` has in this field, by which it is sorted: an option by its place among the others, as an answer lists them. */
+  private sortValue(table: PgTable, tenant: Tenant, { fieldId, type }: { readonly fieldId: string; readonly type: string }): SQL {
+    const { values, options } = this.of;
+    const { prop, names } = this.valueRow(type);
+    const value = aliased('cf_v', values, this.name)(prop!);
+    const mine = this.ofRow(table, values, tenant, fieldId);
+    if (names === null) return sql`(select ${value} from ${values} cf_v where ${mine})`;
+    // The options in their order, read once for the statement: a look-up for each row took twice as long.
+    const o = aliased('cf_o', options.table, this.name);
+    const theirs = options.tenant === null ? sql`` : sql` and ${o(options.tenant)} = ${tenant}`;
+    const inOrder = sql`(select array_agg(${o('id')} order by ${o('position')}, ${o('key')}) from ${options.table} cf_o where ${o('fieldId')} = ${fieldId}${theirs})`;
+    return sql`array_position(${inOrder}, (select ${value} from ${values} cf_v where ${mine}))`;
+  }
+
+  /** `cf_v`'s rows for one field of a row of `table`, in the caller's tenant whatever that row's is. */
+  private ofRow(table: PgTable, held: PgTable, tenant: Tenant, fieldId: string): SQL {
+    const v = aliased('cf_v', held, this.name);
+    const { recordId, record } = this.of;
+    const mine = record.tenant === null ? sql`` : sql` and ${v(record.tenant)} = ${tenant}`;
+    return sql`${v(recordId)} = ${column(table, 'id', this.name)}${mine} and ${v('fieldId')} = ${fieldId}`;
   }
 
   // ==========================================================================
@@ -437,6 +516,31 @@ function split<TInput extends object>(input: TInput & { fields?: CustomFieldInpu
   return { row: row as unknown as TInput, fields: fields && Object.fromEntries(Object.entries(fields).filter(([, sent]) => sent !== undefined)) };
 }
 
+/** The fields of one request, refused when they are more than one statement should look up. */
+function asMany<T>(asked: readonly T[]): readonly T[] {
+  if (asked.length <= MAX_FIELDS_SENT) return asked;
+  throw new InvalidInputError([{ path: ['fields'], code: 'too_big', message: `At most ${MAX_FIELDS_SENT} custom fields in one request; this has ${asked.length}.` }]);
+}
+
+/** An empty list is one too: it is refused, by its key. */
+function refuseManyMatches(sent: readonly unknown[]): void {
+  const matches = sent.reduce<number>((n, one) => n + (Array.isArray(one) ? Math.max(one.length, 1) : 1), 0);
+  if (matches <= MAX_MATCHES) return;
+  const message = `A search matches at most ${MAX_MATCHES} values of custom fields, and each option in a list is one; this has ${matches}.`;
+  throw new InvalidInputError([{ path: ['fields'], code: 'too_big', message }]);
+}
+
+/** A column of `table` where a statement calls it `alias`. */
+const aliased = (alias: string, table: PgTable, owner: string) => (name: string) => sql`${sql.identifier(alias)}.${sql.identifier(column(table, name, owner).name)}`;
+
+const equal = (value: SQL, sent: SQL): SQL => sql`${value} = ${sent}`;
+
+/** How a value is matched, where `=` alone would miss its index (`CUSTOM_FIELD_TYPES`, `src/schema/custom-fields.ts`). */
+const EQUALS: Readonly<Partial<Record<string, (value: SQL, sent: SQL) => SQL>>> = {
+  // The index holds a text's start, or a long one wouldn't fit in it.
+  text: (value, sent) => sql`left(${value}, 100) = left(${sent}, 100) and ${value} = ${sent}`,
+};
+
 /** How each type's value is written in the object, from the values table's own column. */
 const AS_JSON: Readonly<Partial<Record<string, (value: SQL) => SQL>>> = {
   // As text, or JSON's reader would round it.
@@ -454,7 +558,7 @@ const AS_JSON: Readonly<Partial<Record<string, (value: SQL) => SQL>>> = {
  */
 function customFieldsExpression(of: CustomFieldTables, record: { readonly id: SQL; readonly tenant: SQL }): SQL<CustomFields> {
   const owner = `custom fields of ${of.entity}`;
-  const at = (alias: string, table: PgTable) => (name: string) => sql`${sql.identifier(alias)}.${sql.identifier(column(table, name, owner).name)}`;
+  const at = (alias: string, table: PgTable) => aliased(alias, table, owner);
   const v = at('cf_v', of.values);
   const c = at('cf_c', of.choices);
   const d = at('cf_d', of.definitions.table);
