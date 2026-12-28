@@ -65,6 +65,9 @@ export const AuthTypeSchema = z.enum(["oauth2", "api-key", "app-password"]);
 
 export type AuthType = z.infer<typeof AuthTypeSchema>;
 
+/** Whether a provider of this type has a page to send a person to, and so can have the routes that connect an account (AUTH-2). */
+export const HAS_CONSENT_PAGE: Readonly<Record<AuthType, boolean>> = { oauth2: true, "api-key": false, "app-password": false };
+
 const AuthSchema = z
   .object({
     type: AuthTypeSchema,
@@ -73,8 +76,16 @@ const AuthSchema = z
     strategy: ImportRefSchema,
     // Required (and non-empty) iff type === 'oauth2'; see refine below.
     scopes: z.array(z.string()).optional(),
+    // AUTH-2, oauth2 only: false for a provider nobody connects (client credentials, or connect routes of the app's own),
+    // which gets no `GET /auth/<slug>/connect` or `/callback` from the generated app.
+    connect: z.boolean().optional(),
   })
   .strict()
+  .refine((a) => a.connect === undefined || HAS_CONSENT_PAGE[a.type], {
+    message:
+      "auth.connect is only for auth.type 'oauth2': no other provider has a page to send anybody to",
+    path: ["connect"],
+  })
   .refine(
     (a) => a.type !== "oauth2" || (a.scopes !== undefined && a.scopes.length > 0),
     {

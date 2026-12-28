@@ -1,15 +1,26 @@
 /**
- * An OAuth connect is finished by the browser that started it, and the person who did (AUTH-1), over HTTP on Express and on Fastify.
+ * An OAuth connect is finished by the browser that started it, and the person who did (AUTH-1), over HTTP on Express, on
+ * Fastify and on Hono (AUTH-2): one list for the three, and what only Hono has after it.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import type { CanActivate } from '@nestjs/common';
 import { assertUserInScope } from '../../../../../runtime/base-classes/scope-filters';
 import type { RequesterContext } from '../../../../../runtime/base-classes/tenant-context';
 import { MemoryOAuthStateStore } from '../../../../../runtime/subsystems/auth';
 import { getLoggerFactory, setLoggerFactory, type LoggerFactory } from '../../../../../runtime/logger';
-import { ADAPTERS, startOAuthApp, type AdapterName, type OAuthApp, type OAuthAppOptions } from './_oauth-app';
+import type { RequesterPort } from '../../../../../runtime/requester';
+import {
+  SERVERS,
+  headerOf,
+  rawRequest,
+  startHonoApp,
+  type HonoAppOptions,
+  type OAuthApp,
+  type OAuthAppOptions,
+  type ServerName,
+} from './_oauth-app';
 
 let app: OAuthApp;
+let running: OAuthApp | undefined;
 let logged: string[];
 let boundBefore: LoggerFactory;
 
@@ -21,7 +32,8 @@ beforeEach(() => {
 });
 afterEach(async () => {
   setLoggerFactory(boundBefore);
-  await app.close();
+  await running?.close();
+  running = undefined;
 });
 
 const REFUSED = {
@@ -53,8 +65,15 @@ async function expectRefused(res: Response, secrets: string[] = []): Promise<voi
   for (const secret of secrets) expect(logged[0]).not.toContain(secret);
 }
 
-describe.each(Object.keys(ADAPTERS) as AdapterName[])('an OAuth connect on %s', (adapter) => {
-  const start = async (options?: OAuthAppOptions) => (app = await startOAuthApp(adapter, options));
+/** Each case of the list that a server can't run, and why: its title says so too. */
+const skipped: string[] = [];
+const cannot = (title: string, reason: string): void => {
+  skipped.push(`${title}: ${reason}`);
+  it.skip(`${title} (skipped: ${reason})`, () => {});
+};
+
+describe.each(Object.keys(SERVERS) as ServerName[])('an OAuth connect on %s', (server) => {
+  const start = async (options?: OAuthAppOptions) => (app = running = await SERVERS[server](options));
 
   it("saves the person's own account, sends them where they asked to go, and removes its cookie", async () => {
     await start();
@@ -136,7 +155,12 @@ describe.each(Object.keys(ADAPTERS) as AdapterName[])('an OAuth connect on %s', 
 
   // A sign-in runs as the app itself: Ann's key is a row somebody else made, which she can't read.
   for (const onlyNamesUsers of [false, true]) {
-    it(`connects for whoever asked, when only the app may look them up${onlyNamesUsers ? ' (`getCurrentUserId` alone)' : ''}`, async () => {
+    const title = `connects for whoever asked, when only the app may look them up${onlyNamesUsers ? ' (`getCurrentUserId` alone)' : ''}`;
+    if (onlyNamesUsers && server === 'Hono') {
+      cannot(title, "`getCurrentUserId` is `IUserContext`'s, and a requester port has no such method");
+      continue;
+    }
+    it(title, async () => {
       const asked: string[] = [];
       const lookUp = (user: string) => (asked.push(user), assertUserInScope('the-admin-who-made-the-key', 'ApiKeyRepository'));
       await start({ lookUp, onlyNamesUsers });
@@ -368,13 +392,7 @@ describe.each(Object.keys(ADAPTERS) as AdapterName[])('an OAuth connect on %s', 
   });
 
   it("keeps the cookies the app's own code put on the same answer", async () => {
-    const setsATheme: CanActivate = {
-      canActivate: (context) => {
-        context.switchToHttp().getResponse<{ header(n: string, v: string): void }>().header('Set-Cookie', 'theme=dark; Path=/');
-        return true;
-      },
-    };
-    await start({ guards: [setsATheme] });
+    await start({ appCookie: 'theme=dark; Path=/' });
     const ann = app.browser().signIn('ann');
     await ann.open('/auth/crm/connect');
     expect(ann.cookies.map((c) => c.name.replace(/-[0-9a-f]{16}$/, ''))).toEqual(['session', 'theme', '__Host-oauth-connect']);
@@ -390,10 +408,11 @@ describe.each(Object.keys(ADAPTERS) as AdapterName[])('an OAuth connect on %s', 
     expect(app.saved).toEqual([]);
   });
 
-  it('answers a repeated code or state with a 400', async () => {
+  it('answers a repeated or a missing code or state with a 400', async () => {
     await start();
-    for (const query of ['state=a&state=b&code=c', 'state=a&code=c&code=d', 'code=c', 'state=a']) {
-      expect((await app.browser().open(`/auth/crm/callback?${query}`)).status).toBe(400);
+    for (const [query, missing] of [['state=a&state=b&code=c', 'state'], ['state=a&code=c&code=d', 'code'], ['code=c', 'state'], ['state=a', 'code']]) {
+      const res = await app.browser().open(`/auth/crm/callback?${query}`);
+      expect([res.status, await res.json()]).toEqual([400, { statusCode: 400, error: 'Bad Request', message: `Missing '${missing}' query param` }]);
     }
     expect(app.crm.exchanged).toEqual([]);
   });
@@ -446,5 +465,153 @@ describe.each(Object.keys(ADAPTERS) as AdapterName[])('an OAuth connect on %s', 
       const connect = await ann.open(`/auth/crm/connect?redirect=${encodeURIComponent(asked)}`);
       expect(whereTo(await ann.open(app.crm.approve(whereTo(connect), 'ann')))).toBe(followed);
     }
+  });
+
+  it('sends an authorize URL with a space in it as a URL parser writes it', async () => {
+    await start({ authorizeAlso: '&scope=read write' });
+    const location = whereTo(await app.browser().signIn('ann').open('/auth/crm/connect'));
+    const state = new URL(location).searchParams.get('state');
+    expect(location).toBe(
+      `https://crm.example.test/authorize?state=${state}&redirect_uri=https%3A%2F%2Fapp.example.test%2Fauth%2Fcrm%2Fcallback&scope=read%20write`,
+    );
+  });
+
+  it('answers an exchange that fails with a 500, and removes the cookie all the same', async () => {
+    await start({ exchangeFails: true });
+    const ann = app.browser().signIn('ann');
+    const back = app.crm.approve(whereTo(await ann.open('/auth/crm/connect')), 'ann');
+    expect(connectCookies(ann.cookies)).toHaveLength(1);
+    const callback = await ann.open(back);
+    expect([callback.status, await callback.json()]).toEqual([500, { statusCode: 500, message: 'Internal server error' }]);
+    expect([app.crm.exchanged.length, app.saved]).toEqual([1, []]);
+    expect(connectCookies(ann.cookies)).toEqual([]);
+  });
+
+  it('knows no provider called `constructor`', async () => {
+    await start();
+    const res = await app.browser().signIn('ann').open('/auth/constructor/connect');
+    expect([res.status, await res.json()]).toEqual([
+      404,
+      // Hono has no route for a name that isn't connected, so it is the app's own unknown-route answer.
+      { statusCode: 404, error: 'Not Found', message: server === 'Hono' ? 'Cannot GET /auth/constructor/connect' : "Unknown provider 'constructor'" },
+    ]);
+  });
+
+  // Nest's Fastify adapter tells a trailing slash apart, on every route of the app: no address of the two is found there.
+  const found = server !== 'Fastify';
+  it(`${found ? 'answers' : 'does not find'} both addresses with a trailing slash`, async () => {
+    await start();
+    const ann = app.browser().signIn('ann');
+    const connect = await ann.open('/auth/crm/connect/?redirect=/settings');
+    expect(connect.status).toBe(found ? 302 : 404);
+    const back = app.crm.approve(whereTo(await ann.open('/auth/crm/connect?redirect=/settings')), 'ann');
+    const callback = await ann.open(back.replace('/callback?', '/callback/?'));
+    expect([callback.status, callback.headers.get('location')]).toEqual(found ? [302, '/settings'] : [404, null]);
+  });
+});
+
+it('skips one case of the list, and says which', () => {
+  expect(skipped).toEqual([
+    "connects for whoever asked, when only the app may look them up (`getCurrentUserId` alone): `getCurrentUserId` is `IUserContext`'s, and a requester port has no such method",
+  ]);
+});
+
+describe('an OAuth connect on Hono alone', () => {
+  const start = async (options?: HonoAppOptions) => (app = running = await startHonoApp(options));
+
+  /** An app that names its workspace in the path, and else in a cookie. */
+  const byWorkspace = (users: RequesterPort): RequesterPort => ({
+    resolve: async (request) => {
+      const outcome = await users.resolve(request);
+      if ('refusal' in outcome) return outcome;
+      const tenantId = /^\/w\/([^/]+)/.exec(request.path)?.[1] ?? /(?:^|; )workspace=([^;]+)/.exec(request.header('cookie') ?? '')?.[1];
+      return { requester: { ...outcome.requester, ...(tenantId === undefined ? {} : { tenantId }) } };
+    },
+  });
+
+  for (const [from, under, savedIn] of [
+    ["under a workspace's prefix, and saves it there when the callback names another", '/w/ann-co', 'ann-co'],
+    ['at the root, in the workspace the request names', '', 'bob-co'],
+  ] as const) {
+    it(`connects ${from}`, async () => {
+      await start({ tenantScoped: true, workspacePrefix: '/w/:workspaceId', requesterPort: byWorkspace });
+      const ann = app.browser().signIn('ann');
+      ann.set({ name: 'workspace', value: 'bob-co' });
+      const connect = await ann.open(`${under}/auth/crm/connect`);
+      expect(connect.status).toBe(302);
+      const callback = await ann.open(app.crm.approve(whereTo(connect), 'ann'));
+      expect([callback.status, app.savedAs]).toEqual([302, [{ userId: 'ann', tenantId: savedIn, roles: ['member'] }]]);
+    });
+  }
+
+  // On record (AUTH-2): a port that turns somebody away leaves them unseen at the callback, as one that crashes does.
+  it("saves it as the starter's when the port answers `not-a-member` for whoever is signed in at the callback", async () => {
+    await start({
+      requesterPort: (users) => ({
+        resolve: async (request) =>
+          request.path.endsWith('/callback') && request.header('cookie')?.includes('session=bob')
+            ? { refusal: { reason: 'not-a-member', detail: 'bob is not a member here', instead: 'ask to be added' } }
+            : users.resolve(request),
+      }),
+    });
+    const shared = app.browser().signIn('ann');
+    const connect = await shared.open('/auth/crm/connect');
+    shared.signIn('bob');
+    const callback = await shared.open(app.crm.approve(whereTo(connect), 'bob'));
+    expect(callback.status).toBe(302);
+    expect(app.saved.map((g) => `${g.accessToken}, saved as ${g.userId}'s`)).toEqual(["access token of bob, saved as ann's"]);
+  });
+
+  it("leaves every name that isn't connected to the app's own routes", async () => {
+    await start({ ownRoutes: ['/auth/github/connect', '/auth/github/callback', '/auth/crm-2/callback'] });
+    const nobody = app.browser();
+    for (const path of ['/auth/github/connect', '/auth/github/callback', '/auth/crm-2/callback']) {
+      const res = await nobody.open(`${path}?code=c&state=s`);
+      expect([path, res.status, await res.text()]).toEqual([path, 200, `the app's own ${path}`]);
+    }
+    expect((await nobody.open('/auth/crm/connect')).status).toBe(401);
+  });
+
+  it('crashes a callback mounted above `whoIsAsking`, and saves nothing', async () => {
+    await start({ aboveTheLookUp: true });
+    const ann = app.browser().signIn('ann');
+    const connect = await ann.open('/auth/crm/connect');
+    expect(connect.status).toBe(302);
+    const callback = await ann.open(app.crm.approve(whereTo(connect), 'ann'));
+    expect([callback.status, await callback.json()]).toEqual([500, { statusCode: 500, message: 'Internal server error' }]);
+    expect([app.crm.exchanged, app.saved]).toEqual([[], []]);
+    expect(logged.join('\n')).toContain('GET /auth/crm/callback crashed');
+  });
+
+  const signedInAsAnn = 'cookie: session=ann';
+  const codeOf = (body: string): unknown => (JSON.parse(body) as { code?: unknown }).code;
+
+  it('refuses the public name in `Host` until `HTTP_HOSTS` holds it', async () => {
+    const answer = async (options?: HonoAppOptions) => {
+      await running?.close();
+      await start(options);
+      return rawRequest(app.port, '/auth/crm/connect', ['host: app.example.test', signedInAsAnn]);
+    };
+    const refused = await answer();
+    expect([refused.status, codeOf(refused.body), headerOf(refused, 'set-cookie')]).toEqual([403, 'foreign_host', undefined]);
+    expect((await answer({ hosts: 'app.example.test' })).status).toBe(302);
+  });
+
+  it("passes the provider's redirect with no `HTTP_ORIGINS`, and refuses a form its page posts", async () => {
+    await start();
+    const ann = app.browser().signIn('ann');
+    const back = new URL(app.crm.approve(whereTo(await ann.open('/auth/crm/connect')), 'ann'));
+    const [held] = connectCookies(ann.cookies) as { name: string; value: string }[];
+    const host = `host: 127.0.0.1:${app.port}`;
+    const cookie = `${signedInAsAnn}; ${held!.name}=${held!.value}`;
+    const form = await rawRequest(
+      app.port,
+      '/auth/crm/callback',
+      [host, cookie, 'origin: https://crm.example.test', 'sec-fetch-site: cross-site', 'content-type: application/x-www-form-urlencoded'],
+      { method: 'POST', body: back.search.slice(1) },
+    );
+    expect([form.status, codeOf(form.body), app.crm.exchanged]).toEqual([403, 'foreign_page', []]);
+    const redirect = await rawRequest(app.port, `${back.pathname}${back.search}`, [host, cookie, 'sec-fetch-site: cross-site']);
+    expect([redirect.status, app.saved.map((g) => g.userId)]).toEqual([302, ['ann']]);
   });
 });

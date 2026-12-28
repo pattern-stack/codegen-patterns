@@ -28,6 +28,16 @@ export interface HttpAppInput {
 	waysIn: readonly HttpAppWayIn[];
 	/** The feeds' routes (SYNC-2), when an entity syncs: where they are imported from. Null: none. */
 	sync: HttpAppSync | null;
+	/** The routes that connect an outside account (AUTH-2). Null: the app connects no provider. */
+	connect: HttpAppConnect | null;
+}
+
+export interface HttpAppConnect {
+	/** The import specifier of the layer's connect routes, and of the Nest-free auth entry (`ConnectStrategy`). */
+	routesImport: string;
+	coreImport: string;
+	/** The providers a person connects, in slug order: each's slug and its system's name. */
+	providers: readonly { slug: string; system: string }[];
 }
 
 export interface HttpAppSync {
@@ -66,7 +76,7 @@ export interface HttpRenderers {
 }
 
 /** The parts of the Hono app that follow from where the requester comes from (WAYS-1). */
-function honoRequester(requester: HttpAppRequester, sync: HttpAppSync | null): {
+function honoRequester(requester: HttpAppRequester, sync: HttpAppSync | null, connect: HttpAppConnect | null): {
 	runtimeNames: string[];
 	/** `createApp`'s first line. */
 	check: string;
@@ -91,12 +101,12 @@ function honoRequester(requester: HttpAppRequester, sync: HttpAppSync | null): {
 	return {
 		runtimeNames: ['assertSignIn', 'requesterStep', 'whoIsAsking'],
 		check: `  // Without a sign-in every one of these would answer 401, so the app doesn't start.
-  assertSignIn(options?.requester, { routed: [${requester.routed.map((e) => `'${e}'`).join(', ')}]${sync ? ', feeds: globalThis.Object.keys(FEEDS)' : ''} });
+  assertSignIn(options?.requester, { routed: [${requester.routed.map((e) => `'${e}'`).join(', ')}]${sync ? ', feeds: globalThis.Object.keys(FEEDS)' : ''}${connect ? ', connect: true' : ''} });
 `,
 		imports: `import type { RequesterPort } from '${requester.portImport}';\n`,
 		option: `  /**
    * Who each request is from, and in which workspace: your sign-in. Without one every request is from nobody, so an app
-   * with a generated route${sync ? ' or a live feed' : ''} doesn't start. (\`codegen subsystem install identity\` composes one.)
+   * with a generated route${sync ? ' or a live feed' : ''}${connect ? ', or one that connects accounts,' : ''} doesn't start. (\`codegen subsystem install identity\` composes one.)
    */
   requester?: RequesterPort;
 `,
@@ -108,8 +118,8 @@ function honoRequester(requester: HttpAppRequester, sync: HttpAppSync | null): {
 
 const hono: HttpRenderers = {
 	appFile: (input) => {
-		const { sync } = input;
-		const requester = honoRequester(input.requester, sync);
+		const { sync, connect } = input;
+		const requester = honoRequester(input.requester, sync, connect);
 		const mounts = input.entities.length > 0;
 		const waysIn = input.waysIn.length > 0;
 		const runtimeNames = [
@@ -118,6 +128,29 @@ const hono: HttpRenderers = {
 			...(mounts ? ['pathsUnder'] : []),
 			...(waysIn ? ['mountWayIn'] : []),
 		].sort();
+		// Each provider's `.auth` is what the author's factory returned: typed by slug, so that one without a method a connect
+		// calls is a type error that names it.
+		const connectRoutes = connect
+			? `  // Every provider this app connects, by slug: the \`auth\` your factory returned. For one that nobody connects (client
+  // credentials, or connect routes of your own), say \`auth.connect: false\` in its definitions/providers/<slug>.yaml.
+  const strategies: globalThis.Record<${connect.providers.map((p) => `'${p.slug}'`).join(' | ')}, ConnectStrategy> = {
+${connect.providers.map((p) => `    '${p.slug}': app.system('${p.system}').auth,\n`).join('')}  };
+  // Connecting an outside account (AUTH-2). After the look-up above: the callback has to know who is signed in.
+  http.route(
+    '/',
+    connectRoutes(
+      {
+        strategies: new globalThis.Map(globalThis.Object.entries(strategies)),
+        oauthState: app.system('auth').oauthState,
+        callbackUrl: app.system('auth').callbackUrl,
+        grantSink: app.system('connections').grantSink,
+        access: app.system('access'),
+      },
+      { prefix, step },
+    ),
+  );
+`
+			: '';
 		return `${input.banner}
 /**
  * The app's HTTP layer (H-1b): every entity's routes, as views of its commands, the commands that carry their own
@@ -131,7 +164,7 @@ import { OpenApiRegistry, withTagGroups } from '${input.openApiImport}';
 import {
 ${runtimeNames.map((n) => `  ${n},`).join('\n')}
 } from '${input.runtimeImport}';
-${requester.imports}import { COMMANDS, type App } from './commands';
+${requester.imports}${connect ? `import { connectRoutes } from '${connect.routesImport}';\nimport type { ConnectStrategy } from '${connect.coreImport}';\n` : ''}import { COMMANDS, type App } from './commands';
 import { openapiConfig } from './app-config';
 import { registerOpenApiSchemas } from './openapi';
 import { OPENAPI_GROUPS } from './openapi-groups';
@@ -160,9 +193,9 @@ ${requester.check}  // Express's router (under Nest) ignores a trailing slash; H
   const http = new Hono({ strict: false });
   // Which names it answers, and which pages may ask, before anything else.
   useAddressCheck(http, { settings: app.system('settings').http, listenOn: options?.listenOn });
-  // Before every route that runs a command${sync ? ' or gives a live feed' : ''}: nobody, and whoever the requester port refuses, is answered there.
+  // Before every route that runs a command${sync ? ' or gives a live feed' : ''}${connect ? ', and before a connect starts' : ''}: nobody, and whoever the requester port refuses, is answered there.
   const step = ${requester.step};
-${mounts || waysIn || sync ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}${sync ? `  // The live feeds (SYNC-2), before the body limit, because they have their own. Their step asks who is asking.\n  http.route(prefix, feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync, stopping: options.stopping }, step));\n` : ''}  useNestBodyLimit(http);
+${mounts || waysIn || sync || connect ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}${sync ? `  // The live feeds (SYNC-2), before the body limit, because they have their own. Their step asks who is asking.\n  http.route(prefix, feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync, stopping: options.stopping }, step));\n` : ''}  useNestBodyLimit(http);
   // Who is asking, and what they may do, for every other request and before any route. It turns none away.
   http.use('*', ${requester.everyRequest});
   // The document, as the Nest target's main.ts serves it: at \`<path>-json\` when \`openapi.enabled\`, with the bearer
@@ -195,7 +228,7 @@ ${mounts ? '    const paths = pathsUnder(prefix, openApi);\n' : ''}${input.entit
     );
   }
 ${input.entities.map((e) => `  http.route(prefix, ${e.routesFunction}(app.module('${e.module}').${e.key}.useCases, step));`).join('\n')}
-${input.waysIn.map((w) => `  mountWayIn(http, { path: '${w.mountPath}', prefix, handler: ${w.handlerFunction}(app) });\n`).join('')}  http.route('/', commandRoutes(COMMANDS, app, step));
+${input.waysIn.map((w) => `  mountWayIn(http, { path: '${w.mountPath}', prefix, handler: ${w.handlerFunction}(app) });\n`).join('')}${connectRoutes}  http.route('/', commandRoutes(COMMANDS, app, step));
   // The document's page, at \`openapi.path\` as Nest has one. After the routes: one of an entity's at that address wins, as on Nest.
   if (docs.enabled) useApiPage(http, { path: docs.path, title: docs.title });
   useNestFallbacks(http);

@@ -143,7 +143,8 @@ const REQUESTS: Readonly<Record<string, Acts | { answers: string; because: strin
   'src/emitters/http/index.ts': { starts: 'use', sets: "whoIsAsking(app.system('requester'), app.system('access'))" },
   'runtime/http/hono.ts': { answers: 'use, use', because: 'refuses by address and caps the body: both only turn away, and `createApp` mounts them' },
   'runtime/sync/nest.ts': { answers: 'Controller, use', because: 'comes after the boundary; its middleware leaves a body unread, and the gateway asks its token' },
-  'runtime/subsystems/auth/controllers/auth.controller.ts': { starts: 'Controller', sets: 'this.access.runAs(storeAs' },
+  // What its two routes do is `closeConnect`'s, which saves the account as whoever started the connect (AUTH-2).
+  'runtime/subsystems/auth/controllers/auth.controller.ts': { starts: 'Controller', sets: 'ports.access.runAs(storeAs', in: 'runtime/subsystems/auth/runtime/connect-account.ts' },
   'templates/entity/new/backend/controller.ejs.t': { answers: 'Controller', because: 'comes after the boundary' },
   'templates/entity/new/backend/search-controller.ejs.t': { answers: 'Controller', because: 'comes after the boundary' },
   'src/cli/shared/open-controller-check.ts': { answers: 'Controller', because: 'looks for the words in generated files, and answers nothing' },

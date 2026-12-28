@@ -40,7 +40,7 @@ import { removeOtherWiringFiles } from '../../emitters/composition/stale-files.j
 import { projectWaysIn, wayInRow } from '../../targets/ways-in.js';
 import { undescribedEntities } from '../../derived/api/describe.js';
 import type { WayIn } from '../../schema/expose.js';
-import { HTTP_LAYERS, patternStackHttpLayer, patternStackHttpName, type PatternStackHttp } from '../../targets/http.js';
+import { HTTP_LAYERS, type ConnectLayer, patternStackHttpLayer, patternStackHttpName, type PatternStackHttp } from '../../targets/http.js';
 
 /** The `access` system's input (ACCESS-2a), from the project's config: every composition has one. */
 function accessInput(config: Context['config'], mode: RuntimeMode): CompositionAccessInput {
@@ -61,6 +61,7 @@ import { collectEntitySurfaces, loadProviderSet } from './provider-module-genera
 import {
 	emitPatternStackIntegrations,
 	planPatternStackIntegrations,
+	type PatternStackIntegrationsPlan,
 	type EmitPatternStackIntegrationsResult,
 	type PatternStackIntegrationsInput,
 } from './pattern-stack-integrations.js';
@@ -68,6 +69,7 @@ import { packageLister } from './package-json.js';
 import { projectSettings, writeEnvExample } from './project-settings.js';
 import { printRemoved } from './removed-files.js';
 import { syncLayerOf } from './sync-layer.js';
+import { vendorLayerRuntime } from './layer-runtime.js';
 import { deriveProjectSettings } from '../../derived/settings/index.js';
 import { bridgeRegistryFile } from './pattern-stack-subsystems.js';
 
@@ -240,6 +242,26 @@ function integrationsSource(ctx: Context, entitiesDir: string): PatternStackInte
 	};
 }
 
+/** What an app's connect routes are made of (AUTH-2): the HTTP layer's row, and the providers a person connects. */
+export interface Connects {
+	layer: ConnectLayer;
+	providers: PatternStackIntegrationsPlan['connects'];
+}
+
+/**
+ * Whether this app has the routes that connect an outside account (AUTH-2), and with what: its HTTP layer has them, the
+ * `auth` and `connections` systems are composed, and a provider that serves a surface is connected by a person. The one
+ * answer for the composition (`<generated>/http.ts`), the vendored runtime and `project update`, so none of them says
+ * otherwise.
+ */
+export function connectsOf(ctx: Context): Connects | null {
+	const layer = patternStackHttpLayer(configOrDefaults(ctx.config).target)?.connect ?? null;
+	if (!layer || !patternStackAuthInput(ctx) || !patternStackConnectionsInput(ctx)) return null;
+	const source = integrationsSource(ctx, projectLayout(ctx.cwd, ctx.config).entities);
+	const providers = source ? planPatternStackIntegrations(source).connects : [];
+	return providers.length > 0 ? { layer, providers } : null;
+}
+
 /** Write (or, on a dry run, plan) the pattern-stack integration files (S-3), or null with no provider. The `integrations` module is the composition's. */
 export function writePatternStackIntegrations(
 	ctx: Context,
@@ -263,7 +285,7 @@ export function writePatternStackIntegrations(
  * (`projectLayout`, the junctions folder), and the relations load once per call. `plannedJobs`: the YAML jobs' files this
  * run writes, which may not be on disk yet.
  */
-function compositionInput(ctx: Context, plannedJobs?: PlannedJobFiles): CompositionInput {
+function compositionInput(ctx: Context, plannedJobs?: PlannedJobFiles, connects = connectsOf(ctx)): CompositionInput {
 	const mode = resolveRuntimeMode(ctx.config);
 	const layout = projectLayout(ctx.cwd, ctx.config);
 	return {
@@ -289,6 +311,8 @@ function compositionInput(ctx: Context, plannedJobs?: PlannedJobFiles): Composit
 		settings: { settings: projectSettings(ctx), runtimeImport: runtimeImport(mode, 'settings') },
 		jobs: patternStackJobsInput(ctx, layout.generated, plannedJobs),
 		http: httpInput(patternStackHttpName(configOrDefaults(ctx.config).target), resolveRuntimeMode(ctx.config)),
+		// AUTH-2: the routes that connect an outside account, for the providers a person connects.
+		connect: connects ? { routesImport: runtimeImport(mode, connects.layer.runtimeModule), providers: connects.providers } : null,
 		waysIn: projectWaysIn(configOrDefaults(ctx.config)),
 		// SYNC-2: the feeds' routes, when an entity syncs.
 		sync: (() => {
@@ -383,8 +407,13 @@ export function writePatternStackComposition(
 	ctx: Context,
 	{ dryRun = false, plannedJobs }: { dryRun?: boolean; plannedJobs?: PlannedJobFiles } = {},
 ): PatternStackCompositionResult {
-	const input = compositionInput(ctx, plannedJobs);
+	const connects = connectsOf(ctx);
+	const input = compositionInput(ctx, plannedJobs, connects);
 	const files = emitComposition({ ...input, dryRun });
+	// AUTH-2: `http.ts` imports the connect routes, which a vendored project has only from here or from `project update`.
+	if (connects && resolveRuntimeMode(ctx.config) === 'vendored') {
+		files.push(...vendorLayerRuntime(ctx, connects.layer, dryRun));
+	}
 	const removed = removeOtherWiringFiles({
 		wiring: 'pattern-stack',
 		modulesDir: input.modulesDir,

@@ -35,7 +35,7 @@ import { DEFAULT_TARGET_PAIR } from '../../targets/pairs.js';
 import { DEFAULT_TARGET_APP, TARGET_WIRINGS, targetApp, targetWiring, type TargetApp, type TargetHttp, type TargetWiring } from '../../targets/apps.js';
 import { rowFor } from '../../utils/keyed-row.js';
 import { allSyncRuntimeFiles, type SyncLayer } from '../../targets/sync.js';
-import { allLayerRuntimeFiles, HTTP_LAYERS, patternStackHttpLayer, patternStackHttpName, type PatternStackHttp, type PatternStackHttpLayer } from '../../targets/http.js';
+import { allLayerRuntimeFiles, HTTP_LAYERS, patternStackHttpLayer, patternStackHttpName, type PatternStackHttp, type ConnectLayer, type PatternStackHttpLayer } from '../../targets/http.js';
 import { allWayInRuntimeFiles, projectWaysIn, wayInRow } from '../../targets/ways-in.js';
 import type { WayIn } from '../../schema/expose.js';
 import { HTTP_APP_FILE, HTTP_RENDERERS } from '../../emitters/http/index.js';
@@ -297,6 +297,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'http/hono.ts', target: 'http/hono.ts', wirings: ['pattern-stack'] },
 	// HONO-2: and the API document's page, which `http/hono.ts` hands on.
 	{ runtime: 'http/api-page.ts', target: 'http/api-page.ts', wirings: ['pattern-stack'] },
+	// AUTH-2: the routes that connect an outside account, only in an app that has them (`connectsOf`).
+	{ runtime: 'http/connect.ts', target: 'http/connect.ts', wirings: ['pattern-stack'] },
 	// TRPC-1: the tRPC view of the commands; vendored only with `generate.trpc` (its WAYS_IN row).
 	{ runtime: 'trpc.ts', target: 'trpc.ts', wirings: ['pattern-stack'] },
 	{ runtime: 'days.ts', target: 'days.ts', wirings: ['pattern-stack'] },
@@ -392,6 +394,8 @@ export interface OptionalRuntime {
 	readonly waysIn?: readonly WayIn[];
 	/** What it serves feeds with (`syncLayerOf`). */
 	readonly sync?: SyncLayer | null;
+	/** What it connects outside accounts with (`connectsOf`). */
+	readonly connect?: ConnectLayer | null;
 }
 
 /**
@@ -401,7 +405,7 @@ export interface OptionalRuntime {
 export function vendoredRuntimeFiles(
 	wiring: TargetWiring,
 	httpLayer: PatternStackHttpLayer | null = null,
-	{ waysIn = [], sync = null }: OptionalRuntime = {},
+	{ waysIn = [], sync = null, connect = null }: OptionalRuntime = {},
 ): VendoredRuntimeFile[] {
 	// A layer's runtime files come only with that layer: the HTTP layer's (H-1b, its `HTTP_LAYERS` row), a way in's
 	// (ADR-051, its `WAYS_IN` row) and the feeds' (SYNC-2, their `SYNC_LAYERS` row).
@@ -410,6 +414,7 @@ export function vendoredRuntimeFiles(
 		...(httpLayer?.runtimeFiles ?? []),
 		...waysIn.flatMap((way) => wayInRow(way).runtimeFiles),
 		...(sync?.runtimeFiles ?? []),
+		...(connect?.runtimeFiles ?? []),
 	]);
 	return VENDORED_RUNTIME_FILES.filter(
 		(v) => layered.has(v.runtime) || ((v.wirings ?? TARGET_WIRINGS).includes(wiring) && !layerFiles.has(v.runtime)),

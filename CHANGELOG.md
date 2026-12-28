@@ -114,6 +114,36 @@ package doesn't ship, they give its link. The set-up guide lists the subsystems 
 
 A decimal field with `min:` or `max:` and a `description:` lost the sentence that says its range: the API document
 showed only your text. The create and update fields now say both, your text first. Run `codegen entity new --all`.
+### A Hono app connects an outside account (AUTH-2)
+
+A Nest app had `GET /auth/:provider/connect` and `GET /auth/:provider/callback`; a pattern-stack app with `http: hono` had everything
+behind them and no route. It has both now, in `<generated>/http.ts`, over one owner that Nest's `AuthController` calls too.
+Spec: `docs/specs/AUTH-2.md`.
+
+#### Added
+
+- **The two routes on Hono**, for each active `oauth2` provider that serves a surface, when `auth` and the connections starter are
+  installed. The strategy is the `auth` your provider factory returned. One without `buildAuthorizeUrl` or `exchangeCodeForTokens` is a
+  compile error in `http.ts` that names the method. `http/connect.ts` comes with them in a vendored app, and `codegen project update`
+  removes it when the app no longer connects anybody.
+- **`auth.connect: false`** in a provider's YAML: an `oauth2` provider that nobody connects (client credentials, or connect routes of
+  your own) gets no route. Other auth types refuse the key.
+- **The start-up check counts them.** A Hono app whose only route that needs somebody connects accounts does not start without a sign-in.
+
+#### Changed
+
+- **Nest:** an unknown provider, a callback with no `state` and one with no `code` keep their status and message, and their body gains
+  `error`, as every other answer has.
+- **Nest:** `/docs-json` no longer lists the two addresses. A browser opens them and they answer with a redirect.
+
+#### Upgrading
+
+- `codegen entity new --all`; a vendored app also runs `codegen project update`. A vendored auth subsystem is refreshed with
+  `codegen subsystem install auth --force`.
+- If you wrote connect routes of your own in a Hono app, the generated ones are mounted first and answer instead, for each provider they
+  connect: say `auth.connect: false` for those providers, or delete yours. A **sign-in** of your own at
+  `/auth/<slug>/callback` of a connected provider has to move to another address, at the provider too. Other names under `/auth/` stay yours.
+- An `oauth2` strategy that cannot connect a person stops the app's type check until its provider says `auth.connect: false`.
 
 ### An app on Hono gets the generated frontend
 

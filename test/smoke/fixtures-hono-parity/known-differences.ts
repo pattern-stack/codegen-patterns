@@ -13,7 +13,32 @@ const EMPTY_ANSWER_TYPE =
 	"@hono/node-server names `text/plain; charset=UTF-8` on every answer that names no content type; Nest's empty " +
 	'answer names none. The body is empty either way.';
 
+/** Each step of the script that answers a redirect (AUTH-2): the connects, and the callbacks that finish. */
+const REDIRECTS = [
+	'connect: Ann is sent to the provider',
+	'connect: a redirect to a page of the app',
+	'connect: for a callback with no cookie',
+	"connect: for a callback with another connect's cookie",
+	"connect: for a callback with another connect's key",
+	'connect: for a callback that Bob makes',
+	'connect: for a callback the provider throws on',
+	'callback: Ann finishes the connect',
+	'callback: nobody signed in finishes the connect Ann started',
+	'connect: Ann starts in her workspace',
+	'callback: Ann comes back signed in with no workspace, and the account is saved as hers',
+];
+
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
+	...REDIRECTS.flatMap((step) => [
+		{ at: `${step} › body`, reason: 'Express writes `Found. Redirecting to …` as the body of a 302; Hono sends none. A browser shows neither.' },
+		{ at: `${step} › content-type`, reason: "The same: Express names `text/plain; charset=utf-8` for its text, Hono's empty answer `text/plain; charset=UTF-8`." },
+	]),
+	...['connect: an unknown provider is a 404', 'callback: an unknown provider is a 404'].map((step) => ({
+		at: `${step} › body.message`,
+		reason:
+			"Nest's controller has one route for every name and says `Unknown provider '…'`; Hono has routes for the connected providers alone, " +
+			"so another name is the app's own, or its unknown-route 404.",
+	})),
 	{ at: 'delete a contact › content-type', reason: EMPTY_ANSWER_TYPE },
 	{ at: 'delete an account › content-type', reason: EMPTY_ANSWER_TYPE },
 	{ at: 'delete the second account › content-type', reason: EMPTY_ANSWER_TYPE },

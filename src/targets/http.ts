@@ -15,6 +15,12 @@ import { CONSUMER_SETUP_URL } from '../../runtime/errors.js';
 import { rowFor } from '../utils/keyed-row.js';
 import { targetApp, type TargetHttp } from './apps.js';
 
+/** A layer's connect routes: the runtime file vendored with an app that has them, and the module `http.ts` imports. */
+export interface ConnectLayer {
+	readonly runtimeFiles: readonly string[];
+	readonly runtimeModule: string;
+}
+
 export interface PatternStackHttpLayer {
 	/** Each entity's routes file, beside its commands: `<entity><suffix>`. */
 	readonly routesFileSuffix: string;
@@ -22,6 +28,8 @@ export interface PatternStackHttpLayer {
 	readonly runtimeFiles: readonly string[];
 	/** The runtime module its routes and app file import (`runtimeImport(mode, runtimeModule)`). */
 	readonly runtimeModule: string;
+	/** Its routes that connect an outside account (AUTH-2), or null: the layer has none. */
+	readonly connect: ConnectLayer | null;
 	/** What the app installs for it, as `bun add` takes them. */
 	readonly packages: readonly string[];
 	/** What `project init` says about who may call a generated route, before the first one answers. */
@@ -59,6 +67,7 @@ export const HTTP_LAYERS = {
 		routesFileSuffix: '.routes.ts',
 		runtimeFiles: ['http/hono.ts', 'http/api-page.ts'],
 		runtimeModule: 'http/hono',
+		connect: { runtimeFiles: ['http/connect.ts'], runtimeModule: 'http/connect' },
 		packages: ['hono@4', '@hono/node-server@1'],
 		signInStep: `once an entity has a route, the app does not start until createApp knows who is asking (every route would answer 401): pass it your sign-in, createApp(app, { listenOn, requester }), or run \`codegen subsystem install identity\` (one for development: ${CONSUMER_SETUP_URL})`,
 		settings: [
@@ -101,7 +110,7 @@ export function patternStackHttpName(target: { wiring?: string; http?: string })
 
 /** Every HTTP layer's vendored runtime files: a project with another layer (or none) must not keep them. */
 export function allLayerRuntimeFiles(): string[] {
-	return Object.values(HTTP_LAYERS).flatMap((l: PatternStackHttpLayer | null) => l?.runtimeFiles ?? []);
+	return Object.values(HTTP_LAYERS).flatMap((l: PatternStackHttpLayer | null) => (l ? [...l.runtimeFiles, ...(l.connect?.runtimeFiles ?? [])] : []));
 }
 
 /** Every HTTP layer's routes-file suffix. */

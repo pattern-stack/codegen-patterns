@@ -13,7 +13,7 @@ import {
 	type Transcript,
 } from '../../../test/smoke/_parity-diff';
 
-const json = (status: number, body: unknown): Answer => ({ status, contentType: 'application/json; charset=utf-8', body });
+const json = (status: number, body: unknown): Answer => ({ status, contentType: 'application/json; charset=utf-8', body, location: null, setCookie: [] });
 const ID_A = '0b6f1c52-4a3e-4c1a-9d8e-2f9c7a1b3e01';
 const ID_B = '7d2e9a10-5b4c-4e2f-8a1d-6c3b9e0f2a17';
 
@@ -52,13 +52,56 @@ describe('diffValues', () => {
 describe('diffTranscripts', () => {
 	it('compares status, content type and the masked body, step by step', () => {
 		const nest: Transcript = [{ step: 'create', answer: json(201, { id: ID_A }) }];
-		const hono: Transcript = [{ step: 'create', answer: { status: 200, contentType: 'application/json', body: { id: ID_B } } }];
+		const hono: Transcript = [{ step: 'create', answer: { status: 200, contentType: 'application/json', body: { id: ID_B }, location: null, setCookie: [] } }];
 		expect(diffTranscripts(nest, hono).map((d) => d.at)).toEqual(['create › status', 'create › content-type']);
 	});
 
 	it('refuses two runs that answered different steps', () => {
 		const nest: Transcript = [{ step: 'a', answer: json(200, null) }];
 		expect(diffTranscripts(nest, [])[0]!.at).toBe('(the steps)');
+	});
+});
+
+describe('a redirect and its cookie', () => {
+	// What one run makes at random: a state and a key (32 bytes, base64url), and the hex that ends the cookie's name.
+	const run = (letter: string, hex: string) => ({ state: letter.repeat(43), key: letter.toUpperCase().repeat(43), name: `__Host-oauth-connect-${hex.repeat(16)}` });
+	type Run = ReturnType<typeof run>;
+	const redirect = (location: string, setCookie: string[]): Answer => ({ status: 302, contentType: null, body: null, location, setCookie });
+	const attributes = '; Path=/; HttpOnly; SameSite=Lax; Max-Age=600; Secure';
+	/** A connect and its callback, whose answer removes the cookie. */
+	const connect = ({ state, key, name }: Run, removed = name): Transcript => [
+		{ step: 'connect', answer: redirect(`https://provider.example.test/authorize?state=${state}&x=1`, [`${name}=${key}${attributes}`]) },
+		{ step: 'callback', answer: redirect('/settings', [`${removed}=${attributes.replace('600', '0')}`]) },
+	];
+	const nest = connect(run('a', '1'));
+	const changed = (edit: (answer: Answer) => Partial<Answer>): string[] => {
+		const [first, second] = connect(run('b', '2'));
+		return diffTranscripts(nest, [{ step: first!.step, answer: { ...first!.answer, ...edit(first!.answer) } }, second!]).map((d) => d.at);
+	};
+
+	it('two runs whose random parts differ answer the same', () => {
+		expect(diffTranscripts(nest, connect(run('b', '2')))).toEqual([]);
+		expect(normalise(nest)[0]!.answer).toMatchObject({
+			location: 'https://provider.example.test/authorize?state=<random:1>&x=1',
+			setCookie: [`__Host-oauth-connect-<cookie:1>=<random:2>${attributes}`],
+		});
+	});
+
+	it('a different location, a missing cookie, a lost HttpOnly and a cookie too many are each reported', () => {
+		expect(changed((a) => ({ location: a.location!.replace('x=1', 'x=2') }))).toEqual(['connect › location']);
+		expect(changed(() => ({ setCookie: [] }))).toContain('connect › set-cookie.0');
+		expect(changed((a) => ({ setCookie: [a.setCookie[0]!.replace('; HttpOnly', '')] }))).toEqual(['connect › set-cookie.0']);
+		expect(changed((a) => ({ setCookie: [...a.setCookie, 'session=1'] }))).toEqual(['connect › set-cookie.1']);
+	});
+
+	it('a removal that names another cookie than the connect gave is reported', () => {
+		const other = `__Host-oauth-connect-${'3'.repeat(16)}`;
+		expect(diffTranscripts(nest, connect(run('b', '2'), other)).map((d) => d.at)).toEqual(['callback › set-cookie.0']);
+	});
+
+	it('leaves a run of another length as it is, and a body is not masked', () => {
+		const t: Transcript = [{ step: 's', answer: { ...redirect(`/a?q=${'c'.repeat(44)}`, []), body: { message: 'd'.repeat(43) } } }];
+		expect(normalise(t)[0]!.answer).toMatchObject({ location: `/a?q=${'c'.repeat(44)}`, body: { message: 'd'.repeat(43) } });
 	});
 });
 

@@ -1,0 +1,14 @@
+# A made-up provider a person connects. The smoke plays it (`connect-provider.ts`), on an address it sets in ACME_MAIL_BASE_URL.
+slug: acme-mail
+display_name: Acme Mail
+auth:
+  type: oauth2
+  strategy: '@app/integrations/providers/acme-mail/strategy#AcmeMailStrategy'
+  scopes: [mail.read]
+client:
+  class: '@app/integrations/providers/acme-mail/client#AcmeMailClient'
+  base_url: https://mail.acme.invalid
+surfaces: [mail]
+settings:
+  client_id: { description: The made-up app's id }
+  client_secret: { secret: true, description: The made-up app's secret }

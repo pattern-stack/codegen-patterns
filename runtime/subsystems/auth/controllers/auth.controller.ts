@@ -10,8 +10,8 @@
  *
  * Only the browser that started a connect can finish it (AUTH-1): `connect`
  * gives it a cookie, and `callback` refuses any other browser, and anybody else
- * signed in by then, before the provider is called. The check is `../runtime/oauth-connect.ts`; this file only
- * puts its cookies on the response.
+ * signed in by then, before the provider is called. What both routes do is `../runtime/connect-account.ts`, which
+ * a Hono app's routes call too; this file reads the request, puts the cookies on the response and redirects.
  *
  * Hexagonal seams:
  *   - `STRATEGY_REGISTRY` (ReadonlyMap<slug, IProviderStrategy>) — dispatch.
@@ -40,12 +40,11 @@ import {
   Res,
   HttpException,
   HttpStatus,
+  SetMetadata,
 } from '@nestjs/common';
 import type { GrantResolver } from '../../../access/grant-resolver';
-import { namesNobody, namesUser, requireRequester } from '../../../base-classes/tenant-context';
 import { ACCESS } from '../../../constants/tokens';
 import { errorBody, isAppError } from '../../../errors';
-import { nobodySignedIn, personRequired } from '../../../requester';
 import {
   AUTH_CONNECTION_GRANT_SINK,
   AUTH_OPTIONS,
@@ -54,18 +53,11 @@ import {
 } from '../auth.tokens';
 import type { AuthModuleOptions } from '../auth.module';
 import type { IOAuthStateStore } from '../protocols/oauth-state-store';
-import type {
-  IProviderStrategy,
-  ProviderStrategyRegistry,
-} from '../protocols/provider-strategy';
+import type { ProviderStrategyRegistry } from '../protocols/provider-strategy';
 import type { IConnectionGrantSink } from '../protocols/connection-store';
 import { Public } from '../../../nest-signed-in.guard';
 import { oauthCallbackUrl } from '../runtime/oauth-callback-url';
-import {
-  finishOAuthConnect,
-  forgetOAuthConnect,
-  startOAuthConnect,
-} from '../runtime/oauth-connect';
+import { closeConnect, openConnect, type ConnectPorts } from '../runtime/connect-account';
 
 /**
  * Minimal response surface used by the controller — typed loosely so we
@@ -99,6 +91,9 @@ function asHttpException(err: unknown): never {
   throw err;
 }
 
+// A browser opens these two and is sent on, so no client calls them, and the API document leaves them out. The key is
+// `@ApiExcludeController()`'s own: importing it would make `@nestjs/swagger` a must for every app with auth.
+@SetMetadata('swagger/apiExcludeController', [true])
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -116,26 +111,12 @@ export class AuthController {
 
   @Get(':provider/connect')
   async connect(
-    @Param('provider') slug: string,
+    @Param('provider') provider: string,
     @Query('redirect') redirect: unknown,
     @Res() res: BrowserResponse,
   ): Promise<unknown> {
-    const strategy = this.requireStrategy(slug);
-    const callbackUrl = this.redirectUriFor(slug);
-    // Never asked of the sign-in again: here it would run as the person, and one that looks a key up needs the app's reach.
-    const requester = requireRequester('AuthController');
-    if (!namesUser(requester)) return asHttpException(namesNobody(requester) ? nobodySignedIn() : personRequired());
-    const { state, setCookie } = await startOAuthConnect(this.stateStore, {
-      provider: slug,
-      callbackUrl,
-      userId: requester.userId,
-      redirect,
-    }).catch(asHttpException);
-    addCookie(res, setCookie);
-    return res.redirect(
-      HttpStatus.FOUND,
-      strategy.buildAuthorizeUrl({ state, redirectUri: callbackUrl }),
-    );
+    const to = await openConnect(this.ports, { provider, redirect }, (line) => addCookie(res, line)).catch(asHttpException);
+    return res.redirect(HttpStatus.FOUND, to);
   }
 
   // The provider redirects the browser here, and the app session may not come
@@ -147,77 +128,36 @@ export class AuthController {
   @Public()
   @Get(':provider/callback')
   async callback(
-    @Param('provider') slug: string,
+    @Param('provider') provider: string,
     @Query('code') code: unknown,
     @Query('state') state: unknown,
     @Req() req: BrowserRequest,
     @Res() res: BrowserResponse,
   ): Promise<unknown> {
-    const strategy = this.requireStrategy(slug);
-    const callbackUrl = this.redirectUriFor(slug);
-    // A repeated parameter arrives as an array, so both are read as what they must be.
-    if (typeof state !== 'string' || !state) {
-      throw new HttpException(
-        `Missing 'state' query param`,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    addCookie(res, forgetOAuthConnect({ callbackUrl, state }));
-    // No code: the person said no at the provider, or somebody opened this by hand.
-    if (typeof code !== 'string' || !code) {
-      throw new HttpException(
-        `Missing 'code' query param`,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    const { userId, redirect, storeAs } = await finishOAuthConnect(this.stateStore, {
-      provider: slug,
-      callbackUrl,
-      state,
-      cookies: req.headers.cookie,
-    }).catch(asHttpException);
-    const tokens = await strategy.exchangeCodeForTokens({
-      code,
-      redirectUri: callbackUrl,
-    });
-    // A connection is written as somebody (USER-1): whoever started the connect, with what their roles grant, signed in when
-    // they come back or not.
-    await this.access.runAs(storeAs, () =>
-      this.grantSink.createOrUpdateFromOAuthGrant({
-        userId,
-        provider: slug,
-        accessToken: tokens.accessToken,
-        refreshToken: tokens.refreshToken,
-        expiresAt: tokens.expiresAt,
-        scope: tokens.scope,
-        externalAccountId: tokens.externalAccountId,
-        providerMetadata: tokens.providerMetadata,
-      }),
-    );
-    return res.redirect(
-      HttpStatus.FOUND,
-      redirect ?? `/settings/connections?connected=${encodeURIComponent(slug)}`,
-    );
+    const to = await closeConnect(
+      this.ports,
+      { provider, code, state, cookies: req.headers.cookie },
+      (line) => addCookie(res, line),
+    ).catch(asHttpException);
+    return res.redirect(HttpStatus.FOUND, to);
   }
 
-  private requireStrategy(slug: string): IProviderStrategy {
-    const strategy = this.registry.get(slug);
-    if (!strategy) {
-      throw new HttpException(
-        `Unknown provider '${slug}'`,
-        HttpStatus.NOT_FOUND,
-      );
-    }
-    return strategy;
-  }
-
-  private redirectUriFor(slug: string): string {
-    const base = this.options.redirectUriBase;
-    if (!base) {
-      throw new Error(
-        `AuthModule.forRoot: redirectUriBase is required when AuthController is enabled`,
-      );
-    }
-    return oauthCallbackUrl(base, slug);
+  /** What the two routes work with (`runtime/connect-account.ts`), from this app's providers. */
+  private get ports(): ConnectPorts {
+    return {
+      strategies: this.registry,
+      oauthState: this.stateStore,
+      grantSink: this.grantSink,
+      access: this.access,
+      callbackUrl: (provider) => {
+        const base = this.options.redirectUriBase;
+        if (!base) {
+          throw new Error(
+            `AuthModule.forRoot: redirectUriBase is required when AuthController is enabled`,
+          );
+        }
+        return oauthCallbackUrl(base, provider);
+      },
+    };
   }
 }

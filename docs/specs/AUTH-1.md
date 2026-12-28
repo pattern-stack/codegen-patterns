@@ -1,6 +1,6 @@
 # AUTH-1: an OAuth connect is finished by the browser that started it, and the person who did
 
-**Status:** implemented · **Follows:** ADR-031, ADR-043, S-2 · **Next:** the pattern-stack OAuth routes (H-2) use the
+**Status:** implemented · **Follows:** ADR-031, ADR-043, S-2 · **Next:** AUTH-2 gave a Hono app the two routes, over the
 same check
 
 ## The fault
@@ -35,7 +35,8 @@ One file owns it, `runtime/subsystems/auth/runtime/oauth-connect.ts`, exported f
 They take strings, and read who is signed in from the requester context, so they know no HTTP framework. So a route calls
 `startOAuthConnect` inside the requester, where the tenant is read, and saves the account inside `access.runAs(storeAs, …)`.
 Nest's `AuthController` calls them. A pattern-stack app's `auth` system already has the two things they need, `auth.oauthState` and
-`auth.callbackUrl(provider)`, so its routes will be the same three calls. This step does not build those routes.
+`auth.callbackUrl(provider)`, so its routes are the same calls: AUTH-2 built them, and moved the two handlers' bodies into
+`runtime/connect-account.ts`, which `AuthController` and the Hono routes both call.
 
 ### The cookie
 

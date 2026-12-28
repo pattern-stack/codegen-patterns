@@ -202,6 +202,16 @@ describe('Hono', () => {
 		expect(refused).toThrow(/every live feed \(notes\) would answer 401\. Pass your sign-in/);
 		expect(refused).not.toThrow(/everybody|public/);
 	});
+  it('refuses an app whose only route that needs somebody connects accounts, and says so (AUTH-2)', () => {
+    const refused = () => assertSignIn(undefined, { routed: [], connect: true });
+    expect(refused).toThrow(/^nobody can sign in to this app, so connecting an account would answer 401\. Pass your sign-in/);
+    expect(refused).not.toThrow(/everybody|public/);
+    expect(() => assertSignIn(undefined, { routed: ['note'], connect: true })).toThrow(/every route of note and connecting an account would answer 401/);
+    expect(() => assertSignIn(undefined, { routed: ['note'], feeds: ['notes'], connect: true })).toThrow(
+      /so every route of note, every live feed \(notes\) and connecting an account would answer 401/,
+    );
+    assertSignIn(port, { routed: [], connect: true });
+  });
 	it('starts with no port when nothing needs one, and with any port', () => {
 		assertSignIn(undefined, { routed: [], feeds: [] });
 		assertSignIn(port, { routed: ['note'], feeds: ['notes'] });

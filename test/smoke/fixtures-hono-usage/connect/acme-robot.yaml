@@ -1,0 +1,13 @@
+# A made-up provider that nobody connects (`auth.connect: false`): the generated app gives it no connect routes, and its
+# strategy needs none of the methods they call.
+slug: acme-robot
+display_name: Acme Robot
+auth:
+  type: oauth2
+  strategy: '@app/integrations/providers/acme-robot/strategy#AcmeRobotStrategy'
+  scopes: [mail.read]
+  connect: false
+client:
+  class: '@app/integrations/providers/acme-robot/client#AcmeRobotClient'
+  base_url: https://robot.acme.invalid
+surfaces: [mail]

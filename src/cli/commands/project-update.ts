@@ -51,6 +51,7 @@ import { targetWiring } from '../../targets/apps.js';
 import { copyRuntime } from '../shared/runtime-copier.js';
 import { projectLayout } from '../shared/project-layout.js';
 import { reportSurfaceRejections, surfacePreflight } from '../shared/project-surface.js';
+import { connectsOf } from '../shared/pattern-stack-composition.js';
 import { syncLayerOf } from '../shared/sync-layer.js';
 import {
 	CONNECTIONS_AUTH_MODULE_FILE,
@@ -99,8 +100,13 @@ export function syncVendoredRuntime(ctx: Context, write: boolean): FileChange[] 
 	const wiring = targetWiring(configOrDefaults(ctx.config).target);
 	// H-1b: and the target's HTTP layer's runtime files (its `HTTP_LAYERS` row).
 	const httpLayer = patternStackHttpLayer(configOrDefaults(ctx.config).target);
-	// ADR-051, SYNC-2: and each way in's (its `WAYS_IN` row), and the feeds', when an entity syncs.
-	const layers: OptionalRuntime = { waysIn: projectWaysIn(configOrDefaults(ctx.config)), sync: syncLayerOf(ctx) };
+	// ADR-051, SYNC-2, AUTH-2: and each way in's (its `WAYS_IN` row), the feeds', when an entity syncs, and the connect
+	// routes', when the app connects a provider.
+	const layers: OptionalRuntime = {
+		waysIn: projectWaysIn(configOrDefaults(ctx.config)),
+		sync: syncLayerOf(ctx),
+		connect: connectsOf(ctx)?.layer ?? null,
+	};
 	for (const v of vendoredRuntimeFiles(wiring, httpLayer, layers)) {
 		const dest = path.join(shared, v.target);
 		const content = loadRuntimeFile(v.runtime);

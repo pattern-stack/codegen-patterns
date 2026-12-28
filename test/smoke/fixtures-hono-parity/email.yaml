@@ -1,0 +1,13 @@
+# Hono parity (AUTH-2): the entity on the surface the provider serves, so both apps connect it. No route of its own.
+entity:
+  name: email
+  plural: emails
+  context: crm
+  surface: mail
+
+api: false
+
+fields:
+  subject:
+    type: string
+    required: true

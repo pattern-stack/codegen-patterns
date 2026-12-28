@@ -22,7 +22,7 @@ import { dirname, join } from 'node:path';
 
 import { SCAFFOLD_SENTINEL, writeGeneratedFile, writeGeneratedFileIfChanged } from '../../utils/generated-file';
 import { relativeImport } from '../../utils/import-path.js';
-import { parseImportRef, type ActiveProviderDefinition } from '../../schema/provider-definition.schema';
+import { HAS_CONSENT_PAGE, parseImportRef, type ActiveProviderDefinition } from '../../schema/provider-definition.schema';
 import type { LoadedProvider } from '../../parser/validate-providers';
 import type { DetectionConfig } from '../../../runtime/subsystems/integration';
 import type { CompositionIntegrationsInput } from '../../emitters/composition/emit-composition.js';
@@ -102,6 +102,11 @@ export interface PatternStackIntegrationsPlan {
 	coreImport: string;
 	/** The providers' systems, then the surfaces' adapters systems. */
 	systems: PatternStackIntegrationSystem[];
+	/**
+	 * The providers a person connects (AUTH-2), in slug order, each with its system's name: the `oauth2` ones that serve a
+	 * surface and don't say `auth.connect: false`.
+	 */
+	connects: Array<{ slug: string; system: string }>;
 	runs: PatternStackIntegrationRun[];
 	/** What the emit writes: the plan owns every file's place, and the emit walks it. */
 	providers: PatternStackProviderPlan[];
@@ -157,11 +162,14 @@ export function planPatternStackIntegrations(input: PatternStackIntegrationsInpu
 	const root = input.outputRoot;
 	const systems: PatternStackIntegrationSystem[] = [];
 	const providers: PatternStackProviderPlan[] = [];
+	const connects: PatternStackIntegrationsPlan['connects'] = [];
 	for (const slug of servingProviders(bySurface)) {
 		const n = providerSystemNames(slug);
 		const systemFile = providerSystemFile(root, slug);
 		systems.push({ name: n.name, exportName: n.exportName, apiType: n.apiType, file: systemFile });
-		providers.push({ slug, def: defBySlug.get(slug)!, factoryFile: providerFactoryFile(root, slug), systemFile });
+		const def = defBySlug.get(slug)!;
+		providers.push({ slug, def, factoryFile: providerFactoryFile(root, slug), systemFile });
+		if (HAS_CONSENT_PAGE[def.auth.type] && def.auth.connect !== false) connects.push({ slug, system: n.name });
 	}
 	const runs: PatternStackIntegrationRun[] = [];
 	const surfaces: PatternStackSurfacePlan[] = [];
@@ -234,6 +242,7 @@ export function planPatternStackIntegrations(input: PatternStackIntegrationsInpu
 		moduleFile: integrationsModuleFile(root),
 		coreImport: subsystemCoreImport(input.mode, 'integration'),
 		systems,
+		connects,
 		runs,
 		providers,
 		surfaces,
