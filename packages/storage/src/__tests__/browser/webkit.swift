@@ -21,6 +21,8 @@ let configuration = WKWebViewConfiguration()
 configuration.websiteDataStore = .nonPersistent()
 configuration.mediaTypesRequiringUserActionForPlayback = []
 configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+// Nobody sees this page, and macOS would put it to sleep once its sound is paused, timers and all.
+configuration.preferences.inactiveSchedulingPolicy = .none
 let size = NSRect(x: 0, y: 0, width: 800, height: 600)
 let view = WKWebView(frame: size, configuration: configuration)
 let popups = Popups()

@@ -230,7 +230,7 @@ GET and HEAD; one range (`206`, `416`), with `If-Range`; `304` for `If-None-Matc
 | `pages` | What becomes of HTML and SVG: see below. |
 | `pagesMayLoadFrom` | The hosts such a page may load from. |
 | `cacheControl` | `private, no-cache` when absent: only the reader's own browser keeps it, and asks each time. A part also gets `no-transform`, so that nothing on the way packs it. |
-| `stalledAfter` | Milliseconds without taking anything after which the file is closed; 5 minutes. |
+| `stalledAfter` | Milliseconds without taking anything after which the file is closed; 5 minutes. A player that was paused for longer asks for the rest by itself. |
 | `onError` | Hears every error of the store, for the app's log, also one in the middle of a file. |
 
 **What the browser shows:** the usual pictures, sound, video, plain text and PDF. Everything else is saved. A browser's own PDF viewer
@@ -333,3 +333,4 @@ S3's own against each on Bun and on Node, with a key for one bucket, copies betw
 
 `bun run test:browser` needs macOS, Chrome, `swiftc` and `ffmpeg`. It plays silence, muted, and opens no window. First it shows the
 page without the loading policy and asks that its writes *do* reach the app; then as the package sends it, and asks that none does.
+Then it jumps about in a sound of 1 GB and pauses it for longer than `stalledAfter`: it must play on, past all that the browser held.

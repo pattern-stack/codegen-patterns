@@ -1,6 +1,6 @@
 /**
- * `bun run test:browser`: what a page somebody sent can do in its sandbox, and whether sound and video jump, in Chrome and
- * in the WebKit of this Mac, silent and unseen. `CHROME` names another Chrome; WebKit needs macOS and `swiftc`, sound needs
+ * `bun run test:browser`: what a page somebody sent can do in its sandbox, and whether sound and video jump and go
+ * on after a long pause, in Chrome and in the WebKit of this Mac, silent and unseen. `CHROME` names another Chrome; WebKit needs macOS and `swiftc`, sound needs
  * `ffmpeg`. Run it on Bun and on Node: the server is the runtime's own.
  */
 import assert from 'node:assert/strict';
@@ -10,9 +10,11 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sendFile } from '@pattern-stack/storage/http';
-import { sendResponse } from '@pattern-stack/storage/http/node';
+import type { FileStore } from '@pattern-stack/storage';
+import { sendFile, type SendOptions } from '@pattern-stack/storage/http';
+import { sendFile as sendFileOverNode, sendResponse } from '@pattern-stack/storage/http/node';
 import { memoryStore } from '@pattern-stack/storage/memory';
+import { longPage, longSound, type Part } from './long.ts';
 import { appPage, sentPage } from './pages.ts';
 
 type Handler = (request: Request) => Promise<Response>;
@@ -43,13 +45,23 @@ const BROWSERS: Record<string, (url: string) => ChildProcess> = {
 
 const { Bun } = globalThis as { Bun?: { serve(o: object): { port: number; stop(now: boolean): void } } };
 
+/** A file at an address of its own, sent as an app on this runtime sends it. */
+interface FileAt {
+  path: string;
+  store: FileStore;
+  options: SendOptions;
+}
+
 /** Under two names, `localhost` and `127.0.0.1`, which are two sites to a browser. */
-async function serve(handler: Handler): Promise<{ port: number; stop: () => void }> {
+async function serve(handler: Handler, file?: FileAt): Promise<{ port: number; stop: () => void }> {
   if (Bun) {
-    const server = Bun.serve({ port: 0, fetch: handler });
+    const fetch = (request: Request) =>
+      file && new URL(request.url).pathname === file.path ? sendFile(file.store, 'file', request, file.options) : handler(request);
+    const server = Bun.serve({ port: 0, fetch });
     return { port: server.port, stop: () => server.stop(true) };
   }
   const server = createServer(async (request, response) => {
+    if (file && request.url === file.path) return sendFileOverNode(file.store, 'file', request, response, file.options);
     const pieces: Buffer[] = [];
     for await (const piece of request) pieces.push(piece as Buffer);
     const { method = 'GET' } = request;
@@ -195,6 +207,78 @@ function check(name: string, seen: Awaited<ReturnType<typeof visit>>): void {
   }
 }
 
+/** How long a player may take nothing here. The package's own five minutes work the same. */
+const STALLED_AFTER = 1000;
+
+interface Said {
+  at: number;
+  there?: number;
+  held?: number;
+  from?: number;
+  error?: string;
+}
+
+/** The jumps and the long pause, in one browser: each step the page said, and the parts asked for before it. */
+async function listen(name: string) {
+  const { store: silence, parts } = longSound();
+  const steps: Record<string, Said & { asked: number; parts: Part[] }> = {};
+  const app = await serve(
+    async (request) => {
+      if (new URL(request.url).pathname !== '/say') return new Response(longPage(4 * STALLED_AFTER), { headers: { 'content-type': 'text/html' } });
+      const { step, ...said } = (await request.json()) as Said & { step: string };
+      steps[step] = { ...said, asked: parts.length, parts: parts.map((part) => ({ ...part })) };
+      return new Response('');
+    },
+    { path: '/long.wav', store: silence, options: { stalledAfter: STALLED_AFTER } },
+  );
+  const browser = BROWSERS[name]?.(`http://localhost:${app.port}/`);
+  assert.ok(browser);
+  children.add(browser);
+  try {
+    for (const end = Date.now() + 75_000; !steps.done; await new Promise((done) => setTimeout(done, 100))) {
+      assert.ok(Date.now() < end, `${name} never came to the end of the long sound. It said ${JSON.stringify(Object.keys(steps))}`);
+    }
+    return { steps, parts };
+  } finally {
+    browser.kill();
+    app.stop();
+  }
+}
+
+function checkLong(name: string, { steps, parts }: Awaited<ReturnType<typeof listen>>): void {
+  const step = (what: string) => {
+    const found = steps[what];
+    assert.ok(found && found.error === undefined, `${name}, the long sound: ${what}: ${JSON.stringify(steps.done?.error)}`);
+    return found;
+  };
+  /** Whether a part near there was asked for between two steps. */
+  const asked = (from: number, to: number, near: number) => parts.slice(from, to).some(({ at }) => at > near - 0.02 && at < near + 0.1);
+
+  let before = 0;
+  for (const part of [0.8, 0.5]) {
+    const { at, there = 0, asked: until } = step(`jumped to ${part}`);
+    assert.ok(at > there + 1 && at < there + 5, `${name}: after the jump to ${there} s it is at ${at} s`);
+    assert.ok(asked(before, until, part), `${name}: no part from ${part} on was asked for: ${JSON.stringify(parts.slice(before, until))}`);
+    before = until;
+  }
+
+  const pressed = step('pressed');
+  const paused = pressed.parts.slice(before - 1);
+  const letGo = paused.filter(({ closed, lastRead, whole }) => closed !== null && !whole && closed - lastRead >= STALLED_AFTER * 0.9);
+  assert.ok(pressed.parts.every(({ closed }) => closed !== null), `${name}: a file is still open after a pause of ${4 * STALLED_AFTER} ms`);
+  // WebKit takes what it wants at once and closes the connection itself, so nobody has to.
+  if (name === 'chrome') assert.ok(letGo.length > 0, `${name}: nothing was given up in the pause, so it proves nothing`);
+  const { at, from = 0 } = step('plays');
+  assert.ok(at > from + 1, `${name}: it doesn't go on after the pause`);
+  const done = step('done');
+  assert.ok(done.at > (done.held ?? 0) + 5, `${name}: after the pause it plays to ${done.at} s, and it held ${done.held} s`);
+  assert.ok(asked(pressed.asked, parts.length, 0.5), `${name}: no part was asked for after the pause`);
+  console.log(
+    `${name}, a long sound: paused at ${pressed.at.toFixed(1)} s, ${letGo.length} given up by the server; it held up to ${done.held?.toFixed(1)} s and played to ` +
+      `${done.at.toFixed(1)} s. It asked from ${parts.map(({ from: first }) => first).join(', ')}`,
+  );
+}
+
 const names = process.argv.slice(2);
 try {
   for (const name of names.length > 0 ? names : Object.keys(BROWSERS)) {
@@ -209,6 +293,7 @@ try {
     console.table({ ...prefixed('framed', seen.calls.framed), ...prefixed('alone', seen.calls.alone) });
     console.log(`${name}, ranges asked for: ${JSON.stringify(seen.ranges)}`);
     check(name, seen);
+    checkLong(name, await listen(name));
     console.log(`${name}: passed`);
   }
 } finally {
