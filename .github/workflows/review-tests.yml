@@ -1,0 +1,27 @@
+name: Review tests
+
+# The tests of Claude's reviews (.github/review/). Not in ci.yml, because they matter only when these files change.
+on:
+  pull_request:
+    paths:
+      - .github/review/**
+      - .github/workflows/claude*.yml
+      - .github/workflows/review-tests.yml
+
+permissions:
+  contents: read
+
+jobs:
+  review-tests:
+    runs-on: ubuntu-24.04 # as the reviews, with the same folders
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The rules
+        run: python3 .github/review/test_review.py
+      - name: What a Claude that was talked into it could get out
+        run: |
+          npm install --global "@anthropic-ai/claude-code@$(.github/review/claude-version.sh)"
+          python3 .github/review/test_claude.py
