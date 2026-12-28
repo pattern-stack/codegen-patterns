@@ -186,6 +186,9 @@ entity declares it. `created_by` / `updated_by` are ordinary fields.
   one that has none its owner.
 - The app's own work outside a request (a seed, a script, a timer) runs in
   `withRequester(systemActor(tenantId), fn)`. Never add an exception to the rule.
+- **A unique on such a table is per person** (UNIQUE-1, `docs/specs/UNIQUE-1.md`): the person is the last key, under the
+  name the index had without it, unless the entry says `user: false`; a part's or a kind's says which
+  (`uniqueReach`, `src/parser/validate-uniques.ts`). A `unique: true` finder reads two and throws `SeveralRowsError`.
 
 **The tenant's own table (TEN-2, `docs/specs/TEN-2.md`).** The entity the tenant column points at is the tenant:
 `tenantEntityOf` (`src/schema/tenant-entity.ts`) is the one derivation, and nothing in the YAML names it. Its scope is

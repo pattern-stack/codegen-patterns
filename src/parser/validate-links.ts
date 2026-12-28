@@ -32,8 +32,8 @@ import { versionDefinitionOf } from './validate-versions.js';
 /** The project's `tenancy.column` and `tables.prefix`, resolved by the caller. */
 export type ValidateLinksOptions = TenancyProject;
 
-/** The parsed entity as the scope derivation reads a definition. */
-function asDefinition(e: ParsedEntity): EntityDefinition {
+/** The parsed entity as the scope derivation reads a definition (also `validate-uniques.ts`). */
+export function asDefinition(e: ParsedEntity): EntityDefinition {
 	return {
 		...tenancyInput(e),
 		entity: { name: e.name, plural: e.plural, table: e.table, pattern: e.pattern, patterns: e.patterns },

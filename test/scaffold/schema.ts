@@ -411,3 +411,6 @@ export * from '@gen/modules/warehouses/warehouse.entity';
 export * from '@gen/modules/warehouses/warehouse.custom-fields';
 export * from '@gen/modules/field-definitions/field-definition.entity';
 export * from '@gen/modules/field-options/field-option.entity';
+// UNIQUE-1: a unique per person, with the tenant and the person each empty or not.
+export * from '@gen/modules/tasks/task.entity';
+export * from '@gen/modules/todos/todo.entity';

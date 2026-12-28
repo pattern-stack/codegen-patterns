@@ -244,8 +244,9 @@ uncommitted file codegen didn't make.
   `codegen update`. Without it, the installed subsystems and skills (and in
   vendored mode, `src/shared/**`) are stale against the new package. On Nest, crossing
   0.30.0 also needs `codegen project upgrade-auth` (`on-nest.md`).
-- **A field's `unique: true` means unique when present**, and per tenant under `tenant_scoped` (#511): any number of rows
-  may have no value. A `queries:` entry's `unique: true` is a finder hint (single row) and emits no DDL (#484, #821).
+- **A field's `unique: true` means unique when present**, per tenant under `tenant_scoped` (#511): any number of rows
+  may have no value. On a `user_tracking` entity it is also per person; a token or other value that must be one for
+  everybody is a `unique_indexes:` entry with `user: false`. A `queries:` entry's `unique: true` is a finder hint (single row) and emits no DDL (#484, #821).
 - **Two empty values never collide, except that rows with no tenant count as one tenant**; write
   `nulls_not_distinct: true` on a `unique_indexes:` entry to make every empty value equal, or `false` to make none equal
   (PostgreSQL 15+). So a composite rule is freed by any one empty column. Entries also take `where:` (partial); see the

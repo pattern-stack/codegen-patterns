@@ -113,7 +113,8 @@ describe('links.md, generated as written', () => {
 	it('indexed: the pair and both ends, an owner’s key by the pair’s own index', () => {
 		const link = read('modules/person-organizations/person-organization.entity.ts');
 		expect(link).toContain(
-			"unique('person_organizations_unique_idx').on(tCols.tenantId, tCols.personId, tCols.organizationId, tCols.type, tCols.validFrom).nullsNotDistinct()",
+			// Its rows are one user's, so the pair is one per person (UNIQUE-1).
+			"uniqueIndex('person_organizations_unique_idx').on(tCols.tenantId, tCols.personId, tCols.organizationId, tCols.type, tCols.validFrom, tCols.userId)",
 		);
 		expect(link).toContain("index('person_organizations_tenant_id_organization_id_idx').on(tCols.tenantId, tCols.organizationId)");
 		expect(link).toContain("check('person_organizations_confidence_range_check'");

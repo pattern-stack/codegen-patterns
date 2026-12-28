@@ -22,7 +22,6 @@ fields:
     type: string
     required: false
     max_length: 64
-    unique: true
   slot:
     type: string
     nullable: true
@@ -34,7 +33,12 @@ fields:
     type: string
     nullable: true
 
+# One value for all people of the tenant (UNIQUE-1), so another user's upsert finds the row.
 unique_indexes:
+  - fields: [alias]
+    user: false
   - fields: [scope, key]
+    user: false
   - fields: [scope, slot]
     nulls_not_distinct: false
+    user: false

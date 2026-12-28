@@ -11,4 +11,4 @@ fields:
   note: { type: string, required: true, max_length: 255 }
 
 unique_indexes:
-  - { fields: [entry], natural_key: true }
+  - { fields: [entry], natural_key: true, user: false }

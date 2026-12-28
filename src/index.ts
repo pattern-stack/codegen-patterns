@@ -13,6 +13,7 @@ import { validateCustomFields } from './parser/validate-custom-fields.js';
 import { validateInheritance } from './parser/validate-inheritance.js';
 import { validateIndexNames } from './parser/validate-index-names.js';
 import { validateLinks } from './parser/validate-links.js';
+import { validateUniques } from './parser/validate-uniques.js';
 import { validateParts } from './parser/validate-parts.js';
 import { validatePeople } from './parser/validate-people.js';
 import { validateReferences } from './parser/validate-references.js';
@@ -175,9 +176,10 @@ export async function analyzeDomain(
 		...rolesProjectIssues,
 		...tableCollisionIssues,
 	];
-	// PART-3 — a link against its two ends. It reads their scopes, so only over a set that passed every check above.
+	// PART-3 — a link against its two ends, and UNIQUE-1 — whose each unique is. Both read scopes, so only over a set that
+	// passed every check above.
 	if (!allIssues.some((i) => i.severity === 'error')) {
-		allIssues.push(...validateLinks(entities, project));
+		allIssues.push(...validateLinks(entities, project), ...validateUniques(entities, project));
 	}
 
 	// Determine validity (only errors make it invalid)

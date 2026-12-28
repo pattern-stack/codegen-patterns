@@ -103,6 +103,8 @@ const _inhValues = [...new Set([
   ...(_baseWrites ? ['KindImmutableError'] : []),
   ...(_childUpsert && scopeHasUserAxis ? ['OutOfScopeWriteError'] : []),
   ...(_derived ? ['fillDerivedColumns'] : []),
+  // UNIQUE-1: a `unique: true` finder reads two rows and refuses the second.
+  ...(_methods.some((m) => (m.kind === 'finder' || m.kind === 'finder_projection') && m.unique) ? ['atMostOne'] : []),
 ])].sort((a, b) => a.localeCompare(b, 'en'));
 const _inhTypes = [...(_child || _base ? ['Flattened'] : []), ...(_createGuard ? ['PairWrite'] : []), ...(_derived ? ['DerivedColumn'] : [])].sort();
 // VERSION-1 — the operations on a version (`version_operation` entries), forwarded to the runtime's `VersionOperations`.
@@ -1280,8 +1282,8 @@ _%>
   async <%= m.name %>(<%- _sig %>): Promise<<%- _t.returnType %>> {
 <% if (m.unique) { -%>
     const rows = await this.baseQuery(<%- _multi ? 'and(' : '' %><%- _cols.map(p => `eq(this.table['${p.name}'], ${p.name})`).join(', ') %><%- _multi ? ')' : '' %>)
-      .limit(1);
-    return (rows[0] as <%= classNames.entity %>) ?? null;
+      .limit(2);
+    return atMostOne(rows as <%= classNames.entity %>[], '<%= classNames.repository %>', '<%= m.name %>');
 <% } else { -%>
     const rows = await this.baseQuery(<%- _multi ? 'and(' : '' %><%- _cols.map(p => `eq(this.table['${p.name}'], ${p.name})`).join(', ') %><%- _multi ? ')' : '' %>)<%- m.order ? `.orderBy(${m.order.direction}(this.table['${columnProperty(m.order.column)}']))` : '' %>;
     return rows as <%= classNames.entity %>[];
@@ -1294,11 +1296,12 @@ _%>
     opts?: <%- _readOpts %>,
   ): Promise<<%- m.unique ? `${_readResult} | null` : `Array<${_readResult}>` %>> {
 <% if (m.unique) { -%>
-    const row = await this.db.query.<%= entityNamePlural %>.findFirst({
+    const rows = await this.db.query.<%= entityNamePlural %>.findMany({
       where: { RAW: this.rootFilter((t) => <%- _predExpr %>) },
       columns: this.checkColumns<C>(opts?.columns),<%- _withLine %>
+      limit: 2,
     });
-    return (row as <%- _readResult %> | undefined) ?? null;
+    return atMostOne(rows as Array<<%- _readResult %>>, '<%= classNames.repository %>', '<%= m.name %>');
 <% } else { -%>
     const rows = await this.db.query.<%= entityNamePlural %>.findMany({
       where: { RAW: this.rootFilter((t) => <%- _predExpr %>) },

@@ -11,6 +11,7 @@ import type { DrizzleClient } from '@shared/types/drizzle';
 import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/relations';
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
+import { atMostOne } from '@shared/base-classes/inheritance';
 import { tickets, type Ticket } from './ticket.entity';
 // SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
 import type { TicketShapes, TicketResultOfRead } from './ticket.shapes';
@@ -200,12 +201,13 @@ export class TicketRepository extends BaseRepository<Ticket, typeof tickets, Rel
     assigneeId: string,
     opts?: ReadOptions<W, C>,
   ): Promise<TicketResult<W, C> | null> {
-    const row = await this.db.query.tickets.findFirst({
+    const rows = await this.db.query.tickets.findMany({
       where: { RAW: this.rootFilter((t) => eq(t.assigneeId, assigneeId)) },
       columns: this.checkColumns<C>(opts?.columns),
       with: opts?.with,
+      limit: 2,
     });
-    return (row as TicketResult<W, C> | undefined) ?? null;
+    return atMostOne(rows as Array<TicketResult<W, C>>, 'TicketRepository', 'findByAssigneeId');
   }
 
   async findByTitle<W extends TicketInclude = TicketNoInclude, C extends TicketColumns | undefined = undefined>(

@@ -1800,6 +1800,7 @@ export const EntityDefinitionSchema = z
     //   { fields, where, name }            a partial rule. `where` is raw SQL; this table's column names in it are
     //                                      rewritten to Drizzle column references. `name` is required.
     //   { fields, natural_key: true }      the upsert's ON CONFLICT target (below)
+    //   { fields, user: false }            one value for everybody, where each person would have their own (UNIQUE-1)
     // `where` and `nulls_not_distinct: true` are exclusive: drizzle-orm 1.0.0-rc.5 has no NULLS
     // option on a partial index. `name` defaults to <table>_<col1>_<col2>_uniq.
     unique_indexes: z
@@ -1825,6 +1826,10 @@ export const EntityDefinitionSchema = z
               .literal(false, { error: "unique_indexes tenant takes only 'false' (one value across every tenant); leave it out otherwise" })
               .optional()
               .describe("false: unique across every tenant of a tenant_scoped entity, not per tenant. A value another tenant holds is then refused, which tells the caller it exists"),
+            user: z
+              .literal(false, { error: "unique_indexes user takes only 'false' (one value for everybody); leave it out otherwise" })
+              .optional()
+              .describe("false: one value for everybody, on a user_tracking entity or on rows that are one person's by their owner or base. Left out, each person has their own values"),
             natural_key: z.boolean().optional().describe("The ON CONFLICT target of the pair upsert. At most one per entity; every column NOT NULL, unless nulls_not_distinct: true makes an empty value a value; a child declares none (RFC-0006 R11)"),
           })
           .strict()

@@ -233,3 +233,31 @@ describe('a joined-table family', () => {
 		expect(letter.indexOf('this.baseRepo.upsertByNaturalKey(')).toBeGreaterThan(set);
 	});
 });
+
+describe('on a user_tracking entity the upsert names the person (UNIQUE-1)', () => {
+	const tracked = (over: Raw = {}): Raw =>
+		setting({ behaviors: ['user_tracking'], unique_indexes: [{ fields: ['scope', 'key'], natural_key: true }], ...over });
+
+	it('every conflictTarget ends in userId, the tenant left out', () => {
+		expect(uniqueKeys(repository(tracked({ tenant_scoped: true })))).toEqual([
+			"{ conflictTarget: ['alias', 'userId'] },",
+			"{ conflictTarget: ['label', 'userId'] },",
+			"{ conflictTarget: ['scope', 'key', 'userId'] },",
+		]);
+	});
+
+	it('a rule with `user: false` stays without it', () => {
+		const unique_indexes = [{ fields: ['scope', 'key'], user: false }];
+		expect(uniqueKeys(repository(tracked({ unique_indexes, fields: { scope: { type: 'string', required: true }, key: { type: 'string', required: true } } })))).toEqual([
+			"{ conflictTarget: ['scope', 'key'] },",
+		]);
+	});
+
+	it('a natural key with a tenant that can be empty is two indexes, and one key that says so', () => {
+		const source = repository(tracked({ tenant_scoped: { nullable: true } }));
+		expect(source).toContain("{ conflictTarget: ['tenantId', 'scope', 'key', 'userId'], noTenantIndex: true }");
+		const { uniqueIndexExpressions, tableConstraints } = buildBackendLocals(tracked({ tenant_scoped: { nullable: true } }), withEntities()) as Record<string, any>;
+		const printed = (tableConstraints ?? uniqueIndexExpressions).map((c: { name: string }) => c.name);
+		expect(printed).toEqual(expect.arrayContaining(['settings_tenant_id_scope_key_uniq', 'settings_scope_key_uniq']));
+	});
+});

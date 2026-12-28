@@ -51,6 +51,7 @@ export function deriveVersionConstraints(input: {
 		where,
 		nullsNotDistinct: false,
 		referenced: false,
+		person: false,
 		tenant: null,
 	});
 	return {

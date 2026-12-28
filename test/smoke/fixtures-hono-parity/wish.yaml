@@ -1,0 +1,17 @@
+# Hono parity (UNIQUE-1): a name is one person's in a workspace; a `code` is one for everybody in it (`user: false`).
+entity:
+  name: wish
+  plural: wishes
+  context: crm
+
+tenant_scoped: true
+
+behaviors:
+  - user_tracking
+
+fields:
+  name: { type: string, required: true, max_length: 255, unique: true }
+  code: { type: string, max_length: 64 }
+
+unique_indexes:
+  - { fields: [code], user: false }

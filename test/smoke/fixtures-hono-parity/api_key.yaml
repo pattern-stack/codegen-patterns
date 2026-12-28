@@ -9,13 +9,17 @@ entity:
 api: false
 
 fields:
-  token: { type: string, required: true, unique: true }
+  token: { type: string, required: true }
   acts_in: { type: uuid }
   role: { type: string }
   for_its_maker: { type: boolean, nullable: false, default: true }
 
 behaviors:
   - user_tracking
+
+# One token is one key, whoever's it is (UNIQUE-1): without `user: false` two people could each hold the same one.
+unique_indexes:
+  - { fields: [token], user: false }
 
 queries:
   - by: [token]

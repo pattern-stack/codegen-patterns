@@ -14,6 +14,7 @@ import { PRICE_LIST_VERSIONS_TREE } from '../../generated/relations';
 import { CASCADES, SCOPES } from '../../generated/relations';
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
+import { atMostOne } from '@shared/base-classes/inheritance';
 import type { VersionSwap } from '@shared/base-classes/versions';
 import { price_list_versions, type PriceListVersion } from './price-list-version.entity';
 // SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
@@ -251,12 +252,13 @@ export class PriceListVersionRepository extends BaseRepository<PriceListVersion,
     priceListId: string, number: number,
     opts?: ReadOptions<W, C>,
   ): Promise<PriceListVersionResult<W, C> | null> {
-    const row = await this.db.query.price_list_versions.findFirst({
+    const rows = await this.db.query.price_list_versions.findMany({
       where: { RAW: this.rootFilter((t) => and(eq(t.priceListId, priceListId), eq(t.number, number))) },
       columns: this.checkColumns<C>(opts?.columns),
       with: opts?.with,
+      limit: 2,
     });
-    return (row as PriceListVersionResult<W, C> | undefined) ?? null;
+    return atMostOne(rows as Array<PriceListVersionResult<W, C>>, 'PriceListVersionRepository', 'findByPriceListIdAndNumber');
   }
 
   // ═══════════════════════════════════════════════════════════════════════

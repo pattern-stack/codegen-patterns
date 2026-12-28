@@ -41,7 +41,9 @@ await settings.upsertMany([{ key: 'theme', value: 'dark' }, { key: 'locale', val
 
 The second argument is the columns of one unique the entity declares: `unique: true`, or a `unique_indexes:` entry with
 no `where:`, no `expression:` and no `tenant: false`. Any other columns are refused, and the message lists the ones you can
-use. Leave the tenant column out: it is added on a `tenant_scoped` entity.
+use. Leave the tenant column out: it is added on a `tenant_scoped` entity. The person's column is not: on a
+`user_tracking` entity name it, `['key', 'userId']`, unless the unique says `user: false`
+(`settings.upsertMany(rows, ['key', 'userId'])`, with `userId` left out of the rows of a request).
 
 - Each row writes its own values. On a row that is already there, a column you don't name keeps its value, an explicit
   `null` clears it, and the key, the `id`, the `created_at` of `timestamps`, the tenant and a `user_tracking` entity's `user_id` never change. A row
@@ -210,7 +212,9 @@ queries:
 Shapes:
 - **`by: [col, …]`** — equality finder on one or more columns. Method name is
   derived (`findByUserIdAndAccountId`). Multi-column finders AND the conditions.
-- **`unique: true`** — returns a single row (or null) instead of an array. A
+- **`unique: true`** — returns a single row (or null) instead of an array, and throws `SeveralRowsError` when two
+  rows fit: a job or a reader across tenants or people can meet one of each. A token looked up this way on a
+  `user_tracking` entity needs `user: false` on its unique (`yaml-reference.md`, Uniqueness). A
   finder hint only: it emits no DDL. Declare the constraint with field
   `unique: true` or `unique_indexes:`.
 - **`order: <col> <dir>`** — the order a plain, `select:` or `via:` finder returns its rows in (e.g. `created_at

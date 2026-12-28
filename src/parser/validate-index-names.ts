@@ -18,7 +18,7 @@ import type { AnalysisIssue, ParsedEntity } from '../analyzer/types.js';
 import { defaultIndexName, type LookupIndex, lookupIndexOf, lookupOn, type Reference, referencesToIndex, servedByAnotherIndex, tenantIndexColumns } from '../derived/constraints/declared.js';
 import { DEFAULT_INDEX_METHOD, INDEX_METHODS } from '../derived/constraints/index-methods.js';
 import { deriveEntityKeys, keyColumnNullable, type KeyContext } from '../derived/constraints/keys.js';
-import { eavValueNames, identityNames, uniqueFactsOf, type UniqueNames, uniqueNames, type UniqueRule } from '../derived/constraints/uniques.js';
+import { eavValueNames, identityNames, keysBesideTenant, personOfRule, uniqueFactsOf, type UniqueNames, uniqueNames, type UniqueRule } from '../derived/constraints/uniques.js';
 import { deriveVersionConstraints } from '../derived/constraints/versions.js';
 import { customFieldKeyUniques } from '../derived/tables/custom-fields.js';
 import { getBehavior } from '../behaviors/index.js';
@@ -123,6 +123,8 @@ export function uniqueIndexesOf(entity: ParsedEntity, base: ParsedEntity | undef
 	const set = keySetOf(base ? [entity, base] : [entity], options.tenancyColumn);
 	const column = (name: string) => ({ name, prop: name, nullable: columnNullable(entity, name, set) });
 	const tenant = tenantColumn === null ? null : column(tenantColumn);
+	const user = userColumnOf({ entity: { pattern: entity.pattern, patterns: entity.patterns }, behaviors: entity.behaviors });
+	const person = user === null ? null : column(user.column);
 	const named = (source: string, rule: Omit<UniqueRule, 'names'>, names: UniqueNames): NamedIndex[] =>
 		uniqueFactsOf({ ...rule, names }).map((fact) => ({ name: fact.name, source, lookup: lookupIndexOf(fact, options.target) }));
 
@@ -140,18 +142,20 @@ export function uniqueIndexesOf(entity: ParsedEntity, base: ParsedEntity | undef
 			const columns = f.name === tenantColumn ? [] : [f.name];
 			return named(
 				`field '${f.name}' (unique: true)`,
-				{ keys: columns.map(column), tenant, where: null, nullsNotDistinct: undefined },
+				{ keys: columns.map(column), tenant, person: personOfRule({ fields: [f.name] }, person), where: null, nullsNotDistinct: undefined },
 				uniqueNames(entity.table, columns, tenantColumn, undefined),
 			);
 		}),
 		...entity.uniqueIndexes.flatMap((entry, i) => {
 			const isGlobal = entry.tenant === false;
-			const columns = entry.fields.filter((key) => typeof key === 'string');
+			const listed = keysBesideTenant(entry, tenantColumn);
+			const columns = listed.filter((key) => typeof key === 'string');
 			return named(
 				`unique_indexes[${i}]`,
 				{
-					keys: entry.fields.map((key) => (typeof key === 'string' ? column(key) : { expression: [] })),
+					keys: listed.map((key) => (typeof key === 'string' ? column(key) : { expression: [] })),
 					tenant: isGlobal ? 'global' : tenant,
+					person: personOfRule(entry, person),
 					where: entry.where === undefined ? null : [{ text: entry.where }],
 					nullsNotDistinct: entry.nulls_not_distinct,
 				},
@@ -161,14 +165,14 @@ export function uniqueIndexesOf(entity: ParsedEntity, base: ParsedEntity | undef
 		...(entity.eavValueTable
 			? named(
 					'its custom-field key',
-					{ keys: EAV_VALUE_KEY.map(column), tenant, where: null, nullsNotDistinct: undefined },
+					{ keys: EAV_VALUE_KEY.map(column), tenant, person: null, where: null, nullsNotDistinct: undefined },
 					eavValueNames(entity.table),
 				)
 			: []),
 		...(behaviors.includes('external_id_tracking')
 			? named(
 					'its external id',
-					{ keys: ['provider', 'external_id'].map((name) => ({ name, prop: name, nullable: true })), tenant, where: null, nullsNotDistinct: undefined },
+					{ keys: ['provider', 'external_id'].map((name) => ({ name, prop: name, nullable: true })), tenant, person: null, where: null, nullsNotDistinct: undefined },
 					identityNames(entity.table, tenantColumn !== null),
 				)
 			: []),

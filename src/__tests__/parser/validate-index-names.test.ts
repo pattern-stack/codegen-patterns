@@ -60,6 +60,16 @@ describe('index names over the whole set', () => {
 		for (const name of ['live_code_no_tenant', 'uq_invoices_provider_external_id']) expect(messages(invoice(true), named(name))).toEqual([]);
 	});
 
+	it('knows a rule per person has two indexes where one for everybody has one (UNIQUE-1)', () => {
+		const task = (over: Partial<RawYaml> = {}) => entity('task', { tenant_scoped: { nullable: true }, unique_indexes: [{ fields: ['code'] }], ...over });
+		const named = entity('receipt', { indexes: [{ fields: ['code'], name: 'tasks_code_uniq' }] });
+		expect(messages(task(), named)).toEqual([]);
+		expect(messages(task({ behaviors: ['user_tracking'] }), named)).toHaveLength(1);
+		expect(messages(task({ behaviors: ['user_tracking'], unique_indexes: [{ fields: ['code'], user: false }] }), named)).toEqual([]);
+		const columns = uniqueIndexesOf(parseRaw(task({ behaviors: ['user_tracking'] }), 'task.yaml'), undefined, { tenancyColumn: 'tenant_id', target: DEFAULT_TARGET_PAIR }).map((i) => i.lookup.columns);
+		expect(columns).toEqual([['tenant_id', 'code', 'user_id'], ['code', 'user_id']]);
+	});
+
 	it("reads a custom-field value table's key, which the generator names (UPSERT-1)", () => {
 		const required = { type: 'uuid', required: true };
 		const values = entity('answer', {
@@ -147,6 +157,8 @@ const HAND_MADE: [string, DefinitionSet, DefinitionSet['entities'][number]?][] =
 		'the tenant column with a foreign_key',
 		lineSet({ tenant_scoped: true, fields: { code: { type: 'string' }, tenant_id: { type: 'uuid', required: true, foreign_key: 'tenants.id' } } }, [entity('tenant')]),
 	],
+	['a unique over the tenant column alone', lineSet({ tenant_scoped: true, behaviors: ['user_tracking'], unique_indexes: [{ fields: ['tenant_id'] }] }, [])],
+	['the same, one for everybody', lineSet({ tenant_scoped: true, behaviors: ['user_tracking'], unique_indexes: [{ fields: ['tenant_id'], user: false }] }, [])],
 ];
 
 interface Printed {

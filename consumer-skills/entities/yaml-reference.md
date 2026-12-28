@@ -114,7 +114,9 @@ tenant_scoped: { nullable: true }          # some rows belong to no tenant
 - **Collisions are refused.** The column may not be `id`, nor a column the entity's behaviors emit (`created_at`,
   `updated_at`, `deleted_at`, `user_id`, `provider`, `external_id`, `provider_metadata`, including the ones
   `pattern: Integrated` implies). The error names the entity, the column and what owns it.
-- **Not listed in `fields:` of a unique entry.** The tenant column is prefixed automatically; listing it is an error.
+- **Not listed in `fields:` of a unique entry**, except as its only field. The tenant column is prefixed automatically;
+  listing it beside others is an error. `{ fields: [tenant_id] }` is one row per tenant (on a `user_tracking` entity, per
+  tenant and person; add `user: false` for one per tenant). It can't be the `natural_key`.
 - **In an app with tenants, a table every tenant reads says so:** `tenant_scoped: false`. `entity new` warns of an entity that writes neither, and
   `project access --check` and `entity validate --strict` fail on it. Not of a part, which follows its owner, nor of one with `user_tracking`.
 
@@ -188,7 +190,7 @@ fields:
     example: ada@example.com  # optional: the API docs' "Try it out" prefill (must be a value the field accepts)
     index: true            # single-column index (several columns, an order, live rows only: `indexes:` below)
                            # a reference's key has one unasked: `index: false` there says no
-    unique: true           # unique index; per tenant under tenant_scoped
+    unique: true           # unique index; per tenant under tenant_scoped, per person under user_tracking (`user: false`: not)
   status:
     type: enum
     choices: [active, inactive, archived]   # enum members
@@ -261,7 +263,19 @@ The unique is not partial: on a `soft_delete` entity a soft-deleted row still oc
 for "soft-deleted rows do not count" use a single-field `unique_indexes:` entry with
 `where: "deleted_at IS NULL"` (#784) instead of the flag. A
 `queries:` entry's `unique: true` is a finder hint (one row or null) and emits no
-DDL; declare the constraint with field `unique: true` or `unique_indexes:`.
+DDL; declare the constraint with field `unique: true` or `unique_indexes:`. It throws `SeveralRowsError` when two rows
+fit, naming the finder and never whose rows they are.
+
+**On a `user_tracking` entity a unique is per person:** two people can each have a "Taxes", and the field's `unique: true`
+is no exception. The person's column (`user_id`) goes last in the index, under the name the index had without it.
+**A token, or any other value that must be one for everybody, needs `user: false`**: without it two people can each hold the
+same one, and nothing tells you. `unique: true` on a field takes no `user:`, so move it to an entry:
+`unique_indexes: [{ fields: [token], user: false }]` (one for all people of the tenant; with `tenant: false` it is already one
+for everybody, so leave `user:` out). A rule that lists `user_id` as a field is left as you wrote it. A part or a kind of such
+rows has no `user_id`: add the key to its owner to the rule, or say `user: false`. Also refused, each with the line to write:
+a `has_one` onto rows that are each one person's, and a field's `foreign_key:` to a column other than `id` that no unique
+holds over every row. Warned of: a `queries:` finder with `unique: true` that leaves `user_id` out, over the columns of a
+rule that is per person. If it is only for one person's own rows, nothing has to change.
 
 Type notes:
 - `uuid` — typically the PK and foreign keys.
@@ -319,6 +333,9 @@ type, key and nullability.
   nobody, so it names the owner of each row it creates (`MissingUserIdError` if it doesn't).
 - **Not with `eav_value_table: true`**: a custom field belongs to the row it describes (below).
 - **A part follows its owner** (`part_of`): creating one under an owner the caller can't read, or moving it there, is a 422.
+- **Its uniques are per person** (Uniqueness, above). So it is not for a record that changes hands. If an order gets a new
+  owner at its source, an upsert for the new owner makes a second row and the first stays behind. Such a record is shared:
+  leave `user_tracking` off, or keep its key one row with `user: false`.
 - Who created or last changed a row is another fact. `created_by` / `updated_by` are ordinary fields: declare one, and write
   it yourself.
 - Adding the behavior to a table with rows: declare `user_id: { type: uuid, nullable: true }`, backfill, then delete the
@@ -822,6 +839,8 @@ are one row. It adds
 soft-deleted row is updated and **stays deleted**; under `tenant_scoped` the tenant is part of the key; a key that
 already exists under another kind throws `KindMismatchError` and writes nothing. So does one on a row the caller may not
 change (another user's, or a part of one): `OutOfScopeWriteError`. An input key that is no column is refused by name.
+On a `user_tracking` entity the person is part of the key too, unless the entry says `user: false`: each person upserts their
+own row, a job names `userId` (`MissingUserIdError`), and `userId: null` on a column that allows it is `EmptyKeyError`.
 With `generate: { writes: false }` only the repository has it.
 
 ## `expose:` — which ways in the entity has
@@ -1011,6 +1030,8 @@ unique_indexes:
     name: invoices_number_lower_uniq
   - fields: [share_slug]
     tenant: false                           # one value across every tenant
+  - fields: [token]
+    user: false                             # user_tracking only: one value for all people, not one each
 ```
 
 **Two empty values never collide, except that rows with no tenant count as one tenant; write `nulls_not_distinct: true`
@@ -1018,10 +1039,18 @@ to make every empty value equal, or `false` to make none equal.**
 
 So a rule over several columns is freed by any one that is empty: under `{ fields: [parent_id, name] }` with an optional
 `parent_id`, two rows with no parent may share a name. If "no parent" is itself a place, write
-`nulls_not_distinct: true`.
+`nulls_not_distinct: true`. With `on_delete: set_null` on one of those columns, write `on_delete: restrict` instead:
+deleting the parent would otherwise be refused (409) when the name is there already, and `entity new` warns of it.
+
+**With a person** (a `user_tracking` entity, and no `user: false` or `tenant: false`) the person's column is the last one in
+each row below, and `nulls_not_distinct` is never set for you: where the table says `unique(...).nullsNotDistinct()` for a
+rule where nothing can be empty, it is `uniqueIndex(n).on(tenant, cols, userId)` and, if the tenant column can be empty,
+a second one over the rows with no tenant. Rows with an empty `user_id` (one you declared nullable) don't collide, unless the
+entry says `nulls_not_distinct: true`, which makes every empty value equal, the person's too.
 
 What each entry becomes (the first column is on a non-tenant entity, the second on `tenant_scoped: true`, where the
-tenant column is prefixed onto the columns; the one `tenant_scoped` adds itself can be empty):
+tenant column is prefixed onto the columns. The one `tenant_scoped` adds itself can be empty only when you write
+`tenant_scoped: { nullable: true }`):
 
 | Entry | not tenant-scoped | tenant-scoped |
 |---|---|---|
@@ -1049,7 +1078,7 @@ tenant column is prefixed onto the columns; the one `tenant_scoped` adds itself 
   option on such an index.
 - NULLS NOT DISTINCT needs PostgreSQL 15+.
 - Generation errors: a `fields:` name that is not a column of the table, the tenant column listed on a tenant-scoped
-  entity (with `tenant: false` too: the rule would be per tenant again), a key repeated within an entry, two constraints with one name, and two non-partial uniques over the
+  entity beside other fields (with `tenant: false` too: the rule would be per tenant again), a key repeated within an entry, two constraints with one name, and two non-partial uniques over the
   same columns (including a field `unique: true` repeated here).
 
 ## `generate:` — output toggles

@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'bun:test';
 import type { PredicateSegment } from '../../../derived/constraints/predicate';
-import { identityNames, uniqueFactsOf, uniqueNames } from '../../../derived/constraints/uniques';
+import { identityNames, personOfRule, uniqueFactsOf, uniqueNames } from '../../../derived/constraints/uniques';
 
 const column = (name: string, prop: string, nullable: boolean) => ({ name, prop, nullable });
 const email = column('email', 'email', true);
@@ -19,6 +19,7 @@ const facts = (over: Partial<Parameters<typeof uniqueFactsOf>[0]>) =>
 	uniqueFactsOf({
 		keys: [email],
 		tenant: optionalTenant,
+		person: null,
 		where: null,
 		nullsNotDistinct: undefined,
 		names: { name: 'one', noTenantName: 'two' },
@@ -122,5 +123,50 @@ describe('the names', () => {
 			noTenantName: 'uq_suppliers_provider_external_id',
 		});
 		expect(identityNames('suppliers', false).name).toBe('uq_suppliers_provider_external_id');
+	});
+});
+
+describe('uniqueFactsOf: per person (UNIQUE-1)', () => {
+	const user = column('user_id', 'userId', false);
+	const optionalUser = column('user_id', 'userId', true);
+
+	it('the person goes last, and the rule is never made NULLS NOT DISTINCT by us', () => {
+		expect(brief({ keys: [code], person: user })).toEqual(['one: tenantId, code, userId [each]', 'two: code, userId [none]']);
+		expect(brief({ keys: [code], person: user, tenant: requiredTenant })).toEqual(['one: tenantId, code, userId [each]']);
+		expect(brief({ keys: [code], person: user, tenant: null })).toEqual(['one: code, userId [null]']);
+		expect(facts({ keys: [code], person: user }).map((f) => f.person)).toEqual([true, true]);
+		expect(facts({ keys: [code] }).map((f) => f.person)).toEqual([false]);
+	});
+
+	it('a person that can be empty, under a tenant that can or cannot', () => {
+		expect(brief({ keys: [code], person: optionalUser })).toEqual(['one: tenantId, code, userId [each]', 'two: code, userId [none]']);
+		expect(brief({ keys: [code], person: optionalUser, tenant: requiredTenant })).toEqual(['one: tenantId, code, userId [each]']);
+	});
+
+	it('`unique: true` on the tenant column is one per tenant and person', () => {
+		expect(brief({ keys: [], person: user, tenant: requiredTenant })).toEqual(['one: tenantId, userId [each]']);
+	});
+
+	it('only the author`s nulls_not_distinct makes it one constraint', () => {
+		expect(brief({ keys: [code], person: optionalUser, nullsNotDistinct: true })).toEqual(['one: tenantId, code, userId NND [each]']);
+	});
+
+	it('the names are the rule`s without the person', () => {
+		expect(uniqueNames('tasks', ['name'], 'tenant_id', undefined)).toEqual({ name: 'tasks_tenant_id_name_uniq', noTenantName: 'tasks_name_uniq' });
+		const names = uniqueNames('tasks', ['name'], 'tenant_id', undefined);
+		expect(facts({ keys: [code], person: user, names }).map((f) => f.name)).toEqual([names.name, names.noTenantName]);
+	});
+});
+
+describe('personOfRule (UNIQUE-1)', () => {
+	const user = column('user_id', 'userId', false);
+	it('is the user column, unless the rule says one value for everybody or lists it already', () => {
+		expect(personOfRule({ fields: ['name'] }, user)).toBe(user);
+		expect(personOfRule({ fields: ['name'] }, null)).toBeNull();
+		expect(personOfRule({ fields: ['name'], user: false }, user)).toBeNull();
+		expect(personOfRule({ fields: ['name'], tenant: false }, user)).toBeNull();
+		expect(personOfRule({ fields: ['name', 'user_id'] }, user)).toBeNull();
+		expect(personOfRule({ fields: [{ field: 'user_id' }] }, user)).toBeNull();
+		expect(personOfRule({ fields: [{ expression: 'lower(user_id)' }] }, user)).toBe(user);
 	});
 });

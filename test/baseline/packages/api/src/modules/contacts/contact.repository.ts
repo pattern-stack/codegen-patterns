@@ -12,6 +12,7 @@ import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/
 import { IntegratedEntityRepository } from '@shared/base-classes/integrated-entity-repository';
 import type { IntegrationUpsertConfig } from '@shared/base-classes/integration-upsert-config';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
+import { atMostOne } from '@shared/base-classes/inheritance';
 import { contacts, type Contact } from './contact.entity';
 // SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
 import type { ContactShapes, ContactResultOfRead } from './contact.shapes';
@@ -269,12 +270,13 @@ export class ContactRepository extends IntegratedEntityRepository<
     email: string,
     opts?: ReadOptions<W, C>,
   ): Promise<ContactResult<W, C> | null> {
-    const row = await this.db.query.contacts.findFirst({
+    const rows = await this.db.query.contacts.findMany({
       where: { RAW: this.rootFilter((t) => eq(t.email, email)) },
       columns: this.checkColumns<C>(opts?.columns),
       with: opts?.with,
+      limit: 2,
     });
-    return (row as ContactResult<W, C> | undefined) ?? null;
+    return atMostOne(rows as Array<ContactResult<W, C>>, 'ContactRepository', 'findByEmail');
   }
 
   async findByUserIdAndAccountId<W extends ContactInclude = ContactNoInclude, C extends ContactColumns | undefined = undefined>(

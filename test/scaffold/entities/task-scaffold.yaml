@@ -1,0 +1,36 @@
+# UNIQUE-1: a name is one person's in one tenant, `code` is one for everybody of the tenant (`user: false`), and `slug` is
+# the field's own `unique: true`. unique-person.test.ts, over HTTP and through the repository.
+entity:
+  name: task
+  plural: tasks
+  pattern: Metadata
+
+tenant_scoped: true
+
+behaviors: [timestamps, soft_delete, user_tracking]
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+  code:
+    type: string
+    nullable: true
+    max_length: 64
+  slug:
+    type: string
+    nullable: true
+    max_length: 64
+    unique: true
+  note:
+    type: string
+    nullable: true
+
+unique_indexes:
+  - { fields: [name], natural_key: true }
+  - { fields: [code], user: false }
+
+queries:
+  - by: [name]
+    unique: true

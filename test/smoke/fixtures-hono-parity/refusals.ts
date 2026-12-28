@@ -134,6 +134,7 @@ async function seed(create: (path: string, json: object) => Promise<string>): Pr
 		messages: { entity: 'message', id: await create('/messages', { kind: 'call', subject: 'Hello' }), create: { kind: 'call', subject: 'Again' }, update: { subject: 'Bye' } },
 		letters: { entity: 'letter', id: await create('/letters', { subject: 'Offer', pages: 2 }), create: { subject: 'Reply', pages: 1 }, update: { pages: 3 }, search: 'pages=2' },
 		memos: { entity: 'memo', id: await create('/memos', { title: 'mine' }), create: { title: 'also mine' }, update: { title: 'still mine' } },
+		wishes: { entity: 'wish', id: await create('/wishes', { name: 'mine' }), create: { name: 'also mine' }, update: { name: 'still mine' } },
 		plans: { entity: 'plan', id: await create('/plans', { title: 'mine' }), create: { title: 'also mine' }, update: { title: 'still mine' } },
 		reminders: { entity: 'reminder', id: await create('/reminders', { title: 'mine' }), create: { title: 'also mine' }, update: { title: 'still mine' } },
 		tickets: { entity: 'ticket', id: await create('/tickets', { title: 'in A' }), create: { title: 'in A too' }, update: { title: 'still in A' } },

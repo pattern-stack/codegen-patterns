@@ -37,3 +37,4 @@ fields:
 unique_indexes:
   - fields: [sku]
     natural_key: true
+    user: false # one SKU for everybody, so another user's upsert finds this row (UNIQUE-1)

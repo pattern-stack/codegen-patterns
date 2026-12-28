@@ -36,7 +36,10 @@ const [ANN, BOB, CY] = ['11111111-0000-4000-8000-000000000001', '22222222-0000-4
 const PEOPLE = {
 	ann: { maker: ANN, actsIn: A, role: 'owner', forItsMaker: true },
 	bob: { maker: BOB, actsIn: B, role: 'member', forItsMaker: true },
-	// In Ann's workspace, where Bob isn't.
+	// The other person in each one's workspace (UNIQUE-1).
+	'bob in A': { maker: BOB, actsIn: A, role: 'member', forItsMaker: true },
+	'ann in B': { maker: ANN, actsIn: B, role: 'member', forItsMaker: true },
+	// Somebody else in Ann's workspace.
 	cy: { maker: CY, actsIn: A, role: 'member', forItsMaker: true },
 	'ann in no workspace': { maker: ANN, actsIn: null, role: null, forItsMaker: true },
 	'a key with no person': { maker: ANN, actsIn: A, role: 'member', forItsMaker: false },
@@ -150,6 +153,31 @@ async function whoIsAsking(send: Send, { recorded, sql }: AppDatabase): Promise<
 	answers(201, household, founded);
 	const [event] = await recorded('events: a household made in no workspace', ['household.created']);
 	if (event!.tenant_id !== idOf(household, founded)) throw new Error(`requests: the event of '${founded}' is in ${String(event!.tenant_id)}`);
+}
+
+/** UNIQUE-1: two people in two workspaces each hold "Taxes"; one person holds it once, and a `code` is one for both. */
+async function onePerPerson(send: Send, { recorded }: AppDatabase): Promise<void> {
+	const wish = async (status: number, step: string, as: Who, method: string, path: string, json?: object): Promise<Answer> => {
+		const answer = await send(step, method, path, json === undefined ? undefined : { json }, as);
+		answers(status, answer, step);
+		return answer;
+	};
+	for (const as of ['ann', 'bob in A', 'ann in B', 'bob'] as const) {
+		const id = idOf(await wish(201, `wish "Taxes" for ${as}`, as, 'POST', '/wishes', { name: 'Taxes' }), 'a wish');
+		await wish(200, `update the wish of ${as}`, as, 'PATCH', `/wishes/${id}`, { name: 'Taxes' });
+		await wish(200, `the wishes of ${as}`, as, 'GET', '/wishes');
+	}
+	await wish(409, 'wish: a name Ann holds already is 409', 'ann', 'POST', '/wishes', { name: 'Taxes' });
+	const rent = idOf(await wish(201, 'wish with a code', 'ann', 'POST', '/wishes', { name: 'Rent', code: 'K1' }), 'a wish');
+	await wish(409, 'wish: an update to a name Ann holds is 409', 'ann', 'PATCH', `/wishes/${rent}`, { name: 'Taxes' });
+	await wish(409, "wish: a code of another person's is 409", 'bob in A', 'POST', '/wishes', { name: 'Car', code: 'K1' });
+	await wish(201, 'wish: the code in another workspace', 'bob', 'POST', '/wishes', { name: 'Car', code: 'K1' });
+	const written = ['created', 'updated'].map((write) => `wish.${write}`);
+	await recorded('events: the wishes made and updated, and none for a 409', [
+		...[1, 2, 3, 4].flatMap(() => written),
+		'wish.created',
+		'wish.created',
+	]);
 }
 
 /**
@@ -372,6 +400,8 @@ export async function requests(send: Send, database: AppDatabase): Promise<void>
 	const initrode = idOf(await send('create a second account', 'POST', '/accounts', { json: { name: 'Initrode', status: 'inactive' } }), 'create');
 	await send('create: a taken name is 409 unique', 'POST', '/accounts', { json: { name: 'Initech', status: 'active' } });
 	await recorded('events: two creates, and none for the 409', ['account.created', 'account.created']);
+
+	await onePerPerson(send, database);
 	await send('create: no name is 400', 'POST', '/accounts', { json: { status: 'active' } });
 	await send('create: an unknown enum value is 400', 'POST', '/accounts', { json: { name: 'Hooli', status: 'gone' } });
 	const broken = 'create: values that break a rule are 422';

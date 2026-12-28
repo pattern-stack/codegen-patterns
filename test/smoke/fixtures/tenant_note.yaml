@@ -21,8 +21,8 @@
 #   - #830: an event on update and on delete whose payload names the entity's own
 #     columns, `created_by`, the added `user_id` and `created_at` among them: each is
 #     read from the row (a delete has no body to read `created_by` from),
-#   - #511: `slug` is `unique: true` + `index: true` -> the per-tenant unique
-#     `(tenant_id, slug)` AND the plain index (the unique cannot serve a lookup
+#   - #511: `slug` is `unique: true` + `index: true` -> the unique per tenant and person
+#     `(tenant_id, slug, user_id)` (UNIQUE-1) AND the plain index (the unique cannot serve a lookup
 #     on slug alone, so the author's `index: true` is kept),
 #   - a declarative finder, whose body must be `baseQuery(<leaf>)` (SCOPE-0),
 #   - #636: `owner_workspace_id` references a table NO entity YAML generates.
@@ -76,10 +76,12 @@ behaviors:
   - user_tracking
 
 # Per-tenant uniqueness: two tenants may each hold a note with the same slug.
-# The emitted constraint is `(tenant_id, title, slug)`, NULLS NOT DISTINCT: both
-# columns are required, so the only empty value it compares is the tenant (#784).
+# With `user: false` it is one for all people of the tenant (UNIQUE-1), so the emitted
+# constraint is `(tenant_id, title, slug)`, NULLS NOT DISTINCT: both columns are
+# required, so the only empty value it compares is the tenant (#784).
 unique_indexes:
   - fields: [title, slug]
+    user: false
   # #784: a single-field tenant opt-out over a nullable column.
   - fields: [owner_workspace_id]
     nulls_not_distinct: false

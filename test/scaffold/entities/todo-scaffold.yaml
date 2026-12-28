@@ -1,0 +1,24 @@
+# UNIQUE-1: a natural key per person where the tenant and the person can both be empty, so it is two indexes.
+entity:
+  name: todo
+  plural: todos
+  pattern: Metadata
+
+tenant_scoped: { nullable: true }
+
+behaviors: [timestamps, user_tracking]
+
+fields:
+  user_id:
+    type: uuid
+    nullable: true
+  name:
+    type: string
+    required: true
+    max_length: 255
+  note:
+    type: string
+    nullable: true
+
+unique_indexes:
+  - { fields: [name], natural_key: true }

@@ -18,7 +18,9 @@ fields:
     type: date
     default: now
     required: true
-    unique: true
   body:
     type: string
     nullable: true
+
+unique_indexes:
+  - { fields: [day], user: false } # whoever wrote it (UNIQUE-1)
