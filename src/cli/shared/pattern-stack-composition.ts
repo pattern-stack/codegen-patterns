@@ -65,6 +65,7 @@ import {
 	type EmitPatternStackIntegrationsResult,
 	type PatternStackIntegrationsInput,
 } from './pattern-stack-integrations.js';
+import { otherVersionsInstalled } from './installed-package.js';
 import { packageLister } from './package-json.js';
 import { projectSettings, writeEnvExample } from './project-settings.js';
 import { printRemoved } from './removed-files.js';
@@ -372,7 +373,10 @@ export interface PatternStackCompositionResult {
 	behind: string[];
 	/** `.env.example`, written or already current; null when the project's own was left alone. */
 	envExample: string | null;
-	/** What a way in this project turned on still needs before the app compiles (`waysInNeeds`), a sentence each. */
+	/**
+	 * What the project still needs, a sentence each: of a way in it turned on, before the app compiles (`waysInNeeds`), and
+	 * another version of a package than its HTTP layer and ways in take (`otherVersionsInstalled`).
+	 */
 	needs: string[];
 	/** The entities a way in tells its callers about whose YAML doesn't say what they are (`undescribedEntities`). */
 	undescribed: string[];
@@ -425,12 +429,14 @@ export function writePatternStackComposition(
 	const behind = dryRun ? [] : wiringFilesBehind(input);
 	// SET-1: `.env.example` from the same settings as `<generated>/settings.ts`.
 	const envExample = writeEnvExample(ctx, projectSettings(ctx), { dryRun });
+	const { backendSrc } = projectLayout(ctx.cwd, ctx.config);
+	const packages = [...(patternStackHttpLayer(configOrDefaults(ctx.config).target)?.packages ?? []), ...input.waysIn.flatMap((way) => wayInRow(way).packages)];
 	return {
 		files,
 		removed,
 		behind,
 		envExample,
-		needs: waysInNeeds(ctx, input.waysIn),
+		needs: [...waysInNeeds(ctx, input.waysIn), ...otherVersionsInstalled(packages, backendSrc)],
 		undescribed: undescribedEntities(input.relations, input.waysIn),
 	};
 }

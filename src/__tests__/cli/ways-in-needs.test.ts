@@ -1,6 +1,7 @@
 /**
  * What a way in still needs before the app compiles, as the real `entity new` says it (`waysInNeeds`): the package that
- * `package.json` doesn't list, and, with the runtime vendored, the runtime file that isn't there.
+ * `package.json` doesn't list, and, with the runtime vendored, the runtime file that isn't there. And a package that is
+ * installed in another version than codegen works with (`otherVersionsInstalled`).
  */
 import { afterAll, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -8,15 +9,26 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { grantEverything } from '../../../test/_grant-everything';
+import { otherVersionsInstalled } from '../../cli/shared/installed-package';
 
 const CLI = path.resolve(import.meta.dir, '../../cli/index.ts');
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ways-in-needs-'));
 afterAll(() => fs.rmSync(temp, { recursive: true, force: true }));
 
 let made = 0;
+function install(dir: string, versions: Readonly<Record<string, string>>): void {
+	for (const [name, version] of Object.entries(versions)) {
+		fs.mkdirSync(path.join(dir, 'node_modules', name), { recursive: true });
+		fs.writeFileSync(path.join(dir, 'node_modules', name, 'package.json'), JSON.stringify({ name, version }));
+	}
+}
 function entityNew(runtime: string, packageJson: object, ...flags: string[]): string {
+	return entityNewWith({}, runtime, packageJson, ...flags);
+}
+function entityNewWith(installed: Readonly<Record<string, string>>, runtime: string, packageJson: object, ...flags: string[]): string {
 	const dir = path.join(temp, `app-${++made}`);
 	fs.mkdirSync(path.join(dir, 'entities'), { recursive: true });
+	install(dir, installed);
 	fs.writeFileSync(
 		path.join(dir, 'codegen.config.yaml'),
 		`runtime: ${runtime}\ntarget: { database: postgres, orm: drizzle, wiring: pattern-stack, http: hono }\ngenerate: { trpc: true }\n`,
@@ -43,3 +55,29 @@ test('with the runtime vendored, the runtime files too', () => {
 		'tRPC needs its runtime (trpc.ts). Run `codegen project update`.',
 	]);
 }, 60_000);
+
+const TRPC = { dependencies: { '@trpc/server': '^11' } };
+const HONO_5 = "hono 5.0.6 is installed, and codegen works with ^4.13.0. Run `bun add 'hono@^4.13.0'`.";
+
+test('another version than codegen works with, in --json and in text; the run goes on', () => {
+	const installed = { hono: '5.0.6', '@hono/node-server': '1.19.19', '@trpc/server': '10.45.2' };
+	expect(needs(entityNewWith(installed, 'package', TRPC, '--json'))).toEqual([
+		HONO_5,
+		"@trpc/server 10.45.2 is installed, and codegen works with 11. Run `bun add '@trpc/server@11'`.",
+	]);
+	expect(entityNewWith(installed, 'package', TRPC)).toContain(HONO_5);
+	expect(needs(entityNewWith({ hono: '4.13.0', '@hono/node-server': '1.0.0', '@trpc/server': '11.8.1' }, 'package', TRPC, '--json'))).toEqual([]);
+}, 60_000);
+
+test('which versions a row takes', () => {
+	const dir = path.join(temp, 'versions');
+	const refused = (wanted: string, versions: string[]) =>
+		versions.filter((version) => {
+			install(dir, { hono: version });
+			return otherVersionsInstalled([wanted], path.join(dir, 'src')).length > 0;
+		});
+	const versions = ['3.12.12', '4.0.0', '4.9.12', '4.12.99', '4.13.0', '4.13.23', '4.14.0', '5.0.0', '14.0.0'];
+	expect(refused('hono@^4.13.0', versions)).toEqual(['3.12.12', '4.0.0', '4.9.12', '4.12.99', '5.0.0', '14.0.0']);
+	expect(refused('hono@4', versions)).toEqual(['3.12.12', '5.0.0', '14.0.0']);
+	expect(otherVersionsInstalled(['not-installed-anywhere@1'], dir)).toEqual([]);
+});
