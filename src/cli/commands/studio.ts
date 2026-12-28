@@ -14,16 +14,7 @@ import { STUDIO_DEFAULT_PORT } from '../../studio/shared/api.js';
 import { createStudioServer } from '../../studio/server/index.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
 import { isJsonMode, printJson, setJsonMode } from '../ui/json.js';
-
-function readCliVersion(): string {
-	try {
-		const pkgPath = path.join(import.meta.dirname, '..', '..', '..', 'package.json');
-		const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
-		return typeof pkg.version === 'string' ? pkg.version : '0.0.0';
-	} catch {
-		return '0.0.0';
-	}
-}
+import { packageVersion } from '../../utils/package-root.js';
 
 export class StudioCommand extends Command {
 	static paths = [['studio']];
@@ -73,7 +64,7 @@ export class StudioCommand extends Command {
 				allowOrigins: this.allowOrigin,
 				viteOrigin: this.vite,
 				uiDir: this.uiDir,
-				cliVersion: readCliVersion(),
+				cliVersion: packageVersion(),
 				// Rendered through the CLI's own warning style rather than raw
 				// stderr, but emitted by the server either way.
 				warn: (message) => {

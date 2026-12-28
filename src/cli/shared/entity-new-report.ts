@@ -333,6 +333,7 @@ const frontendJson = (frontend: ResultsOf<'nest'>['frontend']): Payload | null =
 				fileCount: frontend.written.length,
 				// The graph's drops, as the text output prints them.
 				warnings: frontend.graph?.warnings ?? [],
+				needs: frontend.needs,
 			};
 
 function printFrontend(ctx: Context, frontend: ResultsOf<'nest'>['frontend']): void {
@@ -342,6 +343,7 @@ function printFrontend(ctx: Context, frontend: ResultsOf<'nest'>['frontend']): v
 		return;
 	}
 	printInfo(`frontend emitted (${frontend.written.length} files) → ${shown(ctx, frontend.outDir)}`);
+	for (const need of frontend.needs) printWarning(need);
 	// The graph's drops and deferrals are printed, never swallowed: a relation that is declared but not navigable on the
 	// client is something the author has to be able to see (charter I9).
 	for (const warning of frontend.graph?.warnings ?? []) printWarning(`frontend graph: ${warning}`);

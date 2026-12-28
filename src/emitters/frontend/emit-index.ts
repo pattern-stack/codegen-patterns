@@ -96,7 +96,9 @@ ${rows}
  * splits @tanstack/db into several copies and the emitted collections stop
  * type-checking. This "overrides" entry (npm/bun; "pnpm.overrides" for pnpm,
  * "resolutions" for yarn) is needed too: @pattern-stack/frontend-patterns asks
- * for an older @tanstack/db, and without it gets a copy of its own:
+ * for an older @tanstack/db, and without it gets a copy of its own. Added to a
+ * project that is installed already, it does nothing until its lock file and
+ * node_modules are deleted and installed again:
  *
 ${overrideRows}`;
 }

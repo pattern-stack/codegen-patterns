@@ -20,6 +20,7 @@ import { integrationsRoot } from '../../config/integration-layout.js';
 import { configOrDefaults } from '../../config/project-config.js';
 import { emitsFrontend } from '../../derived/sync/index.js';
 import { otherWiringScaffolds, removeOtherWiringFiles } from '../../emitters/composition/stale-files.js';
+import { FRONTEND_DEP_OVERRIDES, FRONTEND_EMITTED_DEPS } from '../../emitters/frontend/deps.js';
 import { emitFrontendSetWithGraph, loadFrontendEmitContext, type EmitFrontendSetResult } from '../../emitters/frontend/index.js';
 import { _resetRegistryForTests, getAllOrchestrationPatterns } from '../../patterns/registry.js';
 import type { JobDefinition } from '../../schema/job-definition.schema.js';
@@ -37,6 +38,7 @@ import { regenerateBarrels } from './barrel-generator.js';
 import { generateBridgeRegistry, type ScannedTrigger } from './bridge-registry-generator.js';
 import type { Context } from './context.js';
 import { drizzleConfigWarning } from './drizzle-config.js';
+import { notInstalled, otherVersionsInstalled } from './installed-package.js';
 import { emitJobHandlers } from './emit-jobs.js';
 import { collectMergedEvents, generateEventCodegen, type CollectMergedEventsOptions } from './event-codegen-generator.js';
 import { buildJobBridgeTriggers, buildJobScheduledEvents } from './job-emission-generator.js';
@@ -252,14 +254,30 @@ const orchestration = step(
 	(r) => (r.patterns.length > 0 ? r.files.map((f) => f.outputPath) : []),
 );
 
+/**
+ * What the browser's package still needs before the generated tree compiles, a sentence each. `bun add` with no version is no help
+ * there: npm's newest `@pattern-stack/frontend-patterns` may be older than the one the tree is written for.
+ */
+function frontendNeeds(cwd: string, frontendSrc: string): string[] {
+	const packages = Object.entries(FRONTEND_EMITTED_DEPS).map(([name, range]) => `${name}@${range}`);
+	const missing = notInstalled(packages, frontendSrc);
+	const at = path.relative(cwd, path.dirname(frontendSrc)) || '.';
+	return [
+		...(missing.length === 0
+			? []
+			: [`The generated frontend needs packages that aren't installed. In ${at}, put ${JSON.stringify(FRONTEND_DEP_OVERRIDES)} under "overrides" in package.json, then run \`bun add ${missing.map((one) => `'${one}'`).join(' ')}\`.`]),
+		...otherVersionsInstalled(packages, frontendSrc),
+	];
+}
+
 /** The frontend tree (ADR-038), when the project has one: complete files, from the whole set. */
 const frontend = step(
 	({ layout }) => layout.frontendSrc,
-	({ ctx, layout }, { dryRun }): ({ skip: string } | (EmitFrontendSetResult & { skip?: undefined; outDir: string })) | null => {
+	({ ctx, layout }, { dryRun }): ({ skip: string } | (EmitFrontendSetResult & { skip?: undefined; outDir: string; needs: string[] })) | null => {
 		if (!emitsFrontend(ctx.config) || ctx.config === null) return null;
 		const loaded = loadFrontendEmitContext(ctx.cwd, ctx.config, { entitiesDir: layout.entities });
 		if (loaded.skip !== undefined) return { skip: loaded.skip };
-		return { outDir: loaded.outDir, ...emitFrontendSetWithGraph(loaded.ctx, loaded.outDir, { dryRun }) };
+		return { outDir: loaded.outDir, needs: frontendNeeds(ctx.cwd, layout.frontendSrc), ...emitFrontendSetWithGraph(loaded.ctx, loaded.outDir, { dryRun }) };
 	},
 	(r) => (r === null || r.skip !== undefined ? [] : r.written),
 );

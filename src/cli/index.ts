@@ -7,8 +7,6 @@
  * summary command (see {@link noun-module.ts}).
  */
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { Builtins, Cli, Command } from 'clipanion';
 import { buildNounSummaryCommand, type NounModule } from './noun-module.js';
 import { runCli } from './run-cli.js';
@@ -28,20 +26,7 @@ import orchestrationNoun from './commands/orchestration.js';
 import studioCommand from './commands/studio.js';
 import initShortcut from './shortcuts/init.js';
 import updateShortcut from './shortcuts/update.js';
-
-// ---------------------------------------------------------------------------
-// Package metadata
-// ---------------------------------------------------------------------------
-
-function readVersion(): string {
-	try {
-		const pkgPath = join(import.meta.dirname, '..', '..', 'package.json');
-		const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8'));
-		return typeof pkg.version === 'string' ? pkg.version : '0.0.0';
-	} catch {
-		return '0.0.0';
-	}
-}
+import { packageVersion } from '../utils/package-root.js';
 
 // ---------------------------------------------------------------------------
 // Root summary command: `codegen` with no args
@@ -117,7 +102,7 @@ async function main(): Promise<void> {
 	const cli = new Cli({
 		binaryLabel: 'codegen',
 		binaryName: 'codegen',
-		binaryVersion: readVersion(),
+		binaryVersion: packageVersion(),
 	});
 
 	cli.register(Builtins.HelpCommand);

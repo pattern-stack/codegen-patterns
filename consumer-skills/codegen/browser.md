@@ -20,9 +20,16 @@ Non-obvious bits:
 - **The consumer mounts two providers and the session** in the app root, all from generated
   code: `QueryClientProvider(queryClient)` ▸ `EntityStoreProvider(store)` ▸ `<Session of={…}>` ("Whose page it is", below)
   (`EntityStoreProvider` from `@pattern-stack/frontend-patterns`).
-- **Version pairing**: the emitted imports require
-  `@pattern-stack/frontend-patterns` + four TanStack packages — the exact
-  ranges are listed in the generated `index.ts` header comment.
+- **Install the versions it is written for.** Put `"overrides": { "@tanstack/db": "$@tanstack/db" }` in the frontend's
+  `package.json` first, then type the versions too:
+
+  ```bash
+  bun add '@pattern-stack/frontend-patterns@^0.2.0-alpha.18' '@electric-sql/client@^1.5.15' '@tanstack/db@0.6.17' '@tanstack/react-db@0.1.95' '@tanstack/electric-db-collection@0.3.15' '@tanstack/query-db-collection@1.2.1' '@tanstack/react-query@^5.0.0'
+  ```
+
+  Without a version npm gives an older `@pattern-stack/frontend-patterns`, and the tree doesn't compile. `entity new` names each
+  package that is missing or in another version. `overrides` added after an install does nothing until the lock file and
+  `node_modules` are deleted and installed again.
 - **Path aliases are assumed**: default imports use `@/…` (and your
   `locations.*.import` values) — wire tsconfig `paths` + the bundler alias.
 - **Providers catalog**: when `definitions/providers/` exists, the emitter also
