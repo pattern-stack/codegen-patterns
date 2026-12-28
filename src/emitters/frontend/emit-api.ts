@@ -14,6 +14,7 @@ import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
 import { projectRows, ROWS_DIR, rowProps, shapeDates } from './emit-rows';
 import { SERVER_MODULE } from './emit-server';
+import { SESSION_MODULE } from './emit-session';
 import { flatChild, entityRoutes, hasCustomFields, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
@@ -46,6 +47,7 @@ export type WithCustomFields<TRow> = TRow & { fields: CustomFields };
 export function buildClientFile(ctx: FrontendEmitContext): string {
 
 	const body = `import { toServer } from '../${SERVER_MODULE}';
+import { inThisSession } from '../${SESSION_MODULE}';
 
 /** Hard upper bound on a single list fetch — mirrors the backend pageSize clamp. */
 export const MAX_PAGE_SIZE = 200;
@@ -141,14 +143,18 @@ function columnsOf(body: unknown): unknown {
 /**
  * Base REST transport for \`api\` sync-mode collections and entity api clients.
  * Throws on non-2xx; returns parsed JSON with the dates at \`dates\` read, or \`undefined\` when the answer has no body,
- * as a delete's.
+ * as a delete's. Once the session has changed, whatever comes of it ends in \`SessionOver\`.
  */
-export async function request<T>(
+export function request<T>(
 \tmethod: string,
 \tpath: string,
 \tbody?: unknown,
 \tdates: DatePaths = [],
 ): Promise<T> {
+\treturn inThisSession()(send<T>(method, path, body, dates));
+}
+
+async function send<T>(method: string, path: string, body: unknown, dates: DatePaths): Promise<T> {
 \tconst { url, headers } = toServer(path);
 \tconst res = await fetch(url, {
 \t\tmethod,
@@ -266,14 +272,15 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 \t * store's resolvers/lookups; NOT for rendering a paged table.
 \t */
 \tlistAll: async (query?: globalThis.Omit<RuntimeListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<${listType}[]> => {
+\t\tconst own = inThisSession();
 \t\tconst all: ${listType}[] = [];
 \t\tlet page = 1;
 \t\tlet pageCount = 1;
 \t\tdo {
-\t\t\tconst result = await request<RuntimePage<${listType}>>(
+\t\t\tconst result = await own(request<RuntimePage<${listType}>>(
 \t\t\t\t'GET',
 \t\t\t\t\`/${plural}\${toListQueryString({ ...query, page, pageSize: MAX_PAGE_SIZE })}\`,${listDates ? `\n\t\t\t\tundefined,\n\t\t\t\tLIST_DATES,` : ''}
-\t\t\t);
+\t\t\t));
 \t\t\tall.push(...result.items);
 \t\t\tpageCount = result.pageCount;
 \t\t\tpage += 1;
@@ -316,7 +323,7 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 	];
 
 	const body = `import { ${imports.join(', ')} } from './client';
-import type { ${own.join(', ')} } from '../${ROWS_DIR}/${entity.fileStem}';
+${list ? `import { inThisSession } from '../${SESSION_MODULE}';\n` : ''}import type { ${own.join(', ')} } from '../${ROWS_DIR}/${entity.fileStem}';
 ${baseImport}${flatTypes}${inputTypes}
 ${constants ? `\n/** Which parts of each route's answer are dates. */\n${constants}` : ''}export const ${camelName}Api = {
 ${listMethod}${getMethod}${createMethod}${updateMethod}${deleteMethod}};

@@ -16,7 +16,7 @@
  *    it does NOT export `createResolvers` / `buildLookups` / `createLookups` /
  *    `EntityLookup`, which the pts templates imported. We therefore emit the
  *    resolver/lookup modules as fully self-contained code with the same
- *    semantics (FK resolve = `collection.state.get(fkValue)`); they layer typed
+ *    semantics (FK resolve = `collection.get(fkValue)`); they layer typed
  *    `<Class>Refs` hydration on top of the registry-resolved names. Nothing is
  *    imported from the package beyond `createStore`.
  *
@@ -29,8 +29,10 @@ import { camelCase } from '../../config/file-naming.js';
 import type { ParsedRelationship } from '../../analyzer/types';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
+import { SESSION_MODULE } from './emit-session';
 import { entityRoutes, withBanner, writeFile, type WriteFile } from './emit-utils';
-import { lookupType, ROWS_DIR } from './emit-rows';
+import { LIVE_MODULE } from './emit-live';
+import { isLive, lookupType, ROWS_DIR } from './emit-rows';
 import { holdsKey } from '../../schema/relationship-kinds.js';
 
 const SOURCE_DESC_SET = 'the entity set';
@@ -173,6 +175,7 @@ ${collectionImports}
 
 ${fieldsImports}
 
+import { onSession } from '../${SESSION_MODULE}';
 import { createLookups } from './lookups';
 
 /**
@@ -201,6 +204,7 @@ ${fieldsEntries}
 \t},
 \tlookups: createLookups(),
 });
+onSession(() => store.lookups.clear());
 
 /** Store type for the \`useStore\` hook. */
 export type AppStore = typeof store;
@@ -208,10 +212,14 @@ export type AppStore = typeof store;
 	return withBanner(SOURCE_DESC_SET, body);
 }
 
+/** What both files below read a live entity's rows by, where there is one. */
+const feedRowsImport = (ctx: FrontendEmitContext): string =>
+	ctx.entities.some((e) => isLive(e, ctx)) ? `import { feedRows } from '../${LIVE_MODULE}';\n` : '';
+
 /**
  * `store/resolvers.ts` — self-contained FK resolvers + typed `<Class>Refs`
  * hydration helpers. Each entity gets an `(id) => <Class> | undefined` resolver
- * backed by its collection's `state.get`; entities with resolvable belongs_to
+ * backed by its collection; entities with resolvable belongs_to
  * relationships additionally get a `<Class>Refs` interface + `resolve<Class>Refs`
  * hydrator. Self-referential FKs (target === self) do not re-import the entity.
  */
@@ -254,11 +262,12 @@ export function buildResolversFile(ctx: FrontendEmitContext): string {
 	// pagination-by-default the collection holds only the current page, so an FK
 	// pointing at a row on ANOTHER page would resolve to undefined without the
 	// cache (LANDMINE 1). Call `hydrateResolverCache()` once on mount to populate it.
+	// A live entity's feed has every row once it is loaded: one the cache still has is one its reader may no longer see.
 	const resolverImpls = entities
 		.map(
 			(e) => `\t\t${e.camelName}: (id) => {
 \t\t\tif (!id) return undefined;
-\t\t\treturn ${e.camelName}Collection.state.get(id) ?? hydrationCache.${e.camelName}.get(id);
+\t\t\treturn ${isLive(e, ctx) ? `feedRows(${e.camelName}Collection, hydrationCache.${e.camelName}).get(id)` : `${e.camelName}Collection.get(id) ?? hydrationCache.${e.camelName}.get(id)`};
 \t\t},`,
 		)
 		.join('\n');
@@ -277,7 +286,7 @@ export function buildResolversFile(ctx: FrontendEmitContext): string {
 	const hydrationCalls = fetched
 		.map(
 			(e) => `\t\t${e.camelName}Api.listAll().then((rows) => {
-\t\t\thydrationCache.${e.camelName} = new globalThis.Map(rows.map((r) => [r.id, r]));
+\t\t\tif (sessionNumber() === asked) hydrationCache.${e.camelName} = new globalThis.Map(rows.map((r) => [r.id, r]));
 \t\t}),`,
 		)
 		.join('\n');
@@ -325,7 +334,8 @@ ${hydrateFields}
 
 	const body = `${collectionImports}
 ${apiImports}
-${typeImports}
+import { currentSession, onServer, onSession, sessionNumber } from '../${SESSION_MODULE}';
+${feedRowsImport(ctx)}${typeImports}
 
 /**
  * Full-fetch hydration cache (LANDMINE 1 escape hatch for pagination-by-default).
@@ -343,13 +353,27 @@ ${hydrationCacheFields}
 /**
  * Populate the {@link hydrationCache} from the full set of every entity. Await
  * (or fire-and-forget) once at app start so off-page FK resolution is correct.
- * Idempotent — re-running refreshes every cache map.
+ * Idempotent — re-running refreshes every cache map. When the session changes the
+ * maps are emptied, and filled anew for whoever is signed in then. On a server,
+ * where they would be every reader's, they stay empty.
  */
 export async function hydrateResolverCache(): Promise<void> {
+\tif (onServer) return;
+\tconst asked = sessionNumber();
+\thydrated = true;
 \tawait Promise.all([
 ${hydrationCalls}
-\t]);
+\t]).catch((error: unknown) => {
+\t\t// Nobody's any more, and the change of session has asked for the next one's.
+\t\tif (sessionNumber() === asked) throw error;
+\t});
 }
+
+let hydrated = false;
+onSession(() => {
+\tfor (const rows of globalThis.Object.values(hydrationCache)) rows.clear();
+\tif (hydrated && currentSession() !== null) return () => void hydrateResolverCache().catch(() => {});
+});
 
 /**
  * FK resolvers — resolve a foreign-key id to the full entity object via the
@@ -398,10 +422,14 @@ export function buildLookupsFile(ctx: FrontendEmitContext): string {
 		.map((e) => `\t${e.plural}: globalThis.Map<string, ${out.get(e.name)}>;`)
 		.join('\n');
 
+	/** The map of an entity's rows: a live one's are its feed's from when that is loaded. */
+	const rowsOf = (e: EntityRegistryEntry, map: string): string =>
+		isLive(e, ctx) ? `feedRows<${out.get(e.name)}>(${e.camelName}Collection, ${map})` : map;
+
 	// One id→entity map for an entity, built from current collection state.
-	const collectionStateMap = (e: EntityRegistryEntry): string => `\t\t${e.plural}: new globalThis.Map(
+	const collectionStateMap = (e: EntityRegistryEntry): string => `\t\t${e.plural}: ${rowsOf(e, `new globalThis.Map(
 \t\t\tArray.from(${e.camelName}Collection.state.values()).map((item) => [item.id, item]),
-\t\t),`;
+\t\t)`)},`;
 
 	const lookupBuild = entities.map(collectionStateMap).join('\n');
 
@@ -419,7 +447,7 @@ export function buildLookupsFile(ctx: FrontendEmitContext): string {
 			const i = fetchedIndex.get(e.name);
 			return i === undefined
 				? collectionStateMap(e)
-				: `\t\t${e.plural}: new globalThis.Map(rows[${i}].map((r) => [r.id, r])),`;
+				: `\t\t${e.plural}: ${rowsOf(e, `new globalThis.Map(rows[${i}].map((r) => [r.id, r]))`)},`;
 		})
 		.join('\n');
 	// Degenerate set (no full-fetch target): keep the fn valid + await-clean.
@@ -430,7 +458,8 @@ export function buildLookupsFile(ctx: FrontendEmitContext): string {
 
 	const body = `${collectionImports}
 ${apiImports}
-${typeImports}
+import { currentSession, onServer, onSession } from '../${SESSION_MODULE}';
+${feedRowsImport(ctx)}${typeImports}
 
 /** All entity lookup maps, keyed by plural entity name (id → entity). */
 export interface EntityLookups {
@@ -457,7 +486,8 @@ ${lookupBuildAsyncBody}
 /**
  * Caching lookup factory: \`build()\` (re)computes from collection state,
  * \`hydrate()\` (re)computes from the full-fetch escape hatch, \`current\` reads,
- * \`clear()\` resets.
+ * \`clear()\` resets. When the session changes it is cleared, and hydrated anew if it
+ * ever was: a page hydrates once, when it is mounted.
  */
 export function createLookups() {
 \tlet cache: EntityLookups | null = null;
@@ -471,31 +501,42 @@ export function createLookups() {
 \t// forces a refresh. NOTE: this caps the damage but does not make full-fetching
 \t// a huge table cheap — lazy/on-demand FK resolution is the deeper fix.
 \tlet inFlight: Promise<EntityLookups> | null = null;
+\tlet hydrated = false;
+\tconst hydrate = async (): Promise<EntityLookups> => {
+\t\thydrated = true;
+\t\tif (cache) return cache;
+\t\t// On a server the one who asks next is somebody else, and gets what is theirs.
+\t\tif (inFlight && !onServer) return inFlight;
+\t\tconst asked = buildLookupsAsync()
+\t\t\t.then((result) => {
+\t\t\t\t// Cleared meanwhile, what it was asked for is no longer wanted.
+\t\t\t\tif (inFlight === asked && !onServer) cache = result;
+\t\t\t\treturn result;
+\t\t\t})
+\t\t\t.finally(() => {
+\t\t\t\tif (inFlight === asked) inFlight = null;
+\t\t\t});
+\t\tinFlight = asked;
+\t\treturn asked;
+\t};
+\tconst clear = (): void => {
+\t\tcache = null;
+\t\tinFlight = null;
+\t};
+\tonSession(() => {
+\t\tclear();
+\t\tif (hydrated && currentSession() !== null) return () => void hydrate().catch(() => {});
+\t});
 \treturn {
 \t\tbuild: (): EntityLookups => {
 \t\t\tcache = buildLookups();
 \t\t\treturn cache;
 \t\t},
-\t\thydrate: async (): Promise<EntityLookups> => {
-\t\t\tif (cache) return cache;
-\t\t\tif (inFlight) return inFlight;
-\t\t\tinFlight = buildLookupsAsync()
-\t\t\t\t.then((result) => {
-\t\t\t\t\tcache = result;
-\t\t\t\t\treturn result;
-\t\t\t\t})
-\t\t\t\t.finally(() => {
-\t\t\t\t\tinFlight = null;
-\t\t\t\t});
-\t\t\treturn inFlight;
-\t\t},
+\t\thydrate,
 \t\tget current(): EntityLookups | null {
 \t\t\treturn cache;
 \t\t},
-\t\tclear: (): void => {
-\t\t\tcache = null;
-\t\t\tinFlight = null;
-\t\t},
+\t\tclear,
 \t};
 }
 `;

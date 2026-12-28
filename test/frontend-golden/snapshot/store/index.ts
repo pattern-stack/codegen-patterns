@@ -15,6 +15,7 @@ import { dealStateFields } from '../fields/deal-state';
 import { personFields } from '../fields/person';
 import { userFields } from '../fields/user';
 
+import { onSession } from '../session';
 import { createLookups } from './lookups';
 
 /**
@@ -49,6 +50,7 @@ export const store = createStore({
 	},
 	lookups: createLookups(),
 });
+onSession(() => store.lookups.clear());
 
 /** Store type for the `useStore` hook. */
 export type AppStore = typeof store;

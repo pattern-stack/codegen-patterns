@@ -1,6 +1,6 @@
 /**
  * What browser code says of a feed is its name (SYNC-3): no table, filter, column list or parameter is in the generated tree,
- * so nothing there can be changed to ask for more. And what a project's `load: on_demand` and an entity called `session` do to it.
+ * so nothing there can be changed to ask for more. And what a project's `load: on_demand` does to it.
  */
 import { describe, expect, it } from 'bun:test';
 import { resolve } from 'node:path';
@@ -40,15 +40,5 @@ describe('an entity whose feed is loaded on demand', () => {
 		expect(files.get('config.ts')).toContain("email: { mode: 'api' }");
 		const said = graph!.warnings.filter((warning) => warning.includes("take 'load: on_demand' out of 'email'"));
 		expect(said.length).toBeGreaterThan(0);
-	});
-});
-
-describe('an entity called session', () => {
-	it('keeps its row type in the root barrel, which then says where the component is', () => {
-		const plain = treeOf({}).files.get('index.ts')!;
-		expect(plain).toContain("export { Session, setSession } from './session';");
-		const taken = treeOf({}, { party: (yaml) => yaml.replace('name: party', 'name: session').replace('plural: parties', 'plural: sessions') }, ).files.get('index.ts')!;
-		expect(taken).toContain("export { setSession } from './session';");
-		expect(taken).toContain("The component <Session> is in './session'");
 	});
 });

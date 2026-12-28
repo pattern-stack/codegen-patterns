@@ -84,11 +84,55 @@ new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: 
 
 **When your database is down,** the answer is what your other routes give. On Hono a sign-in look-up that fails is a 500. On Nest it means nobody is signed in, so it is a 401, and your server's log says what failed: **a page must not take one 401 for being signed out or taken out** before it has asked again.
 
-**What a page sees, in the generated frontend.** A live entity's `use<Entity>List` and `use<Entity>` say that its feed is refused or can't be reached (`isError`, `error`), the graph's accessors say it in `problem`, and `useFeedProblem('tasks')` says it beside a query you write yourself.
-A feed that can't be reached is asked for again until it comes back, and the problem then goes; a refused one isn't asked for again by itself: once somebody has signed in again, load the page anew.
-No feed is asked for until the page says whose rows it holds, with `<Session of={…}>` or `setSession`; until then the problem is `no_session`. An answer that ends half way counts as none and is asked for again from the same place, so no row is lost.
-
 **What can still be read back** of what was deleted is in [Streaming rows to the browser](sync.md).
+
+## The generated frontend
+
+### What a page does by itself
+
+- A live entity's collection asks your app for its feed by name, at the address and with the sign-in of every other request.
+- **The page holds one session's rows.** When the session changes, every generated collection, list, lookup, resolver cache, hook and graph accessor lets go of
+  what it holds, also outside `<Session>`, and asks anew. The query client the hooks go through is emptied, yours too if you gave the page one.
+- What the last session asked for is dropped when it arrives. A call of your own (`taskApi.create(…)`) then ends in `SessionOver`, and the write may have been made. A write still
+  waiting to be sent is never sent. Changes you made to a collection that the server hasn't answered are rolled back.
+- On a server nothing is kept, since it renders many people's pages: server-rendered HTML has no rows. A generated list doesn't render there; inside a `<Suspense>`, that part shows its fallback until the page has it.
+
+### What you write
+
+1. **The auth module,** `@/lib/collections/auth` (`locations.frontendCollectionsAuth`): `getAuthorizationHeader()`, sent as `Authorization` on every request, and with
+   `identity:`, `getWorkspaceId()`.
+2. **The session, around the page:**
+
+   ```tsx
+   <Session of={user ? `${user.id} ${workspaceId}` : null}>…</Session>
+   ```
+
+   `of` is any text that differs from person to person, and for one person from workspace to workspace; `null` when nobody is signed in. Put it around everything that reads generated
+   data: what is inside is mounted anew for each session, so nothing it keeps in its own state goes on to the next. Outside React, `setSession(of)`.
+
+   **A page that never says it keeps the last person's rows.** No feed is asked for, but what was read over REST stays when somebody else signs in. So it must say it.
+3. **The address.** The browser asks under `frontend.sync.apiUrl`, `/api` unless you set it: `/api/tasks`, `/api/sync/shape`. In development, proxy `/api/` to your app and take the prefix
+   off, keeping `Host` (in Vite, the object form of `server.proxy`). Or set `apiUrl`, or `apiBaseUrlImport`, to where the app answers.
+
+### When somebody else signs in
+
+**Change the sign-in first, then say the session.** Where a write may be waiting to be sent (a page that was offline), say `setSession(null)`, then change the sign-in, then say who. With `<Session>`, say nobody through it, `of={null}`:
+it says `of` again only when that changes, so after a `setSession(null)` beside it the same person's page would stay empty. A write that goes out
+between a new sign-in and the change of session is sent as the new person.
+
+**What your app keeps itself is yours to empty:** state outside `<Session>`, such as a page number; a query cache you store in the browser; rows you wrote down. A query client of your own that no generated hook goes through:
+`emptyWithSession(client)`. An `onError` of your own on a write that was dropped still runs, in the next session, with what the last person sent.
+
+**When somebody loses a right on an open page,** the rows of live entities go with the feed's next request. What was read over REST stays as it was answered until the page asks for it again, also when the server then
+refuses. A name you look up by its id (`createResolvers()`, `store.lookups.current`) is right when it is drawn, and isn't drawn again by itself: draw it inside `<Session>`, in a component that reads the rows it belongs to.
+
+An entity called `Session`, `SessionOver`, `FeedProblem` or `FeedId` has that name at the root of the generated code: import the other from its own module, `session` or `sync/live`.
+
+### When a feed fails
+
+A live entity's `use<Entity>List` and `use<Entity>` say that its feed is refused or can't be reached (`isError`, `error`), the graph's accessors say it in `problem`, and `useFeedProblem('tasks')` says it beside a query you write yourself.
+A feed that can't be reached is asked for again until it comes back, and the problem then goes. A refused one isn't asked for again by itself: it is when the session changes, or the page is loaded anew.
+Until the page says whose rows it holds the problem is `no_session`. An answer that ends half way counts as none and is asked for again from the same place, so no row is lost.
 
 ## What a row carries
 

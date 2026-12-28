@@ -469,6 +469,7 @@ same('the rows of a feed that has stopped', generated.meetingTranscriptCollectio
 
 // The library ends a request itself when nothing reads the feed any more. That is no problem of the feed's.
 await says(everywhere('emails'), 'loading, 0 rows');
+generated.setSession('ada'); // The page stays hers without <Session>.
 mounted.unmount();
 await Promise.all([generated.accountCollection.cleanup(), generated.emailCollection.cleanup()]);
 await wait(50);

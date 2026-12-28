@@ -1,6 +1,6 @@
 # SYNC-3: the browser reads the live feeds
 
-**Status:** **step 1 is built** (section 1), **step 2** (section 2, generated rows), **step 3** (section 3, the packages) and **step 6** (section 6, Hono) are built; steps 4 and 5 are not. Third version: **a feed has no token any more** (decided 23 December; what the server does is in `SYNC-2.md`) · **Follows:** SYNC-2 (the gateway) and the feed openings, SYNC-4 (parts, kinds, links) · **Closes:** #733 (step 4) · **Next:** SYNC-5 (who may read a feed)
+**Status:** **step 1 is built** (section 1), **step 2** (section 2, generated rows), **step 3** (section 3, the packages), **step 4** (section 4, asking for a feed and the session) and **step 6** (section 6, Hono) are built; step 5 is not. Third version: **a feed has no token any more** (decided 23 December; what the server does is in `SYNC-2.md`) · **Follows:** SYNC-2 (the gateway) and the feed openings, SYNC-4 (parts, kinds, links) · **Closes:** #733 (step 4) · **Next:** SYNC-5 (who may read a feed)
 
 ## Problem
 
@@ -30,7 +30,7 @@ Steps 1 and 2 need nothing of the others. **Step 4 needs 3.** Until 5 every feed
 
 ## 1. A feed's problem is told (built)
 
-`<frontend>/sync/live.ts` is the only code that talks to a feed. (Not `feeds.ts`: the backend has one.) It is emitted only when a collection is live, and every live collection spreads `feedOptions('<name>')` into its `shapeOptions`.
+`<frontend>/sync/live.ts` is the only code that talks to a feed. (Not `feeds.ts`: the backend has one.) It is emitted only when a collection is live, and every live collection takes its options from `liveCollection('<name>', …)`.
 
 ```ts
 export class FeedProblem extends Error { feed: FeedId; reason: string; status: number | null }   // status null: no answer at all
@@ -60,8 +60,6 @@ The library's own `onError` is not enough: it hears nothing of a 5xx or of a fet
   asked for, and of a to-one relation that wasn't asked for only until it has loaded, since its query waits for it.
 - A query written by hand is told nothing by the library (a refused feed is `ready` and empty, one out of reach is `loading`): `useFeedProblem(feed)` beside it says why.
 - A problem belongs to a feed. From step 5 a problem belongs to a feed and its filter, or one bad filter would mark every list of the entity.
-
-**Until step 4 the generated collections ask the old way** (by table name, with the app's authorization header), which the feed's route refuses. A page now says so instead of showing an empty list.
 
 ## 2. Rows (built)
 
@@ -129,25 +127,38 @@ A feed loaded on demand isn't read live in the browser (section 4). Loaded whole
 - **Every generated collection is indexed** (`autoIndex: 'eager'`, `BTreeIndex`): db 0.6 makes no index by itself. FE-0 has the numbers.
 - **A row read from a collection now also carries `$synced`, `$origin`, `$key` and `$collectionId`.** The REST DTOs drop them from a write.
 
-## 4. Asking for a feed, the session, collections
+## 4. Asking for a feed, the session, collections (built)
 
 **Asking,** in `sync/live.ts`. A page names a feed and sends the sign-in it sends with every REST request. The server works out who is calling and what they may read, each time. There is no token to fetch, keep or renew.
 
-- **A feed that is refused is emptied.** The wrapped `sync` below writes the empty table, at the feed's next request.
-- **One 401 is not yet "signed out".** On Nest a sign-in look-up that fails is a 401 by default, so a database that was away for a moment looks the same. It is asked once more after a pause, **inside the fetch client**; the second 401 is the problem `signed_out`, and empties the feed.
-- Any other refusal is the feed's problem, with its `{ reason, message }`, and isn't asked for again in the session. A 5xx or no answer is `unavailable`: the rows stay, and it is tried again with growing pauses.
+- **A feed that has stopped is emptied:** refused, `signed_out` or unreadable.
+- **One 401 is not yet "signed out".** On Nest a sign-in look-up that fails is a 401 by default, so a database that was away for a moment looks the same. It is asked once more after a pause, **inside the fetch client**; the second 401 is the problem `signed_out`.
+- Any other refusal is the feed's problem, with the server's code and message, and isn't asked for again in the session. A 5xx or no answer is `unavailable`: the rows stay, and it is tried again.
 - **A 409 is not a problem.** It comes when the 4-hour window turns or Electric starts anew, and Electric's client starts the feed again by itself.
 - An event stream (`live_sse`) is never asked for: the server refuses it.
 
-**The session is who the rows belong to.** The app says it once, at its root: `<FeedSession of={person + workspace}>`, or `setFeedSession(of)` outside React.
+**The session is who the rows belong to** (`session.ts`, in every generated frontend, live or not). The app says it once, around the page: `<Session of={person + workspace}>`, or `setSession(of)` outside React.
 
-- **When it changes, every collection empties itself and starts again,** wherever it is used: a header or a sidebar outside the component too. The collection's own `sync` is wrapped: it closes the stream, writes an empty table, and opens a new one. A page that stays mounted goes from the first
-  person's rows to none to the second's (ran). `collection.cleanup()` is never called: it leaves the rows on the page.
-- With it go the lookups, the resolver cache, the shared query client and the `api` collections. A request in flight is answered to nobody: the fetch client belongs to one session, and refuses once that is over.
-- **No session, no request:** the problem is `no_session`, so an app that forgets it sees that, and nothing leaks.
-- **Somebody else signs in and the app doesn't say so:** the server gives the new person a feed of their own, so the old one's handle is no good and the client starts again. To test in step 4, with the first person's rows gone before the second's come.
-- The feed's route answers `no-store` (the feed openings do that), so no row is kept on disk after the person has left.
-- The URL given to the client has a random part for each session, since it keeps cursors in `localStorage` by URL. The gateway drops it.
+- Each change has a number of its own, the first `setSession` too. `onSession` is how a holder hears of it: every one lets go, and what it answers runs once all of them have, so nothing starts anew beside rows that are still there.
+- `<Session>` shows its children only while the session is its `of`, under a key of that number, so their own state goes too. When it leaves the page, the page is nobody's, unless another `<Session>` has the same `of` or more was said since. It is seen by a passive effect: a layout effect is also undone when `<Suspense>` hides a page.
+- **A collection** (`session-holders.ts`, `eachSession`): closed, the app's unanswered changes to it rolled back and dropped, emptied, set back to `loading`, opened anew. `collection.cleanup()` is never called: it leaves the rows on the page, and the queries over it fail. The library has no word for loading again, so three of its inner fields are written; the packages are pinned, and a renamed field fails the frontend smoke.
+- **An `api` collection** has query options and a key of its own for each session (`ofEachSession`).
+- **The query client** (`emptyWithSession`; the generated one, and each one a generated hook runs under): queries are reset and the shown ones asked anew, waiting writes are never sent, the hooks that watch a write are reset.
+- **The lookups, the resolver cache and `store.lookups`** are cleared; the first two are filled anew if they ever were.
+- **Every request of the REST client** ends in `SessionOver` once the session has changed, each page of a `listAll` too.
+- **A feed** drops what its closed stream still writes. The URL given to the client has a random part for each opening, since it keeps cursors in `localStorage` by URL. It is no server's address: the request's own is made when it is sent.
+- **The hooks and the graph say `isLoading`** until the feed has given the new session's rows (`useFeedLoading`): a query that was ready once says so for good.
+- **No session, no feed:** the problem is `no_session`, so an app that forgets it sees that. **What it read over REST stays** when somebody else signs in and the app doesn't say so, which is why it must.
+- **On a server nothing is kept:** one server renders many people's pages. Collections aren't opened there, and lookups and the resolver cache stay empty.
+- The feed's route answers `no-store`, so no row is kept on disk after the person has left.
+
+**Where something of the last session can still be,** none of it in a feed or a collection:
+
+- In the one React render that hands `<Session>` its new `of`, what is beside it renders the old rows once more, before the browser paints.
+- An app's own `useQuery` or `useMutation` beside `<Session>` is emptied, and React hears of it a tick later. A query written by hand over a collection, beside it, has no rows but says ready until the new ones come.
+- A write waiting for the network that goes out between a new sign-in and the change of session is sent as the new person. None does when the app says `setSession(null)`, changes the sign-in, then says who.
+- An app's own `onError` of a dropped write still runs, in the next session.
+- What the app keeps itself, and a query client no generated hook ran under unless it was given to `emptyWithSession`.
 
 **A collection:**
 
@@ -158,10 +169,10 @@ export const taskCollection = createCollection(electricCollectionOptions<Task>(l
 - **No table, filter, column list or parameter appears in browser code.** A test looks for each in the whole generated tree.
 - Every live collection is still loaded whole. **An entity with `load: on_demand` gets none until step 5:** since the feed openings the server reads such a feed with Electric's `changes_only` log and answers a client that wants the whole of it with 400 `wrong_log`. The generated frontend reads it over REST, as an entity on `sync: api`, and `entity new` warns with the entity's name and the two ways on: take `load: on_demand` out, and it is live and loaded whole, or wait for step 5.
   A relation from a live entity to it is left out with the same warning as any other to an entity that isn't live (section 2). A base and its children share one sync mode, so one of them on demand puts the whole family on REST, and the warning says so. The feed itself stays on the server for a client written by hand. `entity new` also warns when a part, a link or a kind says `on_demand`: its rows stay on a page after the owner goes (section 3); the guide says it since the feed openings.
-- A link's key is its feed's `primaryKey`, its identity role included. Today two roles between one pair are one row.
+- A link's key is its feed's `primaryKey`, its identity role included.
 - `frontend.sync.shapeUrl` and `useTableParam` are errors that name what replaced them.
 
-**Which workspace (built for REST, in step 6).** A project with `identity:` has `<frontend>/workspace.ts`, with one function, `inWorkspace({ path, headers })`, printed by `identity.workspace_from`: the `X-Workspace` header, or `/w/<id>` in front of the path (the server's own name and prefix). The app's auth module, which supplies `getAuthorizationHeader`, supplies `getWorkspaceId(): string | null` too; `null` names none, and the server decides. Every request of the REST client goes through it, and step 4's feed requests will. Without `identity:` there is no file and the client names no workspace.
+**Which workspace (built for REST, in step 6).** A project with `identity:` has `<frontend>/workspace.ts`, with one function, `inWorkspace({ path, headers })`, printed by `identity.workspace_from`: the `X-Workspace` header, or `/w/<id>` in front of the path (the server's own name and prefix). The app's auth module, which supplies `getAuthorizationHeader`, supplies `getWorkspaceId(): string | null` too; `null` names none, and the server decides. Every request of the REST client and of a feed goes through it. Without `identity:` there is no file and the client names no workspace.
 
 ## 5. Some of a feed's rows, and the hooks of a live entity
 
@@ -213,7 +224,7 @@ rule asked of Electric:   (the feed's own rule) AND "project_id" = $n
 
 The browser code needs the REST routes and `/sync/*`, and nothing of Nest. So the pattern-stack app with Hono says `frontend: true` in `TARGET_APPS`: the same files, byte for byte, from the same YAML, written by the `frontend` step of its own list. With `http: none` there is still none, and `project init` adds no frontend packages.
 
-The api client's own types are imported under `Runtime*` names, so an entity called `page` compiles. Where a row type has the name of a type another barrel exports, the root barrel names the row type, which then wins; a test reads those names from an emitted tree.
+The api client's own types are imported under `Runtime*` names, so an entity called `page` compiles. Where a row type has a name the root barrel also gets from elsewhere (a type of another barrel, or `Session`, `SessionOver`, `FeedProblem`, `FeedId`, which it names itself), the row type wins; a test reads those names from an emitted tree.
 
 ## Tests
 
@@ -222,18 +233,18 @@ The api client's own types are imported under `Runtime*` names, so an entity cal
 | 1 | In the frontend smoke, on the emitted code, over the real feed route and a made-up Electric: a 403, a 401, a 503 that ends, a 502, no network, a broken connection, a 200 that ends half way (no row lost), a feed that works beside them; the list hook, the single row and the graph say each; a refusal is asked for once. `usage/feed-usage.ts` holds the types |
 | 2 | The smoke with an empty `consumer/` but for the auth module. Each shape's nested dates over REST; a timestamp without a zone is equal both ways, with `TZ` set to New York |
 | 3 | The table of section 3, on a real Electric through the real client, in `just test-electric`. Shown to fail on the old set |
-| 4 | Fake server: a refusal asked for once, one 401 and then rows, two 401s, a 409, a 503 with the rows staying. **A change of person with everything mounted, inside `FeedSession` and outside:** live query, list, graph, lookups, resolver, an `api` entity, a request in flight, StrictMode. Then the generated frontend against the generated app on both targets, a real Postgres and a real Electric: two workspaces in one browser; a deleted row, a link and a part leave and come back; a member who is removed holds no row after the feed's next request |
+| 4 | In the frontend smoke, on the emitted code: a refusal asked for once, one 401 and then rows, two 401s, a 409, a 503 with the rows staying; **a change of person with everything mounted, inside `<Session>` and beside it,** in StrictMode; a change at each step after an answer; a server render, `<Suspense>`, two `<Session>`s. A unit test holds that every generated project has the session, that what holds rows goes through it, and that no generated file needs the browser's types |
 | 5 | What each page is sent, counted: its own project's rows and changes, and none of another's; a filter the feed doesn't take is a 400; no filter where one is needed is refused; two lists with one filter open one feed; how long a page waits for its own write, measured |
 | 6 | The two targets' trees compared byte for byte; `inWorkspace` run for each source. In `just test-smoke-hono`, the generated tree compiles, and its `api/` clients and hooks create, list, read, update and delete against `createApp` on a Postgres in the check's process, once for each `workspace_from` |
 
-The run-time checks of steps 1, 2, 4 and 5 stand beside the write hooks' in `test/smoke/fixtures-frontend/run/`, in `just test-smoke-frontend`, which CI runs. Each rule is broken once, and a test that names it fails.
+The run-time checks of steps 1, 2 and 4, and those of 5 to come, stand beside the write hooks' in `test/smoke/fixtures-frontend/run/`, in `just test-smoke-frontend`, which CI runs. Each rule is broken once, and a test that names it fails.
 
 ## What an app has to change
 
 1. Delete the hand-written `@repo/db/entities` modules, and import rows from `<frontend>/rows` (step 2). A REST list is typed as the summary it always was.
 2. Dates from REST are `Date`s. Code that compared them as text changes.
 3. Upgrade the four packages together, and keep the `overrides` entry (step 3).
-4. Say who is signed in, with `FeedSession`, if any entity is live. Supply `getWorkspaceId` if the app has workspaces (step 4).
+4. Say who is signed in, with `<Session of={…}>` around the page or `setSession`, live entities or not; change the sign-in first, then say it. Supply `getWorkspaceId` if the app has workspaces (step 4).
 5. A live entity's list takes `where` and `orderBy`, and has no page number (step 5).
 6. **On Hono, a project that already says `generate.frontend: true` gets one** (step 6). If it also says `frontend.sync.mode: electric`, every entity with routes becomes a feed.
 
@@ -242,7 +253,7 @@ The run-time checks of steps 1, 2, 4 and 5 stand beside the write hooks' in `tes
 | Decision | Alternative | To flip |
 |---|---|---|
 | Rows are types, with no schema in the browser | Generated Zod schemas | One emitter; one more package in the browser |
-| A change of person empties the collections themselves | Take the page's content off and put it back | One component; it can't reach a query outside it |
+| A change of person empties what holds rows itself, and `<Session>` mounts its children anew | Only mount the page anew | One component; it can't reach a collection or a query outside it |
 | No session, no feed | It works, and the app is told to reset | One check, not recommended |
 | The gateway answers `no-store` | `private`, as now: a reload is faster, and rows stay on disk | One header |
 | Until step 5 an on-demand entity is read over REST | The generator loads it whole after all: live at once, but it sends the big table its author asked not to send, and breaks a hand-written client of the same feed (`wrong_log`) | One line where the frontend picks an entity's sync mode |
@@ -251,6 +262,7 @@ The run-time checks of steps 1, 2, 4 and 5 stand beside the write hooks' in `tes
 
 ## Left
 
+- The generated frontend against the generated app on both targets, a real Postgres and a real Electric: two workspaces in one browser; a deleted row, a link and a part leave and come back; a member who is removed holds no row after the feed's next request.
 - Writes shown early. Rows kept between visits.
 - A row added and hidden in one transaction shows for a moment and is taken back. The guide says so.
 - Whoever is removed from a workspace gets at most the one answer that was already waiting, and then loses its rows.

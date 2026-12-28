@@ -8,7 +8,7 @@ import { emailCollection } from '../collections/email';
 import { emailThreadCollection } from '../collections/email-thread';
 import { meetingCollection } from '../collections/meeting';
 
-import { type FeedProblem, useFeedProblem } from '../sync/live';
+import { useFeedLoading, useFeedProblem } from '../sync/live';
 import type { Communication } from '../rows/communication';
 import type { Email } from '../rows/email';
 import type { EmailThread } from '../rows/email-thread';
@@ -60,7 +60,7 @@ export interface CommunicationGraphResult<I extends CommunicationInclude> {
 	/** True while there is a `problem`, too. */
 	isError: boolean;
 	/** What is wrong with a feed this reads, so that rows are missing or may be old. */
-	problem: FeedProblem | null;
+	problem: globalThis.ReturnType<typeof useFeedProblem>;
 }
 
 /**
@@ -107,16 +107,17 @@ export function useCommunicationGraph<const I extends CommunicationInclude>(
 
 
 	// What is wrong with a feed these queries read. A hop nobody asked for counts until it has loaded: the query waits for it.
-	const problem = useFeedProblem(
-		...(id === null || id === undefined
+	const feeds =
+		id === null || id === undefined
 			? []
 			: ([
 					'communications',
 					(inc.email || !emailCollection.isReady()) && 'emails',
 					(inc.meeting || !meetingCollection.isReady()) && 'meetings',
-				] as const)),
-	);
-	const isLoading = problem === null && root.isLoading;
+				] as const);
+	const problem = useFeedProblem(...feeds);
+	const loading = useFeedLoading(...feeds);
+	const isLoading = problem === null && (loading || root.isLoading);
 	const isError = problem !== null || root.isError;
 
 	const rootRow = root.data?.[0];

@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Live feeds are asked for by name, and a page holds one session's rows (breaking)
+
+A generated collection of a live entity now asks your app for its feed by name, at the address and with the sign-in of
+every other request, and names no table. And every
+generated frontend, live or not, is told whose rows its page holds: when that changes, the collections, lists, lookups,
+hooks and graph let go of what they hold and ask anew, and what was asked for before is dropped.
+
+To upgrade:
+
+1. **Put `<Session of={user ? `${user.id} ${workspaceId}` : null}>` around the page,** or call `setSession` outside React.
+   No feed is asked for until you do. Without it, what was read over REST stays when somebody else signs in.
+2. **Change the sign-in first, then say the session.** Where writes may be waiting to be sent, say `setSession(null)`,
+   change the sign-in, then say who.
+3. Take `frontend.sync.shapeUrl` and `frontend.sync.useTableParam` out of `codegen.config.yaml`: each is an error now, and
+   so is any key under `frontend.sync` that codegen doesn't know. Feeds are asked for at `apiUrl` or `apiBaseUrlImport`, so
+   a proxy from the browser to Electric can go.
+4. A live entity with `load: on_demand` is read over REST for now, with its family.
+5. A call that the session changed under ends in `SessionOver`. A query cache of your own that no generated hook goes
+   through: give it to `emptyWithSession`. What your app keeps in its own state is yours to empty.
+6. An entity called `Session`, `SessionOver`, `FeedProblem` or `FeedId` has that name at the root of the generated code.
+
+How it all goes is in `docs/consumer/sync-gateway.md`, "The generated frontend".
+
 ### MCP tells a client more
 
 - `describe_entities` gives a number's lowest and highest value (`min`, `max`), from the YAML. For a decimal nothing said so before the write was refused.

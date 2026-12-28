@@ -7,7 +7,7 @@ import { accountCollection } from '../collections/account';
 import { contactCollection } from '../collections/contact';
 import { personCollection } from '../collections/person';
 
-import { type FeedProblem, useFeedProblem } from '../sync/live';
+import { useFeedLoading, useFeedProblem } from '../sync/live';
 import type { Account } from '../rows/account';
 import type { Contact } from '../rows/contact';
 import type { Person } from '../rows/person';
@@ -55,7 +55,7 @@ export interface PersonGraphResult<I extends PersonInclude> {
 	/** True while there is a `problem`, too. */
 	isError: boolean;
 	/** What is wrong with a feed this reads, so that rows are missing or may be old. */
-	problem: FeedProblem | null;
+	problem: globalThis.ReturnType<typeof useFeedProblem>;
 }
 
 /**
@@ -99,15 +99,16 @@ export function usePersonGraph<const I extends PersonInclude>(
 
 
 	// What is wrong with a feed these queries read. A hop nobody asked for counts until it has loaded: the query waits for it.
-	const problem = useFeedProblem(
-		...(id === null || id === undefined
+	const feeds =
+		id === null || id === undefined
 			? []
 			: ([
 					'persons',
 					(inc.contact || !contactCollection.isReady()) && 'contacts',
-				] as const)),
-	);
-	const isLoading = problem === null && root.isLoading;
+				] as const);
+	const problem = useFeedProblem(...feeds);
+	const loading = useFeedLoading(...feeds);
+	const isLoading = problem === null && (loading || root.isLoading);
 	const isError = problem !== null || root.isError;
 
 	const rootRow = root.data?.[0];

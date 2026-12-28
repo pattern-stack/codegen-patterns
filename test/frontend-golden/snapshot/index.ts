@@ -36,7 +36,9 @@ export * from './config';
 export * from './query-client';
 
 // Whose rows this page holds
-export { Session, setSession } from './session';
+export { Session, SessionOver, setSession } from './session';
+// Has a query client of the app let go of its rows with the session
+export { emptyWithSession } from './session-holders';
 
 // The row types: what a feed carries and what each REST read answers
 export type * from './rows/index';

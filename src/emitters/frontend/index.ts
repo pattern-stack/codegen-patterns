@@ -18,6 +18,7 @@ import { emitBase } from './emit-base';
 import { emitApi } from './emit-api';
 import { emitServer } from './emit-server';
 import { emitSession } from './emit-session';
+import { emitSessionHolders } from './emit-session-holders';
 import { emitWorkspace } from './emit-workspace';
 import { emitCollections } from './emit-collections';
 import { emitLive } from './emit-live';
@@ -62,6 +63,7 @@ export {
 } from './emit-api';
 export { buildServerFile, emitServer, SERVER_MODULE } from './emit-server';
 export { buildSessionFile, emitSession, SESSION_MODULE } from './emit-session';
+export { buildSessionHoldersFile, emitSessionHolders, SESSION_HOLDERS_MODULE } from './emit-session-holders';
 export { buildWorkspaceFile, emitWorkspace, WORKSPACE_MODULE } from './emit-workspace';
 export {
 	buildCollectionFile,
@@ -172,6 +174,7 @@ export function emitFrontendSetWithGraph(
 		...emitWorkspace(ctx, outDir, write),
 		...emitServer(ctx, outDir, write),
 		...emitSession(ctx, outDir, write),
+		...emitSessionHolders(ctx, outDir, write),
 		...emitApi(ctx, outDir, write),
 		...live,
 		...emitCollections(ctx, outDir, graph, write),

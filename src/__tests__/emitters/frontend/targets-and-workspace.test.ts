@@ -1,8 +1,8 @@
 /**
  * What a browser is given by target and by `identity:` (SYNC-3 step 6): the same tree on a Nest app and on a
- * pattern-stack app with Hono, the one function that names the workspace on a request, and an entity called `page`,
- * whose row type has the name of the api client's envelope. The client of an entity with custom fields is compiled here, with
- * calls of it (FIELDS-2). That the other trees compile and work is the smokes'.
+ * pattern-stack app with Hono, the one function that names the workspace on a request, and entities whose row types have
+ * a name the tree has already (`page`, the api client's envelope; `feed_problem`, what a live feed has). The client of an entity
+ * with custom fields is compiled here, with calls of it (FIELDS-2). That the other trees compile and work is the smokes'.
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -38,7 +38,12 @@ function generate(
 	wiring: 'nest' | 'pattern-stack',
 	raw: Record<string, unknown>,
 	read: (outDir: string) => void = () => {},
-	{ withPage = true, customFields = false }: { withPage?: boolean; customFields?: boolean } = {},
+	{
+		withPage = true,
+		customFields = false,
+		more = [],
+		reaching = { relationships: '', field: '' },
+	}: { withPage?: boolean; customFields?: boolean; more?: string[]; reaching?: { relationships: string; field: string } } = {},
 ): Map<string, string> {
 	const cwd = mkdtempSync(join(tmpdir(), 'codegen-targets-'));
 	try {
@@ -46,6 +51,10 @@ function generate(
 		cpSync(join(FIXTURES, 'junctions'), join(cwd, 'junctions'), { recursive: true });
 		if (withPage) cpSync(PAGE, join(cwd, 'entities', 'page.yaml'));
 		if (customFields) writeExample(cwd);
+		for (const name of more) {
+			const yaml = `${reaching.relationships}entity:\n  name: ${name}\n  plural: ${name}s\nfields:\n  title:\n    type: string\n${reaching.field}`;
+			writeFileSync(join(cwd, 'entities', `${name}.yaml`), yaml);
+		}
 		mkdirSync(join(cwd, 'definitions', 'providers'), { recursive: true });
 		cpSync(PROVIDER, join(cwd, 'definitions', 'providers', 'google.yaml'));
 		const config = parseCodegenConfig(raw, 'codegen.config.yaml');
@@ -120,12 +129,24 @@ describe('an entity named like a type the other barrels export', () => {
 	});
 });
 
-/** What `tsc` says of `usage`, a module beside the tree's own, under a consumer's strict options. The sign-in module is the app's. */
+/** What the client's `session.ts` takes of React. */
+const REACT = `declare module 'react' {
+	export type ReactNode = unknown;
+	export const Fragment: unknown;
+	export function createElement(...args: unknown[]): ReactNode;
+	export function useState<T>(first: () => T): [T, (next: T) => void];
+	export function useEffect(run: () => void | (() => void), on: unknown[]): void;
+	export function useLayoutEffect(run: () => void | (() => void), on: unknown[]): void;
+	export function useSyncExternalStore<T>(subscribe: (hear: () => void) => () => void, now: () => T, onServer: () => T): T;
+}
+`;
+
+/** What `tsc` says of `usage`, a module beside the tree's own, under a consumer's strict options. The sign-in module is the app's, and React isn't installed here. */
 function diagnostics(outDir: string, usage: string): string[] {
 	const file = join(outDir, 'usage.ts');
 	writeFileSync(file, usage);
 	const app = join(outDir, 'app.d.ts');
-	writeFileSync(app, "declare module '@/lib/collections/auth' { export const getAuthorizationHeader: () => string }\n");
+	writeFileSync(app, `declare module '@/lib/collections/auth' { export const getAuthorizationHeader: () => string }\n${REACT}`);
 	const program = ts.createProgram([file, app], {
 		strict: true, noEmit: true, skipLibCheck: true, types: [], target: ts.ScriptTarget.ES2022, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
 		module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -168,6 +189,83 @@ describe('an entity with custom fields', () => {
 
 	it('is alone in that: a tree without one has none of the types', () => {
 		expect([...hono].filter(([, text]) => text.includes('CustomFields')).map(([path]) => path)).toEqual([]);
+	});
+});
+
+/** The type-like names `index.ts` names one by one from a module other than the rows. */
+function namedAtRoot(index: string): string[] {
+	return ts.createSourceFile('index.ts', index, ts.ScriptTarget.Latest).statements.flatMap((statement) => {
+		if (!ts.isExportDeclaration(statement) || !statement.exportClause || !ts.isNamedExports(statement.exportClause)) return [];
+		if ((statement.moduleSpecifier as ts.StringLiteral).text === './rows/index') return [];
+		return statement.exportClause.elements.map((element) => element.name.text).filter((name) => /^[A-Z]/.test(name));
+	});
+}
+
+/** The file of the emitted tree that each of these names at the root is declared in. */
+function declaredIn(outDir: string, names: string[]): Record<string, string> {
+	const root = join(outDir, 'index.ts');
+	const program = ts.createProgram([root], { moduleResolution: ts.ModuleResolutionKind.Bundler, module: ts.ModuleKind.ESNext, noLib: true, types: [] });
+	const checker = program.getTypeChecker();
+	const exported = checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(root)!)!);
+	return Object.fromEntries(
+		names.map((name) => {
+			let symbol = exported.find((s) => s.name === name)!;
+			if (symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+			const path = symbol.declarations![0]!.getSourceFile().fileName;
+			return [name, path.slice(path.lastIndexOf('generated/') + 'generated/'.length)];
+		}),
+	);
+}
+
+/** Each file of the tree that has one name for two things, with the name. */
+function namedTwice(outDir: string): string[] {
+	const roots = listFiles(outDir).map((f) => join(outDir, f));
+	const program = ts.createProgram(roots, { moduleResolution: ts.ModuleResolutionKind.Bundler, module: ts.ModuleKind.ESNext, noLib: true, types: [] });
+	return program.getSemanticDiagnostics().flatMap((d) => {
+		const said = ts.flattenDiagnosticMessageText(d.messageText, ' ');
+		return /^(Duplicate identifier|Import declaration conflicts)/.test(said) ? [`${d.file!.fileName.slice(outDir.length + 1)}: ${said}`] : [];
+	});
+}
+
+describe('an entity named like a type the root names itself', () => {
+	const names = namedAtRoot(file(hono, 'index.ts'));
+
+	it('has names to try', () => {
+		expect([...names].sort()).toEqual(['FeedId', 'FeedProblem', 'Session', 'SessionOver']);
+	});
+
+	it('wins each of them: at the root the name is its row type, not the other one, which would hide it without an error', () => {
+		const entities = names.map((name) => name.replace(/(?<=[a-z])(?=[A-Z])/g, '_').toLowerCase());
+		let found: Record<string, string> = {};
+		const tree = generate('pattern-stack', { ...ON, target: HONO }, (outDir) => (found = declaredIn(outDir, names)), { withPage: false, more: entities });
+		expect(found).toEqual({
+			FeedId: 'rows/feed-id.ts',
+			FeedProblem: 'rows/feed-problem.ts',
+			Session: 'rows/session.ts',
+			SessionOver: 'rows/session-over.ts',
+		});
+		const index = file(tree, 'index.ts');
+		expect(index).toContain("export { setSession } from './session';");
+		expect(index).toContain("A row type has the names Session, SessionOver here: the other is in './session'");
+		expect(index).toContain("export { feedProblem, useFeedProblem } from './sync/live';");
+		expect(index).toContain("A row type has the names FeedProblem, FeedId here: the other is in './sync/live'");
+	});
+
+	// A graph file imports the row types of what it reaches, and says what is wrong with a feed: one name for both doesn't compile.
+	it('leaves every file able to compile where one of them has relations', () => {
+		const reaching = {
+			relationships: 'relationships:\n  account:\n    type: belongs_to\n    target: account\n    foreign_key: account_id\n',
+			field: '  account_id:\n    type: uuid\n    foreign_key: accounts.id\n',
+		};
+		let twice: string[] = [];
+		let graphs: string[] = [];
+		const read = (outDir: string): void => {
+			twice = namedTwice(outDir);
+			graphs = listFiles(outDir).filter((path) => path.startsWith('graph/feed'));
+		};
+		generate('pattern-stack', { ...ON, target: HONO }, read, { withPage: false, more: ['feed_id', 'feed_problem'], reaching });
+		expect(graphs.length).toBe(2);
+		expect(twice).toEqual([]);
 	});
 });
 

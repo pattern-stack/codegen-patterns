@@ -14,7 +14,7 @@ import { messageCommunicationPartCollection } from '../collections/message-commu
 import { partyCollection } from '../collections/party';
 import { transcriptCommunicationPartCollection } from '../collections/transcript-communication-part';
 
-import { type FeedProblem, useFeedProblem } from '../sync/live';
+import { useFeedLoading, useFeedProblem } from '../sync/live';
 import type { Communication } from '../rows/communication';
 import type { CommunicationPart } from '../rows/communication-part';
 import type { CommunicationParticipant } from '../rows/communication-participant';
@@ -76,7 +76,7 @@ export interface TranscriptCommunicationPartGraphResult<I extends TranscriptComm
 	/** True while there is a `problem`, too. */
 	isError: boolean;
 	/** What is wrong with a feed this reads, so that rows are missing or may be old. */
-	problem: FeedProblem | null;
+	problem: globalThis.ReturnType<typeof useFeedProblem>;
 }
 
 /**
@@ -103,15 +103,16 @@ export function useTranscriptCommunicationPartsWithBase(): {
 	data: TranscriptCommunicationPartWithBase[];
 	isLoading: boolean;
 	isError: boolean;
-	problem: FeedProblem | null;
+	problem: globalThis.ReturnType<typeof useFeedProblem>;
 } {
 	const result = useLiveQuery((q) =>
 		transcriptCommunicationPartsWithBase(q).select(({ row, base }) => ({ row, base })),
 	);
 	const problem = useFeedProblem('transcript_communication_parts', 'communication_parts');
+	const loading = useFeedLoading('transcript_communication_parts', 'communication_parts');
 	return {
 		data: (result.data ?? []).map((r): TranscriptCommunicationPartWithBase => ({ ...r.base, ...r.row })),
-		isLoading: problem === null && result.isLoading,
+		isLoading: problem === null && (loading || result.isLoading),
 		isError: problem !== null || result.isError,
 		problem,
 	};
@@ -122,7 +123,7 @@ export function useTranscriptCommunicationPartWithBase(id: string | null | undef
 	data: TranscriptCommunicationPartWithBase | undefined;
 	isLoading: boolean;
 	isError: boolean;
-	problem: FeedProblem | null;
+	problem: globalThis.ReturnType<typeof useFeedProblem>;
 } {
 	const result = useLiveQuery(
 		(q) =>
@@ -133,11 +134,13 @@ export function useTranscriptCommunicationPartWithBase(id: string | null | undef
 				: undefined,
 		[id],
 	);
-	const problem = useFeedProblem(...(id === null || id === undefined ? [] : (['transcript_communication_parts', 'communication_parts'] as const)));
+	const feeds = id === null || id === undefined ? [] : (['transcript_communication_parts', 'communication_parts'] as const);
+	const problem = useFeedProblem(...feeds);
+	const loading = useFeedLoading(...feeds);
 	const first = result.data?.[0];
 	return {
 		data: first ? ((r): TranscriptCommunicationPartWithBase => ({ ...r.base, ...r.row }))(first) : undefined,
-		isLoading: problem === null && result.isLoading,
+		isLoading: problem === null && (loading || result.isLoading),
 		isError: problem !== null || result.isError,
 		problem,
 	};
@@ -191,17 +194,18 @@ export function useTranscriptCommunicationPartGraph<const I extends TranscriptCo
 
 
 	// What is wrong with a feed these queries read. A hop nobody asked for counts until it has loaded: the query waits for it.
-	const problem = useFeedProblem(
-		...(id === null || id === undefined
+	const feeds =
+		id === null || id === undefined
 			? []
 			: ([
 					'transcript_communication_parts',
 					'communication_parts',
 					(inc.participant || !communicationParticipantCollection.isReady()) && 'communication_participants',
 					(inc.transcript || !meetingTranscriptCollection.isReady()) && 'meeting_transcripts',
-				] as const)),
-	);
-	const isLoading = problem === null && root.isLoading;
+				] as const);
+	const problem = useFeedProblem(...feeds);
+	const loading = useFeedLoading(...feeds);
+	const isLoading = problem === null && (loading || root.isLoading);
 	const isError = problem !== null || root.isError;
 
 	const rootRow = root.data?.[0];

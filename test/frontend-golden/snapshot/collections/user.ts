@@ -4,15 +4,16 @@
 import { queryCollectionOptions } from '@tanstack/query-db-collection';
 import { BTreeIndex, createCollection } from '@tanstack/react-db';
 import { queryClient } from '../query-client';
+import { ofEachSession } from '../session-holders';
 import { userApi } from '../api/user';
 import type { UserCached } from '../rows/user';
 
 export const userCollection = createCollection(
-	queryCollectionOptions({
+	ofEachSession((session) => queryCollectionOptions({
 		id: 'users',
 		autoIndex: 'eager',
 		defaultIndexType: BTreeIndex,
-		queryKey: ['users'],
+		queryKey: ['users', session],
 		queryClient,
 		// pagination-by-default: the list endpoint returns a Page<T> envelope, so
 		// unwrap `.items` to seed the collection with rows (the first page). The
@@ -25,5 +26,5 @@ export const userCollection = createCollection(
 			return page.items;
 		},
 		getKey: (item) => item.id,
-	}),
+	})),
 );

@@ -2,12 +2,11 @@
 // Hand edits are overwritten on re-emit. Regenerate with `bun run codegen`.
 
 import { QueryClient } from '@tanstack/react-query';
+import { emptyWithSession } from './session-holders';
 
 /**
- * Shared QueryClient for REST-backed (`api` sync mode) collections.
- *
- * Replaceable: swap this for your app's own QueryClient if you already create
- * one — every generated collection imports `queryClient` from this module.
+ * The QueryClient of the REST-backed (`api` sync mode) collections. Give it to the page's `QueryClientProvider`, or give
+ * that one of your own: the generated hooks then go through yours. Both let go of all they hold when the session changes.
  */
 export const queryClient = new QueryClient({
 	defaultOptions: {
@@ -17,3 +16,4 @@ export const queryClient = new QueryClient({
 		},
 	},
 });
+emptyWithSession(queryClient);

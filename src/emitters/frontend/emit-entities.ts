@@ -20,6 +20,7 @@ import { sortEntities } from './types';
 import { resolveSync } from '../../derived/sync/mode';
 import { LIVE_MODULE } from './emit-live';
 import { clientRowTypes, detailedHasMore, ROWS_DIR } from './emit-rows';
+import { SESSION_HOLDERS_MODULE } from './emit-session-holders';
 import { entityRoutes, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
@@ -62,12 +63,12 @@ export function buildEntityHooksFile(
 		: `${camelName}Api`;
 	const config = `{
 \tname: '${name}',
-\tcollection: ${camelName}Collection,
+\tcollection,
 \tapi: ${apiValue},
 \tlocalFirst: false,
 }`;
 	// The factory asks over REST whichever way the entity syncs, so of a live one it knows nothing of the feed.
-	const hooks = `createEntityHooks<${typeArgs}>(${config})`;
+	const hooks = `ofSession(${camelName}Collection, (collection) => createEntityHooks<${typeArgs}>(${config}))`;
 
 	// Said only where it is so: there is a `get` to ask, and it answers with something a row here lacks.
 	const why = live
@@ -83,6 +84,7 @@ export function buildEntityHooksFile(
 	const body = `import { createEntityHooks, ${cast ? 'type EntityApi, ' : ''}type UseListOptions } from '@pattern-stack/frontend-patterns';
 import { ${camelName}Collection } from '../collections/${fileStem}';
 ${apiImport}
+import { ofSession } from '../${SESSION_HOLDERS_MODULE}';
 ${live ? `import { withFeedProblem } from '../${LIVE_MODULE}';\n` : ''}import type { ${types.held} } from '../${ROWS_DIR}/${fileStem}';
 
 /**

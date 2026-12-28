@@ -4,6 +4,7 @@
 import { createEntityHooks, type UseListOptions } from '@pattern-stack/frontend-patterns';
 import { dealStateCollection } from '../collections/deal-state';
 import { dealStateApi, type DealStateCreateInput, type DealStateUpdateInput } from '../api/deal-state';
+import { ofSession } from '../session-holders';
 import type { DealStateCached } from '../rows/deal-state';
 
 /**
@@ -14,12 +15,12 @@ import type { DealStateCached } from '../rows/deal-state';
  * before the server has it, the collection would need a handler for each write,
  * and it has none.
  */
-export const dealStateHooks = createEntityHooks<DealStateCached, DealStateCreateInput, DealStateUpdateInput>({
+export const dealStateHooks = ofSession(dealStateCollection, (collection) => createEntityHooks<DealStateCached, DealStateCreateInput, DealStateUpdateInput>({
 	name: 'deal_state',
-	collection: dealStateCollection,
+	collection,
 	api: dealStateApi,
 	localFirst: false,
-});
+}));
 
 // Per-entity hook re-exports for direct imports.
 export const {

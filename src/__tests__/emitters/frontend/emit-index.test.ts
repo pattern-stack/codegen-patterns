@@ -92,6 +92,7 @@ describe('emit-index — whole-set emission', () => {
 				'index.ts',
 				'server.ts',
 				'session.ts',
+				'session-holders.ts',
 				'api/client.ts',
 				'api/person.ts',
 				'api/task.ts',

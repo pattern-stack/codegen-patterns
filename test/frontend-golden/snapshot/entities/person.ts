@@ -4,6 +4,7 @@
 import { createEntityHooks, type UseListOptions } from '@pattern-stack/frontend-patterns';
 import { personCollection } from '../collections/person';
 import { personApi, type PersonCreateInput, type PersonUpdateInput } from '../api/person';
+import { ofSession } from '../session-holders';
 import { withFeedProblem } from '../sync/live';
 import type { Person } from '../rows/person';
 
@@ -15,12 +16,12 @@ import type { Person } from '../rows/person';
  * before the server has it, the collection would need a handler for each write,
  * and it has none.
  */
-export const personHooks = withFeedProblem('persons', createEntityHooks<Person, PersonCreateInput, PersonUpdateInput>({
+export const personHooks = withFeedProblem('persons', ofSession(personCollection, (collection) => createEntityHooks<Person, PersonCreateInput, PersonUpdateInput>({
 	name: 'person',
-	collection: personCollection,
+	collection,
 	api: personApi,
 	localFirst: false,
-}));
+})));
 
 // Per-entity hook re-exports for direct imports.
 export const {
