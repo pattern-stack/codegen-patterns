@@ -78,6 +78,17 @@ export class BadSettingsError extends FileStoreError {
   readonly code = 'bad_settings';
 }
 
+/** The report file of a copy can't be read or written, or it is another file. */
+export class ReportFileError extends FileStoreError {
+  readonly code = 'report_file';
+  /** The system's short name for it (`ENOENT`), or a few words. Never where the file is. */
+  readonly reason: string;
+  constructor(reason: string) {
+    super(`The report file can't be used: ${reason}.`);
+    this.reason = reason;
+  }
+}
+
 /**
  * What to throw for what an adapter threw. A system's error carries a `code` and, in its message, often a path or an
  * address: only the code goes on. An error without one is a mistake in the code and is thrown as it is.
