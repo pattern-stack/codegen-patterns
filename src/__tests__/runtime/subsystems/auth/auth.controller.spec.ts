@@ -91,6 +91,10 @@ function makeFakeStrategy(slug: string): IProviderStrategy {
 
 const access = createGrantResolver({ source: 'config', grants: { admin: { 'connection.create': ['tenant'] }, member: {} }, defaultRole: 'member', tenants: false });
 
+/** The callback as the boundary hands it over when the session didn't come back: asked, and nobody. */
+const callback = (controller: AuthController, ...args: Parameters<AuthController['callback']>) =>
+  withRequester(NOBODY, () => controller.callback(...args));
+
 async function makeController(opts?: {
   registry?: ProviderStrategyRegistry;
 }) {
@@ -154,7 +158,7 @@ describe('AuthController', () => {
 
     // ── /callback ────────────────────────────────────────────────────────
     const cbRes = makeRes();
-    await controller.callback('hubspot', 'auth-code-xyz', state, connectRes.nextRequest(), cbRes.res);
+    await callback(controller, 'hubspot', 'auth-code-xyz', state, connectRes.nextRequest(), cbRes.res);
 
     expect(cbRes.captured.length).toBe(1);
     expect(cbRes.captured[0]!.status).toBe(302);
@@ -205,7 +209,7 @@ describe('AuthController', () => {
     );
 
     const cbRes = makeRes();
-    await controller.callback('hubspot', 'code', state, connectRes.nextRequest(), cbRes.res);
+    await callback(controller, 'hubspot', 'code', state, connectRes.nextRequest(), cbRes.res);
     expect(cbRes.captured[0]!.url).toBe(
       '/settings/connections?connected=hubspot',
     );
@@ -230,16 +234,25 @@ describe('AuthController', () => {
     const status = (requester: RequesterContext) =>
       connect(controller, undefined, res.res, requester).then(() => 302, (err: HttpException) => err.getStatus());
     expect([await status(NOBODY), await status({ roles: ['member'] }), await status({ userId: '' })]).toEqual([401, 403, 401]);
-    await expect(controller.connect('hubspot', undefined, res.res)).rejects.toThrow('AuthController: No requester context active');
+    await expect(controller.connect('hubspot', undefined, res.res)).rejects.toThrow('openConnect: No requester context active');
     expect(res.captured).toEqual([]);
     expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("crashes on a callback where nobody asked who is there: somebody else's would pass for nobody's", async () => {
+    const { controller, stateStore } = await makeController();
+    const consume = spyOn(stateStore, 'consume');
+    await expect(controller.callback('hubspot', 'code', 'state', { headers: {} }, makeRes().res)).rejects.toThrow(
+      'closeConnect: No requester context active',
+    );
+    expect(consume).not.toHaveBeenCalled();
   });
 
   it('rejects /callback when code or state is missing', async () => {
     const { controller } = await makeController();
     let caught: unknown;
     try {
-      await controller.callback('hubspot', undefined, 'something', { headers: {} }, makeRes().res);
+      await callback(controller, 'hubspot', undefined, 'something', { headers: {} }, makeRes().res);
     } catch (e) {
       caught = e;
     }

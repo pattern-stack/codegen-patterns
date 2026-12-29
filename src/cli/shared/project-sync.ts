@@ -30,7 +30,7 @@ import { projectSettings } from './project-settings.js';
 import type { RunRejection } from './run-rejections.js';
 import { resolveRuntimeMode, runtimeImport } from './runtime-import.js';
 import { syncHttpOf } from './sync-layer.js';
-import { vendorSyncRuntime } from './sync-runtime.js';
+import { vendorLayerRuntime } from './layer-runtime.js';
 
 /** The project's feeds, from the surface every whole-set reader loads. */
 export async function projectSync(ctx: Context, dirs: ProjectSurfaceDirs = {}): Promise<ProjectSync> {
@@ -135,7 +135,7 @@ function emitFeedRoutes(
 		(f) => !files.includes(f) && fs.existsSync(f) && isCodegenBanner(fs.readFileSync(f, 'utf8').split('\n', 1)[0] ?? ''),
 	);
 	if (!dryRun) for (const f of stale) generating(f, () => removeRecorded(f));
-	const vendored = http !== null && mode === 'vendored' ? vendorSyncRuntime(ctx, SYNC_LAYERS[http], dryRun) : [];
+	const vendored = http !== null && mode === 'vendored' ? vendorLayerRuntime(ctx, SYNC_LAYERS[http], dryRun).map((f) => f.path) : [];
 	return { files: [...files, ...vendored], removed: stale };
 }
 

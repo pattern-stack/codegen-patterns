@@ -977,16 +977,17 @@ describe('project init, wiring: pattern-stack — refusals and what it never ove
 });
 
 describe('vendoredRuntimeFiles', () => {
+	const RUNTIME_DIR = path.resolve(import.meta.dir, '../../../runtime');
 	test('a file is flagged `nest` exactly when it imports @nestjs or reflect-metadata', () => {
 		for (const v of VENDORED_RUNTIME_FILES) {
-			expect({ file: v.runtime, nest: NEST_IMPORT.test(loadRuntimeFile(v.runtime)) }).toEqual({ file: v.runtime, nest: !vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono, { waysIn: WAYS_IN_NAMES, sync: SYNC_LAYERS.hono }).includes(v) });
+			expect({ file: v.runtime, nest: NEST_IMPORT.test(loadRuntimeFile(v.runtime)) }).toEqual({ file: v.runtime, nest: !vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono, { waysIn: WAYS_IN_NAMES, sync: SYNC_LAYERS.hono, connect: HTTP_LAYERS.hono.connect }).includes(v) });
 		}
 	});
 
 	test('pattern-stack drops the Nest files; nest keeps the whole closure', () => {
 		// SET-1: the settings loader is every project's: the database file and drizzle.config.ts read the URL through it.
 		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime)).toContain('settings.ts');
-		expect(otherWiringVendoredFiles('nest').map((v) => v.runtime)).toEqual(['commands.ts', 'http/hono.ts', 'http/api-page.ts', 'trpc.ts', 'days.ts', 'mcp.ts', ...SYNC_LAYERS.hono.runtimeFiles, 'sync/nest.ts']);
+		expect(otherWiringVendoredFiles('nest').map((v) => v.runtime)).toEqual(['commands.ts', 'http/hono.ts', 'http/api-page.ts', 'http/connect.ts', 'trpc.ts', 'days.ts', 'mcp.ts', ...SYNC_LAYERS.hono.runtimeFiles, 'sync/nest.ts']);
 		expect(vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime)).toContain('settings.ts');
 		const plain = vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime);
 		expect(plain).not.toContain('nest-logger.ts');
@@ -1004,7 +1005,7 @@ describe('vendoredRuntimeFiles', () => {
 		expect(plain).not.toContain('http/hono.ts');
 		// TRPC-1: and the tRPC view, only with `generate.trpc`.
 		expect(plain).not.toContain('trpc.ts');
-		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 12 - SYNC_LAYERS.hono.runtimeFiles.length - 1);
+		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 13 - SYNC_LAYERS.hono.runtimeFiles.length - 1);
 		// SYNC-2: the feeds' files come only with feeds, each target's with its own routes.
 		expect(plain.filter((f) => f.startsWith('sync/'))).toEqual(['sync/setting-checks.ts', 'sync/feed-rule.ts']);
 		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime).filter((f) => f.startsWith('sync/'))).toEqual(['sync/setting-checks.ts', 'sync/feed-rule.ts']);
@@ -1031,6 +1032,7 @@ describe('vendoredRuntimeFiles', () => {
 			vendoredRuntimeFiles('nest', null, { sync: SYNC_LAYERS.nest }),
 			vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono),
 			vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono, { sync: SYNC_LAYERS.hono }),
+			vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono, { connect: HTTP_LAYERS.hono.connect }),
 			vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono, { waysIn: WAYS_IN_NAMES }),
 		]) {
 			const targets = new Set(files.map((v) => v.target));
@@ -1038,7 +1040,8 @@ describe('vendoredRuntimeFiles', () => {
 				for (const { fileName } of ts.preProcessFile(loadRuntimeFile(v.runtime), true, true).importedFiles) {
 					if (!fileName.startsWith('.')) continue;
 					const at = path.posix.join(path.posix.dirname(v.target), fileName);
-					const found = targets.has(`${at}.ts`) || targets.has(`${at}/index.ts`);
+					const installed = at.startsWith('subsystems/') && (fs.existsSync(path.join(RUNTIME_DIR, `${at}.ts`)) || fs.existsSync(path.join(RUNTIME_DIR, `${at}/index.ts`)));
+					const found = installed || targets.has(`${at}.ts`) || targets.has(`${at}/index.ts`);
 					expect({ file: v.target, imports: fileName, found }).toEqual({ file: v.target, imports: fileName, found: true });
 				}
 			}

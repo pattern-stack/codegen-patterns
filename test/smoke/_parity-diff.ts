@@ -12,12 +12,16 @@ export interface Answer {
 	contentType: string | null;
 	/** The body, parsed when it is JSON, else its text; an empty body is null. */
 	body: unknown;
+	/** Where a redirect sends the browser: the `location` header (absent: null). No redirect is followed. */
+	location: string | null;
+	/** Each `set-cookie` line, in the order sent. */
+	setCookie: string[];
 }
 
 /** A step's answer in one app's run, by the step's name (unique in the script). */
 export type Transcript = ReadonlyArray<{ step: string; answer: Answer }>;
 
-/** One leaf that differs: where (`<step> › status`, `<step> › body.message`), and each side's value. */
+/** One leaf that differs: where (`<step> › status`, `<step> › body.message`, `<step> › set-cookie.0`), and each side's value. */
 export interface Difference {
 	at: string;
 	nest: unknown;
@@ -37,30 +41,51 @@ export interface KnownDifference {
 // either (an upper-case id, an offset, no milliseconds) stays as it is, so the gate sees it.
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+// What a connect makes at random, masked where it goes (`location`, `set-cookie`) and nowhere else: a run of 43 base64url
+// characters is 32 random bytes (the state, the key in the cookie, a PKCE challenge), and the 16 hex digits that end a
+// connect's cookie name are a hash of its state (`oauth-connect.ts`).
+const RANDOM_BYTES = /(?<![\w-])[\w-]{43}(?![\w-])/g;
+const COOKIE_ID = /(?<=oauth-connect-)[0-9a-f]{16}(?![0-9a-f])/g;
+
+/** Each distinct value, in order of first appearance, becomes `<kind:N>`. */
+function numbered(kind: string): (value: string) => string {
+	const seen = new Map<string, string>();
+	return (value) => {
+		if (!seen.has(value)) seen.set(value, `<${kind}:${seen.size + 1}>`);
+		return seen.get(value)!;
+	};
+}
 
 /**
- * The run's ids and timestamps masked: each distinct lower-case uuid, wherever it appears in a string (an id, a
- * message naming it), becomes `<id:N>` in order of first appearance across the whole transcript, so the same row has
- * the same mask in both runs when both runs created the same rows in the same order; a `toISOString` timestamp
- * becomes `<timestamp>`.
+ * The run's ids, timestamps and random parts masked: each distinct lower-case uuid, wherever it appears in a string (an
+ * id, a message naming it), becomes `<id:N>` in order of first appearance across the whole transcript, so the same row has
+ * the same mask in both runs when both runs created the same rows in the same order; a `toISOString` timestamp becomes
+ * `<timestamp>`. In `location` and `set-cookie`, each random value becomes `<random:N>` and each cookie's id
+ * `<cookie:N>` the same way, so the state a connect sent its browser away with, and the cookie it gave it, line up with
+ * those of a later step.
  */
 export function normalise(transcript: Transcript): Transcript {
-	const ids = new Map<string, string>();
+	const [id, random, cookie] = [numbered('id'), numbered('random'), numbered('cookie')];
+	const uuids = (value: string): string => value.replace(UUID, id);
+	const secrets = (value: string): string => uuids(value.replace(COOKIE_ID, cookie).replace(RANDOM_BYTES, random));
 	const mask = (value: unknown): unknown => {
-		if (typeof value === 'string') {
-			if (ISO_TIMESTAMP.test(value)) return '<timestamp>';
-			return value.replace(UUID, (id) => {
-				if (!ids.has(id)) ids.set(id, `<id:${ids.size + 1}>`);
-				return ids.get(id)!;
-			});
-		}
+		if (typeof value === 'string') return ISO_TIMESTAMP.test(value) ? '<timestamp>' : uuids(value);
 		if (Array.isArray(value)) return value.map(mask);
 		if (value !== null && typeof value === 'object') {
 			return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mask(v)]));
 		}
 		return value;
 	};
-	return transcript.map(({ step, answer }) => ({ step, answer: mask({ ...answer, body: canonicalDocument(answer.body) }) as Answer }));
+	return transcript.map(({ step, answer }) => ({
+		step,
+		answer: {
+			status: answer.status,
+			contentType: answer.contentType,
+			body: mask(canonicalDocument(answer.body)),
+			location: answer.location === null ? null : secrets(answer.location),
+			setCookie: answer.setCookie.map(secrets),
+		},
+	}));
 }
 
 const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']);
@@ -124,6 +149,8 @@ export function diffTranscripts(nest: Transcript, hono: Transcript): Difference[
 			...diffValues(`${step} › status`, answer.status, other.status),
 			...diffValues(`${step} › content-type`, answer.contentType, other.contentType),
 			...diffValues(`${step} › body`, answer.body, other.body),
+			...diffValues(`${step} › location`, answer.location, other.location),
+			...diffValues(`${step} › set-cookie`, answer.setCookie, other.setCookie),
 		];
 	});
 }

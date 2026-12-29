@@ -32,6 +32,9 @@
  * 11. A third project, with identity and `generate.frontend: true` (SYNC-3): the browser code compiles, and its `api/` clients
  *     and hooks work against `createApp` on a Postgres in the check's own process (`fixtures-hono-usage/frontend-check.ts`),
  *     once for each `identity.workspace_from`. It needs no `--postgres`.
+ * 12. A fourth project, with identity, auth and the connections starter (AUTH-2, `fixtures-hono-usage/connect/project.ts`): the
+ *     connect routes for a provider a person connects and none for one that says `auth.connect: false`; on Postgres a browser
+ *     connects an account at a made-up provider over real ports (`fixtures-hono-usage/connect-check.ts`).
  */
 
 import { execSync, spawn, spawnSync } from 'node:child_process';
@@ -44,6 +47,7 @@ import { grantEverything } from '../_grant-everything';
 import { followIdentityNote } from './_identity-note';
 import { addTripwire, holdActors, holdNoWork, runWatched } from './_actor-report';
 import { tscGateErrors } from './_consumer-errors';
+import { connectProject } from './fixtures-hono-usage/connect/project';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
 
 // The database is a required setting. Nothing here connects without `--postgres` (the pool connects on first use), so any
@@ -437,6 +441,8 @@ async function main(): Promise<number> {
 		withTrpc(identity);
 		withMcp(identity);
 		withFrontend(tmp('frontend'));
+		const onDatabase = POSTGRES_URL ? (dir: string, name: string, check: string) => onPostgres(dir, name, check) : null;
+		connectProject(tmp('connect'), { cli: CLI, repoRoot: REPO_ROOT, newProject, run, typecheck, onPostgres: onDatabase, log });
 		console.log(`\nPASS — Hono smoke${POSTGRES_URL ? ', its Postgres parts too' : '. Its Postgres parts did not run: they need --postgres <url>'}`);
 		return 0;
 	} catch (err) {

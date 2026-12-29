@@ -5,6 +5,8 @@
 import type { RequesterContext } from './shared/base-classes/tenant-context';
 
 export const KEY_HEADER = 'x-api-key';
+/** A key the sign-in fails on, as one whose look-up can't be made (`requests.ts` sends it). */
+const BROKEN_KEY = 'a key the sign-in fails on';
 
 interface ApiKeyRow {
   readonly userId: string;
@@ -18,6 +20,7 @@ export async function requesterOfKey(
   keys: { findByToken(token: string): Promise<ApiKeyRow | null> },
   token: string | undefined,
 ): Promise<RequesterContext | null> {
+  if (token === BROKEN_KEY) throw new Error('the sign-in could not look this key up');
   const key = token === undefined ? null : await keys.findByToken(token);
   if (key === null) return null;
   return {

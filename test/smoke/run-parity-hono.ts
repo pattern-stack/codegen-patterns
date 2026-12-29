@@ -3,8 +3,9 @@
  * Hono parity gate (H-1c, `docs/specs/H-1.md`): the same YAML generated as the Nest target and as pattern-stack +
  * Hono answers every request the same way, over HTTP and in its OpenAPI document.
  *
- * Both apps have the same sign-in (ACCESS-2b-2): an API key, looked up in a user-tracked entity; and a public route each,
- * that reads a tenant-scoped and a user-tracked entity.
+ * Both apps have the same sign-in (ACCESS-2b-2): an API key, looked up in a user-tracked entity; a public route each,
+ * that reads a tenant-scoped and a user-tracked entity; and they connect the same made-up provider (AUTH-2): one
+ * `definitions/providers/` YAML, one entity on its surface, the `auth-integrations` starter and one strategy.
  *
  * 1. Two fresh tmp projects from `fixtures-hono-parity/` (account, contact, and a price list with versions): the Nest target (`project init`'s
  *    default) and `--wiring pattern-stack --http hono`, each with `openapi.enabled: true` and its own deps.
@@ -12,12 +13,15 @@
  *    own `main.ts` serves on a free port.
  * 3. Somebody signed in who holds nothing asks for every route of each app's `/docs-json` (`fixtures-hono-parity/refusals.ts`,
  *    ACCESS-2c-2): a 403 that names the route's permission, the same bytes on both, and no table changed.
- * 4. The request script (`fixtures-hono-parity/requests.ts`) runs against each; each answer's status, content type and
- *    body (ids and timestamps masked) are compared, and so is `/docs-json`. Both apps have the events subsystem: the
+ * 4. The request script (`fixtures-hono-parity/requests.ts`) runs against each; each answer's status, content type,
+ *    body, `location` and `set-cookie` lines (no redirect is followed; ids, timestamps and random parts masked) are
+ *    compared, and so are `/docs-json` and the rows a finished connect saved. Its connect steps state their own answers,
+ *    and each app is held to them. Both apps have the events subsystem: the
  *    script states what its writes record, each app is held to it, and the event rows are compared as answers are.
  * 5. The differences are held to `fixtures-hono-parity/known-differences.ts`: each entry present, nothing else.
  * 6. The gate fails on its own subject: the Hono app is changed (the create's status, the malformed-id body, an update that
- *    asks for no permission), its database emptied and everything run again, and each change must be reported.
+ *    asks for no permission, a callback that takes no cookie, a connect with no requester step), its database emptied and
+ *    everything run again, and each change must be reported.
  *
  * Runs in `just test-integration` (it needs Postgres); `just test-parity-hono <url>` runs it alone.
  */
@@ -35,7 +39,7 @@ import { describe, diffTranscripts, holdToKnown, type Answer, type Transcript } 
 import { KNOWN_DIFFERENCES } from './fixtures-hono-parity/known-differences';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
 import { refusals, refusedDifferently, type Refusal } from './fixtures-hono-parity/refusals';
-import { requests, type AppDatabase, type Send } from './fixtures-hono-parity/requests';
+import { connectRunsBehindItsStep, requests, type AppDatabase, type Send } from './fixtures-hono-parity/requests';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI = `bun ${path.join(REPO_ROOT, 'src', 'cli', 'index.ts')}`;
@@ -45,6 +49,10 @@ const POSTGRES_URL = (() => {
 	return i === -1 ? null : (process.argv[i + 1] ?? null);
 })();
 const KEEP = process.env.KEEP_SMOKE_DIR === '1';
+/** The surface the provider serves has its canonical types in a package of its own. */
+const MAIL_SURFACE = `@pattern-stack/codegen-mail@file:${path.join(REPO_ROOT, 'packages', 'codegen-mail')}`;
+/** Where a provider sends the browser back (AUTH-2): the same text for both apps, and nothing calls it. */
+const REDIRECT_URI_BASE = 'https://app.example.test';
 /** How long one request may take before the step fails. */
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -56,7 +64,20 @@ type Side = 'nest' | 'hono';
  * them), and its sign-in (ACCESS-2b-2): what the author writes, from `fixtures-hono-parity/usage/`. Without one, a generated
  * route is a 401 on both sides. One row per side.
  */
-const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; composeSubsystems: (dir: string) => void; signIn: (dir: string) => void }> = {
+const SIDES: Record<
+	Side,
+	{
+		deps: string[];
+		devDeps: string[];
+		init: string;
+		composeSubsystems: (dir: string) => void;
+		signIn: (dir: string) => void;
+		/** What it takes to connect the provider (AUTH-2): the subsystems, and what the author writes. */
+		connect: (dir: string) => void;
+		/** What this side alone is asked, outside the comparison: each step not answered as it states. */
+		alone: (base: string) => Promise<string[]>;
+	}
+> = {
 	nest: {
 		deps: [
 			'@nestjs/common@10',
@@ -68,6 +89,7 @@ const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; com
 			'rxjs@7',
 			'pg@8',
 			'zod@4',
+			MAIL_SURFACE,
 		],
 		devDeps: ['typescript@5', DRIZZLE_KIT, '@types/bun', '@types/pg@8'],
 		init: '--runtime vendored',
@@ -75,11 +97,20 @@ const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; com
 		signIn: (dir) => {
 			run(`${CLI} subsystem install auth --yes`, dir);
 			run(`${CLI} project upgrade-auth`, dir);
-			usage(dir, 'nest-sign-in.ts');
+			usage(dir, 'api-keys.ts', 'nest-sign-in.ts');
 			const appModule = path.join(dir, 'src/app.module.ts');
 			edit(appModule, "import { GENERATED_MODULES } from './generated/modules';\n", "import { GENERATED_MODULES } from './generated/modules';\nimport { ApiKeySignIn, PublicController } from './nest-sign-in';\nimport { AUTH_USER_CONTEXT } from './shared/constants/tokens';\n");
 			edit(appModule, '\n})\nexport class AppModule {}', '\n  controllers: [PublicController],\n  providers: [{ provide: AUTH_USER_CONTEXT, useClass: ApiKeySignIn }],\n})\nexport class AppModule {}');
 		},
+		// The starter's module, the controller on and a strategy registry of the author's.
+		connect: (dir) => {
+			run(`${CLI} subsystem install auth-integrations --yes`, dir);
+			usage(dir, 'nest-connect.ts');
+			const appModule = path.join(dir, 'src/app.module.ts');
+			edit(appModule, "import { ApiKeySignIn, PublicController } from './nest-sign-in';\n", "import { ApiKeySignIn, PublicController } from './nest-sign-in';\nimport { ProviderStrategiesModule } from './nest-connect';\nimport { ConnectionsAuthModule } from './modules/connections/connections-auth.module';\n");
+			edit(appModule, "AuthModule.forRoot({ encryptionKey: 'env', oauthStateStore: 'memory' })", "AuthModule.forRoot({ encryptionKey: 'env', oauthStateStore: 'drizzle', enableController: true, redirectUriBase: process.env.AUTH_REDIRECT_URI_BASE }), ProviderStrategiesModule, ConnectionsAuthModule");
+		},
+		alone: async () => [],
 	},
 	hono: {
 		deps: [
@@ -89,16 +120,23 @@ const SIDES: Record<Side, { deps: string[]; devDeps: string[]; init: string; com
 			'hono@4',
 			'@hono/node-server@1',
 			`@pattern-stack/wiring@file:${path.join(REPO_ROOT, 'packages', 'wiring')}`,
+			MAIL_SURFACE,
 		],
 		devDeps: ['typescript@5', DRIZZLE_KIT, '@types/bun', '@types/pg@8'],
 		init: '--runtime vendored --wiring pattern-stack --http hono',
 		composeSubsystems: () => {},
 		signIn: (dir) => {
-			usage(dir, 'hono-sign-in.ts');
+			usage(dir, 'api-keys.ts', 'hono-sign-in.ts');
 			const main = path.join(dir, 'src/main.ts');
 			edit(main, "import { createApp } from './generated/http';\n", "import { served } from './hono-sign-in';\n");
 			edit(main, 'createApp(app, { listenOn, stopping: stopping.signal }).fetch', 'served(app, { listenOn, stopping: stopping.signal }).fetch');
 		},
+		// No route, registry or module by hand: the generated `http.ts` mounts the two, or the gate fails.
+		connect: (dir) => {
+			run(`${CLI} subsystem install auth --yes`, dir);
+			run(`${CLI} subsystem install auth-integrations --yes`, dir);
+		},
+		alone: (base) => connectRunsBehindItsStep(base, AbortSignal.timeout(REQUEST_TIMEOUT_MS)),
 	},
 };
 
@@ -153,6 +191,8 @@ function generate(side: Side, dir: string): void {
 	// The document is served only when `openapi.enabled`, on either side.
 	fs.appendFileSync(path.join(dir, 'codegen.config.yaml'), 'openapi:\n  enabled: true\n');
 	run(`${CLI} subsystem install events --yes`, dir);
+	// The generated adapters of the provider's surface import it, and without it the Hono app doesn't start.
+	run(`${CLI} subsystem install integration --yes`, dir);
 	row.composeSubsystems(dir);
 	const entitiesDir = path.join(dir, 'entities');
 	fs.mkdirSync(entitiesDir, { recursive: true });
@@ -160,6 +200,12 @@ function generate(side: Side, dir: string): void {
 		fs.copyFileSync(path.join(FIXTURES_DIR, f), path.join(entitiesDir, f));
 	}
 	row.signIn(dir);
+	const providers = path.join(dir, 'definitions', 'providers');
+	fs.mkdirSync(providers, { recursive: true });
+	fs.cpSync(path.join(FIXTURES_DIR, 'providers'), providers, { recursive: true });
+	// Where the provider YAML's `@shared/acme-mail` points, in both.
+	fs.copyFileSync(path.join(FIXTURES_DIR, 'usage', 'acme-mail.ts'), path.join(dir, 'src', 'shared', 'acme-mail.ts'));
+	row.connect(dir);
 	grantEverything(dir, CLI);
 	// After what is granted is decided: a role for the person who holds nothing.
 	edit(path.join(dir, 'codegen.config.yaml'), '\n  roles:\n', '\n  roles:\n    visitor:\n      about: Is signed in, and may do nothing.\n      grants: []\n');
@@ -168,8 +214,8 @@ function generate(side: Side, dir: string): void {
 }
 
 /** What the project's author writes for its sign-in: the look-up both targets share, and the target's own half. */
-function usage(dir: string, file: string): void {
-	for (const f of ['api-keys.ts', file]) fs.copyFileSync(path.join(FIXTURES_DIR, 'usage', f), path.join(dir, 'src', f));
+function usage(dir: string, ...files: string[]): void {
+	for (const f of files) fs.copyFileSync(path.join(FIXTURES_DIR, 'usage', f), path.join(dir, 'src', f));
 }
 
 /** `bun src/main.ts` on a free port, once it says it listens. */
@@ -179,7 +225,7 @@ async function serve(side: Side, dir: string, dbUrl: string): Promise<{ base: st
 	const { flag, env, report } = watched(dir, side, 'resolved');
 	const child = spawn('bun', [...flag, 'src/main.ts'], {
 		cwd: dir,
-		env: { ...env, PORT: String(port), DATABASE_URL: dbUrl, INTEGRATION_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') },
+		env: { ...env, PORT: String(port), DATABASE_URL: dbUrl, INTEGRATION_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'), AUTH_REDIRECT_URI_BASE: REDIRECT_URI_BASE },
 	});
 	let out = '';
 	let spawnError: Error | null = null;
@@ -228,12 +274,30 @@ const refusalsOf = (base: string, dbUrl: string) =>
 		},
 	});
 
-/** The script against one app: each step's answer as a client reads it, and the event rows its writes left. */
-async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<Transcript> {
+/** A step's rows in the transcript, compared like an answer. */
+const rowsAnswer = (rows: Record<string, unknown>[]): Answer => ({
+	status: rows.length,
+	contentType: null,
+	// As JSON writes them: a date the driver made is its own text.
+	body: JSON.parse(JSON.stringify(rows)),
+	location: null,
+	setCookie: [],
+});
+
+/**
+ * The script against one app: each step's answer as a client reads it, the rows its writes left, and where a connect
+ * step was not answered as it states.
+ */
+async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<{ answers: Transcript; problems: string[] }> {
 	const out: Array<{ step: string; answer: Answer }> = [];
-	const send: Send = async (step, method, urlPath, body, as = 'ann') => {
+	const problems: string[] = [];
+	const add = (step: string, answer: Answer) => {
 		if (out.some((s) => s.step === step)) fail(`requests: two steps are named '${step}'`);
-		const init: RequestInit = { method };
+		out.push({ step, answer });
+	};
+	const send: Send = async (step, method, urlPath, body, as = 'ann', cookie) => {
+		// A redirect is the answer, not a place to go.
+		const init: RequestInit = { method, redirect: 'manual' };
 		if (body && 'json' in body) init.body = JSON.stringify(body.json);
 		if (body && 'raw' in body) init.body = body.raw;
 		// `type: null` sends no header of its own, so `fetch` picks one from the body (text is text/plain).
@@ -241,6 +305,7 @@ async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<Tr
 		init.headers = {
 			...(as === null ? {} : { 'x-api-key': as }),
 			...(body && type !== null ? { 'content-type': type } : {}),
+			...(cookie === undefined ? {} : { cookie }),
 		};
 		// A route that never answers fails the step instead of hanging the job.
 		init.signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
@@ -254,8 +319,14 @@ async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<Tr
 		} catch {
 			// not JSON: compared as text
 		}
-		const answer: Answer = { status: res.status, contentType: res.headers.get('content-type'), body: parsed };
-		out.push({ step, answer });
+		const answer: Answer = {
+			status: res.status,
+			contentType: res.headers.get('content-type'),
+			body: parsed,
+			location: res.headers.get('location'),
+			setCookie: res.headers.getSetCookie(),
+		};
+		add(step, answer);
 		return answer;
 	};
 	const seen = new Set<unknown>();
@@ -266,13 +337,20 @@ async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<Tr
 			for (const r of rows) seen.add(r.id);
 			const got = rows.map((r) => String(r.type));
 			if (got.join() !== [...types].sort().join()) fail(`${side}: '${step}' expected [${types.join(', ')}], and the app recorded [${got.join(', ')}]`);
-			out.push({ step, answer: { status: rows.length, contentType: null, body: rows } });
+			add(step, { status: rows.length, contentType: null, body: rows, location: null, setCookie: [] });
 			return rows;
 		},
-		sql: async (statement) => void (await query(dbUrl, statement)),
+		saved: async (step) => {
+			const rows = await query(dbUrl, 'SELECT * FROM connections ORDER BY created_at, provider');
+			// A new initialisation vector for every write, so a ciphertext is compared by its presence.
+			add(step, rowsAnswer(rows.map((r) => ({ ...r, access_token_encrypted: r.access_token_encrypted && '<ciphertext>', refresh_token_encrypted: r.refresh_token_encrypted && '<ciphertext>' }))));
+			return rows;
+		},
+		sql: (statement) => query(dbUrl, statement),
+		wrong: (problem) => problems.push(`${side}: ${problem}`),
 	};
 	await requests(send, database);
-	return out;
+	return { answers: out, problems };
 }
 
 /** Each side's database, emptied and given the schema. */
@@ -284,10 +362,11 @@ async function freshDatabase(dir: string, name: string): Promise<string> {
 	return url;
 }
 
-/** Both apps on fresh databases: the script's answers from each, and what is wrong with the refusals. */
-async function transcripts(dirs: Record<Side, string>, dbNames: Record<Side, string>): Promise<{ answers: Record<Side, Transcript>; unrefused: string[] }> {
+/** Both apps on fresh databases: the script's answers from each, and what is wrong with the refusals and the connects. */
+async function transcripts(dirs: Record<Side, string>, dbNames: Record<Side, string>): Promise<{ answers: Record<Side, Transcript>; unrefused: string[]; misconnected: string[] }> {
 	const out = {} as Record<Side, Transcript>;
 	const unrefused: string[] = [];
+	const misconnected: string[] = [];
 	const refused = {} as Record<Side, Refusal[]>;
 	for (const side of ['nest', 'hono'] as const) {
 		const url = await freshDatabase(dirs[side], dbNames[side]);
@@ -296,7 +375,9 @@ async function transcripts(dirs: Record<Side, string>, dbNames: Record<Side, str
 			const { answers, problems } = await refusalsOf(app.base, url);
 			refused[side] = answers;
 			unrefused.push(...problems.map((p) => `${side}: ${p}`));
-			out[side] = await transcriptOf(side, app.base, url);
+			const script = await transcriptOf(side, app.base, url);
+			out[side] = script.answers;
+			misconnected.push(...script.problems, ...(await SIDES[side].alone(app.base)).map((p) => `${side}: ${p}`));
 		} finally {
 			await stop(app.child);
 		}
@@ -304,7 +385,7 @@ async function transcripts(dirs: Record<Side, string>, dbNames: Record<Side, str
 		log(`${side}: ${refused[side].length} requests of somebody who holds nothing, then ${out[side].length} answers; each statement on an entity run as somebody`);
 	}
 	unrefused.push(...refusedDifferently(refused.nest, refused.hono));
-	return { answers: out, unrefused };
+	return { answers: out, unrefused, misconnected };
 }
 
 /** A source edit the self-test makes, asserted to apply exactly once. */
@@ -331,8 +412,9 @@ async function main(): Promise<number> {
 		}
 
 		// 3–5. The refusals, then the comparison, held to the known list.
-		const { answers: runs, unrefused } = await transcripts(dirs, dbNames);
+		const { answers: runs, unrefused, misconnected } = await transcripts(dirs, dbNames);
 		if (unrefused.length > 0) fail(`somebody who holds nothing was not refused as they should be:\n  ${unrefused.join('\n  ')}`);
+		if (misconnected.length > 0) fail(`connecting a provider was not answered as it should be:\n  ${misconnected.join('\n  ')}`);
 		log('refusals: every route of the document is a 403 that names its permission, the same bytes on both, and nothing was saved');
 		const result = holdToKnown(diffTranscripts(runs.nest, runs.hono), KNOWN_DIFFERENCES);
 		if (result.unexpected.length > 0 || result.absent.length > 0) {
@@ -341,6 +423,14 @@ async function main(): Promise<number> {
 		log(`parity: ${runs.nest.length} answers compared; they differ in the ${KNOWN_DIFFERENCES.length} known differences and nowhere else`);
 
 		// 6. The gate fails on its own subject: a changed status, a changed body and a check left out of the Hono app are each reported.
+		// A callback that takes no cookie: whoever arrives with the state finishes the connect.
+		const oauthConnect = path.join(dirs.hono, 'src', 'shared', 'subsystems', 'auth', 'runtime', 'oauth-connect.ts');
+		const source = fs.readFileSync(oauthConnect, 'utf8');
+		const [from, to] = [source.indexOf('  const browserKey = cookieValue('), source.indexOf('  return { userId: record.userId,')];
+		if (from === -1 || to < from) fail(`self-test: no cookie check in ${oauthConnect}`);
+		edit(oauthConnect, source.slice(from, to), '');
+		// A connect that runs with no step before it.
+		edit(path.join(dirs.hono, 'src', 'shared', 'http', 'connect.ts'), '/auth/${provider}/connect`, step, async', '/auth/${provider}/connect`, async');
 		const routes = path.join(dirs.hono, 'src', 'modules', 'crm', 'accounts', 'account.routes.ts');
 		const createRoute = fs.readFileSync(routes, 'utf8').split("app.post('/accounts'")[1]?.split('\n  });')[0] ?? fail(`self-test: no create route in ${routes}`);
 		edit(routes, createRoute, createRoute.replace(/, 201\);$/m, ', 200);'));
@@ -365,6 +455,16 @@ async function main(): Promise<number> {
 		}
 		if (!changed.unrefused.every((p) => p.includes(unasked))) fail(`self-test: only ${unasked} was changed; reported:\n  ${changed.unrefused.join('\n  ')}`);
 		log('self-test: an update that asks for no permission is named, and what it changed');
+		// The callback's cookie and the step before `connect` are each named by the steps that show it, as stated and as compared.
+		const misanswered = ['callback: no cookie is a 403', "callback: another connect's key under this cookie's name is a 403"];
+		for (const step of [...misanswered, 'connect: a sign-in that fails is a 500']) {
+			if (!changed.misconnected.some((p) => p.startsWith(`hono: '${step}'`))) fail(`self-test: expected the step '${step}' to be named; reported:\n  ${changed.misconnected.join('\n  ')}`);
+		}
+		for (const step of misanswered) {
+			if (!reported.some((r) => r.at === `${step} › status`)) fail(`self-test: expected '${step} › status' to differ; reported:\n${describe({ unexpected: reported, absent: [] })}`);
+		}
+		if (changed.misconnected.some((p) => p.startsWith('nest: '))) fail(`self-test: only the Hono app was changed; reported:\n  ${changed.misconnected.join('\n  ')}`);
+		log(`self-test: a callback that takes no cookie and a connect with no step are named (${changed.misconnected.length} problems)`);
 		log(`self-test: a changed Hono status and body are reported, with their values (${reported.length} differences)`);
 
 		console.log('\nPASS — Hono parity');

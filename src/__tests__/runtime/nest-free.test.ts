@@ -52,6 +52,8 @@ const ENTRIES = [
   'database-steps.ts',
   // H-1b: the Hono view of the commands.
   'http/hono.ts',
+  // AUTH-2: the routes that connect an outside account.
+  'http/connect.ts',
   'trpc.ts',
   'days.ts',
   'mcp.ts',

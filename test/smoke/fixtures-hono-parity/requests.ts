@@ -12,13 +12,18 @@
  *
  * Between requests it states the events the last ones recorded (`recorded`, LAYER-3): each app is held to that list, and
  * the two apps' event rows are compared like any answer.
+ *
+ * The connect steps (AUTH-2) state their own answer too, and report it (`wrong`) instead of stopping, so that one run
+ * names every step that was answered otherwise. No redirect is followed: the state and the cookie are read from the
+ * answer and sent back by the step that needs them. `saved` puts the rows a connect left in the transcript.
  */
 import type { Answer } from '../_parity-diff';
 import { customFields } from './custom-fields';
 
 /** Who sends a request: the API key it carries (`PEOPLE`), or null for nobody. Ann, unless a step says. */
 export type Who = keyof typeof PEOPLE | null;
-export type Send = (step: string, method: string, path: string, body?: { json: unknown } | { raw: string; type?: string | null }, as?: Who) => Promise<Answer>;
+/** `cookie` is the request's `Cookie` header. */
+export type Send = (step: string, method: string, path: string, body?: { json: unknown } | { raw: string; type?: string | null }, as?: Who, cookie?: string) => Promise<Answer>;
 
 const [A, B] = ['aaaaaaaa-0000-4000-8000-00000000000a', 'bbbbbbbb-0000-4000-8000-00000000000b'];
 const [ANN, BOB] = ['11111111-0000-4000-8000-000000000001', '22222222-0000-4000-8000-000000000002'];
@@ -47,8 +52,12 @@ export const keysFor = (people: readonly (keyof typeof PEOPLE)[]): string[] =>
 export interface AppDatabase {
 	/** The types of the events recorded since the last call must be `types`, in any order; their rows join the transcript. */
 	recorded: (step: string, types: string[]) => Promise<Record<string, unknown>[]>;
-	/** A statement on the app's own database. */
-	sql: (statement: string) => Promise<void>;
+	/** The `connections` rows, which also join the transcript, their ciphertexts by presence. */
+	saved: (step: string) => Promise<Record<string, unknown>[]>;
+	/** A statement on the app's own database, and its rows. */
+	sql: (statement: string) => Promise<Record<string, unknown>[]>;
+	/** A step that was not answered as it states, beginning with the step's name in quotes. */
+	wrong: (problem: string) => void;
 }
 
 const MISSING = '00000000-0000-4000-8000-000000000000';
@@ -127,7 +136,152 @@ async function whoIsAsking(send: Send, { sql }: AppDatabase): Promise<void> {
 	answers(400, await send(created, 'POST', '/tickets', { json: { title: 'x' } }, 'ann in no workspace'), created);
 }
 
-export async function requests(send: Send, { recorded, sql }: AppDatabase): Promise<void> {
+/**
+ * Asked of the Hono app alone, outside the comparison: `connect` runs behind the requester step, which answers a sign-in
+ * that fails. Without the step the request reads as nobody's and is a 401, which is what the Nest target answers to a
+ * sign-in that fails on any route, so no answer of the two is compared here.
+ */
+export async function connectRunsBehindItsStep(base: string, signal: AbortSignal): Promise<string[]> {
+	const step = 'connect: a sign-in that fails is a 500';
+	// The key `usage/api-keys.ts` throws on: the same text there, which is copied into the projects and can't be imported here.
+	const res = await fetch(`${base}/auth/acme-mail/connect`, { headers: { 'x-api-key': 'a key the sign-in fails on' }, redirect: 'manual', signal });
+	return res.status === 500 ? [] : [`'${step}' should answer 500, and was answered ${res.status} ${await res.text()}`];
+}
+
+/** A connect that started: the `state` the provider will send back, and the cookie the browser was given. */
+interface Started {
+	readonly state: string;
+	/** `name=value`, as the browser sends it back. */
+	readonly cookie: string;
+	readonly name: string;
+	readonly value: string;
+}
+
+/**
+ * Connecting an outside account (AUTH-2), against a made-up provider: Ann and Bob connect it, and every way a connect or
+ * its callback is refused. The starter's `connection` belongs to a person, so nothing here says anything of a workspace's
+ * connections.
+ */
+async function connecting(send: Send, { recorded, saved, sql, wrong }: AppDatabase): Promise<void> {
+	const PROVIDER = '/auth/acme-mail';
+	/** Where the provider sends the browser back: `AUTH_REDIRECT_URI_BASE`'s. */
+	const REDIRECT_URI = 'https://app.example.test/auth/acme-mail/callback';
+	const ATTRIBUTES = '; Path=/; HttpOnly; SameSite=Lax; Max-Age=';
+	const check = (step: string, right: boolean, expected: string, answer: Answer) => {
+		if (!right) wrong(`'${step}' should ${expected}, and was answered ${answer.status} ${JSON.stringify(answer)}`);
+	};
+	/** A request held to its status and to what its body says. */
+	const told = async (status: number, says: Record<string, string>, step: string, path: string, as: Who = 'ann', cookie?: string): Promise<Answer> => {
+		const answer = await send(step, 'GET', path, undefined, as, cookie);
+		const body = (answer.body ?? {}) as Record<string, unknown>;
+		check(step, answer.status === status && Object.entries(says).every(([key, value]) => body[key] === value), `answer ${status} ${JSON.stringify(says)}`, answer);
+		return answer;
+	};
+	/** A refused connect gives no cookie. */
+	const refused = async (status: number, says: Record<string, string>, step: string, path: string, as: Who = 'ann') => {
+		const answer = await told(status, says, step, path, as);
+		check(step, answer.setCookie.length === 0, 'give no cookie', answer);
+	};
+	/** A connect that starts: a 302 to the provider's consent page, and one cookie for this state. */
+	const started = async (step: string, query = '', as: Who = 'ann'): Promise<Started> => {
+		const answer = await send(step, 'GET', `${PROVIDER}/connect${query}`, undefined, as);
+		const to = URL.canParse(answer.location ?? '') ? new URL(answer.location!) : null;
+		const state = to?.searchParams.get('state') ?? '';
+		check(
+			step,
+			answer.status === 302 && to?.origin === 'https://provider.example.test' && to.pathname === '/authorize' && state !== '' && to.searchParams.get('redirect_uri') === REDIRECT_URI,
+			"send the browser to the provider's consent page, with a state and the callback's address",
+			answer,
+		);
+		const [, name = '', value = '', age = '0'] = /^(__Host-oauth-connect-[0-9a-f]+)=([\w-]+); Path=\/; HttpOnly; SameSite=Lax; Max-Age=(\d+); Secure$/.exec(answer.setCookie[0] ?? '') ?? [];
+		check(step, answer.setCookie.length === 1 && name !== '' && Number(age) > 0, 'give one cookie, HttpOnly, Lax and Secure', answer);
+		return { state, cookie: `${name}=${value}`, name, value };
+	};
+	const callback = (query: Record<string, string>) => `${PROVIDER}/callback?${new URLSearchParams(query)}`;
+	/** Every callback that names a state takes its cookie back, refused or not. */
+	const forgot = (step: string, answer: Answer, name?: string) => {
+		const [line = ''] = answer.setCookie;
+		const removes = name === undefined ? line.startsWith('__Host-oauth-connect-') && line.includes(`=${ATTRIBUTES}0; Secure`) : line === `${name}=${ATTRIBUTES}0; Secure`;
+		check(step, answer.setCookie.length === 1 && removes, 'remove the cookie of its state', answer);
+	};
+	const nothingSaved = async (step: string, answer: Answer) => {
+		const [{ count } = {}] = await sql('SELECT count(*)::int AS count FROM connections');
+		check(step, count === 0, 'save nothing', answer);
+	};
+	/** A callback refused with a 403, after which nothing is saved. */
+	const turnedAway = async (step: string, state: string, cookie: string | undefined, name?: string, as: Who = 'ann') => {
+		const answer = await told(403, { code: 'oauth_connect_refused' }, step, callback({ code: 'c1', state }), as, cookie);
+		forgot(step, answer, name);
+		await nothingSaved(step, answer);
+	};
+
+	// Starting. Ann's first connect is finished at the end, so it names no page of the app.
+	const first = await started('connect: Ann is sent to the provider');
+	await refused(401, { code: 'unauthenticated' }, 'connect: nobody is a 401', `${PROVIDER}/connect`, null);
+	await refused(403, { code: 'person_required' }, 'connect: a key with a role and no person is a 403', `${PROVIDER}/connect`, 'a key with no person');
+	await refused(404, { error: 'Not Found' }, 'connect: an unknown provider is a 404', '/auth/nobody-mail/connect');
+	const offSite = { code: 'redirect_not_a_path' };
+	await refused(400, offSite, 'connect: a redirect to another site is a 400', `${PROVIDER}/connect?redirect=${encodeURIComponent('https://evil.example/page')}`);
+	await refused(400, offSite, 'connect: a redirect to //another host is a 400', `${PROVIDER}/connect?redirect=${encodeURIComponent('//evil.example')}`);
+	await refused(400, offSite, 'connect: a repeated redirect is a 400', `${PROVIDER}/connect?redirect=/a&redirect=/b`);
+	const paged = await started('connect: a redirect to a page of the app', `?redirect=${encodeURIComponent('/settings/mail')}`);
+
+	// Callbacks that are refused. Each takes a state of its own, because a state works once.
+	const noState = 'callback: no state is a 400';
+	const unnamed = await told(400, { message: "Missing 'state' query param" }, noState, callback({ code: 'c1' }), 'ann', first.cookie);
+	check(noState, unnamed.setCookie.length === 0, 'give no cookie line', unnamed);
+	await nothingSaved(noState, unnamed);
+	const cancelled = 'callback: a cancelled sign-in, with no code, is a 400';
+	const gaveUp = await told(400, { message: "Missing 'code' query param" }, cancelled, callback({ error: 'access_denied', state: first.state }), 'ann', first.cookie);
+	forgot(cancelled, gaveUp, first.name);
+	await nothingSaved(cancelled, gaveUp);
+	await turnedAway('callback: an unknown state is a 403', 'not-a-state', first.cookie);
+	const bare = await started('connect: for a callback with no cookie');
+	await turnedAway('callback: no cookie is a 403', bare.state, undefined, bare.name);
+	const elsewhere = await started("connect: for a callback with another connect's cookie");
+	await turnedAway("callback: another connect's cookie is a 403", elsewhere.state, first.cookie, elsewhere.name);
+	const forged = await started("connect: for a callback with another connect's key");
+	await turnedAway("callback: another connect's key under this cookie's name is a 403", forged.state, `${forged.name}=${first.value}`, forged.name);
+	const bobs = await started('connect: for a callback that Bob makes');
+	await turnedAway("callback: Bob signed in on Ann's connect is a 403", bobs.state, bobs.cookie, bobs.name, 'bob');
+	const stranger = 'callback: an unknown provider is a 404';
+	const nowhere = await told(404, { error: 'Not Found' }, stranger, `/auth/nobody-mail/callback?${new URLSearchParams({ code: 'c1', state: first.state })}`, 'ann', first.cookie);
+	await nothingSaved(stranger, nowhere);
+	const thrown = await started('connect: for a callback the provider throws on');
+	const threw = 'callback: a provider that throws is a 500';
+	const failed = await told(500, { message: 'Internal server error' }, threw, callback({ code: 'broken', state: thrown.state }), 'ann', thrown.cookie);
+	forgot(threw, failed, thrown.name);
+	await nothingSaved(threw, failed);
+
+	// Connects that finish. One account, Ann's, whose tokens are kept as ciphertext.
+	const finished = async (step: string, connect: Started, code: string, as: Who, to: string) => {
+		const answer = await send(step, 'GET', callback({ code, state: connect.state }), undefined, as, connect.cookie);
+		check(step, answer.status === 302 && answer.location === to, `send the browser to ${to}`, answer);
+		forgot(step, answer, connect.name);
+		const rows = await saved(`${step}: what is saved`);
+		const row = rows[0] ?? {};
+		check(
+			step,
+			rows.length === 1 && row.user_id === ANN && row.provider === 'acme-mail' && row.external_account_id === `account-of-${code}` && typeof row.access_token_encrypted === 'string' && row.access_token_encrypted !== '' && !/(access|refresh)-for-/.test(JSON.stringify(rows)),
+			`leave one connection, Ann's, of the account ${code} names, with no token in it as text (${JSON.stringify(rows)})`,
+			answer,
+		);
+		return rows;
+	};
+	const kept = JSON.stringify(await finished('callback: Ann finishes the connect', paged, 'c2', 'ann', '/settings/mail'));
+	const again = 'callback: a used state is a 403';
+	const used = await told(403, { code: 'oauth_connect_refused' }, again, callback({ code: 'c3', state: paged.state }), 'ann', paged.cookie);
+	forgot(again, used, paged.name);
+	check(again, JSON.stringify(await sql('SELECT * FROM connections ORDER BY created_at, provider')) === kept, 'leave the connection as it was', used);
+	await finished('callback: nobody signed in finishes the connect Ann started', first, 'c4', null, '/settings/connections?connected=acme-mail');
+	const inA = await started('connect: Ann starts in her workspace');
+	// Saved as hers: a connection belongs to a person, whatever workspace she was in.
+	await finished('callback: Ann comes back signed in with no workspace, and the account is saved as hers', inA, 'c5', 'ann in no workspace', '/settings/connections?connected=acme-mail');
+	await recorded('events: none for connecting an account', []);
+}
+
+export async function requests(send: Send, database: AppDatabase): Promise<void> {
+	const { recorded, sql } = database;
 	// Every request below is Ann's unless it says whose.
 	for (const insert of keysFor(Object.keys(PEOPLE) as (keyof typeof PEOPLE)[])) await sql(insert);
 
@@ -375,9 +529,11 @@ export async function requests(send: Send, { recorded, sql }: AppDatabase): Prom
 	await send('find a price list: its versions are not in it', 'GET', `/price_lists/${list}`);
 	await send('find a price list with its live version', 'GET', `/price_lists/${list}?include=liveVersion.lines`);
 
-	await customFields(send, { recorded, sql });
+	await customFields(send, database);
 
-	await whoIsAsking(send, { recorded, sql });
+	await whoIsAsking(send, database);
+
+	await connecting(send, database);
 
 	// Outside any route.
 	await send('an unknown route is 404', 'GET', '/nope?x=1');

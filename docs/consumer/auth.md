@@ -127,6 +127,12 @@ entities has no permission of its own: whoever may read one end may read the lin
 never the other end's row. **A list of links in your own code does give that row, whole**: `listAssoc` on the link's service, and the list a junction
 puts on each end's service. No route calls either, so ask for the other end's `read` yourself before you send one on.
 
+**A Hono app** (`target.http: hono`) has the same two routes once `auth` and the connections starter are installed: nothing to
+register, `<generated>/http.ts` mounts them for every active `oauth2` provider that serves a surface, with the strategy your
+`<slug>.provider.factory.ts` returns. For a provider that nobody connects (client credentials, or routes of your own), say
+`connect: false` under `auth:` in its YAML. Every name under `/auth/` that isn't a connected provider's is yours. If people sign in
+to your app with a provider they also connect, give the sign-in another callback, `/sign-in/google/callback` say.
+
 `docs/specs/AUTH-1.md` has the flows this affects (another origin, popups, iframes,
 native apps) and what an existing app does on upgrade.
 

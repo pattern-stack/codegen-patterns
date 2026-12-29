@@ -1,0 +1,11 @@
+# Hono parity (AUTH-2): a made-up provider a person connects. Nothing calls it; its strategy is `usage/acme-mail.ts`.
+slug: acme-mail
+display_name: Acme Mail
+auth:
+  type: oauth2
+  strategy: '@shared/acme-mail#AcmeMailStrategy'
+  scopes: [mail.read]
+client:
+  class: '@shared/acme-mail#AcmeMailClient'
+  base_url: https://provider.example.test
+surfaces: [mail]

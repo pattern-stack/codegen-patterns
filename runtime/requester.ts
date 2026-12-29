@@ -168,10 +168,14 @@ export function nobodySignedIn(needs = 'somebody who is'): UnauthorizedError {
   return new UnauthorizedError(`nobody is signed in, and this needs ${needs}: sign in, then try again`, { code });
 }
 
-/** What an app gives over HTTP that needs somebody: the entities with a way in, by name, and its live feeds. */
+/**
+ * What an app gives over HTTP that needs somebody: the entities with a way in, by name, its live feeds, and whether it has
+ * the routes that connect an outside account (AUTH-2).
+ */
 export interface Served {
   readonly routed: readonly string[];
   readonly feeds?: readonly string[];
+  readonly connect?: boolean;
 }
 
 /** How an app binds its sign-in on one target, and how it says that it is for everybody (left out where that isn't what is wrong). */
@@ -186,7 +190,7 @@ export interface SignInWords {
  * gives nothing which needs somebody passes. An app for everybody says so with a role, so that what a stranger may do is printed with the rest.
  */
 export function refuseToServeNobody(signInIsBound: boolean, served: Served, words: SignInWords): void {
-  if (signInIsBound || served.routed.length + (served.feeds?.length ?? 0) === 0) return;
+  if (signInIsBound || (served.routed.length + (served.feeds?.length ?? 0) === 0 && !served.connect)) return;
   throw nobodyCanSignIn(served, words);
 }
 
@@ -194,23 +198,24 @@ export function refuseToServeNobody(signInIsBound: boolean, served: Served, word
  * The error an app nobody can sign in to stops with: what would be closed, if it serves anything, and what to do. A role for
  * strangers opens no live feed, which needs a person, so an app of feeds alone isn't told of it.
  */
-export function nobodyCanSignIn({ routed, feeds = [] }: Served, { bind, open }: SignInWords): Error {
+export function nobodyCanSignIn({ routed, feeds = [], connect }: Served, { bind, open }: SignInWords): Error {
   const closed = [
     ...(routed.length > 0 ? [`every route of ${listed(routed)}`] : []),
     ...(feeds.length > 0 ? [`every live feed (${listed(feeds)})`] : []),
+    ...(connect ? ['connecting an account'] : []),
   ];
   const forEverybody =
     open && routed.length > 0
       ? `Is it for everybody? Declare a role 'public' under access.roles in codegen.config.yaml, with what a stranger may do, and ${open}. `
       : '';
-  const wouldBeClosed = closed.length > 0 ? `, so ${closed.join(' and ')} would answer 401` : '';
+  const wouldBeClosed = closed.length > 0 ? `, so ${listed(closed)} would answer 401` : '';
   return new Error(
     `nobody can sign in to this app${wouldBeClosed}. ${bind} ${forEverybody}` +
       `Examples, and a sign-in for development, are under 'An app nobody can sign in to' in ${CONSUMER_SETUP_URL}`,
   );
 }
 
-/** `a`, `a and b`, `a, b and c`, and past four the first three and how many more. */
+/** `a`, `a and b`, `a, b and c`, and past four the first three and how many more. Never of an empty list. */
 function listed(names: readonly string[]): string {
   const shown = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
   return shown.length === 1 ? shown[0]! : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;

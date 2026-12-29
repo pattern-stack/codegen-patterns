@@ -203,6 +203,11 @@ export interface CompositionInput {
 	 */
 	http?: CompositionHttpInput | null;
 	/**
+	 * The routes that connect an outside account (AUTH-2, `connectsOf`): `http.ts` mounts them over the `auth`,
+	 * `connections` and `access` systems and each provider's strategy. Null ⇒ none. Needs `http` and `auth`.
+	 */
+	connect?: { /** `runtimeImport(mode, …)` of the layer's `connect.runtimeModule`. */ routesImport: string; providers: CompositionIntegrationsInput['connects'] } | null;
+	/**
 	 * The ways in this project generates (`projectWaysIn`, ADR-051). Each with a file of its own (tRPC, MCP) is written
 	 * from its row in `WAY_IN_RENDERERS` and mounted by `<generated>/http.ts`, and `expose:` is checked against the list.
 	 */
@@ -277,6 +282,8 @@ export interface CompositionIntegrationsInput {
 	/** The Nest-free integration entry. */
 	coreImport: string;
 	systems: Array<{ name: string; exportName: string; file: string; apiType: string }>;
+	/** The providers a person connects (AUTH-2), in slug order, each with its system's name. */
+	connects: Array<{ slug: string; system: string }>;
 	runs: Array<{
 		surface: string;
 		entity: string;
@@ -844,6 +851,7 @@ export function commandNamed(name: string): AppCommand | undefined {
 				entities: routed,
 				runtimeImport: input.http.runtimeImport,
 				openApiImport: input.openApiImport,
+				connect: input.connect && input.auth ? { ...input.connect, coreImport: input.auth.coreImport } : null,
 				sync: input.sync ? { routesImport: input.sync.routesImport, feedsImport: `./sync/${FEEDS_FILE.replace(/\.ts$/, '')}` } : null,
 				requester: identityPlan
 					? { from: 'system' }
@@ -1319,7 +1327,7 @@ function authSystemContent(auth: CompositionAuthInput, banner: string): string {
  *   calls the first inside the requester, where the tenant and the roles are read, and saves the account inside
  *   \`access.runAs(storeAs, …)\`, with the \`storeAs\` that \`finishOAuthConnect\` returns;
  * - \`callbackUrl(provider)\`: where the provider redirects back, \`<settings.auth.redirectUriBase>/auth/<provider>/callback\`.
- * The OAuth routes themselves are the HTTP layer's.
+ * The OAuth routes themselves are \`<generated>/http.ts\`'s (AUTH-2).
  */
 import { DrizzleOAuthStateStore, EnvEncryptionKey, oauthCallbackUrl, type IEncryptionKey, type IOAuthStateStore } from '${auth.coreImport}';
 import { defineSystem } from './wiring';

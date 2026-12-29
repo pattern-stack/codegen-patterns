@@ -653,8 +653,13 @@ encryption key from `settings.auth`, the OAuth state store, `callbackUrl`). The 
 are plain; `createConnectionStore(rows, key)` is their one construction, called by Nest's `ConnectionsAuthModule` and by
 the `connections` system (which builds its own `ConnectionRepository`, because provider systems refresh through it and
 a system can't depend on a module). With `connections` composed, each provider factory takes the store as its second
-argument. The OAuth routes, `IUserContext` and the guard are H-2's. A connection belongs to its user (USER-1): no route,
+argument. A connection belongs to its user (USER-1): no route,
 command or OpenAPI schema, and every call runs as somebody.
+
+**A Hono app connects an account (AUTH-2, `docs/specs/AUTH-2.md`).** `GET /auth/:provider/connect` and `/callback` are one owner,
+`openConnect` / `closeConnect` (`auth/core`), with two views: Nest's `AuthController` and `runtime/http/connect.ts`, which
+`<generated>/http.ts` mounts when `connectsOf` says so (an HTTP layer with `connect`, `auth`, `connections`, and an `oauth2` provider that
+doesn't say `auth.connect: false`). `IUserContext` stays Nest's; a Hono app's sign-in is its requester port.
 
 **An OAuth connect is finished by the browser that started it (AUTH-1, `docs/specs/AUTH-1.md`).** The `state` says whose
 connect a callback finishes, never who arrived with it. `runtime/subsystems/auth/runtime/oauth-connect.ts` (Nest-free, in
