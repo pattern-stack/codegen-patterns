@@ -7,6 +7,8 @@ import { userCollection } from '../collections/user';
 import { dealStateApi } from '../api/deal-state';
 import { personApi } from '../api/person';
 import { userApi } from '../api/user';
+import { currentSession, onServer, onSession } from '../session';
+import { feedRows } from '../sync/live';
 import type { DealStateCached } from '../rows/deal-state';
 import type { PersonCached } from '../rows/person';
 import type { UserCached } from '../rows/user';
@@ -24,9 +26,9 @@ export function buildLookups(): EntityLookups {
 		deal_states: new globalThis.Map(
 			Array.from(dealStateCollection.state.values()).map((item) => [item.id, item]),
 		),
-		persons: new globalThis.Map(
+		persons: feedRows<PersonCached>(personCollection, new globalThis.Map(
 			Array.from(personCollection.state.values()).map((item) => [item.id, item]),
-		),
+		)),
 		users: new globalThis.Map(
 			Array.from(userCollection.state.values()).map((item) => [item.id, item]),
 		),
@@ -47,7 +49,7 @@ export async function buildLookupsAsync(): Promise<EntityLookups> {
 	]);
 	return {
 		deal_states: new globalThis.Map(rows[0].map((r) => [r.id, r])),
-		persons: new globalThis.Map(rows[1].map((r) => [r.id, r])),
+		persons: feedRows<PersonCached>(personCollection, new globalThis.Map(rows[1].map((r) => [r.id, r]))),
 		users: new globalThis.Map(rows[2].map((r) => [r.id, r])),
 	};
 }
@@ -55,7 +57,8 @@ export async function buildLookupsAsync(): Promise<EntityLookups> {
 /**
  * Caching lookup factory: `build()` (re)computes from collection state,
  * `hydrate()` (re)computes from the full-fetch escape hatch, `current` reads,
- * `clear()` resets.
+ * `clear()` resets. When the session changes it is cleared, and hydrated anew if it
+ * ever was: a page hydrates once, when it is mounted.
  */
 export function createLookups() {
 	let cache: EntityLookups | null = null;
@@ -69,30 +72,41 @@ export function createLookups() {
 	// forces a refresh. NOTE: this caps the damage but does not make full-fetching
 	// a huge table cheap — lazy/on-demand FK resolution is the deeper fix.
 	let inFlight: Promise<EntityLookups> | null = null;
+	let hydrated = false;
+	const hydrate = async (): Promise<EntityLookups> => {
+		hydrated = true;
+		if (cache) return cache;
+		// On a server the one who asks next is somebody else, and gets what is theirs.
+		if (inFlight && !onServer) return inFlight;
+		const asked = buildLookupsAsync()
+			.then((result) => {
+				// Cleared meanwhile, what it was asked for is no longer wanted.
+				if (inFlight === asked && !onServer) cache = result;
+				return result;
+			})
+			.finally(() => {
+				if (inFlight === asked) inFlight = null;
+			});
+		inFlight = asked;
+		return asked;
+	};
+	const clear = (): void => {
+		cache = null;
+		inFlight = null;
+	};
+	onSession(() => {
+		clear();
+		if (hydrated && currentSession() !== null) return () => void hydrate().catch(() => {});
+	});
 	return {
 		build: (): EntityLookups => {
 			cache = buildLookups();
 			return cache;
 		},
-		hydrate: async (): Promise<EntityLookups> => {
-			if (cache) return cache;
-			if (inFlight) return inFlight;
-			inFlight = buildLookupsAsync()
-				.then((result) => {
-					cache = result;
-					return result;
-				})
-				.finally(() => {
-					inFlight = null;
-				});
-			return inFlight;
-		},
+		hydrate,
 		get current(): EntityLookups | null {
 			return cache;
 		},
-		clear: (): void => {
-			cache = null;
-			inFlight = null;
-		},
+		clear,
 	};
 }

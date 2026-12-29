@@ -2,6 +2,7 @@
 // Hand edits are overwritten on re-emit. Regenerate with `bun run codegen`.
 
 import { MAX_PAGE_SIZE, type InputOf as RuntimeInputOf, type ListQuery as RuntimeListQuery, type Page as RuntimePage, request, toListQueryString } from './client';
+import { inThisSession } from '../session';
 import type { User, UserSummary, UserDetailed } from '../rows/user';
 
 /** A create's body: the columns a caller sets. */
@@ -28,14 +29,15 @@ export const userApi = {
 	 * store's resolvers/lookups; NOT for rendering a paged table.
 	 */
 	listAll: async (query?: globalThis.Omit<RuntimeListQuery, 'page' | 'pageSize' | 'cursor'>): Promise<UserSummary[]> => {
+		const own = inThisSession();
 		const all: UserSummary[] = [];
 		let page = 1;
 		let pageCount = 1;
 		do {
-			const result = await request<RuntimePage<UserSummary>>(
+			const result = await own(request<RuntimePage<UserSummary>>(
 				'GET',
 				`/users${toListQueryString({ ...query, page, pageSize: MAX_PAGE_SIZE })}`,
-			);
+			));
 			all.push(...result.items);
 			pageCount = result.pageCount;
 			page += 1;

@@ -4,15 +4,16 @@
 import { queryCollectionOptions } from '@tanstack/query-db-collection';
 import { BTreeIndex, createCollection } from '@tanstack/react-db';
 import { queryClient } from '../query-client';
+import { ofEachSession } from '../session-holders';
 import { dealStateApi } from '../api/deal-state';
 import type { DealStateCached } from '../rows/deal-state';
 
 export const dealStateCollection = createCollection(
-	queryCollectionOptions({
+	ofEachSession((session) => queryCollectionOptions({
 		id: 'deal_states',
 		autoIndex: 'eager',
 		defaultIndexType: BTreeIndex,
-		queryKey: ['deal_states'],
+		queryKey: ['deal_states', session],
 		queryClient,
 		// pagination-by-default: the list endpoint returns a Page<T> envelope, so
 		// unwrap `.items` to seed the collection with rows (the first page). The
@@ -25,5 +26,5 @@ export const dealStateCollection = createCollection(
 			return page.items;
 		},
 		getKey: (item) => item.id,
-	}),
+	})),
 );

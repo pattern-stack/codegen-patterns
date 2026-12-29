@@ -19,6 +19,7 @@ import { sortEntities } from './types';
 import { CLIENT_TYPES } from './emit-api';
 import { LIVE_MODULE } from './emit-live';
 import { SESSION_MODULE } from './emit-session';
+import { SESSION_HOLDERS_MODULE } from './emit-session-holders';
 import { rowClassNames } from './emit-rows';
 import { withBanner, writeFile, type WriteFile } from './emit-utils';
 import { FRONTEND_DEP_OVERRIDES, FRONTEND_EMITTED_DEPS } from './deps';
@@ -44,13 +45,25 @@ function rowTypes(ctx: FrontendEmitContext): string {
 	return `// The row types: what a feed carries and what each REST read answers\nexport type * from './rows/index';\n${wins}\n`;
 }
 
-/** The component is a value, so beside an entity's row type `Session` it can't be named here: the entity's wins, as above. */
-function session(ctx: FrontendEmitContext, rows: boolean): string {
-	// Only a context with row types can have one of that name.
-	const taken = rows && rowClassNames(ctx).includes('Session');
-	return `// Whose rows this page holds${taken ? `. The component <Session> is in './${SESSION_MODULE}': the name is an entity's here` : ''}
-export { ${taken ? '' : 'Session, '}setSession } from './${SESSION_MODULE}';
-`;
+/**
+ * What the root names one by one from a module of the runtime. Such an export hides a row type of the same name without
+ * an error, so where an entity's row type has the name, the root leaves it out: the row type wins, and the other one is
+ * reached from its module.
+ */
+export const NAMED_EXPORTS = {
+	session: { from: SESSION_MODULE, names: ['Session', 'SessionOver', 'setSession'] },
+	holders: { from: SESSION_HOLDERS_MODULE, names: ['emptyWithSession'] },
+	live: { from: LIVE_MODULE, names: ['FeedProblem', 'feedProblem', 'useFeedProblem', 'type FeedId'] },
+} as const;
+
+/** The export of one module of {@link NAMED_EXPORTS}, under its comment. */
+function named(module: keyof typeof NAMED_EXPORTS, comment: string, rows: ReadonlySet<string>): string {
+	const { from, names } = NAMED_EXPORTS[module];
+	const exported: readonly string[] = names;
+	const isRow = (name: string): boolean => rows.has(name.replace(/^type /, ''));
+	const lost = exported.filter(isRow).map((name) => name.replace(/^type /, ''));
+	const said = lost.length > 0 ? `. A row type has ${lost.length > 1 ? 'the names' : 'the name'} ${lost.join(', ')} here: the other is in './${from}'` : '';
+	return `// ${comment}${said}\nexport { ${exported.filter((name) => !isRow(name)).join(', ')} } from './${from}';\n`;
 }
 
 /**
@@ -106,6 +119,9 @@ export function buildRootIndexFile(
 		.map((e) => ` * - ${e.className}`)
 		.join('\n');
 
+	// Only a context with row files can have a row type of one of those names.
+	const rows = new Set(has.rows ? rowClassNames(ctx) : []);
+
 	const body = `/**
  * Generated frontend data layer.
  *
@@ -121,7 +137,7 @@ export * from './config';
 // Shared TanStack QueryClient
 export * from './query-client';
 
-${session(ctx, has.rows === true)}
+${named('session', 'Whose rows this page holds', rows)}${named('holders', 'Has a query client of the app let go of its rows with the session', rows)}
 ${has.rows ? rowTypes(ctx) : ''}// REST api client
 export * from './api/index';
 
@@ -130,9 +146,7 @@ export * from './collections/index';
 
 ${
 	has.live
-		? `// What is wrong with a live feed
-export { FeedProblem, feedProblem, useFeedProblem, type FeedId } from './${LIVE_MODULE}';
-
+		? `${named('live', 'What is wrong with a live feed', rows)}
 `
 		: ''
 }// Entity hooks (createEntityHooks wiring)

@@ -7,6 +7,8 @@ import { userCollection } from '../collections/user';
 import { dealStateApi } from '../api/deal-state';
 import { personApi } from '../api/person';
 import { userApi } from '../api/user';
+import { currentSession, onServer, onSession, sessionNumber } from '../session';
+import { feedRows } from '../sync/live';
 import type { DealStateCached } from '../rows/deal-state';
 import type { PersonCached } from '../rows/person';
 import type { UserCached, User } from '../rows/user';
@@ -29,21 +31,35 @@ const hydrationCache = {
 /**
  * Populate the {@link hydrationCache} from the full set of every entity. Await
  * (or fire-and-forget) once at app start so off-page FK resolution is correct.
- * Idempotent — re-running refreshes every cache map.
+ * Idempotent — re-running refreshes every cache map. When the session changes the
+ * maps are emptied, and filled anew for whoever is signed in then. On a server,
+ * where they would be every reader's, they stay empty.
  */
 export async function hydrateResolverCache(): Promise<void> {
+	if (onServer) return;
+	const asked = sessionNumber();
+	hydrated = true;
 	await Promise.all([
 		dealStateApi.listAll().then((rows) => {
-			hydrationCache.dealState = new globalThis.Map(rows.map((r) => [r.id, r]));
+			if (sessionNumber() === asked) hydrationCache.dealState = new globalThis.Map(rows.map((r) => [r.id, r]));
 		}),
 		personApi.listAll().then((rows) => {
-			hydrationCache.person = new globalThis.Map(rows.map((r) => [r.id, r]));
+			if (sessionNumber() === asked) hydrationCache.person = new globalThis.Map(rows.map((r) => [r.id, r]));
 		}),
 		userApi.listAll().then((rows) => {
-			hydrationCache.user = new globalThis.Map(rows.map((r) => [r.id, r]));
+			if (sessionNumber() === asked) hydrationCache.user = new globalThis.Map(rows.map((r) => [r.id, r]));
 		}),
-	]);
+	]).catch((error: unknown) => {
+		// Nobody's any more, and the change of session has asked for the next one's.
+		if (sessionNumber() === asked) throw error;
+	});
 }
+
+let hydrated = false;
+onSession(() => {
+	for (const rows of globalThis.Object.values(hydrationCache)) rows.clear();
+	if (hydrated && currentSession() !== null) return () => void hydrateResolverCache().catch(() => {});
+});
 
 /**
  * FK resolvers — resolve a foreign-key id to the full entity object via the
@@ -64,15 +80,15 @@ export function createResolvers(): Resolvers {
 	return {
 		dealState: (id) => {
 			if (!id) return undefined;
-			return dealStateCollection.state.get(id) ?? hydrationCache.dealState.get(id);
+			return dealStateCollection.get(id) ?? hydrationCache.dealState.get(id);
 		},
 		person: (id) => {
 			if (!id) return undefined;
-			return personCollection.state.get(id) ?? hydrationCache.person.get(id);
+			return feedRows(personCollection, hydrationCache.person).get(id);
 		},
 		user: (id) => {
 			if (!id) return undefined;
-			return userCollection.state.get(id) ?? hydrationCache.user.get(id);
+			return userCollection.get(id) ?? hydrationCache.user.get(id);
 		},
 	};
 }

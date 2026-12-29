@@ -8,7 +8,7 @@ import { emailCollection } from '../collections/email';
 import { meetingCollection } from '../collections/meeting';
 import { meetingTranscriptCollection } from '../collections/meeting-transcript';
 
-import { type FeedProblem, useFeedProblem } from '../sync/live';
+import { useFeedLoading, useFeedProblem } from '../sync/live';
 import type { Communication } from '../rows/communication';
 import type { Email } from '../rows/email';
 import type { Meeting } from '../rows/meeting';
@@ -66,7 +66,7 @@ export interface MeetingGraphResult<I extends MeetingInclude> {
 	/** True while there is a `problem`, too. */
 	isError: boolean;
 	/** What is wrong with a feed this reads, so that rows are missing or may be old. */
-	problem: FeedProblem | null;
+	problem: globalThis.ReturnType<typeof useFeedProblem>;
 }
 
 /** The `with` object of a branch's include value, or `{}` for a bare `true`. */
@@ -99,15 +99,16 @@ export function useMeetingsWithBase(): {
 	data: MeetingWithBase[];
 	isLoading: boolean;
 	isError: boolean;
-	problem: FeedProblem | null;
+	problem: globalThis.ReturnType<typeof useFeedProblem>;
 } {
 	const result = useLiveQuery((q) =>
 		meetingsWithBase(q).select(({ row, base }) => ({ row, base })),
 	);
 	const problem = useFeedProblem('meetings', 'communications');
+	const loading = useFeedLoading('meetings', 'communications');
 	return {
 		data: (result.data ?? []).map((r): MeetingWithBase => ({ ...r.base, ...r.row })),
-		isLoading: problem === null && result.isLoading,
+		isLoading: problem === null && (loading || result.isLoading),
 		isError: problem !== null || result.isError,
 		problem,
 	};
@@ -118,7 +119,7 @@ export function useMeetingWithBase(id: string | null | undefined): {
 	data: MeetingWithBase | undefined;
 	isLoading: boolean;
 	isError: boolean;
-	problem: FeedProblem | null;
+	problem: globalThis.ReturnType<typeof useFeedProblem>;
 } {
 	const result = useLiveQuery(
 		(q) =>
@@ -129,11 +130,13 @@ export function useMeetingWithBase(id: string | null | undefined): {
 				: undefined,
 		[id],
 	);
-	const problem = useFeedProblem(...(id === null || id === undefined ? [] : (['meetings', 'communications'] as const)));
+	const feeds = id === null || id === undefined ? [] : (['meetings', 'communications'] as const);
+	const problem = useFeedProblem(...feeds);
+	const loading = useFeedLoading(...feeds);
 	const first = result.data?.[0];
 	return {
 		data: first ? ((r): MeetingWithBase => ({ ...r.base, ...r.row }))(first) : undefined,
-		isLoading: problem === null && result.isLoading,
+		isLoading: problem === null && (loading || result.isLoading),
 		isError: problem !== null || result.isError,
 		problem,
 	};
@@ -193,16 +196,17 @@ export function useMeetingGraph<const I extends MeetingInclude>(
 	);
 
 	// What is wrong with a feed these queries read. A hop nobody asked for counts until it has loaded: the query waits for it.
-	const problem = useFeedProblem(
-		...(id === null || id === undefined
+	const feeds =
+		id === null || id === undefined
 			? []
 			: ([
 					'meetings',
 					'communications',
 					inc.transcripts && 'meeting_transcripts',
-				] as const)),
-	);
-	const isLoading = problem === null && (root.isLoading || transcriptsBranch.isLoading);
+				] as const);
+	const problem = useFeedProblem(...feeds);
+	const loading = useFeedLoading(...feeds);
+	const isLoading = problem === null && (loading || root.isLoading || transcriptsBranch.isLoading);
 	const isError = problem !== null || root.isError || transcriptsBranch.isError;
 
 	const rootRow = root.data?.[0];

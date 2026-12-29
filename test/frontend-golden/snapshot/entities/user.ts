@@ -4,6 +4,7 @@
 import { createEntityHooks, type UseListOptions } from '@pattern-stack/frontend-patterns';
 import { userCollection } from '../collections/user';
 import { userApi, type UserCreateInput, type UserUpdateInput } from '../api/user';
+import { ofSession } from '../session-holders';
 import type { UserCached } from '../rows/user';
 
 /**
@@ -17,12 +18,12 @@ import type { UserCached } from '../rows/user';
  * A row here is `UserCached`, which is less than what `get` answers: a list, one record and a write all put rows
  * into one collection, and the hooks hand out what is in it. For all of one record, ask `userApi.get(id)`.
  */
-export const userHooks = createEntityHooks<UserCached, UserCreateInput, UserUpdateInput>({
+export const userHooks = ofSession(userCollection, (collection) => createEntityHooks<UserCached, UserCreateInput, UserUpdateInput>({
 	name: 'user',
-	collection: userCollection,
+	collection,
 	api: userApi,
 	localFirst: false,
-});
+}));
 
 // Per-entity hook re-exports for direct imports.
 export const {

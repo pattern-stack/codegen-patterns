@@ -16,6 +16,7 @@ import { emittedStem } from '../../config/file-naming.js';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { resolveSync } from '../../derived/sync/mode';
 import { sortEntities } from './types';
+import { SESSION_HOLDERS_MODULE } from './emit-session-holders';
 import { withBanner, writeFile, type WriteFile } from './emit-utils';
 import { FEED_DATES, LIVE_MODULE } from './emit-live';
 import { clientRowTypes, renamedColumns, ROWS_DIR, tableDateKinds } from './emit-rows';
@@ -109,6 +110,7 @@ function buildApiCollection(
 		"import { queryCollectionOptions } from '@tanstack/query-db-collection';",
 		COLLECTION_IMPORT,
 		"import { queryClient } from '../query-client';",
+		`import { ofEachSession } from '../${SESSION_HOLDERS_MODULE}';`,
 		`import { ${camelName}Api } from '../api/${fileStem}';`,
 		`import type { ${held} } from '../${ROWS_DIR}/${fileStem}';`,
 	];
@@ -116,10 +118,10 @@ function buildApiCollection(
 	const body = `${imports.join('\n')}
 
 export const ${camelName}Collection = createCollection(
-\tqueryCollectionOptions({
+\tofEachSession((session) => queryCollectionOptions({
 \t\tid: '${plural}',
 ${INDEXING}
-\t\tqueryKey: ['${plural}'],
+\t\tqueryKey: ['${plural}', session],
 \t\tqueryClient,
 \t\t// pagination-by-default: the list endpoint returns a Page<T> envelope, so
 \t\t// unwrap \`.items\` to seed the collection with rows (the first page). The
@@ -132,7 +134,7 @@ ${INDEXING}
 \t\t\treturn page.items;
 \t\t},
 \t\tgetKey: (item) => item.id,
-\t}),
+\t})),
 );
 `;
 	return withBanner(`entities/${name}.yaml`, body);

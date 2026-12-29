@@ -30,8 +30,9 @@ describe('emit-collections — api branch', () => {
 	it("'api' mode emits queryCollectionOptions + queryKey, no shapeOptions", () => {
 		const c = ctx([entry('contact', 'contacts')], { globalSyncMode: 'api' });
 		const out = buildCollectionFile(entry('contact', 'contacts'), c);
-		expect(out).toContain('queryCollectionOptions({');
-		expect(out).toContain("queryKey: ['contacts']");
+		// Each session has options and a key of its own.
+		expect(out).toContain('ofEachSession((session) => queryCollectionOptions({');
+		expect(out).toContain("queryKey: ['contacts', session]");
 		expect(out).toContain('queryClient,');
 		expect(out).not.toContain('liveCollection');
 		expect(out).not.toContain('shapeOptions');

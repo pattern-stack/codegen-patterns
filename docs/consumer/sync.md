@@ -50,7 +50,7 @@ entity:
   links a feed. Only the second writes the junction's repository, with the check that stops the app when a class of yours
   [narrows its rows](sync-gateway.md#if-your-app-decides-who-sees-a-row). Until it has run, the links are live without that check.
 - A junction's feed is named after both (`note_tags`). `entity new` stops when an entity's feed would have the same name.
-- The generated frontend reads an entity with `load: on_demand`, and its whole family, over REST for now. `entity new` says so.
+- **A table too big to load whole says `load: on_demand`.** For now the generated frontend reads it, and its whole family, over REST: it is not live. `entity new` says so.
 - **A write never goes through a feed.** The generated `useCreate…`, `useUpdate…` and `useDelete…` hooks send it over HTTP, whichever way
   the entity syncs, and resolve with the server's answer. On a live entity, a new or changed row shows when the feed delivers it, which
   can be a moment after the hook has resolved.
@@ -61,6 +61,11 @@ entity:
 
 `codegen project sync` prints the feeds: the table of each, the column that keeps tenants apart, the permission that
 opens it ([What opens a feed](sync-gateway.md#what-opens-a-feed)), and every table its rule reads.
+
+## In your React app
+
+Put `<Session of={…}>` around the page, so it knows whose rows it holds: until it does, no feed is asked for. What the page then does by itself and what you write is
+[The generated frontend](sync-gateway.md#the-generated-frontend).
 
 ## Set up the database
 

@@ -8,6 +8,7 @@ import type { CollectionConfig } from '@tanstack/react-db';
 import { useSyncExternalStore } from 'react';
 import { toServer } from '../server';
 import { currentSession, onSession } from '../session';
+import { eachSession } from '../session-holders';
 
 // "The library" below is @electric-sql/client, which asks for a feed and goes on asking. It tells a page nothing while a feed
 // can't be reached. When one is refused it stops, says the feed is ready, and leaves its rows where they are.
@@ -46,6 +47,8 @@ export class FeedProblem extends globalThis.Error {
 const problems = new globalThis.Map<FeedId, FeedProblem>();
 /** For each feed, the one problem it has while there is no session: always the same object, as React asks of what it reads. */
 const unasked = new globalThis.Map<FeedId, FeedProblem>();
+/** The feeds that have given their rows in the session of now, or were refused. */
+const loaded = new globalThis.Set<FeedId>();
 const listeners = new globalThis.Set<() => void>();
 
 /** What is wrong with a feed right now, or null. */
@@ -65,6 +68,12 @@ export function useFeedProblem(...feeds: (FeedId | false | null | undefined)[]):
 		return found ? feedProblem(found) : null;
 	};
 	return useSyncExternalStore(subscribe, first, () => null);
+}
+
+/** Whether one of these feeds hasn't given its rows yet. A query over it, once it has, says `isReady` for every session after. */
+export function useFeedLoading(...feeds: (FeedId | false | null | undefined)[]): boolean {
+	const waits = (): boolean => feeds.some((feed) => feed && !loaded.has(feed));
+	return useSyncExternalStore(subscribe, waits, () => true);
 }
 
 function subscribe(listener: () => void): () => void {
@@ -268,9 +277,8 @@ export function liveCollection<TRow extends Row<unknown>>(feed: FeedId, { parser
 					page.truncate();
 					page.commit();
 				};
-				const open = (): { of: string | null; close: () => void } => {
-					const of = currentSession();
-					if (of === null) return { of, close: () => {} };
+				const open = (): (() => void) => {
+					if (currentSession() === null) return () => {};
 					const opening = openingOf(empty);
 					library = optionsOf(opening);
 					/** What the library writes reaches the page while the feed is this page's and hasn't stopped. */
@@ -286,30 +294,21 @@ export function liveCollection<TRow extends Row<unknown>>(feed: FeedId, { parser
 						commit: whileOpen(page.commit),
 						truncate: whileOpen(page.truncate),
 						markReady: () => {
-							if (!opening.over) page.markReady();
+							if (opening.over) return;
+							page.markReady();
+							loaded.add(feed);
+							for (const listener of listeners) listener();
 						},
 					});
-					return {
-						of,
-						close: () => {
-							opening.over = true;
-							if (typeof left === 'function') left();
-							else left?.cleanup?.();
-						},
+					return () => {
+						opening.over = true;
+						if (typeof left === 'function') left();
+						else left?.cleanup?.();
+						loaded.delete(feed);
+						record(feed, null);
 					};
 				};
-				let opened = open();
-				const leave = onSession(() => {
-					if (currentSession() === opened.of) return;
-					opened.close();
-					empty();
-					record(feed, null);
-					opened = open();
-				});
-				return () => {
-					leave();
-					opened.close();
-				};
+				return eachSession(page, open);
 			},
 		},
 	};
@@ -325,15 +324,36 @@ export function withFeedProblem<TEntity extends object & { id?: string | null },
 ): EntityHooks<TEntity, TCreate, TUpdate> {
 	return {
 		...hooks,
-		useList: (options) => told(hooks.useList(options), useFeedProblem(options?.enabled !== false && feed)),
-		useGet: (id, options) => told(hooks.useGet(id, options), useFeedProblem(id && options?.enabled !== false ? feed : null)),
+		useList: (options) => useTold(hooks.useList(options), options?.enabled !== false && feed),
+		useGet: (id, options) => useTold(hooks.useGet(id, options), id && options?.enabled !== false ? feed : null),
 	};
 }
 
-/** Not loading either: a page that asks `isLoading` first would never come to the error. */
-function told<TResult extends { isLoading: boolean; isError: boolean; error: globalThis.Error | null }>(
+/**
+ * A live entity's rows by id. Once its feed is loaded they are the feed's, so a row that has left it is found no more,
+ * whatever was fetched before. Until then, and where nothing on the page reads the feed, they are what REST answered.
+ */
+export function feedRows<TRow extends object>(
+	feed: { readonly status: string; readonly state: globalThis.ReadonlyMap<string | number, TRow>; get(id: string): TRow | undefined },
+	fetched: globalThis.Map<string, TRow>,
+): globalThis.Map<string, TRow> {
+	return new globalThis.Proxy(fetched, {
+		get: (_, name) => {
+			// One row is looked up as it is: `state` copies them all.
+			if (name === 'get' && feed.status === 'ready') return (id: string) => feed.get(id);
+			const rows = feed.status === 'ready' ? feed.state : fetched;
+			const own: unknown = globalThis.Reflect.get(rows, name, rows);
+			return typeof own === 'function' ? own.bind(rows) : own;
+		},
+	});
+}
+
+/** With a problem it isn't loading either: a page that asks `isLoading` first would never come to the error. */
+function useTold<TResult extends { isLoading: boolean; isError: boolean; error: globalThis.Error | null }>(
 	result: TResult,
-	problem: FeedProblem | null,
+	feed: FeedId | false | null,
 ): TResult {
-	return problem ? { ...result, isLoading: false, isError: true, error: result.error ?? problem } : result;
+	const problem = useFeedProblem(feed);
+	if (problem) return { ...result, isLoading: false, isError: true, error: result.error ?? problem };
+	return result;
 }

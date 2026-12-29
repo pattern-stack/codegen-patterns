@@ -7,7 +7,7 @@ import { accountCollection } from '../collections/account';
 import { noteCollection } from '../collections/note';
 import { opportunityCollection } from '../collections/opportunity';
 
-import { type FeedProblem, useFeedProblem } from '../sync/live';
+import { useFeedLoading, useFeedProblem } from '../sync/live';
 import type { Account } from '../rows/account';
 import type { Note } from '../rows/note';
 import type { Opportunity } from '../rows/opportunity';
@@ -55,7 +55,7 @@ export interface NoteGraphResult<I extends NoteInclude> {
 	/** True while there is a `problem`, too. */
 	isError: boolean;
 	/** What is wrong with a feed this reads, so that rows are missing or may be old. */
-	problem: FeedProblem | null;
+	problem: globalThis.ReturnType<typeof useFeedProblem>;
 }
 
 /**
@@ -99,15 +99,16 @@ export function useNoteGraph<const I extends NoteInclude>(
 
 
 	// What is wrong with a feed these queries read. A hop nobody asked for counts until it has loaded: the query waits for it.
-	const problem = useFeedProblem(
-		...(id === null || id === undefined
+	const feeds =
+		id === null || id === undefined
 			? []
 			: ([
 					'notes',
 					(inc.opportunity || !opportunityCollection.isReady()) && 'opportunities',
-				] as const)),
-	);
-	const isLoading = problem === null && root.isLoading;
+				] as const);
+	const problem = useFeedProblem(...feeds);
+	const loading = useFeedLoading(...feeds);
+	const isLoading = problem === null && (loading || root.isLoading);
 	const isError = problem !== null || root.isError;
 
 	const rootRow = root.data?.[0];

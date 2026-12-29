@@ -2,6 +2,7 @@
 // Hand edits are overwritten on re-emit. Regenerate with `bun run codegen`.
 
 import { toServer } from '../server';
+import { inThisSession } from '../session';
 
 /** Hard upper bound on a single list fetch — mirrors the backend pageSize clamp. */
 export const MAX_PAGE_SIZE = 200;
@@ -97,14 +98,18 @@ function columnsOf(body: unknown): unknown {
 /**
  * Base REST transport for `api` sync-mode collections and entity api clients.
  * Throws on non-2xx; returns parsed JSON with the dates at `dates` read, or `undefined` when the answer has no body,
- * as a delete's.
+ * as a delete's. Once the session has changed, whatever comes of it ends in `SessionOver`.
  */
-export async function request<T>(
+export function request<T>(
 	method: string,
 	path: string,
 	body?: unknown,
 	dates: DatePaths = [],
 ): Promise<T> {
+	return inThisSession()(send<T>(method, path, body, dates));
+}
+
+async function send<T>(method: string, path: string, body: unknown, dates: DatePaths): Promise<T> {
 	const { url, headers } = toServer(path);
 	const res = await fetch(url, {
 		method,

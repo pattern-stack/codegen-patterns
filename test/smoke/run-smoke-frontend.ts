@@ -30,7 +30,9 @@
  *  7. Run what types can't show (`fixtures-frontend/run/`), mounted with the real packages: the write hooks of a live
  *     entity, over a fake server (they once compiled and sent nothing); how a live feed is asked for, by its name, for the
  *     session the page was told of; what a page says of a feed that is refused or can't be reached, over the real gateway
- *     and a fake Electric; how a feed's and REST's dates are read, and that a link's rows with two roles stay two.
+ *     and a fake Electric; how a feed's and REST's dates are read, and that a link's rows with two roles stay two; and that
+ *     a page holds one session's rows: a change of person with everything mounted, at each step after an answer, and under
+ *     StrictMode, `<Suspense>`, a server render and two `<Session>`s.
  *  8. Clean up unless KEEP_SMOKE_DIR=1.
  *
  * FE-REL (#589) added the second half of step 6. Compiling the emitted tree

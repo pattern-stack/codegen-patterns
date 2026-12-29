@@ -65,7 +65,9 @@ globalThis.fetch = (async () => {
 
 const feed = liveCollection<{ id: string }>('opportunities', { getKey: (row) => row.id });
 setSession('ada');
-const leave = feed.sync.sync(page as never) as () => void;
+/** What of the collection a change of the session writes to: whether it is ready. */
+const collection = { _lifecycle: { status: 'ready', hasBeenReady: true }, _sync: { preloadPromise: Promise.resolve() as Promise<void> | null } };
+const leave = feed.sync.sync({ ...page, collection } as never) as () => void;
 const [ada] = opened;
 same('what an open feed writes', writes(ada!.page), EVERY);
 
@@ -75,6 +77,7 @@ answer = () => new Promise((resolve) => (letGo = () => resolve(refused())));
 const late = ada!.shape.fetchClient(`${ada!.shape.url}?offset=-1`);
 setSession('bo');
 same('a feed opened anew, at an address of its own', [opened.length, opened[1]!.shape.url === ada!.shape.url], [2, false]);
+same('the collection is loading again', collection, { _lifecycle: { status: 'loading', hasBeenReady: false }, _sync: { preloadPromise: null } });
 same('what the feed of before still writes', writes(ada!.page), []);
 reached = [];
 letGo();
@@ -96,5 +99,13 @@ same('what a refused feed still writes', writes(bo.page), ['markReady']);
 same('its problem', feedProblem('opportunities')?.reason, 'not_granted');
 
 leave();
+
+// ---- A library that keeps its own things under other names: the rows go all the same, and nothing fails.
+const other = liveCollection<{ id: string }>('tags', { getKey: (row) => row.id });
+const leaveOther = other.sync.sync({ ...page, collection: {} } as never) as () => void;
+reached = [];
+setSession('cy');
+same('what a change does to a collection it knows nothing of', reached, ['begin', 'truncate', 'commit']);
+leaveOther();
 console.log('feed late writes OK: what comes of a feed that is over, or refused, does not reach the page');
 process.exit(0);

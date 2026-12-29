@@ -127,7 +127,7 @@ describe('emit-store — resolvers (store/resolvers.ts)', () => {
 		// Resolver table is keyed by singular camelName.
 		expect(out).toContain('person: (id) => {');
 		// pagination-by-default: collection state first, full-fetch cache fallback.
-		expect(out).toContain('return personCollection.state.get(id) ?? hydrationCache.person.get(id);');
+		expect(out).toContain('return feedRows(personCollection, hydrationCache.person).get(id);');
 		expect(out).not.toContain('persons');
 
 		// Task gets a TaskRefs hydrator that calls resolvers.person on assigneeId.
@@ -231,7 +231,7 @@ describe('emit-store — lookups (store/lookups.ts)', () => {
 		const out = buildLookupsFile(c);
 		expect(out).toContain('export async function buildLookupsAsync(): Promise<EntityLookups> {');
 		expect(out).toContain('personApi.listAll(),');
-		expect(out).toContain('hydrate: async (): Promise<EntityLookups> => {');
+		expect(out).toContain('const hydrate = async (): Promise<EntityLookups> => {');
 		expect(out).toContain("import { personApi } from '../api/person';");
 	});
 

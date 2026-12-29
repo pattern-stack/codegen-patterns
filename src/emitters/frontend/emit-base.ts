@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import type { FrontendEmitContext } from './types';
 import { resolveSync } from '../../derived/sync/mode';
 import { sortEntities } from './types';
+import { SESSION_HOLDERS_MODULE } from './emit-session-holders';
 import { withBanner, writeFile, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC = 'the entity set';
@@ -22,12 +23,11 @@ const SOURCE_DESC = 'the entity set';
  */
 export function buildQueryClientFile(): string {
 	const body = `import { QueryClient } from '@tanstack/react-query';
+import { emptyWithSession } from './${SESSION_HOLDERS_MODULE}';
 
 /**
- * Shared QueryClient for REST-backed (\`api\` sync mode) collections.
- *
- * Replaceable: swap this for your app's own QueryClient if you already create
- * one — every generated collection imports \`queryClient\` from this module.
+ * The QueryClient of the REST-backed (\`api\` sync mode) collections. Give it to the page's \`QueryClientProvider\`, or give
+ * that one of your own: the generated hooks then go through yours. Both let go of all they hold when the session changes.
  */
 export const queryClient = new QueryClient({
 \tdefaultOptions: {
@@ -37,6 +37,7 @@ export const queryClient = new QueryClient({
 \t\t},
 \t},
 });
+emptyWithSession(queryClient);
 `;
 	return withBanner(SOURCE_DESC, body);
 }

@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'bun:test';
 import { Hono } from 'hono';
 import { buildServerFile } from '../../../emitters/frontend/emit-server';
+import { buildSessionFile } from '../../../emitters/frontend/emit-session';
 import { SUCCESS_STATUS } from '../../../../runtime/commands';
 import { answer } from '../../../../runtime/http/hono';
 import {
@@ -58,7 +59,7 @@ describe('emit-api — client.ts', () => {
 	it("a delete resolves: the status the route sends has no body to parse (HTTP-1)", async () => {
 		const server = new Hono();
 		server.delete('/deals/:id', (c) => answer(c, { ok: true, result: undefined }, SUCCESS_STATUS.DELETE));
-		const code = new Bun.Transpiler({ loader: 'ts' }).transformSync(`${buildServerFile(ctx([], { apiUrl: 'http://app', authFunction: null }))}${buildClientFile(ctx([])).replace(/^import .*$/m, '')}`);
+		const code = new Bun.Transpiler({ loader: 'ts' }).transformSync(`${buildSessionFile()}${buildServerFile(ctx([], { apiUrl: 'http://app', authFunction: null }))}${buildClientFile(ctx([]))}`.replace(/^import .*$/gm, ''));
 		const fetchFromServer = (url: string, init: RequestInit) => server.request(url, init);
 		const { request } = new Function('fetch', `${code.replace(/^export /gm, '').replace(/^\{[^}]*\};?$/gm, '')}\nreturn { request };`)(fetchFromServer) as {
 			request: (method: string, path: string) => Promise<unknown>;

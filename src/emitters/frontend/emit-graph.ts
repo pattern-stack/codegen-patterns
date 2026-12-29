@@ -567,7 +567,7 @@ function withOf(value: unknown): globalThis.Record<string, unknown> {
 
 ${collectionImports}
 
-import { type FeedProblem, useFeedProblem } from '../${LIVE_MODULE}';
+import { useFeedLoading, useFeedProblem } from '../${LIVE_MODULE}';
 ${typeImports}
 ${withBaseTypeImport}
 /**
@@ -612,7 +612,7 @@ export interface ${entity.className}GraphResult<I extends ${entity.className}Inc
 	/** True while there is a \`problem\`, too. */
 	isError: boolean;
 	/** What is wrong with a feed this reads, so that rows are missing or may be old. */
-	problem: FeedProblem | null;
+	problem: globalThis.ReturnType<typeof useFeedProblem>;
 }
 ${withOfHelper}${withBase}
 /**
@@ -653,14 +653,15 @@ ${rootJoins ? `${rootJoins}\n` : ''}${rootSelect}
 ${branchHooks}
 
 	// What is wrong with a feed these queries read. A hop nobody asked for counts until it has loaded: the query waits for it.
-	const problem = useFeedProblem(
-		...(id === null || id === undefined
+	const feeds =
+		id === null || id === undefined
 			? []
 			: ([
 ${problemArgs}
-				] as const)),
-	);
-	const isLoading = problem === null && ${anyOf(loadingRefs.map((r) => `${r}.isLoading`))};
+				] as const);
+	const problem = useFeedProblem(...feeds);
+	const loading = useFeedLoading(...feeds);
+	const isLoading = problem === null && (loading || ${loadingRefs.map((r) => `${r}.isLoading`).join(' || ')});
 	const isError = problem !== null || ${loadingRefs.map((r) => `${r}.isError`).join(' || ')};
 
 	const rootRow = root.data?.[0];
@@ -732,15 +733,16 @@ export function use${classNamePlural}WithBase(): {
 	data: ${type}[];
 	isLoading: boolean;
 	isError: boolean;
-	problem: FeedProblem | null;
+	problem: globalThis.ReturnType<typeof useFeedProblem>;
 } {
 	const result = useLiveQuery((q) =>
 		${fragment}(q).select(({ row, base }) => ({ row, base })),
 	);
 	const problem = useFeedProblem('${entity.plural}', '${base.feed}');
+	const loading = useFeedLoading('${entity.plural}', '${base.feed}');
 	return {
 		data: (result.data ?? []).map((r): ${type} => (${merged})),
-		isLoading: problem === null && result.isLoading,
+		isLoading: problem === null && (loading || result.isLoading),
 		isError: problem !== null || result.isError,
 		problem,
 	};
@@ -751,7 +753,7 @@ export function use${className}WithBase(id: string | null | undefined): {
 	data: ${type} | undefined;
 	isLoading: boolean;
 	isError: boolean;
-	problem: FeedProblem | null;
+	problem: globalThis.ReturnType<typeof useFeedProblem>;
 } {
 	const result = useLiveQuery(
 		(q) =>
@@ -762,11 +764,13 @@ export function use${className}WithBase(id: string | null | undefined): {
 				: undefined,
 		[id],
 	);
-	const problem = useFeedProblem(...(id === null || id === undefined ? [] : (['${entity.plural}', '${base.feed}'] as const)));
+	const feeds = id === null || id === undefined ? [] : (['${entity.plural}', '${base.feed}'] as const);
+	const problem = useFeedProblem(...feeds);
+	const loading = useFeedLoading(...feeds);
 	const first = result.data?.[0];
 	return {
 		data: first ? ((r): ${type} => (${merged}))(first) : undefined,
-		isLoading: problem === null && result.isLoading,
+		isLoading: problem === null && (loading || result.isLoading),
 		isError: problem !== null || result.isError,
 		problem,
 	};
