@@ -127,7 +127,7 @@ describe('emit-store — resolvers (store/resolvers.ts)', () => {
 		// Resolver table is keyed by singular camelName.
 		expect(out).toContain('person: (id) => {');
 		// pagination-by-default: collection state first, full-fetch cache fallback.
-		expect(out).toContain('return feedRows(personCollection, hydrationCache.person).get(id);');
+		expect(out).toContain('return hydrationCache.person.get(id);');
 		expect(out).not.toContain('persons');
 
 		// Task gets a TaskRefs hydrator that calls resolvers.person on assigneeId.
@@ -141,7 +141,7 @@ describe('emit-store — resolvers (store/resolvers.ts)', () => {
 		const out = buildResolversFile(c);
 		// A module-level cache + a hydrate fn that pages the full set per entity.
 		expect(out).toContain('const hydrationCache = {');
-		expect(out).toContain('person: new globalThis.Map<string, Person>(),');
+		expect(out).toContain('person: feedRows(personCollection, new globalThis.Map<string, Person>()),');
 		expect(out).toContain('export async function hydrateResolverCache(): Promise<void> {');
 		expect(out).toContain('personApi.listAll().then((rows) => {');
 		expect(out).toContain("import { personApi } from '../api/person';");

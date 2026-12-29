@@ -24,7 +24,7 @@ import type { UserCached, User } from '../rows/user';
  */
 const hydrationCache = {
 	dealState: new globalThis.Map<string, DealStateCached>(),
-	person: new globalThis.Map<string, PersonCached>(),
+	person: feedRows(personCollection, new globalThis.Map<string, PersonCached>()),
 	user: new globalThis.Map<string, UserCached>(),
 };
 
@@ -41,13 +41,13 @@ export async function hydrateResolverCache(): Promise<void> {
 	hydrated = true;
 	await Promise.all([
 		dealStateApi.listAll().then((rows) => {
-			if (sessionNumber() === asked) hydrationCache.dealState = new globalThis.Map(rows.map((r) => [r.id, r]));
+			if (sessionNumber() === asked) hydrationCache.dealState = new globalThis.Map<string, DealStateCached>(rows.map((r) => [r.id, r]));
 		}),
 		personApi.listAll().then((rows) => {
-			if (sessionNumber() === asked) hydrationCache.person = new globalThis.Map(rows.map((r) => [r.id, r]));
+			if (sessionNumber() === asked) hydrationCache.person = feedRows(personCollection, new globalThis.Map<string, PersonCached>(rows.map((r) => [r.id, r])));
 		}),
 		userApi.listAll().then((rows) => {
-			if (sessionNumber() === asked) hydrationCache.user = new globalThis.Map(rows.map((r) => [r.id, r]));
+			if (sessionNumber() === asked) hydrationCache.user = new globalThis.Map<string, UserCached>(rows.map((r) => [r.id, r]));
 		}),
 	]).catch((error: unknown) => {
 		// Nobody's any more, and the change of session has asked for the next one's.
@@ -84,7 +84,7 @@ export function createResolvers(): Resolvers {
 		},
 		person: (id) => {
 			if (!id) return undefined;
-			return feedRows(personCollection, hydrationCache.person).get(id);
+			return hydrationCache.person.get(id);
 		},
 		user: (id) => {
 			if (!id) return undefined;
