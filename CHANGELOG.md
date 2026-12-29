@@ -13,6 +13,23 @@ All notable changes to this project will be documented in this file.
 
 An `inverse:` with the name of one of the owner's columns, or of its base's, is now a generation error (P7). Before,
 generation passed and the app failed when it started: `relation name collides with column`.
+### A reference that would stop its owner's delete is refused (PART-1, P8)
+
+Spec: `docs/specs/PART-1.md`; the author's view is under `part_of` in `consumer-skills/entities/yaml-reference.md`.
+
+#### Changed
+
+- **Refused at generation:** a `restrict` (the default) or `no_action` reference between two rows one delete of an owner
+  takes, where the referring row can be further down than the row it names. Postgres refused that delete, or did by the
+  order the keys were created in. A part's reference to another row of its owner's kind stays, where the delete takes no
+  other row of that kind: a task others depend on can't be deleted. An owner with `soft_delete` doesn't count, unless a written `cascade` from above deletes its rows. Rows taken
+  only by a written `cascade` aren't checked. No generated file changes.
+
+#### Upgrading
+
+- A model with such a reference stops generating until the reference says `on_delete: cascade`, or, on an optional one,
+  `on_delete: set_null` with `nullable: true` (not with `match:`). A `fields:` `foreign_key` moves to `relationships:`. Changing `on_delete`
+  changes a foreign key: generate and apply the migration.
 
 ### A row can only point at a row in its own tenant (KEY-1)
 

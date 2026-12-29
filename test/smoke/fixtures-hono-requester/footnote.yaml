@@ -20,3 +20,5 @@ relationships:
     target: document
     foreign_key: source_id
     nullable: true
+    # A widget's delete takes its footnotes and the documents under it: a footnote is left without its source (P8).
+    on_delete: set_null

@@ -225,7 +225,7 @@ export function modelRejections(
 		...validateInheritance(entities, { tenancyColumn, syncMode: projectSyncMode(ctx.config) }),
 		// #791, #868: every hop filters on the tenant column, so one that can't be resolved stops the run.
 		...validateTenancy(entities, { tenancyColumn }),
-		// ADR-048 / PART-1: a part's owner edge, P1–P7.
+		// ADR-048 / PART-1: a part's owner edge, P1–P8.
 		...validateParts(entities, { tenancyColumn, definitions: sources.map((s) => s.definition) }),
 		// VERSION-1: a version against its owner and everything under it. Its tree is in every repository under it.
 		...validateVersions(entities, { junctions, tenancyColumn }),
