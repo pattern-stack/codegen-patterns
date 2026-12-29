@@ -152,6 +152,55 @@ interface Opening {
 	over: boolean;
 }
 
+/** The feeds the page holds a request open for: each opening from its start until it is closed or has stopped. */
+const held = new globalThis.Set<Opening>();
+/** The page has been told that they are too many. */
+let warned = false;
+
+/**
+ * Watches the browser's record of the requests that end from now on, to say which protocol an answer came over. The record
+ * that \`performance\` keeps is no use: it holds 250 requests and drops every later one, and a page can have made that many
+ * before its first feed. An observer is given each.
+ *
+ * Where there is no observer, as in a test's page, or it refuses, the browser doesn't say: a warning never costs a feed.
+ */
+function watchAnswers() {
+	const ended: (globalThis.PerformanceEntry & { nextHopProtocol?: string })[] = [];
+	let observer: globalThis.PerformanceObserver | undefined;
+	try {
+		observer = new globalThis.PerformanceObserver((list) => ended.push(...list.getEntries()));
+		observer.observe({ type: 'resource' });
+	} catch {
+		// Nothing is recorded.
+	}
+	return {
+		/** 'http/1.1', 'h2' and so on, once the answer's body is read; null when the browser doesn't say, as of another origin. */
+		protocolOf: ({ url }: globalThis.Response): string | null => {
+			ended.push(...(observer?.takeRecords() ?? []));
+			return ended.filter((entry) => entry.name === url).at(-1)?.nextHopProtocol || null;
+		},
+		stop: (): void => observer?.disconnect(),
+	};
+}
+
+/** Over HTTP/1.1 a browser holds this many connections to one address, and a feed that waits for a change takes one. */
+const CONNECTIONS = 6;
+
+/** Says once that the page's feeds hold every connection, unless the protocol is one that has no such limit. */
+function warnIfFull(protocol: string | null): void {
+	if (warned || held.size < CONNECTIONS || protocol === 'h2' || protocol === 'h3') return;
+	warned = true;
+	const known = protocol?.startsWith('http/1');
+	const feeds = [...held].map((opening) => opening.feed).sort().join(', ');
+	globalThis.console.warn(
+		\`This page holds \${held.size} live feeds open (\${feeds}), \` +
+			(known
+				? 'and they come over HTTP/1.1, where a browser holds only six connections to one address. So every other request of the page waits, saves too, for up to 20 seconds. '
+				: "and the browser doesn't say over which protocol. Over HTTP/1.1 it holds only six connections to one address, so every other request of the page may wait, saves too, for up to 20 seconds. ") +
+			'Two ways out: serve the app with HTTP/2 in front of it, or put \`load: on_demand\` on a big table.',
+	);
+}
+
 /** Records what is wrong with a feed, or that nothing is, while that is still about the page. */
 function tell(opening: Opening, problem: FeedProblem | null): void {
 	if (!opening.stopped && !opening.over) record(opening.feed, problem);
@@ -163,6 +212,7 @@ function stop(opening: Opening, problem: FeedProblem): void {
 	opening.empty();
 	record(opening.feed, problem);
 	opening.stopped = true;
+	held.delete(opening);
 }
 
 /**
@@ -218,6 +268,8 @@ async function ask(opening: Opening, ...[input, init]: globalThis.Parameters<typ
 
 	let answer: globalThis.Response;
 	let body: globalThis.Blob;
+	const watched = warned ? null : watchAnswers();
+	let protocol: string | null = null;
 	try {
 		answer = await send();
 		if (answer.status === 401) {
@@ -227,12 +279,15 @@ async function ask(opening: Opening, ...[input, init]: globalThis.Parameters<typ
 		}
 		// To its end, here: an answer cut half way is no answer, and past this point the library would call the feed loaded.
 		body = await answer.blob();
+		protocol = watched?.protocolOf(answer) ?? null;
 		if (answer.status === 200 && (await isCut(body))) throw new globalThis.Error(\`The answer of the feed \${feed} ended half way.\`);
 	} catch (error) {
 		// The library ends a request itself when the tab is hidden, or when nothing reads the feed any more: no problem of the
 		// feed's. It also ends one that waited too long for an answer, and that is one. The reason is its own, not exported.
 		if (!init?.signal?.aborted || init.signal.reason === 'live-request-timeout') miss(opening, null, begun);
 		throw error;
+	} finally {
+		watched?.stop();
 	}
 	const { status } = answer;
 	if (status >= 400 && status < 500 && status !== 429 && status !== 409) stop(opening, await refusal(feed, status, body)); // 429: later. 409: start over.
@@ -240,6 +295,8 @@ async function ask(opening: Opening, ...[input, init]: globalThis.Parameters<typ
 		opening.missed = false;
 		tell(opening, null);
 	} else miss(opening, status, begun);
+	// After a refusal has taken this feed out of the count.
+	if (watched) warnIfFull(protocol);
 
 	if (answer.body === null) return answer;
 	const headers = new globalThis.Headers(answer.headers);
@@ -318,6 +375,7 @@ export function liveCollection<TRow extends Row<unknown>>(feed: FeedId, { parser
 					if (currentSession() === null) return () => {};
 					const session = sessionNumber();
 					const opening = openingOf(empty);
+					held.add(opening);
 					library = optionsOf(opening);
 					/** What the library writes reaches the page while the feed is this page's and hasn't stopped. */
 					const whileOpen =
@@ -342,6 +400,7 @@ export function liveCollection<TRow extends Row<unknown>>(feed: FeedId, { parser
 						closings += 1;
 						if (lookedUp.has(feed) && session === sessionNumber() && page.collection.status === 'ready') closed.set(feed, { rows: page.collection.state, closing: closings });
 						opening.over = true;
+						held.delete(opening);
 						if (typeof left === 'function') left();
 						else left?.cleanup?.();
 						loaded.delete(feed);

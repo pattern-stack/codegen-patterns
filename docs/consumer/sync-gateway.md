@@ -114,6 +114,18 @@ new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: 
 3. **The address.** The browser asks under `frontend.sync.apiUrl`, `/api` unless you set it: `/api/tasks`, `/api/sync/shape`. In development, proxy `/api/` to your app and take the prefix
    off, keeping `Host` (in Vite, the object form of `server.proxy`). Or set `apiUrl`, or `apiBaseUrlImport`, to where the app answers.
 
+### How many feeds a page holds
+
+A page holds one feed for each live table it reads, however many hooks and queries read it, and a feed that is up to date waits for the next change in a request of up to 20 seconds. Over HTTP/1.1 a browser holds six
+connections to one address, so with six feeds waiting every other request of the page waits for one of them to end, saves too: up to 20 seconds, and nothing fails. Measured: a write took 18.2 s, and 13 ms over
+HTTP/2. Tabs of the same address share the six.
+
+- **Serve the app over HTTP/2,** with a proxy or a load balancer in front of it. This is the way out for a page that reads many tables.
+- **Or write `load: on_demand` on a big table.** Its entity is then read over REST, so it holds no feed.
+
+A page says so itself, once, in the browser's console: when six or more feeds are open and they came over HTTP/1.1, naming them. Where the browser doesn't say which protocol it was, as for another address that sends no
+`Timing-Allow-Origin`, it says that requests *may* wait.
+
 ### When somebody else signs in
 
 **Change the sign-in first, then say the session.** Where a write may be waiting to be sent (a page that was offline), say `setSession(null)`, then change the sign-in, then say who. With `<Session>`, say nobody through it, `of={null}`:

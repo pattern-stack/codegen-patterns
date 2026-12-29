@@ -416,7 +416,8 @@ await until('nobody, without <Session>', () => currentSession() === null);
 await wait(50);
 holds('without <Session>');
 
-const broken = printed.filter((line) => !/^\[QueryCollection\] Error observing query|SessionOver|401|Failed to fetch/.test(line));
+// This page holds more than six feeds, and says so (run/feed-six.ts).
+const broken = printed.filter((line) => !/^\[QueryCollection\] Error observing query|SessionOver|401|Failed to fetch|^This page holds \d+ live feeds open/.test(line));
 same('what the page printed', broken.slice(0, 3), []);
 same('what failed unheard', unheard.slice(0, 3), []);
 mounted.unmount();
