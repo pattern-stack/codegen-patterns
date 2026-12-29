@@ -79,6 +79,8 @@ export interface IConnectionTokenWriter {
  * Semantics:
  *   - Upserts on `(userId, provider)`. Repeated grants for the same pair
  *     replace the prior tokens (re-connect flow).
+ *   - A grant without a `refreshToken` keeps the stored one only for the same outside account. When both name an
+ *     `externalAccountId` and they differ, the stored one is the other account's: drop it.
  *   - Implementations are responsible for encrypting tokens at rest.
  *   - `expiresAt` / `refreshToken` / `scope` / `externalAccountId` /
  *     `providerMetadata` are optional because not every provider supplies

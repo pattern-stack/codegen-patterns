@@ -1,0 +1,22 @@
+# An entity on the `calendar` surface. A provider's surface must have at least one. On this surface it is named
+# `meeting`: the code generated for the surface imports the calendar package's `CanonicalMeeting`.
+entity:
+  name: meeting
+  plural: meetings
+  context: work
+  surface: calendar
+  pattern: Integrated
+
+# A row also belongs to a household. In an app without households, delete this line.
+tenant_scoped: true
+
+# A row belongs to the person whose account it came from, and nobody else reads it.
+behaviors:
+  - timestamps
+  - user_tracking
+
+fields:
+  title:
+    type: string
+    required: true
+    max_length: 255

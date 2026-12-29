@@ -1,0 +1,21 @@
+# An entity on the `mail` surface. A provider's surface must have at least one. Use your own if you have one.
+entity:
+  name: email
+  plural: emails
+  context: work
+  surface: mail
+  pattern: Integrated
+
+# A row also belongs to a household. In an app without households, delete this line.
+tenant_scoped: true
+
+# A row belongs to the person whose account it came from, and nobody else reads it.
+behaviors:
+  - timestamps
+  - user_tracking
+
+fields:
+  subject:
+    type: string
+    required: true
+    max_length: 255
