@@ -39,14 +39,40 @@ export async function receiveFile(
   if (request.bodyUsed) {
     throw new BadOptionError('Something has read the body already, such as a JSON parser in front of this route.');
   }
-  const contentType = typeOf(request.headers, allowedTypes);
-  const length = request.headers.get('content-length');
-  const said = length === null ? null : Number(length);
-  if (said !== null && said > maxSize) throw new FileTooLargeError(key, maxSize);
+  const body = request.body?.getReader();
+  try {
+    const contentType = typeOf(request.headers, allowedTypes);
+    const length = request.headers.get('content-length');
+    const said = length === null ? null : Number(length);
+    if (said !== null && said > maxSize) throw new FileTooLargeError(key, maxSize);
 
-  const body = counted(request.body, { said, stalledAfter, tooLarge: (size) => size > maxSize && new FileTooLargeError(key, maxSize) });
-  const stored = await store.put(key, body, { contentType, ...(overwrite === undefined ? {} : { overwrite }) });
-  return { ...stored, contentType };
+    const checked = counted(body, { said, stalledAfter, tooLarge: (size) => size > maxSize && new FileTooLargeError(key, maxSize) });
+    const stored = await store.put(key, checked, { contentType, ...(overwrite === undefined ? {} : { overwrite }) });
+    return { ...stored, contentType };
+  } catch (error) {
+    if (body) void readAway(body, Math.min(stalledAfter, READ_AWAY_FOR));
+    throw error;
+  }
+}
+
+/** Time for a refused sender to come to the end, and for the answer to reach them. */
+const READ_AWAY_FOR = 30_000;
+
+/**
+ * Takes the rest of a refused body and throws it away. A browser sends a file to its end before it hears an answer, so
+ * without this it would hang until the server closes the connection. It has an end, or a sender could go on for ever: then the
+ * body is cancelled, which closes the connection.
+ */
+async function readAway(body: BodyReader, within: number): Promise<void> {
+  const end = clock(within, () => void body.cancel().catch(() => {}));
+  end.wait();
+  try {
+    while (!(await body.read()).done);
+  } catch {
+    // The sender left.
+  } finally {
+    end.done();
+  }
 }
 
 function typeOf(headers: Headers, allowed: readonly string[] | undefined): string {
@@ -69,6 +95,8 @@ function typeOf(headers: Headers, allowed: readonly string[] | undefined): strin
   return contentType;
 }
 
+type BodyReader = ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>>;
+
 interface Checks {
   said: number | null;
   stalledAfter: number;
@@ -76,11 +104,10 @@ interface Checks {
 }
 
 /**
- * The body, checked as it goes by. When the store stops reading, the body is let go and not cancelled: cancelling it closes
- * the connection on some servers, and the sender would never hear why.
+ * The body, checked as it goes by. When the store stops reading, the body isn't cancelled: that closes the connection on some
+ * servers, and the sender would never hear why.
  */
-function counted(body: FileRequest['body'], { said, stalledAfter, tooLarge }: Checks): AsyncIterable<Uint8Array> {
-  const reader = body?.getReader();
+function counted(reader: BodyReader | undefined, { said, stalledAfter, tooLarge }: Checks): AsyncIterable<Uint8Array> {
   let size = 0;
 
   async function next(): Promise<IteratorResult<Uint8Array>> {
@@ -111,13 +138,5 @@ function counted(body: FileRequest['body'], { said, stalledAfter, tooLarge }: Ch
     }
   }
 
-  return {
-    [Symbol.asyncIterator]: () => ({
-      next,
-      async return() {
-        reader?.releaseLock();
-        return { done: true, value: undefined };
-      },
-    }),
-  };
+  return { [Symbol.asyncIterator]: () => ({ next }) };
 }

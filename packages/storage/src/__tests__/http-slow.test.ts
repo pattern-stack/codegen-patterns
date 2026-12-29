@@ -137,4 +137,68 @@ for (const [name, serve] of Object.entries(SERVERS)) {
     await until('all is closed', async () => (await openHandles()) <= before);
     assert.equal((await store.head('a'))?.size, 20 * MB);
   });
+
+  for (const during of ['before', 'read'] as const) {
+    test(`${name}: a reader who is gone before the file is open leaves nothing open (${during})`, async () => {
+      const { seen, store, arrived, go } = opening(during);
+      const at = await serve({ store, before: seen.before });
+      const sockets = await Promise.all(Array.from({ length: 10 }, () => rawClient(at, ['GET / HTTP/1.1'])));
+      await until('all have asked', () => arrived() === 10);
+      for (const socket of sockets) socket.destroy();
+      await pause(100);
+      go();
+      await pause(200);
+      await until('what was opened is closed', () => seen.opened === seen.closed, 2000);
+    });
+  }
+
+  test(`${name}: a reader who leaves while the store works on a piece is no error of the store`, async () => {
+    const heard: unknown[] = [];
+    const { seen, store } = opening('read', 200);
+    seen.go();
+    const at = await serve({ store, send: { onError: (error) => heard.push(error) } });
+    const sockets = await Promise.all(Array.from({ length: 5 }, () => reader(at)));
+    await pause(50);
+    for (const socket of sockets) socket.destroy();
+    await until('the files are closed', () => seen.closed === 5);
+    await pause(400);
+    assert.deepEqual(heard, []);
+  });
+}
+
+/** A store whose files, or the app before them, wait for a sign; and whose every piece but the first takes a while. */
+function opening(waits: 'before' | 'read', piece = 0) {
+  const seen = { opened: 0, closed: 0, go: () => {}, before: async () => {} };
+  const sign = new Promise<void>((done) => (seen.go = done));
+  let arrived = 0;
+  const wait = async () => {
+    arrived++;
+    await sign;
+  };
+  if (waits === 'before') seen.before = wait;
+  const store = createFileStore({
+    write: async () => {},
+    head: async () => null,
+    delete: async () => {},
+    list: async () => ({ files: [], next: null, passedOver: { count: 0, names: [] } }),
+    async read(key) {
+      if (waits === 'read') await wait();
+      seen.opened++;
+      let pieces = 0;
+      return {
+        facts: { key, size: SIZE, contentType: 'audio/mpeg', modifiedAt: new Date() },
+        range: { offset: 0, length: SIZE },
+        source: {
+          async read() {
+            if (pieces++ > 0) await pause(piece);
+            return new Uint8Array(200_000);
+          },
+          async close() {
+            seen.closed++;
+          },
+        },
+      };
+    },
+  });
+  return { seen, store, arrived: () => arrived, go: () => seen.go() };
 }

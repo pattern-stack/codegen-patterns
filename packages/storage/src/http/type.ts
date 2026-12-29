@@ -15,11 +15,20 @@ export type PageMode = 'download' | 'sandboxed' | 'with-the-rights-of-this-addre
  * That alone stops reading, not writing: WebKit sends the reader's cookies along with what a shut-in page in a frame asks of
  * the app, `SameSite=Strict` ones too. So it may load nothing, and nothing goes out by `fetch`, a beacon, a socket, a picture
  * or a frame. `allow-forms` only lets a page's own script handle its forms: `form-action 'none'` keeps them from being sent.
+ *
+ * WebKit doesn't hand this policy on to all that a page can start: a shared worker or an audio worklet made of a `data:`
+ * address asks what it likes of anybody, with the reader's cookies. So scripts and workers may not come from `data:`.
+ *
+ * What no policy stops, seen in Chrome and WebKit: opening an address, or going there; and WebRTC, which takes what the page
+ * holds to any host, though never the reader's cookies (`webrtc 'block'` does nothing in either). In WebKit also an audio
+ * worklet from a host in `loadFrom`: its script can ask for any address, the app's too, with the cookies, by GET.
  */
 const sandbox = (loadFrom: readonly string[]) =>
   [
     'sandbox allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox',
     ["default-src 'unsafe-inline' 'unsafe-eval' data: blob:", ...loadFrom].join(' '),
+    ["script-src 'unsafe-inline' 'unsafe-eval' blob:", ...loadFrom].join(' '),
+    'worker-src blob:',
     "form-action 'none'",
   ].join('; ');
 

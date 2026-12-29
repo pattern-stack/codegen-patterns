@@ -123,6 +123,38 @@ for (const [serverName, serve] of Object.entries(SERVERS)) {
     assert.equal(got.status, 503);
     assert.doesNotMatch(await got.text(), /ENOSPC/);
   });
+
+  test(`${serverName}: who hears an answer only after sending it all, as browsers do, needn't wait for it`, async () => {
+    const at = await serve({ store: fullAfter(1_000_000) });
+    const size = 30_000_000;
+    const socket = await rawClient(at, ['PUT / HTTP/1.1', `content-length: ${size}`]);
+    let sent = false;
+    socket.write(Buffer.alloc(size), () => (sent = true));
+    await until('all is sent, and answered', () => sent && socket.got().includes('\r\n\r\n'), 2500);
+    assert.match(socket.got(), /^HTTP\/1.1 503 /);
+  });
+
+  const refusals: Record<string, Partial<ReceiveOptions>> = {
+    'at once': { allowedTypes: ['image/png'] },
+    'in the middle': { maxSize: 1000 },
+  };
+  for (const [when, receive] of Object.entries(refusals)) {
+    test(`${serverName}: who was refused ${when} and sends on and on is cut off, but by Bun.serve`, async () => {
+      const at = await serve({ store: memoryStore(), receive: { ...receive, stalledAfter: 400 } });
+      const socket = await rawClient(at, ['PUT / HTTP/1.1', 'content-type: text/plain', 'transfer-encoding: chunked']);
+      const sending = setInterval(() => socket.write(`3e8\r\n${'x'.repeat(1000)}\r\n`), 20);
+      try {
+        await until('an answer', () => /^HTTP\/1.1 41[35] /.test(socket.got()));
+        if (serverName === 'Bun.serve') {
+          // Once it has answered, Bun throws away whatever comes, for ever, and hands nobody a way to stop it (1.4.5, 1.5.0).
+          await new Promise((done) => setTimeout(done, 1500));
+          assert.ok(!socket.closed, 'Bun ends it now, so the README is out of date');
+        } else await until('the end of the connection', () => socket.closed, 3000);
+      } finally {
+        clearInterval(sending);
+      }
+    });
+  }
 }
 
 /** A store on a disk that is full after so many bytes. */

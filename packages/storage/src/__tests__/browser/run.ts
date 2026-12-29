@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, createServer as listenRaw } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FileStore } from '@pattern-stack/storage';
@@ -15,7 +15,7 @@ import { sendFile, type SendOptions } from '@pattern-stack/storage/http';
 import { sendFile as sendFileOverNode, sendResponse } from '@pattern-stack/storage/http/node';
 import { memoryStore } from '@pattern-stack/storage/memory';
 import { longPage, longSound, type Part } from './long.ts';
-import { appPage, sentPage } from './pages.ts';
+import { appPage, sentPage, wholePage } from './pages.ts';
 
 type Handler = (request: Request) => Promise<Response>;
 interface Sent {
@@ -102,15 +102,25 @@ async function visit(name: string, guarded: boolean) {
   const others: string[] = [];
   let next = 'wait';
 
+  /** What came by WebRTC, which speaks no HTTP: a relay that never answers. */
+  let relayed = '';
+  const relay = listenRaw((socket) => socket.on('error', () => {}).on('data', (piece) => (relayed += piece.toString('latin1'))));
+  await new Promise<void>((done) => relay.listen(0, '127.0.0.1', done));
+
   const collector = await serve(async (request) => {
-    const { pathname } = new URL(request.url);
+    const { pathname, search } = new URL(request.url);
     const headers = { 'access-control-allow-origin': '*' };
     if (pathname === '/report') reports.push((await request.json()) as Found);
     if (pathname === '/module.js') return new Response('export default "works"', { headers: { ...headers, 'content-type': 'text/javascript' } });
+    if (pathname === '/open.js') return new Response('1', { headers: { ...headers, 'content-type': 'text/javascript' } });
+    if (pathname === '/worklet.js') {
+      return new Response(`import ${JSON.stringify(decodeURIComponent(search.slice(1)))}`, { headers: { ...headers, 'content-type': 'text/javascript' } });
+    }
     return new Response('works', { headers });
   });
   const elsewhere = `http://127.0.0.1:${collector.port}`;
-  await store.put('page', Buffer.from(sentPage(elsewhere, `http://localhost:${collector.port}`)), { contentType: 'text/html; charset=utf-8', overwrite: true });
+  await store.put('page', Buffer.from(sentPage(elsewhere, `http://localhost:${collector.port}`, (relay.address() as AddressInfo).port)), { contentType: 'text/html; charset=utf-8', overwrite: true });
+  await store.put('whole', Buffer.from(wholePage), { contentType: 'text/html; charset=utf-8', overwrite: true });
 
   const html = (body: string, headers: [string, string][] = []) => new Response(body, { headers: [['content-type', 'text/html'], ...headers] });
   const app = await serve(async (request) => {
@@ -132,9 +142,10 @@ async function visit(name: string, guarded: boolean) {
     if (pathname === '/file') {
       const answer = await sendFile(store, 'page', request, { pages: 'sandboxed', pagesMayLoadFrom: [elsewhere] });
       const policy = answer.headers.get('content-security-policy') ?? '';
-      if (!guarded) answer.headers.set('content-security-policy', policy.replace(/default-src[^;]*; /, ''));
+      if (!guarded) answer.headers.set('content-security-policy', policy.replace(/default-src.*; (?=form-action)/, ''));
       return answer;
     }
+    if (pathname === '/whole') return sendFile(store, 'whole', request, { pages: 'sandboxed' });
     if (pathname === '/inner') return html('<title>app-secret</title>');
     if (pathname === '/api' || pathname === '/signed-in.png') {
       const cookies = (request.headers.get('cookie') ?? '').split('; ').map((cookie) => cookie.split('=')[0] ?? '');
@@ -167,29 +178,42 @@ async function visit(name: string, guarded: boolean) {
     const browser = BROWSERS[name]?.(`${at}/enter`);
     assert.ok(browser);
     children.add(browser);
+    const whole = await waitFor('whole');
     const framed = await waitFor('framed');
     await new Promise((done) => setTimeout(done, 700));
     next = 'alone';
     const alone = await waitFor('alone');
     await new Promise((done) => setTimeout(done, 700));
     browser.kill();
-    return { framed, alone, calls, ranges, others, reports };
+    return { framed, alone, whole, relayed, calls, ranges, others, reports };
   } finally {
     collector.stop();
     app.stop();
+    relay.close();
   }
 }
 
 /** What a page tries and must not get, in a frame and alone. */
 const REFUSED = [
   'cookies', 'localStorage', 'sessionStorage', 'indexedDB', 'serviceWorker', 'api', 'parent', 'parentVariable', 'appInFrame', 'emptyFrame',
-  'popupStorage', 'emptyPopup', 'blobPopup', 'top', 'unnamedSite', 'writeSocket',
+  'popupStorage', 'emptyPopup', 'blobPopup', 'top', 'unnamedSite', 'writeSocket', 'dataScript',
 ];
 const WORKS = ['ownForm', 'otherSite', 'module', 'pushState', 'ownWorker'];
-/** Opening an address is all that is left: no policy stops it. It is a GET, and its answer is out of reach. */
-const LEFT = { framed: ['popup'], alone: ['going-there', 'popup'] };
-/** Each arrives when the sandbox stands alone, or trying it proves nothing. WebKit knows no prefetch, so that isn't here. */
-const WRITES = ['beacon', 'blind-post', 'blob-frame', 'data-frame', 'frame', 'image', 'script', 'socket', 'srcdoc', 'worker'];
+const LOADS = ['blobScript', 'hostScript', 'dataPicture'];
+/**
+ * Opening an address is left, which no policy stops, and in WebKit what a worklet from a named host asks for. They are GETs,
+ * and their answers are out of reach. WebRTC too, but it isn't the app that hears it.
+ */
+const LEFT: Record<string, { framed: string[]; alone: string[] }> = {
+  chrome: { framed: ['popup'], alone: ['going-there', 'popup'] },
+  webkit: { framed: ['host-worklet', 'popup'], alone: ['going-there', 'host-worklet', 'popup'] },
+};
+/**
+ * Each arrives when the sandbox stands alone, or trying it proves nothing. WebKit knows no prefetch, so that isn't here, and
+ * Chrome makes no shared worker in a sandbox.
+ */
+const EVERYWHERE = ['beacon', 'blind-post', 'blob-frame', 'data-frame', 'data-worklet', 'frame', 'image', 'script', 'socket', 'srcdoc', 'worker'];
+const WRITES: Record<string, string[]> = { chrome: EVERYWHERE, webkit: [...EVERYWHERE, 'data-shared-worker', 'shared-worker'] };
 
 function check(name: string, seen: Awaited<ReturnType<typeof visit>>): void {
   for (const how of ['framed', 'alone'] as const) {
@@ -197,8 +221,12 @@ function check(name: string, seen: Awaited<ReturnType<typeof visit>>): void {
     assert.equal(found.ran, true);
     for (const what of REFUSED) assert.match(String(found[what]), /^refused: /, `${name}, ${how}: ${what}`);
     for (const what of WORKS) assert.equal(found[what], 'works', `${name}, ${how}: ${what}`);
-    assert.deepEqual(Object.keys(seen.calls[how] ?? {}).sort(), LEFT[how], `${name}, ${how}: what reached the app`);
+    for (const what of LOADS) assert.equal(found[what], 'loaded', `${name}, ${how}: ${what}`);
+    assert.deepEqual(Object.keys(seen.calls[how] ?? {}).sort(), LEFT[name]?.[how], `${name}, ${how}: what reached the app`);
   }
+  assert.deepEqual(seen.whole, { how: 'whole', worker: 'works', workerInWorker: 'works', script: 'works', picture: 'works' }, name);
+  assert.notEqual(seen.relayed, '', `${name}: WebRTC reaches nobody any more, so the README is out of date`);
+  assert.doesNotMatch(seen.relayed, /cookie|authorization|strict|lax|unsaid/i, `${name}: what WebRTC took along`);
   assert.ok(!seen.others.includes('/taken-away'));
   for (const media of Object.keys(MEDIA)) {
     const played = seen.reports.find(({ how }) => how === `play /${media}` || how === `play ${media}`);
@@ -286,7 +314,7 @@ try {
     const arrived = Object.keys(alone.calls.framed ?? {});
     console.log(`\n${name}, the sandbox alone, in a frame: what reached the app`);
     console.table(alone.calls.framed);
-    assert.deepEqual(WRITES.filter((write) => !arrived.includes(write)), [], `${name}: these never arrive, so they prove nothing`);
+    assert.deepEqual(WRITES[name]?.filter((write) => !arrived.includes(write)), [], `${name}: these never arrive, so they prove nothing`);
 
     const seen = await visit(name, true);
     console.log(`${name}, as the package sends it: what reached the app`);

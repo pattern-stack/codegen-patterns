@@ -179,28 +179,51 @@ function isSame(ifRange: string, facts: FileFacts, etag: string | undefined): bo
 /** A date in a header has no milliseconds. */
 const inSeconds = (milliseconds: number) => Math.floor(milliseconds / 1000);
 
+/**
+ * How long an answer may lie before anybody takes the first of it. A server takes that at once, whatever its reader does; it
+ * never does when the reader was gone before the file was open, and not every server then says so.
+ */
+const UNTAKEN_AFTER = 10_000;
+
 /** The body as it is, with an ear on it: errors go to the app too, and the file of a reader who takes nothing is closed. */
 function watched(body: OpenFile['body'], { onError, stalledAfter = STALLED_AFTER }: SendOptions): OpenFile['body'] {
   const reader = body.getReader();
+  let gone = false;
   let stalled = false;
-  const idle = clock(stalledAfter, () => {
+  // Nobody is left to tell of a file that won't close, but the app.
+  const close = () => reader.cancel().catch((error) => onError?.(error));
+  const giveUp = () => {
     stalled = true;
-    reader.cancel().catch(() => {});
-  });
+    void close();
+  };
+  const untaken = clock(Math.min(UNTAKEN_AFTER, stalledAfter), giveUp);
+  const idle = clock(stalledAfter, giveUp);
+
+  async function next() {
+    // Said here, and not when the clock ran out: see below.
+    if (stalled) throw new Error('The reader took nothing for too long, so the file was closed.');
+    try {
+      return await reader.read();
+    } catch (error) {
+      onError?.(error);
+      throw error;
+    }
+  }
+
   return new ReadableStream<Uint8Array<ArrayBuffer>>(
     {
-      start: () => idle.wait(),
+      start: () => untaken.wait(),
       async pull(controller) {
+        untaken.done();
         idle.done();
         try {
-          // Said here, and not when the clock ran out: see below.
-          if (stalled) throw new Error('The reader took nothing for too long, so the file was closed.');
-          const { done, value } = await reader.read();
+          const { done, value } = await next();
+          // The reader left while the store was at work, and with them the stream.
+          if (gone) return;
           if (done) return controller.close();
           controller.enqueue(value);
           idle.wait();
         } catch (error) {
-          if (!stalled) onError?.(error);
           // Bun (1.4.0 to 1.5.0) misses an error that comes while it waits for the reader, or right after: it leaves the
           // connection open, and the reader waits for ever. A moment later it closes it, as it should.
           await new Promise((done) => setTimeout(done, 50));
@@ -208,8 +231,10 @@ function watched(body: OpenFile['body'], { onError, stalledAfter = STALLED_AFTER
         }
       },
       async cancel() {
+        gone = true;
+        untaken.done();
         idle.done();
-        await reader.cancel();
+        await close();
       },
     },
     { highWaterMark: 0 },
