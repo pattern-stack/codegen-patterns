@@ -317,13 +317,13 @@ export function withCors(api: Hono, page: string): Hono {
 
 `generate: { trpc: true }` and `generate: { mcp: true }` in `codegen.config.yaml`. `expose:` on an entity is in `SKILL.md`.
 
-**To turn tRPC on:** set the key, `bun add @trpc/server@11`, `codegen project update` (vendored runtime only), then
+**To turn tRPC on:** set the key, `bun add '@trpc/server@^11.15.0'`, `codegen project update` (vendored runtime only), then
 `codegen entity new --all`, which names whatever is still missing. `createApp` mounts it at `/trpc`.
 
 ```ts
 // A client imports the type alone, from the generated file.
 import type { AppRouter } from '../generated/trpc';
-const trpc = createTRPCClient<AppRouter>({ links: [httpBatchLink({ url: '/trpc' })] });
+const trpc = createTRPCClient<AppRouter>({ links: [httpBatchLink({ url: '/trpc', maxItems: 20 })] });
 await trpc.workOrders.create.mutate({ title: 'fix the roof' });   // the router key is the plural, camel-cased
 ```
 
@@ -331,6 +331,8 @@ await trpc.workOrders.create.mutate({ title: 'fix the roof' });   // the router 
   custom fields): the entity's commands, each checking what REST checks and seeing the rows REST sees. Never write a
   check in a procedure.
 - With `workspace_from: path`, the client's url is `/w/<workspace id>/trpc`. At the root, only what needs no workspace answers.
+- **`maxItems: 20` belongs in the client's link.** A request holds at most 20 calls, so that one can't keep everybody else waiting; a page
+  that asks for more at once is a 400 without it. MCP's limit is the same, for a client that sends a list of messages.
 - A refusal: `error.data.refusal` is `{ reason, detail, instead, body }`, `body` being what REST sends.
 - Dates arrive as strings: a `datetime` as an ISO moment, a `date` as `2027-03-12`.
 - A create takes an owner's parts here too, as over REST (`part_of` in the entities skill).

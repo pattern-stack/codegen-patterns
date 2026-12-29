@@ -100,4 +100,5 @@ not offered to an AI client.
 - **Who is asking** comes from your sign-in, as it does for REST. An app with no sign-in [doesn't start](../CONSUMER-SETUP.md#an-app-nobody-can-sign-in-to).
 - **A web page can't call it** unless the page is the app's own or `HTTP_ORIGINS` names it. An AI client that runs in a browser is such a page, and needs CORS as well ([an HTTP server](../CONSUMER-SETUP.md)). On your own machine, and with
   `HTTP_HOSTS` set anywhere else, a request sent to a name that isn't the app's is refused as well. An app that listens beyond its machine needs `HTTP_HOSTS` if its sign-in lets everybody in, or goes by where a request comes from.
+- **One request holds at most 20 messages,** so that one can't keep everybody else waiting. How many requests somebody may send is yours to limit.
 - **A refusal never names what the client can't see.** It says which of its own fields was at fault. Your REST responses still name the other table.

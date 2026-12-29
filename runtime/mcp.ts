@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { done, refuse, type Command, type Outcome, type Refusal } from '@pattern-stack/wiring/commands';
 import type { CustomFieldDescription } from './base-classes/custom-fields';
 import { enterRequest } from './base-classes/tenant-context';
-import { attempt, invalidInput, invokeCommand } from './commands';
+import { attempt, CALLS_IN_ONE_REQUEST, invalidInput, invokeCommand } from './commands';
 import { logCrash } from './database-steps';
 import { isRange, RANGE_ENDS, RANGE_WORD_LIST } from './base-classes/filter-ranges';
 import { customFieldIn } from './http/query-fields';
@@ -735,6 +735,19 @@ export async function callTool(tools: ReadonlyMap<string, ListedTool>, name: str
   }
 }
 
+/** The answer to a body that is a list of more messages than one request may carry (protocol 2025-03-26 has such lists), or null. */
+function tooManyMessages(body: string): Response | null {
+  let sent: unknown;
+  try {
+    sent = JSON.parse(body);
+  } catch {
+    return null; // The library says what is wrong with it.
+  }
+  if (!Array.isArray(sent) || sent.length <= CALLS_IN_ONE_REQUEST) return null;
+  const message = `One request holds at most ${CALLS_IN_ONE_REQUEST} messages, and this one has ${sent.length}. Send them in several requests.`;
+  return Response.json({ jsonrpc: '2.0', id: null, error: { code: ProtocolErrorCode.InvalidRequest, message } }, { status: 400 });
+}
+
 /**
  * The app's MCP server as a way in the HTTP layer mounts: no session, and each request answered by itself. That
  * layer hands it who is asking (`who`): a refusal is answered as REST answers it, and a look-up that crashed throws, for the
@@ -755,6 +768,10 @@ export function mcpWayIn<App>(mcp: McpApp<App>, app: App): WayInHandler {
   return async (request, _endpoint, who) => {
     const asking = await attempt(who);
     if (!asking.ok) return Response.json(asking.refusal.data, { status: asking.refusal.data!['statusCode'] as number });
-    return enterRequest(asking.result, () => handler.fetch(request));
+    const answer = (whole: Request) => enterRequest(asking.result, () => handler.fetch(whole));
+    if (request.body === null) return answer(request);
+    // Read once and handed on anew: the library reads another protocol out of a request whose body was copied.
+    const body = await request.text();
+    return tooManyMessages(body) ?? answer(new Request(request, { body }));
   };
 }

@@ -60,7 +60,8 @@ export const WAYS_IN = {
 		handlerFunction: 'trpcHandler',
 		runtimeModule: 'trpc',
 		runtimeFiles: ['trpc.ts'],
-		packages: ['@trpc/server@11'],
+		// 11.15.0: an older one has no limit on the calls of a batch.
+		packages: ['@trpc/server@^11.15.0'],
 		mountPath: '/trpc',
 		describes: false,
 	},

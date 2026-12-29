@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### One request holds at most 20 calls, over tRPC and MCP
+
+A batch had no limit. One request with 60 heavy lists, by somebody who could only read, kept another tenant's read of one record waiting for 48 seconds. A tRPC batch and an MCP body that is a list hold 20 now; a longer one is a
+400, and nothing of it runs.
+
+**Upgrading:** set `maxItems: 20` on your tRPC client's `httpBatchLink`, or a page that asks for more at once is refused. It needs `@trpc/server` 11.15.0 or newer: `bun add '@trpc/server@^11.15.0'`. `entity new` says so when an
+older one is installed. With a vendored runtime, `codegen project update`.
+
 ### The first ten minutes: the version, the secrets, and what to install
 
 - **`codegen --version` said `0.0.0`** in every installed package. It reads the package's own `package.json` now.
