@@ -95,8 +95,8 @@ point a browser at Electric, and never write a route that proxies it.
 
 - A refused feed is emptied and says why. One that can't be reached keeps its rows and is asked for again until it comes back.
 - An entity with `load: on_demand`, and its whole family, is read over REST there for now: a table too big to load whole.
-- **Serve the page over HTTP/2 when it reads six or more live tables.** Over HTTP/1.1 a browser holds six connections to one address, its tabs together, and each feed waits on one: a save
-  then takes up to 20 seconds. The page warns once in the console. Where it can't be HTTP/2, write `sync: api` on the tables that needn't be live.
+- **Serve the page over HTTP/2 when it reads five or more live tables.** Over HTTP/1.1 only four of its feeds wait for a change; each of the others is asked every 5 seconds, so a change there, your own save too, shows up to
+  about 5 seconds later. The console says once which these are. On a plain `http:` address that isn't `localhost` it is two for each window.
 
 **A page with no generated code opens the feed itself,** on Nest and on Hono, with Electric's client (`bun add @electric-sql/client@^1.5.15`).
 

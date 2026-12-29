@@ -20,6 +20,18 @@ const PROJECTS = {
 	rest: loadTree(SMOKE, { frontend: { sync: { mode: 'api' } } }).files,
 };
 
+/**
+ * The globals the generated files use that every version of Node's types has, 18's too. `navigator`, `PerformanceObserver`,
+ * `PerformanceEntry` and `window` are not among them: a server on older types has none, so the generated files name what they
+ * use of those in types of their own.
+ */
+const OLDEST_NODE_GLOBALS = [
+	...['AbortSignal', 'Blob', 'Headers', 'Response', 'URL', 'URLSearchParams', 'console'].map((name) => `declare var ${name}: any; type ${name} = any;`),
+	'declare function fetch(input: any, init?: any): Promise<any>;',
+	'declare function setTimeout(run: (...args: any[]) => void, ms?: number): any;',
+	'declare function clearTimeout(timer: any): void;',
+].join('\n');
+
 /** The files of a tree whose text has `found`, and how often. */
 const count = (text: string, found: RegExp): number => [...text.matchAll(found)].length;
 
@@ -81,7 +93,7 @@ describe.each(Object.entries(PROJECTS))('the %s frontend', (_name, files) => {
  * What TypeScript says of names a file of `files` uses that a server's type check doesn't have: the language and Node's
  * types, none of the browser's. What isn't installed here (React, the client libraries) is no error of this kind.
  */
-function browserNames(files: Map<string, string>): string[] {
+function browserNames(files: Map<string, string>, globals?: string): string[] {
 	const dir = mkdtempSync(join(tmpdir(), 'codegen-server-check-'));
 	try {
 		const roots = [...files].map(([path, text]) => {
@@ -90,9 +102,14 @@ function browserNames(files: Map<string, string>): string[] {
 			writeFileSync(at, text);
 			return at;
 		});
+		// With globals of the test's own there are none of Node's types at all.
+		if (globals !== undefined) {
+			writeFileSync(join(dir, 'globals.d.ts'), globals);
+			roots.push(join(dir, 'globals.d.ts'));
+		}
 		const program = ts.createProgram(roots, {
 			lib: ['lib.es2022.d.ts'],
-			types: ['node'],
+			types: globals === undefined ? ['node'] : [],
 			typeRoots: [join(REPO, 'node_modules/@types')],
 			moduleResolution: ts.ModuleResolutionKind.Bundler,
 			module: ts.ModuleKind.ESNext,
@@ -105,7 +122,9 @@ function browserNames(files: Map<string, string>): string[] {
 			const said = ts.flattenDiagnosticMessageText(d.messageText, ' ');
 			// A name nobody declares, or one read from `globalThis` that it hasn't.
 			const ours = /^Cannot find name |typeof globalThis|^Namespace 'globalThis' has no exported member/.test(said);
-			return ours && d.file ? [`${d.file.fileName.slice(dir.length + 1)}: ${said.split('.')[0]}`] : [];
+			if (!ours || !d.file) return [];
+			const name = d.file.text.slice(d.start!, d.start! + d.length!);
+			return [`${d.file.fileName.slice(dir.length + 1)}: ${name}: ${said.split('.')[0]}`];
 		});
 		return [...new Set([...missing, ...used])].sort();
 	} finally {
@@ -121,6 +140,10 @@ describe('a server’s type check of the generated files', () => {
 
 	it('finds none of the browser’s names', () => {
 		expect(found).toEqual({ live: [], rest: [] });
+	});
+
+	it('finds none where Node’s types are an older version’s', () => {
+		for (const files of Object.values(PROJECTS)) expect(browserNames(files, OLDEST_NODE_GLOBALS)).toEqual([]);
 	});
 
 	it('would find one', () => {

@@ -115,6 +115,10 @@ interface Opening {
 	readonly empty: () => void;
 	/** Its last request came to nothing. */
 	missed: boolean;
+	/** Its last answer didn't bring it up to date: there is more, and it is asked for at once. */
+	behind: boolean;
+	/** It found no place to wait in when it last looked: it is asked every few seconds. */
+	turning: boolean;
 	/** The library has stopped it. A tab shown again has it ask once more, and it drops the answer: so that says nothing here. */
 	stopped: boolean;
 	/** Nothing that still comes of it is for this page. */
@@ -123,8 +127,34 @@ interface Opening {
 
 /** The feeds the page holds a request open for: each opening from its start until it is closed or has stopped. */
 const held = new globalThis.Set<Opening>();
-/** The page has been told that they are too many. */
+/** The page has been told how its feeds share the connections. */
 let warned = false;
+/** What the browser last said an answer came over, or null while it hasn't said. */
+let spoke: string | null = null;
+
+/** The browser's record of a request that has ended. */
+interface Ended {
+	readonly name: string;
+	readonly nextHopProtocol?: string;
+}
+
+/**
+ * What this file asks of a browser, in types of its own: a server's type check of the generated files may know none of it
+ * (Node 18's types have no `navigator`), and none of it is there on a server or in a test's page.
+ */
+const browser = globalThis as unknown as {
+	readonly window?: { readonly location?: { readonly href: string } };
+	readonly navigator?: {
+		readonly locks?: {
+			request(name: string, options: { ifAvailable: true }, run: (lock: unknown) => globalThis.Promise<void> | void): globalThis.Promise<unknown>;
+		};
+	};
+	readonly PerformanceObserver?: new (seen: (list: { getEntries(): Ended[] }) => void) => {
+		observe(what: { type: 'resource' }): void;
+		takeRecords(): Ended[];
+		disconnect(): void;
+	};
+};
 
 /**
  * Watches the browser's record of the requests that end from now on, to say which protocol an answer came over. The record
@@ -134,10 +164,10 @@ let warned = false;
  * Where there is no observer, as in a test's page, or it refuses, the browser doesn't say: a warning never costs a feed.
  */
 function watchAnswers() {
-	const ended: (globalThis.PerformanceEntry & { nextHopProtocol?: string })[] = [];
-	let observer: globalThis.PerformanceObserver | undefined;
+	const ended: Ended[] = [];
+	let observer: globalThis.InstanceType<globalThis.NonNullable<typeof browser.PerformanceObserver>> | undefined;
 	try {
-		observer = new globalThis.PerformanceObserver((list) => ended.push(...list.getEntries()));
+		observer = new browser.PerformanceObserver!((list) => ended.push(...list.getEntries()));
 		observer.observe({ type: 'resource' });
 	} catch {
 		// Nothing is recorded.
@@ -152,21 +182,108 @@ function watchAnswers() {
 	};
 }
 
-/** Over HTTP/1.1 a browser holds this many connections to one address, and a feed that waits for a change takes one. */
-const CONNECTIONS = 6;
+// Over HTTP/1.1 a browser holds six connections to one address, and a feed that waits for a change takes one. So there only
+// some of the feeds wait at once, and each of the others pauses, asks without waiting, and pauses again.
 
-/** Says once that the page's feeds hold every connection, unless the protocol is one that has no such limit. */
-function warnIfFull(protocol: string | null): void {
-	if (warned || held.size < CONNECTIONS || protocol === 'h2' || protocol === 'h3') return;
+/** Over HTTP/1.1 a browser holds this many connections to one address. */
+const CONNECTIONS = 6;
+/** How many feeds of an address wait at once, in all of its windows. Lists, saves and the short questions have the other two. */
+const WAITING = 4;
+/** And in one page where it can't see the other windows: `navigator.locks` is there over TLS and on localhost only. */
+const WAITING_ALONE = 2;
+/** How long a feed without a place pauses before it asks, without waiting. */
+const TURN_PAUSE = 5_000;
+/** The places this page has taken where it counts them itself. */
+let taken = 0;
+/** It has counted them itself: there are no locks, or they were refused. */
+let alone = false;
+
+/**
+ * Whether each request that waits holds a connection of its own. Browsers speak HTTP/2 only over TLS. Over TLS it is what the
+ * browser says, with a feed's first answer, which never waits; of another origin it may say nothing, and that is taken for HTTP/2.
+ */
+function oneByOne(address: string): boolean {
+	return address.startsWith('http:') || spoke?.startsWith('http/1') === true;
+}
+
+/** The server's address as the browser will ask it. */
+function serverOf(url: string): string {
+	try {
+		return new globalThis.URL(url, browser.window?.location?.href).href;
+	} catch {
+		return url;
+	}
+}
+
+/**
+ * Takes a place to wait in, if one is free, and answers how to give it back; null when none is. The windows of an address
+ * share the places through the browser's locks, and a window that closes gives its own back.
+ */
+async function takePlace(): globalThis.Promise<(() => void) | null> {
+	const locks = browser.navigator?.locks;
+	if (locks) {
+		try {
+			for (let place = 0; place < WAITING; place += 1) {
+				const giveBack = await new globalThis.Promise<(() => void) | null>((resolve, reject) => {
+					locks
+						.request(`sync/live place ${place}`, { ifAvailable: true }, (lock) =>
+							lock ? new globalThis.Promise<void>((release) => resolve(release)) : resolve(null),
+						)
+						.catch(reject);
+				});
+				if (giveBack) return giveBack;
+			}
+			return null;
+		} catch {
+			// Refused, as in a sandboxed frame: the page counts for itself.
+		}
+	}
+	alone = true;
+	if (taken >= WAITING_ALONE) return null;
+	taken += 1;
+	return () => {
+		taken -= 1;
+	};
+}
+
+/** Waits, and throws at once if the request is ended first. */
+function pause(ms: number, signal: globalThis.AbortSignal | null | undefined): globalThis.Promise<void> {
+	return new globalThis.Promise((resolve, reject) => {
+		if (signal?.aborted) return reject(signal.reason);
+		const ended = (): void => {
+			clearTimeout(timer);
+			reject(signal?.reason);
+		};
+		const timer = setTimeout(() => {
+			signal?.removeEventListener('abort', ended);
+			resolve();
+		}, ms);
+		signal?.addEventListener('abort', ended, { once: true });
+	});
+}
+
+/** The names of these openings' feeds. */
+const namesOf = (openings: Opening[]): string => openings.map((opening) => opening.feed).sort().join(', ');
+
+/** Says once which feeds don't wait for a change. */
+function warnTurns(): void {
+	if (warned) return;
 	warned = true;
-	const known = protocol?.startsWith('http/1');
-	const feeds = [...held].map((opening) => opening.feed).sort().join(', ');
 	globalThis.console.warn(
-		`This page holds ${held.size} live feeds open (${feeds}), ` +
-			(known
-				? 'and they come over HTTP/1.1, where a browser holds only six connections to one address. So every other request of the page waits, saves too, for up to 20 seconds. '
-				: "and the browser doesn't say over which protocol. Over HTTP/1.1 it holds only six connections to one address, so every other request of the page may wait, saves too, for up to 20 seconds. ") +
-			'Two ways out: serve the app with HTTP/2 in front of it, or put `load: on_demand` on a big table.',
+		`This page's live feeds come over HTTP/1.1, where a browser holds only six connections to one address, so at most ${alone ? WAITING_ALONE : WAITING} of them wait for a change at once. ` +
+			`These are asked every ${TURN_PAUSE / 1_000} seconds instead: ${namesOf([...held].filter((opening) => opening.turning))}. ` +
+			'Over HTTP/2 every change comes at once: serve the app with HTTP/2 in front of it, or put `load: on_demand` on a big table.',
+	);
+}
+
+/** Says once that the page's feeds may hold every connection, where the browser doesn't say which protocol it is. */
+function warnIfFull(address: string): void {
+	if (warned || held.size < CONNECTIONS || spoke !== null || oneByOne(address)) return;
+	warned = true;
+	globalThis.console.warn(
+		`This page holds ${held.size} live feeds open (${namesOf([...held])}), and the browser doesn't say over which protocol. ` +
+			'Over HTTP/1.1 it holds only six connections to one address, so every other request of the page may wait, for up to 20 seconds. ' +
+			'Over HTTP/2 every change comes at once: serve the app with HTTP/2 in front of it, or put `load: on_demand` on a big table.',
 	);
 }
 
@@ -211,6 +328,14 @@ async function isCut(body: globalThis.Blob): Promise<boolean> {
 	return !/(\}|^\s*\[)\s*\]\s*$/.test(end);
 }
 
+/**
+ * Whether a whole answer brought the feed up to date: its last message says so. The header `electric-up-to-date` says the same,
+ * but with no value, and a server that runs on Bun loses such a header on its way through.
+ */
+async function isUpToDate(body: globalThis.Blob): Promise<boolean> {
+	return /"headers"\s*:\s*\{[^{}]*"control"\s*:\s*"up-to-date"[^{}]*\}\s*\}\s*\]\s*$/.test(await body.slice(-512).text());
+}
+
 /** Before a sign-in that wasn't known is sent once more. */
 const SIGN_IN_PAUSE = 1_000;
 
@@ -224,22 +349,35 @@ async function ask(opening: Opening, ...[input, init]: globalThis.Parameters<typ
 	const query = new globalThis.URL(globalThis.String(input)).searchParams;
 	query.set('feed', feed);
 	// Once up to date, the library has the server wait for the next change, for up to 20 seconds. After a miss the question is
-	// whether the feed is back, so that request doesn't wait, and no cache may answer it.
-	const atOnce = query.get('live') === 'true' && opening.missed;
+	// whether the feed is back, so that request doesn't wait, and no cache may answer it. Nor does one that had no place.
+	const live = query.get('live') === 'true';
+	let atOnce = live && opening.missed;
 	// A tab shown again asks without `live`, from where it had come to: the place says whether the feed has begun.
 	const begun = query.get('offset') !== '-1';
-	if (atOnce) query.delete('live');
 	const send = (): globalThis.Promise<globalThis.Response> => {
 		if (opening.over) throw new globalThis.Error(`The feed ${feed} was closed.`);
+		if (atOnce) query.delete('live');
 		const { url, headers } = toServer(`/sync/shape?${query}`);
 		return globalThis.fetch(url, { ...init, headers, ...(atOnce && { cache: 'no-store' }) });
 	};
 
 	let answer: globalThis.Response;
 	let body: globalThis.Blob;
-	const watched = warned ? null : watchAnswers();
-	let protocol: string | null = null;
+	let address = '';
+	let giveBack: (() => void) | null = null;
+	const watched = warned && spoke !== null ? null : watchAnswers();
 	try {
+		address = serverOf(toServer('/sync/shape').url);
+		// Only a request that would wait, of a feed that is up to date: the others end as soon as they are answered.
+		if (live && !opening.missed && !opening.behind && oneByOne(address)) {
+			giveBack = await takePlace();
+			opening.turning = giveBack === null;
+			if (opening.turning) {
+				await pause(TURN_PAUSE, init?.signal);
+				warnTurns();
+				atOnce = true;
+			}
+		}
 		answer = await send();
 		if (answer.status === 401) {
 			// A server that can't look the sign-in up for a moment says the same as one that doesn't know it.
@@ -248,7 +386,7 @@ async function ask(opening: Opening, ...[input, init]: globalThis.Parameters<typ
 		}
 		// To its end, here: an answer cut half way is no answer, and past this point the library would call the feed loaded.
 		body = await answer.blob();
-		protocol = watched?.protocolOf(answer) ?? null;
+		spoke = watched?.protocolOf(answer) ?? spoke;
 		if (answer.status === 200 && (await isCut(body))) throw new globalThis.Error(`The answer of the feed ${feed} ended half way.`);
 	} catch (error) {
 		// The library ends a request itself when the tab is hidden, or when nothing reads the feed any more: no problem of the
@@ -256,19 +394,24 @@ async function ask(opening: Opening, ...[input, init]: globalThis.Parameters<typ
 		if (!init?.signal?.aborted || init.signal.reason === 'live-request-timeout') miss(opening, null, begun);
 		throw error;
 	} finally {
+		giveBack?.();
 		watched?.stop();
 	}
 	const { status } = answer;
+	const upToDate = status === 200 && (await isUpToDate(body));
 	if (status >= 400 && status < 500 && status !== 429 && status !== 409) stop(opening, await refusal(feed, status, body)); // 429: later. 409: start over.
 	else if (answer.ok || status === 409) {
 		opening.missed = false;
+		opening.behind = status === 200 && !upToDate;
 		tell(opening, null);
 	} else miss(opening, status, begun);
 	// After a refusal has taken this feed out of the count.
-	if (watched) warnIfFull(protocol);
+	warnIfFull(address);
 
 	if (answer.body === null) return answer;
 	const headers = new globalThis.Headers(answer.headers);
+	// Without it the library asks ahead for more of a feed that has no more.
+	if (upToDate) headers.set('electric-up-to-date', '');
 	// The library takes it for the answer to the request that waits, and that one has a cursor.
 	if (atOnce) headers.set('electric-cursor', query.get('cursor') ?? '');
 	return new globalThis.Response(body, { status, statusText: answer.statusText, headers });
@@ -322,7 +465,7 @@ export function liveCollection<TRow extends Row<unknown>>(feed: FeedId, { parser
 				},
 			},
 		});
-	const openingOf = (empty: () => void): Opening => ({ feed, empty, missed: false, stopped: false, over: false });
+	const openingOf = (empty: () => void): Opening => ({ feed, empty, missed: false, behind: false, turning: false, stopped: false, over: false });
 	let library = optionsOf(openingOf(() => {}));
 
 	return {

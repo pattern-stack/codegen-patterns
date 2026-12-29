@@ -4,7 +4,8 @@
  * are the frontend's own list, installed from npm.
  *
  * Each case has a page of its own (`_live-page.ts`), which keeps what every render held, and workspaces of its own, so all of
- * them run at once: they are started together, and each test waits for its case.
+ * them run at once: they are started together, and each test waits for its case. Every case has a page whose feeds all wait for
+ * their next change, as over HTTP/2; three have one whose feeds take turns too, as an app has over HTTP/1.1.
  *
  * What the feeds' rules allow is `feed-follows`'s subject, what a request is answered with `feeds`'s, and what a page does with
  * every kind of answer the frontend smoke's, over an Electric that is made up. This one's is all of it together.
@@ -21,7 +22,7 @@ import type { RequesterOutcome } from '../../runtime/requester';
 import { mergeFrontendDeps } from '../../src/cli/shared/init-scaffold';
 import { startElectric, type ElectricStack } from './_electric';
 import { FEED_PROJECTS, NOT_SIGNED_IN, type FeedApp } from './_feed-apps';
-import type { Command, Person, Render, Rows, Said } from './_live-page';
+import type { Asked, Command, Person, Render, Rows, Said } from './_live-page';
 
 type Target = keyof typeof FEED_PROJECTS;
 const TARGETS = Object.keys(FEED_PROJECTS) as Target[];
@@ -47,6 +48,8 @@ interface Workspace {
 	readonly id: string;
 	readonly name: string;
 	holds: Holds;
+	/** When its rows last changed. */
+	changed: number;
 }
 const FIRST = [1, 2, 3];
 const MEMOS = [1, 2];
@@ -76,16 +79,19 @@ const insertTopic = (at: Workspace, n: number) => `INSERT INTO app_topics (id, n
 const insertAll = (at: Workspace, n: number): string =>
 	[`INSERT INTO app_notes (id, title, stage, workspace_id) VALUES ('${idOf(at, 'note', n)}', 'any', 'open', '${at.id}')`, insertLine(at, n), insertTopic(at, n), insertLink(at, n)].join('; ');
 
-const change = (...statements: string[]) => pool!.query(statements.join('; '));
+async function change(at: Workspace, ...statements: string[]): Promise<void> {
+	await pool!.query(statements.join('; '));
+	at.changed = Date.now();
+}
 async function add(at: Workspace, n: number): Promise<void> {
 	const { notes, lines, links, topics } = at.holds;
 	at.holds = { notes: [...notes, n], lines: [...lines, n], links: [...links, n], topics: [...topics, n] };
-	await change(insertAll(at, n));
+	await change(at, insertAll(at, n));
 }
 async function workspace(name: string): Promise<Workspace> {
 	workspaces += 1;
-	const at: Workspace = { id: uuid(0, '000000', workspaces), name, holds: { notes: FIRST, lines: FIRST, links: FIRST, topics: FIRST } };
-	await change(...FIRST.map((n) => insertAll(at, n)), ...MEMOS.map((n) => `INSERT INTO app_memos (id, title, stage, workspace_id) VALUES ('${idOf(at, 'memo', n)}', 'any', 'open', '${at.id}')`));
+	const at: Workspace = { id: uuid(0, '000000', workspaces), name, holds: { notes: FIRST, lines: FIRST, links: FIRST, topics: FIRST }, changed: 0 };
+	await change(at, ...FIRST.map((n) => insertAll(at, n)), ...MEMOS.map((n) => `INSERT INTO app_memos (id, title, stage, workspace_id) VALUES ('${idOf(at, 'memo', n)}', 'any', 'open', '${at.id}')`));
 	return at;
 }
 
@@ -128,9 +134,12 @@ const NOTHING: Holds = { notes: [], lines: [], links: [], topics: [] };
 
 /** By what `Authorization` holds. */
 const members = new Map<string, RequesterOutcome | (() => RequesterOutcome)>();
+/** The workspace each signs in to. */
+const homes = new Map<string, Workspace>();
 function member(name: string, at: Workspace): Person {
 	const signIn = `${name} in ${at.name}`;
 	members.set(signIn, { requester: { userId: name, tenantId: at.id } });
+	homes.set(signIn, at);
 	return { signIn, of: signIn, notes: FIRST.map((n) => idOf(at, 'note', n)), topic: idOf(at, 'topic', 1), line: idOf(at, 'line', 1) };
 }
 const nobody = (before: Person): Person => ({ ...before, signIn: '', of: null });
@@ -145,6 +154,23 @@ function failingFirst(then: RequesterOutcome): () => RequesterOutcome {
 }
 
 // ---- The pages.
+
+/** How a page's feeds hear of a change. `waiting`: the most of its four that wait at once. */
+const WAYS = {
+	/** Each has a request that waits. */
+	'all wait': { origin: 'https://app.test', waiting: FEEDS.length },
+	/** Two wait: this page's browser has no locks. The others are asked every 5 seconds. */
+	'they take turns': { origin: 'http://app.test', waiting: 2 },
+} as const;
+type Way = keyof typeof WAYS;
+/** How long a feed that has no place to wait in isn't asked. */
+const TURN = 5_000;
+/** One run of a case. `who` is in the names of its people, so that no other run has them. */
+interface Run {
+	readonly target: Target;
+	readonly way: Way;
+	readonly who: string;
+}
 
 /** The packages an app installs for its generated frontend, and what runs it here. */
 async function install(into: string): Promise<void> {
@@ -174,11 +200,12 @@ class Page {
 		private readonly child: ReturnType<typeof Bun.spawn>,
 		private readonly answers: ((said: Said) => void)[],
 		private readonly gone: Promise<never>,
+		private readonly way: Way,
 	) {}
 
-	static async open(target: Target, person: Person): Promise<Page> {
+	static async open({ target, way }: Run, person: Person): Promise<Page> {
 		const answers: ((said: Said) => void)[] = [];
-		const child = Bun.spawn(['bun', 'run', 'page.ts', JSON.stringify({ url: apps.get(target)!.url })], {
+		const child = Bun.spawn(['bun', 'run', 'page.ts', JSON.stringify({ url: apps.get(target)!.url, origin: WAYS[way].origin })], {
 			cwd: join(folder!, target),
 			stdout: 'inherit',
 			stderr: 'inherit',
@@ -190,7 +217,7 @@ class Page {
 		gone.catch(() => {});
 		pages.push({ close: () => child.kill() });
 		await Promise.race([new Promise((ready) => answers.push(ready)), gone]);
-		const page = new Page(child, answers, gone);
+		const page = new Page(child, answers, gone, way);
 		await page.tell({ do: 'become', person });
 		return page;
 	}
@@ -212,8 +239,13 @@ class Page {
 		}
 	}
 
-	/** Until it shows this, inside `<Session>` and beside it, and each feed waits for its next change. */
-	shows = (person: Person, rows: Rows) => this.until((said) => [...differences(said, person, rows), ...notWaiting(said, person)]);
+	/** Until it shows this, inside `<Session>` and beside it, and each feed is ready for its next change. */
+	async shows(person: Person, rows: Rows): Promise<Said> {
+		const said = await this.until((now) => [...differences(now, person, rows), ...notReady(now, person, this.way)]);
+		const most = mostWaiting(said);
+		if (most > WAYS[this.way].waiting) throw new Error(`${most} feeds waited at once, where ${this.way}`);
+		return said;
+	}
 	close = () => this.child.kill();
 }
 
@@ -235,11 +267,30 @@ function differences(said: Said, { of }: Person, rows: Rows, where: readonly Ren
 	});
 }
 const lastAsked = (said: Said, feed: string, { signIn: who }: Person) => said.asked.findLast((one) => one.feed === feed && one.signIn === who);
-const notWaiting = (said: Said, person: Person): string[] =>
-	FEEDS.filter((feed) => {
-		const one = lastAsked(said, feed, person);
-		return !one?.waits || one.to !== undefined;
-	}).map((feed) => `the feed ${feed} doesn't wait for a change`);
+const isWaiting = (one: Asked | undefined): boolean => one?.waits === true && one.to === undefined;
+/**
+ * The feeds that wouldn't hear of the next change as the page's way has it. All wait, or, where they take turns, as many as may,
+ * and each of the others has asked since the last change, and since the page was told who it is, and was answered.
+ */
+function notReady(said: Said, person: Person, way: Way): string[] {
+	const last = FEEDS.map((feed) => [feed, lastAsked(said, feed, person)] as const);
+	const since = Math.max(said.became, homes.get(person.signIn)!.changed);
+	const { waiting } = WAYS[way];
+	const count = last.filter(([, one]) => isWaiting(one)).length;
+	return [
+		...(count === waiting ? [] : [`${count} feeds wait for a change, not ${waiting}`]),
+		...last.flatMap(([feed, one]) => {
+			if (isWaiting(one)) return [];
+			if (waiting === FEEDS.length) return [`the feed ${feed} doesn't wait for a change`];
+			return one !== undefined && one.from >= since && one.status === 200 ? [] : [`the feed ${feed} doesn't wait, and hasn't been answered since the last change`];
+		}),
+	];
+}
+/** The most requests that waited at one moment, whoever they were for. */
+function mostWaiting({ asked }: Said): number {
+	const waits = asked.filter((one) => one.waits);
+	return Math.max(0, ...waits.map(({ from }) => waits.filter((one) => one.from <= from && (one.to === undefined || one.to > from)).length));
+}
 
 const since = (said: Said, at: number) => said.renders.filter((render) => render.at >= at);
 /** The rows that a render held of a workspace other than its person's. */
@@ -268,17 +319,18 @@ function goneAfter(said: Said, place: string, at: number): number {
 	return Math.max(0, (inside[last + 1]?.at ?? Number.POSITIVE_INFINITY) - at);
 }
 
-const CASES: Readonly<Record<string, (target: Target) => Promise<void>>> = {
-	'a note that is hidden goes with its line and its link, and a line and a link that are deleted go; undone, all of it is back': async (target) => {
+const CASES: Readonly<Record<string, (run: Run) => Promise<void>>> = {
+	'a note that is hidden goes with its line and its link, and a line and a link that are deleted go; undone, all of it is back': async (run) => {
 		const north = await workspace('north');
-		const ada = member(`ada-1-${target}`, north);
-		const page = await Page.open(target, ada);
+		const ada = member(`ada-1-${run.who}`, north);
+		const page = await Page.open(run, ada);
 		await page.shows(ada, shownOf(north));
 
 		const all = north.holds;
 		north.holds = { notes: [2, 3], lines: [3], links: [2], topics: FIRST };
 		const [note, topic] = linkOf(north, 3).split(':');
 		await change(
+			north,
 			`UPDATE app_notes SET deleted_at = now() WHERE id = '${idOf(north, 'note', 1)}'`,
 			`DELETE FROM app_note_lines WHERE id = '${idOf(north, 'line', 2)}'`,
 			`DELETE FROM app_note_topics WHERE note_id = '${note}' AND topic_id = '${topic}'`,
@@ -286,16 +338,16 @@ const CASES: Readonly<Record<string, (target: Target) => Promise<void>>> = {
 		await page.shows(ada, shownOf(north));
 
 		north.holds = all;
-		await change(`UPDATE app_notes SET deleted_at = NULL WHERE id = '${idOf(north, 'note', 1)}'`, insertLine(north, 2), insertLink(north, 3));
+		await change(north, `UPDATE app_notes SET deleted_at = NULL WHERE id = '${idOf(north, 'note', 1)}'`, insertLine(north, 2), insertLink(north, 3));
 		const said = await page.shows(ada, shownOf(north));
 		expect(said.renders.filter(({ of }) => of !== null).flatMap(({ problems }) => problems)).toEqual([]);
 		expect(said.unheard).toEqual([]);
 	},
 
-	'one person goes to another workspace and comes back: no render holds a row of the other': async (target) => {
+	'one person goes to another workspace and comes back: no render holds a row of the other': async (run) => {
 		const [north, south] = [await workspace('north'), await workspace('south')];
-		const [inNorth, inSouth] = [member(`ada-2-${target}`, north), member(`ada-2-${target}`, south)];
-		const page = await Page.open(target, inNorth);
+		const [inNorth, inSouth] = [member(`ada-2-${run.who}`, north), member(`ada-2-${run.who}`, south)];
+		const page = await Page.open(run, inNorth);
 		await page.shows(inNorth, shownOf(north));
 		await page.tell({ do: 'become', person: inSouth });
 		await page.shows(inSouth, shownOf(south));
@@ -307,29 +359,32 @@ const CASES: Readonly<Record<string, (target: Target) => Promise<void>>> = {
 		expect(said.unheard).toEqual([]);
 	},
 
-	'somebody who is taken out of the workspace keeps no row of a feed once its next request is refused': async (target) => {
+	'somebody who is taken out of the workspace keeps no row of a feed once its next request is refused': async (run) => {
 		const north = await workspace('north');
-		const ada = member(`ada-3-${target}`, north);
-		const page = await Page.open(target, ada);
+		const ada = member(`ada-3-${run.who}`, north);
+		const page = await Page.open(run, ada);
 		await page.shows(ada, shownOf(north));
 
 		// Nothing tells the page. The topics change once more, so their request is answered; the others wait until the server ends them.
 		const out = Date.now();
 		members.set(ada.signIn, NOT_A_MEMBER);
-		await change(insertTopic(north, 4));
+		await change(north, insertTopic(north, 4));
 		const gone = { ...shownOf({ ...north, holds: NOTHING }), ...REST(north) };
 		const said = await page.until((now) => differences(now, ada, gone), 40);
 
-		const { status, reason } = TAKEN_OUT[target];
+		const { status, reason } = TAKEN_OUT[run.target];
 		const stood: Record<string, number> = {};
 		for (const feed of FEEDS) {
 			const refused = lastAsked(said, feed, ada)!;
 			expect([feed, refused.status]).toEqual([feed, status]);
 			stood[feed] = goneAfter(said, `a query over ${feed}`, out);
 			expect(stood[feed]! - (refused.to! - out)).toBeLessThan(SOON);
+			// One that didn't wait then is asked when its pause ends, and a 401 once more a second after.
+			const waited = said.asked.some((one) => one.feed === feed && one.signIn === ada.signIn && one.waits && one.from <= out && one.to! > out);
+			if (!waited) expect(stood[feed]!).toBeLessThan(TURN + 1_000 + 2 * SOON);
 		}
 		const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-		measured.push(`${target}: somebody taken out saw the feeds' rows for up to ${seconds(Math.max(...Object.values(stood)))}, and ${seconds(stood.topics!)} where a row changed at once`);
+		measured.push(`${run.target}, ${run.way}: somebody taken out saw the feeds' rows for up to ${seconds(Math.max(...Object.values(stood)))}, and ${seconds(stood.topics!)} where a row changed at once`);
 		expect(said.collections).toEqual({ notes: [], note_lines: [], topics: [], note_topics: [] });
 		expect([...new Set(lastOf(said, 'inside')!.problems.map((problem) => problem.split(': ')[1]))]).toEqual([reason]);
 
@@ -343,20 +398,20 @@ const CASES: Readonly<Record<string, (target: Target) => Promise<void>>> = {
 		expect(ofOthers(over.renders.filter(({ of }) => of === null), {})).toEqual([]);
 	},
 
-	'a role that may no longer read notes loses them and their lines, and goes on with the topics and what links to them': async (target) => {
+	'a role that may no longer read notes loses them and their lines, and goes on with the topics and what links to them': async (run) => {
 		const north = await workspace('north');
-		const ada = member(`ada-4-${target}`, north);
-		const page = await Page.open(target, ada);
+		const ada = member(`ada-4-${run.who}`, north);
+		const page = await Page.open(run, ada);
 		await page.shows(ada, shownOf(north));
 
-		members.set(ada.signIn, { requester: { userId: `ada-4-${target}`, tenantId: north.id, roles: ['topics_only'] } });
+		members.set(ada.signIn, { requester: { userId: `ada-4-${run.who}`, tenantId: north.id, roles: ['topics_only'] } });
 		const listed = north.holds;
 		// A change in each feed, so none waits for the server to end its request.
 		await add(north, 4);
 		// A link is there for whoever may read one of its ends, as over REST. The memos are what the page read before.
 		north.holds = { ...north.holds, notes: [], lines: [] };
 		await page.until((now) => differences(now, ada, shownOf(north, listed)));
-		await change(insertTopic(north, 5));
+		await change(north, insertTopic(north, 5));
 		north.holds = { ...north.holds, topics: [...north.holds.topics, 5] };
 		const said = await page.until((now) => differences(now, ada, shownOf(north, listed)));
 
@@ -366,14 +421,14 @@ const CASES: Readonly<Record<string, (target: Target) => Promise<void>>> = {
 		expect(problems.filter((problem) => /^(a topic|the list of topics)/.test(problem))).toEqual([]);
 	},
 
-	'a sign-in that fails for half a second shows on no render, and what changed meanwhile arrives': async (target) => {
+	'a sign-in that fails for half a second shows on no render, and what changed meanwhile arrives': async (run) => {
 		const north = await workspace('north');
-		const ada = member(`ada-5-${target}`, north);
-		const page = await Page.open(target, ada);
+		const ada = member(`ada-5-${run.who}`, north);
+		const page = await Page.open(run, ada);
 		await page.shows(ada, shownOf(north));
 
 		const failed = Date.now();
-		members.set(ada.signIn, failingFirst({ requester: { userId: `ada-5-${target}`, tenantId: north.id } }));
+		members.set(ada.signIn, failingFirst({ requester: { userId: `ada-5-${run.who}`, tenantId: north.id } }));
 		const listed = north.holds;
 		await add(north, 4);
 		// The page asks once more a second after a 401. By then the sign-in works again.
@@ -387,10 +442,10 @@ const CASES: Readonly<Record<string, (target: Target) => Promise<void>>> = {
 		expect(during.flatMap(({ problems, loading }) => [...problems, ...loading])).toEqual([]);
 	},
 
-	'somebody else signs in at the very moment a change is on its way to the page: no render holds a row of the one before': async (target) => {
+	'somebody else signs in at the very moment a change is on its way to the page: no render holds a row of the one before': async (run) => {
 		const [north, south] = [await workspace('north'), await workspace('south')];
-		const [cam, ben] = [member(`cam-6-${target}`, north), member(`ben-6-${target}`, south)];
-		const page = await Page.open(target, cam);
+		const [cam, ben] = [member(`cam-6-${run.who}`, north), member(`ben-6-${run.who}`, south)];
+		const page = await Page.open(run, cam);
 		let [here, next] = [{ person: cam, at: north }, { person: ben, at: south }];
 		await page.shows(cam, shownOf(north));
 		for (const [i, steps] of MOMENTS.entries()) {
@@ -407,10 +462,10 @@ const CASES: Readonly<Record<string, (target: Target) => Promise<void>>> = {
 		expect(new Set(said.landed)).toEqual(new Set([false, true]));
 		expect(said.unheard).toEqual([]);
 	},
-	'an app that never says somebody else signed in: each feed goes over to them by itself, and what was read over REST stays': async (target) => {
+	'an app that never says somebody else signed in: each feed goes over to them by itself, and what was read over REST stays': async (run) => {
 		const [north, south] = [await workspace('north'), await workspace('south')];
-		const [ada, ben] = [member(`ada-7-${target}`, north), member(`ben-7-${target}`, south)];
-		const page = await Page.open(target, ada);
+		const [ada, ben] = [member(`ada-7-${run.who}`, north), member(`ben-7-${run.who}`, south)];
+		const page = await Page.open(run, ada);
 		await page.shows(ada, shownOf(north));
 
 		// The page is Ada's as before, and what it sends is Ben's.
@@ -429,11 +484,19 @@ const CASES: Readonly<Record<string, (target: Target) => Promise<void>>> = {
 			return said.renders.slice(hers + 1).find(({ where }) => where === 'inside')!.at - since;
 		});
 		const mixed = said.renders.filter(({ rows }) => ['north: ', 'south: '].every((whose) => Object.values(queries(rows)).flat().some((row) => row.startsWith(whose)))).length;
-		measured.push(`${target}: where the app says nothing, the rows of the one before stood for up to ${(Math.max(...stood) / 1000).toFixed(1)} s, and ${mixed} renders had rows of both, in different feeds`);
+		measured.push(`${run.target}, ${run.way}: where the app says nothing, the rows of the one before stood for up to ${(Math.max(...stood) / 1000).toFixed(1)} s, and ${mixed} renders had rows of both, in different feeds`);
 	},
 };
 /** When the change of person comes, in steps of the promises' queue after an answer's last byte: from the first to past the one in which its row is on the page. */
 const MOMENTS = [0, 1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 40] as const;
+
+/** The cases that have a page whose feeds take turns as well: rows that come and go, another person, and one who is refused. */
+const TAKING_TURNS = [
+	'a note that is hidden goes with its line and its link, and a line and a link that are deleted go; undone, all of it is back',
+	'one person goes to another workspace and comes back: no render holds a row of the other',
+	'somebody who is taken out of the workspace keeps no row of a feed once its next request is refused',
+];
+const RUNS: Readonly<Record<Way, readonly string[]>> = { 'all wait': Object.keys(CASES), 'they take turns': TAKING_TURNS };
 
 const running = new Map<string, Promise<void>>();
 
@@ -451,10 +514,12 @@ beforeAll(async () => {
 	}
 	await installed;
 	for (const target of TARGETS) {
-		for (const [name, run] of Object.entries(CASES)) {
-			const started = run(target);
-			started.catch(() => {});
-			running.set(`${target} ${name}`, started);
+		for (const [i, way] of (Object.keys(RUNS) as Way[]).entries()) {
+			for (const name of RUNS[way]) {
+				const started = CASES[name]!({ target, way, who: `${target}-${i}` });
+				started.catch(() => {});
+				running.set(`${target} ${way} ${name}`, started);
+			}
 		}
 	}
 }, 240_000);
@@ -470,5 +535,7 @@ afterAll(async () => {
 }, 60_000);
 
 describe.each(TARGETS)('%s: a generated page, on its own app', (target) => {
-	for (const name of Object.keys(CASES)) it(name, () => running.get(`${target} ${name}`)!, 120_000);
+	describe.each(Object.keys(RUNS) as Way[])('its feeds: %s', (way) => {
+		for (const name of RUNS[way]) it(name, () => running.get(`${target} ${way} ${name}`)!, 120_000);
+	});
 });
