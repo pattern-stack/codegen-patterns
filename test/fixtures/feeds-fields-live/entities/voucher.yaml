@@ -1,0 +1,7 @@
+entity: { name: voucher, plural: vouchers, sync: electric }
+tenant_scoped: true
+behaviors: [timestamps]
+custom_fields: true
+fields:
+  workspace_id: { type: uuid, required: true }
+  title: { type: string, required: true }

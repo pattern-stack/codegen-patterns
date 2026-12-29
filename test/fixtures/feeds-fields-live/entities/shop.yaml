@@ -1,0 +1,7 @@
+# No custom fields: its feed is Electric's answer as it comes.
+entity: { name: shop, plural: shops, sync: electric }
+tenant_scoped: true
+behaviors: [timestamps]
+fields:
+  workspace_id: { type: uuid, required: true }
+  title: { type: string, required: true }

@@ -1,0 +1,32 @@
+# The project `live-fields` generates, once for each HTTP target: `target:` is added by the test. Four live entities with custom
+# fields loaded whole (a purchase, its part, a voucher, a parcel), one loaded on demand that a field may point at, and a live
+# entity with none.
+runtime: vendored
+paths:
+  backend_src: src
+  entities: entities
+tenancy:
+  column: workspace_id
+tables:
+  prefix: app_
+generate:
+  frontend: true
+frontend:
+  sync:
+    mode: electric
+access:
+  default_role: member
+  roles:
+    member:
+      about: Does everything.
+      grants:
+        - { entity: field_definition, actions: [read, create, update, delete] }
+        - { entity: purchase, actions: [read, create, update, delete] }
+        - { entity: voucher, actions: [read, create, update, delete] }
+        - { entity: parcel, actions: [read, create, update, delete] }
+        - { entity: supplier, actions: [read, create, update, delete] }
+        - { entity: shop, actions: [read, create, update, delete] }
+    supplier_only:
+      about: Reads no purchase.
+      grants:
+        - { entity: supplier, actions: [read] }

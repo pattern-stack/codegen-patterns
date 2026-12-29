@@ -268,9 +268,11 @@ test-project-sync:
 # pinned Electric takes in a `where`, that a caller's feed holds the rows the generated repository returns, that a generated
 # app on each HTTP target serves its feeds and nothing else of the database, and in each feed the rows of the same person's REST
 # list, that a row leaves the page once its reader
-# may no longer see it, and that a generated page on each target's app never shows a row of somebody else. In CI's test-integration job. Without Docker it fails.
+# may no longer see it, that a generated page on each target's app never shows a row of somebody else, and that its live custom
+# fields are REST's (Hono on Bun, Nest on Node; the second line, a process of its own). In CI's test-integration job. Without Docker it fails.
 test-electric:
     bun test "{{justfile_directory()}}/test/integration/electric-where.integration.test.ts" "{{justfile_directory()}}/test/integration/feed-same-rows.integration.test.ts" "{{justfile_directory()}}/test/integration/feed-follows.integration.test.ts" "{{justfile_directory()}}/test/integration/feeds.integration.test.ts" "{{justfile_directory()}}/test/integration/feeds-and-rest.integration.test.ts" "{{justfile_directory()}}/test/integration/feeds-leave-the-page.integration.test.ts" "{{justfile_directory()}}/test/integration/live-page.integration.test.ts"
+    bun test "{{justfile_directory()}}/test/integration/live-fields.integration.test.ts"
 
 # LISTEN-NOTIFY-2 (0.17.2) — `app.close()` leaves ZERO surviving LISTEN %wake%
 # backends. Boots a real Nest context with the events drainer's listen_notify ON

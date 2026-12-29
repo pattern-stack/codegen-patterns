@@ -40,6 +40,8 @@ export interface FeedApp {
 	stop(): Promise<unknown>;
 }
 export interface FeedProject {
+	/** Where it was generated, for a suite that serves it from a process of its own. */
+	readonly dir: string;
 	/** Serves it over a database. Its other settings are in the environment by then. */
 	serve(databaseUrl: string, signIn?: SignIn): Promise<FeedApp>;
 	/** Its generated frontend. */
@@ -55,7 +57,7 @@ export interface FeedProject {
 }
 
 /** The projects of `test/fixtures` that these suites generate. */
-export type FeedFixture = 'feeds' | 'feeds-and-rest' | 'feeds-custom-fields';
+export type FeedFixture = 'feeds' | 'feeds-and-rest' | 'feeds-custom-fields' | 'feeds-fields-live';
 
 /** A project of its own, `project init` first: its runtime is vendored, and its tsconfig is what resolves its imports. */
 function generate(fixture: FeedFixture, target: string | null): string {
@@ -75,6 +77,7 @@ function generate(fixture: FeedFixture, target: string | null): string {
 }
 
 const project = (dir: string, serve: FeedProject['serve']): FeedProject => ({
+	dir,
 	serve,
 	frontend: join(dir, 'apps/frontend/src/generated'),
 	async database() {
