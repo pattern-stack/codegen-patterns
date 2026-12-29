@@ -89,10 +89,11 @@ function revive(node: unknown, [key, ...rest]: readonly string[]): void {
 /** What TanStack DB adds to every row a query of the page's gives. None is a column, and the server refuses a body with one. */
 const QUERY_PROPS = ['$synced', '$origin', '$key', '$collectionId'];
 
-/** A write's body without them, for a page that spreads a row it read into one. */
-function columnsOf(body: unknown): unknown {
+/** A write's body without them, for a page that spreads a row it read into one. The keys in `lists` hold rows too. */
+function columnsOf(body: unknown, lists: readonly string[] = []): unknown {
 	if (body === null || typeof body !== 'object' || Array.isArray(body)) return body;
-	return Object.fromEntries(Object.entries(body).filter(([key]) => !QUERY_PROPS.includes(key)));
+	const own = Object.entries(body).filter(([key]) => !QUERY_PROPS.includes(key));
+	return Object.fromEntries(own.map(([key, value]) => [key, lists.includes(key) && Array.isArray(value) ? value.map((row) => columnsOf(row)) : value]));
 }
 
 /**
@@ -105,18 +106,19 @@ export function request<T>(
 	path: string,
 	body?: unknown,
 	dates: DatePaths = [],
+	lists: readonly string[] = [],
 ): Promise<T> {
-	return inThisSession()(send<T>(method, path, body, dates));
+	return inThisSession()(send<T>(method, path, body, dates, lists));
 }
 
-async function send<T>(method: string, path: string, body: unknown, dates: DatePaths): Promise<T> {
+async function send<T>(method: string, path: string, body: unknown, dates: DatePaths, lists: readonly string[]): Promise<T> {
 	const { url, headers } = toServer(path);
 	const res = await fetch(url, {
 		method,
 		// An address answers each person with their own rows, and the Back button takes what the browser kept of the last one's.
 		cache: 'no-store',
 		headers: { 'Content-Type': 'application/json', ...headers },
-		body: body === undefined ? undefined : JSON.stringify(columnsOf(body)),
+		body: body === undefined ? undefined : JSON.stringify(columnsOf(body, lists)),
 	});
 
 	if (!res.ok) {

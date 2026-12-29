@@ -12,6 +12,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { entityInputColumns } from '../../derived/tables/entity.js';
+import { createPartsOf } from '../../derived/api/parts-in-create.js';
 import { deriveProjectApiSurface } from '../../derived/api/project.js';
 import type { ProjectApiSurface, YamlRef } from '../../derived/api/types.js';
 import { camelCase } from '../../config/file-naming.js';
@@ -176,8 +177,26 @@ export function flatChild(entity: EntityRegistryEntry, ctx: FrontendEmitContext)
  * one flat type.
  */
 export interface WriteInputs {
-	create: { type: string; keys: string[] };
+	create: { type: string; keys: string[]; lists: PartList[] };
 	update: { type: string; keys: string[] };
+}
+
+/** A list of parts the create takes beside its own columns (PART-4): under this key, rows of `part` with these keys. */
+export interface PartList {
+	key: string;
+	part: EntityRegistryEntry;
+	keys: string[];
+}
+
+/** The lists the create's body takes, by the one derivation the DTO prints them from (`createPartsOf`). */
+function partListsOf(entity: EntityRegistryEntry, ctx: FrontendEmitContext): PartList[] {
+	const set = { definitions: [...ctx.definitions!.values()], tenancyColumn: ctx.config.tenancyColumn };
+	return createPartsOf(entity.name, set).map((part) => {
+		const found = (ctx.project ?? ctx.entities).find((e) => e.name === part.part);
+		if (!found) throw new Error(`[codegen] frontend: '${entity.name}' takes '${part.part}' in its create, which is not in the registry.`);
+		// The part's own create, less the owner's key, which the owner gives. Its own parts are no keys of it here.
+		return { key: camelCase(part.inverse), part: found, keys: writeInputs(found, ctx)!.create.keys.filter((k) => k !== part.keyProperty) };
+	});
 }
 
 /** Whether every REST answer of the entity has `fields`, and its create and update take them (FIELDS-2). */
@@ -200,13 +219,16 @@ export function writeInputs(entity: EntityRegistryEntry, ctx: FrontendEmitContex
 	// A child's write is flat: its base's keys, less the kind, which the route is.
 	if (flat) {
 		const body = { type: flat.flatInputType, keys: [...own(definitionOf(flat.base.name)).filter((k) => k !== flat.discriminatorProp), ...own(definition)] };
-		return { create: body, update: body };
+		const lists = partListsOf(entity, ctx);
+		// Where the create takes parts it has a type of its own: the update takes none.
+		const type = lists.length > 0 ? `${entity.className}FlatCreateInput` : body.type;
+		return { create: { ...body, type, lists }, update: body };
 	}
 	const keys = [...own(definition), ...(hasCustomFields(entity, ctx) ? ['fields'] : [])];
 	// A row does not change kind, so a base's update takes none.
 	const kind = definition.discriminator ? camelCase(definition.discriminator) : null;
 	return {
-		create: { type: `${entity.className}CreateInput`, keys },
+		create: { type: `${entity.className}CreateInput`, keys, lists: partListsOf(entity, ctx) },
 		update: { type: `${entity.className}UpdateInput`, keys: keys.filter((k) => k !== kind) },
 	};
 }

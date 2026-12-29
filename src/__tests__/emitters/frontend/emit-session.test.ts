@@ -67,7 +67,7 @@ describe.each(Object.entries(PROJECTS))('the %s frontend', (_name, files) => {
 	});
 
 	it('drops what a request of an ended session answers, every page of a list too', () => {
-		expect(file('api/client.ts')).toContain('return inThisSession()(send<T>(method, path, body, dates));');
+		expect(file('api/client.ts')).toContain('return inThisSession()(send<T>(method, path, body, dates, lists));');
 		const lists = [...files].filter(([path, text]) => path.startsWith('api/') && text.includes('listAll: async'));
 		expect(lists.length).toBeGreaterThan(10);
 		for (const [path, text] of lists) {
@@ -85,7 +85,10 @@ describe.each(Object.entries(PROJECTS))('the %s frontend', (_name, files) => {
 		const made = count(all, /\bcreateEntityHooks</g);
 		expect(made).toBeGreaterThan(10);
 		expect(count(all, /\bofSession\(\w+Collection, \(collection\) => createEntityHooks</g)).toBe(made);
-		expect(count(all, /\bcollection: \w+Collection\b/g)).toBe(0);
+		// But the collection a create puts the saved parts into: `savedWithParts` asks whose session it is before it writes.
+		const parts = count(all, /\{ lists: \w+Keys\.lists\(\), collection: \w+Collection \}/g);
+		expect(count(all, /\bcollection: \w+Collection\b/g)).toBe(parts);
+		expect(file('session-holders.ts')).toMatch(/await saving;\n\s*if \(began !== sessionNumber\(\)\) throw new SessionOver\(\);/);
 	});
 });
 

@@ -1,7 +1,7 @@
 # PART-4: an owner and its parts, saved in one request
 
-**Status:** built for REST and commands, on both targets. tRPC and MCP run the same command, so they take the lists
-too, and MCP says what a row takes (see "What MCP says"; its date check is in "Not built"). The browser client doesn't send them.
+**Status:** built for REST and commands, on both targets, and in the generated browser client. tRPC and MCP run the same
+command, so they take the lists too, and MCP says what a row takes (see "What MCP says"; its date check is in "Not built").
 
 A receipt has lines, and each line points at a category. In separate requests, a failure half way leaves half a
 receipt. Here the receipt and its lines are saved together or not at all. The YAML says nothing new: a `part_of` with
@@ -138,6 +138,22 @@ The owner's saved row, plus each list in the body's schema, always present: a re
 
 `ACCESS.md` lists `createWithOwner` among the operations by which a role without `read` sees a row by writing it.
 
+## The browser client
+
+The create's type has the lists, typed from the same derivation as the DTO (`createPartsOf`); the update's has none. The
+`api` client's answer is the row with its lists, and the dates inside them are `Date`s. TanStack DB's `$` props are taken
+off a list's rows as off the row.
+
+The hooks give `createEntityHooks` a create of their own (`savedWithParts`, `session-holders.ts`):
+
+- the lists come off before the row reaches its collection, so the hook resolves with the row alone;
+- the rows of a part read over REST go into its collection at once. A collection nothing has opened takes none and loads
+  them when it is opened. A live part's rows come by its feed;
+- every part's lists are asked again.
+
+An answer to a request of a session that is over ends in `SessionOver` and writes nothing, also when the session ends in the
+steps between the answer and the write (`run/session-moments.ts`).
+
 ## Cost
 
 One insert for each row, so a refused row says which it is. Measured through the generated use case on Postgres 16,
@@ -158,7 +174,6 @@ built.
 | What | Where it stands |
 |---|---|
 | How MCP checks a date in a part | It looks at top-level fields only, so a date inside a line is guessed at, until the body's schema refuses a loosely written date itself. |
-| The browser client | Its create type has no `lines`. A REST collection does keep the lists a create answered with. |
 | An update with parts | Sending the whole list loses a line somebody else added since the read, and deletes every line a client left out. It needs a "this is what I read" check first. |
 | More than one level | One method can't ask for both "a new receipt's" right and "a new line's". |
 | A kind's create taking its base's parts | Needs the right chosen by the owner's kind. |

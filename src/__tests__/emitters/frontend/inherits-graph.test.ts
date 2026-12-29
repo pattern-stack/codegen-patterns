@@ -73,8 +73,9 @@ describe('inherits on the client graph — the descriptor (A12, second half)', (
 		const edges = buildClientGraph(ctx).nodes.flatMap((n) => n.relations.map((r) => `${n.collection}.${r.key}`)).sort();
 		const all = server.tables.flatMap((t) => t.edges.map((e) => ({ at: `${t.table}.${e.key}`, state: e.versionState })));
 		const serverEdges = all.filter((e) => e.state === undefined).map((e) => e.at).sort();
-		// `contact` is `sync: api`, so its rows aren't in the browser: the two edges to it are left out here (SYNC-3), and no other is.
-		expect([...edges, 'accounts.contacts', 'opportunities.primaryContact'].sort()).toEqual(serverEdges);
+		// `contact` is `sync: api`, and so is `receipt`, so their rows aren't in the browser: the three edges from a live entity to one of them are left
+		// out here (SYNC-3), and no other is.
+		expect([...edges, 'accounts.contacts', 'opportunities.primaryContact', 'receipt_notes.receipt'].sort()).toEqual(serverEdges);
 		// The one kind of edge the client has not: a version's live edge is a filter, and a join here takes none (VERSION-1).
 		expect(all.filter((e) => e.state !== undefined).map((e) => e.at)).toEqual(['price_lists.liveVersion']);
 		expect(descriptor).not.toContain('inherits');

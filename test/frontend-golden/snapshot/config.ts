@@ -14,7 +14,7 @@
 
 export type SyncMode = 'api' | 'electric';
 
-export type EntityName = 'deal_state' | 'person' | 'user';
+export type EntityName = 'deal_state' | 'person' | 'receipt' | 'receipt_line' | 'receipt_note' | 'user';
 
 export interface EntitySyncConfig {
 	mode: SyncMode;
@@ -24,6 +24,9 @@ export interface EntitySyncConfig {
 export const defaultConfig: Record<EntityName, EntitySyncConfig> = {
 	deal_state: { mode: 'api' },
 	person: { mode: 'electric' },
+	receipt: { mode: 'api' },
+	receipt_line: { mode: 'api' },
+	receipt_note: { mode: 'electric' },
 	user: { mode: 'api' },
 };
 

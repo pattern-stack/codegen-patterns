@@ -267,6 +267,40 @@ function writtenIn(session: number, collection: object): object {
 	});
 }
 
+/** A list of parts in a create: the key of their lists, and their collection where it is read over REST. */
+interface SavedPart {
+	lists: readonly unknown[];
+	collection?: { utils: Utils };
+}
+
+/**
+ * What a hook does with the answer to a create that took parts. The lists come off the row, which its own collection holds
+ * without them. The rows of a part read over REST go into its collection at once, and every part's lists are asked again. A
+ * live part's rows come by its feed. The session may end between the answer and here, and the collections are then the next
+ * person's: nothing is written.
+ */
+export async function savedWithParts<TRow extends object, TKey extends keyof TRow & string>(
+	saving: Promise<TRow>,
+	parts: globalThis.Record<TKey, SavedPart>,
+): Promise<globalThis.Omit<TRow, TKey>> {
+	const began = sessionNumber();
+	const saved: object = await saving;
+	if (began !== sessionNumber()) throw new SessionOver();
+	const row = { ...saved } as globalThis.Record<string, unknown>;
+	for (const [key, { lists, collection }] of globalThis.Object.entries<SavedPart>(parts)) {
+		const rows = row[key];
+		delete row[key];
+		try {
+			if (collection && globalThis.Array.isArray(rows) && rows.length > 0) putInto(collection.utils, rows);
+		} catch (error) {
+			// The save was made all the same.
+			console.error(error);
+		}
+		for (const client of clients) void client.invalidateQueries({ queryKey: lists });
+	}
+	return row as globalThis.Omit<TRow, TKey>;
+}
+
 /**
  * An entity's hooks, holding the rows of one session: an app may have given its page a query client of its own. `make` is
  * called anew for each session, so hooks that ran in one that is over write nothing into the next one's collection.

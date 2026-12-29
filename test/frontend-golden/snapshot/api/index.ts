@@ -4,4 +4,7 @@
 export * from './client';
 export * from './deal-state';
 export * from './person';
+export * from './receipt';
+export * from './receipt-line';
+export * from './receipt-note';
 export * from './user';

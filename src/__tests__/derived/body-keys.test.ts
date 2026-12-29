@@ -2,15 +2,13 @@
  * HTTP-1: a write's body holds only what its route takes. The generated schemas themselves, run: the keys the browser
  * client types are the keys the DTOs take, and each key the server owns is refused by name, on a route and on a command.
  */
-import { beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Command } from '@pattern-stack/wiring/commands';
 import yaml from 'yaml';
 import type { z } from 'zod';
 
-import { camelCase } from '../../config/file-naming';
-import { createPartsOf } from '../../derived/api/parts-in-create';
 
 import { invokeCommand } from '../../../runtime/commands';
 import { entityRoutes, writeInputs } from '../../emitters/frontend/emit-utils';
@@ -28,11 +26,10 @@ const FAMILY_DIR = join(REPO_ROOT, 'test/fixtures/inheritance/entities');
 const FAMILY = { entities: readdirSync(FAMILY_DIR).sort().map((f) => yaml.parse(readFileSync(join(FAMILY_DIR, f), 'utf8'))), junctions: [] } as DefinitionSet;
 const SETS: [string, DefinitionSet][] = [['baseline', baselineSet()], ['family', FAMILY], ...RENDER_MATRIX.map((m): [string, DefinitionSet] => [m.id, m])];
 
-/** The keys a create body takes that the browser client doesn't type: one list for each part the body takes. */
-const partLists = (set: DefinitionSet, owner: string): string[] =>
-	createPartsOf(owner, { definitions: set.entities, tenancyColumn: 'tenant_id' }).map((part) => camelCase(part.inverse));
-
 describe("the browser client's input types", () => {
+	/** How many lists of parts the sets' creates had, so that comparing them can't pass with none. */
+	let compared = 0;
+	afterAll(() => expect(compared).toBeGreaterThan(0));
 	for (const [id, set] of SETS) {
 		it(`${id}: take the keys the create and update DTOs take, and no other`, async () => {
 			const files = renderAllBackendFiles(set, every(set));
@@ -47,9 +44,14 @@ describe("the browser client's input types", () => {
 					const path = dto(files, verb, e.name);
 					if (!path) continue;
 					const schema = Object.entries(await evaluate(files, path)).find(([name]) => /^(Create|Update)\w+Schema$/.test(name) && !name.includes('Own'))![1] as z.ZodObject;
-					// The browser client sends no parts yet (PART-4, step 5). Only a create takes them.
-					const unsent = verb === 'create' ? partLists(set, e.name) : [];
-					expect([e.name, verb, [...inputs[verb].keys, ...unsent].sort()]).toEqual([e.name, verb, Object.keys(schema.shape).sort()]);
+					// Only a create takes lists of parts.
+					const lists = verb === 'create' ? inputs.create.lists : [];
+					expect([e.name, verb, [...inputs[verb].keys, ...lists.map((l) => l.key)].sort()]).toEqual([e.name, verb, Object.keys(schema.shape).sort()]);
+					for (const list of lists) {
+						const item = (schema.shape[list.key] as unknown as z.ZodOptional<z.ZodArray<z.ZodObject>>).unwrap().element;
+						expect([e.name, list.key, [...list.keys].sort()]).toEqual([e.name, list.key, Object.keys(item.shape).sort()]);
+						compared += 1;
+					}
 					// And the example its document prefills is a body it takes. (A base whose every kind has a child has no create.)
 					if (verb === 'create' && !entityRoutes(e, frontend).create) continue;
 					expect([e.name, verb, schema.safeParse(schema.meta()!.example).error?.issues ?? []]).toEqual([e.name, verb, []]);

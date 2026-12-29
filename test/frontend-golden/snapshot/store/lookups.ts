@@ -3,20 +3,30 @@
 
 import { dealStateCollection } from '../collections/deal-state';
 import { personCollection } from '../collections/person';
+import { receiptCollection } from '../collections/receipt';
+import { receiptLineCollection } from '../collections/receipt-line';
+import { receiptNoteCollection } from '../collections/receipt-note';
 import { userCollection } from '../collections/user';
 import { dealStateApi } from '../api/deal-state';
 import { personApi } from '../api/person';
+import { receiptApi } from '../api/receipt';
 import { userApi } from '../api/user';
 import { currentSession, onServer, onSession } from '../session';
 import { feedRows } from '../sync/live';
 import type { DealStateCached } from '../rows/deal-state';
 import type { PersonCached } from '../rows/person';
+import type { ReceiptCached } from '../rows/receipt';
+import type { ReceiptLineCached } from '../rows/receipt-line';
+import type { ReceiptNote } from '../rows/receipt-note';
 import type { UserCached } from '../rows/user';
 
 /** All entity lookup maps, keyed by plural entity name (id → entity). */
 export interface EntityLookups {
 	deal_states: globalThis.Map<string, DealStateCached>;
 	persons: globalThis.Map<string, PersonCached>;
+	receipts: globalThis.Map<string, ReceiptCached>;
+	receipt_lines: globalThis.Map<string, ReceiptLineCached>;
+	receipt_notes: globalThis.Map<string, ReceiptNote>;
 	users: globalThis.Map<string, UserCached>;
 }
 
@@ -28,6 +38,15 @@ export function buildLookups(): EntityLookups {
 		),
 		persons: feedRows<PersonCached>(personCollection, new globalThis.Map(
 			Array.from(personCollection.state.values()).map((item) => [item.id, item]),
+		)),
+		receipts: new globalThis.Map(
+			Array.from(receiptCollection.state.values()).map((item) => [item.id, item]),
+		),
+		receipt_lines: new globalThis.Map(
+			Array.from(receiptLineCollection.state.values()).map((item) => [item.id, item]),
+		),
+		receipt_notes: feedRows<ReceiptNote>(receiptNoteCollection, new globalThis.Map(
+			Array.from(receiptNoteCollection.state.values()).map((item) => [item.id, item]),
 		)),
 		users: new globalThis.Map(
 			Array.from(userCollection.state.values()).map((item) => [item.id, item]),
@@ -45,12 +64,20 @@ export async function buildLookupsAsync(): Promise<EntityLookups> {
 	const rows = await Promise.all([
 		dealStateApi.listAll(),
 		personApi.listAll(),
+		receiptApi.listAll(),
 		userApi.listAll(),
 	]);
 	return {
 		deal_states: new globalThis.Map(rows[0].map((r) => [r.id, r])),
 		persons: feedRows<PersonCached>(personCollection, new globalThis.Map(rows[1].map((r) => [r.id, r]))),
-		users: new globalThis.Map(rows[2].map((r) => [r.id, r])),
+		receipts: new globalThis.Map(rows[2].map((r) => [r.id, r])),
+		receipt_lines: new globalThis.Map(
+			Array.from(receiptLineCollection.state.values()).map((item) => [item.id, item]),
+		),
+		receipt_notes: feedRows<ReceiptNote>(receiptNoteCollection, new globalThis.Map(
+			Array.from(receiptNoteCollection.state.values()).map((item) => [item.id, item]),
+		)),
+		users: new globalThis.Map(rows[3].map((r) => [r.id, r])),
 	};
 }
 

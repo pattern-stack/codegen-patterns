@@ -66,7 +66,9 @@ Spec: `docs/specs/PART-4.md`. Nothing in the YAML changes: a `part_of` is enough
 - **Who may:** creating the owner is enough. A part that declares its own `create` permission asks for that as well.
 - **MCP says what a row of a list takes** (`describe_entities`, `takes_parts`) and refuses a wrong name or choice in one
   by its place.
-- Not yet: the browser client's create doesn't send parts, and MCP doesn't check how a date inside a part is written.
+- **The generated browser client sends them too.** An owner's create type has the lists, its hooks put the rows of a part
+  read over REST into its collection and ask every part's lists again.
+- Not yet: MCP doesn't check how a date inside a part is written.
 - Run `codegen entity new --all`; with a vendored runtime, `codegen project update` first.
 
 ### Two writes in each other's way (RETRY-1)

@@ -19,7 +19,7 @@ import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
 import { resolveSync } from '../../derived/sync/mode';
 import { LIVE_MODULE } from './emit-live';
-import { clientRowTypes, detailedHasMore, ROWS_DIR } from './emit-rows';
+import { clientRowTypes, detailedHasMore, isLive, ROWS_DIR } from './emit-rows';
 import { SESSION_HOLDERS_MODULE } from './emit-session-holders';
 import { CUSTOM_FIELDS_MODULE } from './emit-custom-fields';
 import { entityRoutes, hasCustomFields, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
@@ -59,9 +59,20 @@ export function buildEntityHooksFile(
 	// The factory has one type for a list and the rows it keeps. A live entity's rows are the feed's, whole; a list route
 	// that answers with fewer columns than that is only asked which ids are on the page.
 	const cast = live && !types.listIsRow;
-	const apiValue = cast
-		? `${camelName}Api as unknown as EntityApi<${types.held}, ${createArg ?? defaulted}, ${updateArg ?? defaulted}>`
-		: `${camelName}Api`;
+	// PART-4: a create that takes parts has its own way through the hooks: the lists aren't the row's (`savedWithParts`).
+	const lists = routes.create ? (inputs?.create.lists ?? []) : [];
+	const partLines = lists.map(({ key, part }) => {
+		const rest = !isLive(part, ctx);
+		return `\t\t${key}: { lists: ${part.camelName}Keys.lists()${rest ? `, collection: ${part.camelName}Collection` : ''} },\n`;
+	});
+	const api =
+		lists.length === 0
+			? `${camelName}Api`
+			: `{ ...${camelName}Api, create: (data: ${createArg}) => savedWithParts(${camelName}Api.create(data), {\n${partLines.join('')}\t}) }`;
+	const partImports = lists
+		.map(({ part }) => `${isLive(part, ctx) ? '' : `import { ${part.camelName}Collection } from '../collections/${part.fileStem}';\n`}import { ${part.camelName}Keys } from './${part.fileStem}';\n`)
+		.join('');
+	const apiValue = cast ? `${api} as unknown as EntityApi<${types.held}, ${createArg ?? defaulted}, ${updateArg ?? defaulted}>` : api;
 	const config = `{
 \tname: '${name}',
 \tcollection,
@@ -89,8 +100,8 @@ export function buildEntityHooksFile(
 	const body = `import { createEntityHooks, ${cast ? 'type EntityApi, ' : ''}type UseListOptions } from '@pattern-stack/frontend-patterns';
 import { ${camelName}Collection } from '../collections/${fileStem}';
 ${apiImport}
-import { ofSession } from '../${SESSION_HOLDERS_MODULE}';
-${form ? `import { useCustomFields } from '../${CUSTOM_FIELDS_MODULE}';\n` : ''}${live ? `import { withFeedProblem } from '../${LIVE_MODULE}';\n` : ''}import type { ${types.held} } from '../${ROWS_DIR}/${fileStem}';
+import { ${lists.length > 0 ? 'ofSession, savedWithParts' : 'ofSession'} } from '../${SESSION_HOLDERS_MODULE}';
+${partImports}${form ? `import { useCustomFields } from '../${CUSTOM_FIELDS_MODULE}';\n` : ''}${live ? `import { withFeedProblem } from '../${LIVE_MODULE}';\n` : ''}import type { ${types.held} } from '../${ROWS_DIR}/${fileStem}';
 
 /**
  * Typed hooks for ${className}, wired via the framework factory.
