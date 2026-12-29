@@ -268,6 +268,24 @@ const somebodyIn = (answered: Answered): WhoIsAsking => async () => {
 };
 
 /**
+ * Nothing keeps an answer: what it says depends on who asked, and a browser's Back button would show it to whoever is signed in
+ * by then. A `cache-control` the answer has already is the app's, and stands.
+ */
+function keepNoAnswer(c: Context): void {
+  if (c.res.headers.has('cache-control')) return;
+  try {
+    c.res.headers.set('cache-control', 'no-store');
+  } catch {
+    // On Node, nobody may write on an answer a route got from `fetch` and passes on, so a copy is.
+    const { body, status, statusText } = c.res;
+    const headers = new Headers(c.res.headers);
+    headers.set('cache-control', 'no-store');
+    c.res = undefined;
+    c.res = new Response(body, { status, statusText, headers });
+  }
+}
+
+/**
  * Who is asking, for every request and before any route (ACCESS-2b-2): by the app's requester port, and what they may do by
  * its `access` system. It turns no request away. One the port refuses goes on as `NOBODY`, so an unknown route is still a
  * 404, the OpenAPI document is still public, and a route the author mounts decides for itself. `requesterStep` answers the
@@ -275,6 +293,8 @@ const somebodyIn = (answered: Answered): WhoIsAsking => async () => {
  * that wasn't granted what it reads is logged on every route (`lookUp`).
  *
  * With no port (`null`) every request is from nobody, and whatever needs somebody refuses it.
+ *
+ * Nothing keeps an answer (`keepNoAnswer`), unless it says itself who may.
  */
 export function whoIsAsking(port: RequesterPort | null, access: GrantResolver): MiddlewareHandler {
   return async (c, next) => {
@@ -287,6 +307,7 @@ export function whoIsAsking(port: RequesterPort | null, access: GrantResolver): 
     if ('error' in answered && !heard && knownErrorAnswer(answered.error) === null) {
       logger.error(`${c.req.method} ${c.req.path} ran as nobody, because the look-up of who is asking crashed`, answered.error);
     }
+    keepNoAnswer(c);
   };
 }
 
@@ -387,7 +408,11 @@ export function useNestBodyLimit(app: Hono): void {
     '*',
     bodyLimit({
       maxSize: BODY_LIMIT_BYTES,
-      onError: (c) => nestJson(c, { message: 'request entity too large', statusCode: 413 }, 413),
+      onError: (c) => {
+        // It answers before `whoIsAsking`, which says so for every other answer.
+        c.header('cache-control', 'no-store');
+        return nestJson(c, { message: 'request entity too large', statusCode: 413 }, 413);
+      },
     }),
   );
 }

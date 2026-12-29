@@ -278,6 +278,7 @@ const refusalsOf = (base: string, dbUrl: string) =>
 const rowsAnswer = (rows: Record<string, unknown>[]): Answer => ({
 	status: rows.length,
 	contentType: null,
+	cacheControl: null,
 	// As JSON writes them: a date the driver made is its own text.
 	body: JSON.parse(JSON.stringify(rows)),
 	location: null,
@@ -322,11 +323,14 @@ async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<{ 
 		const answer: Answer = {
 			status: res.status,
 			contentType: res.headers.get('content-type'),
+			cacheControl: res.headers.get('cache-control'),
 			body: parsed,
 			location: res.headers.get('location'),
 			setCookie: res.headers.getSetCookie(),
 		};
 		add(step, answer);
+		// By value, on each side: the comparison alone would stay green if both lost it.
+		if (answer.cacheControl !== 'no-store') problems.push(`${side}: '${step}' (${res.status}) may be kept: cache-control is ${answer.cacheControl}`);
 		return answer;
 	};
 	const seen = new Set<unknown>();
@@ -337,7 +341,7 @@ async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<{ 
 			for (const r of rows) seen.add(r.id);
 			const got = rows.map((r) => String(r.type));
 			if (got.join() !== [...types].sort().join()) fail(`${side}: '${step}' expected [${types.join(', ')}], and the app recorded [${got.join(', ')}]`);
-			add(step, { status: rows.length, contentType: null, body: rows, location: null, setCookie: [] });
+			add(step, { status: rows.length, contentType: null, cacheControl: null, body: rows, location: null, setCookie: [] });
 			return rows;
 		},
 		saved: async (step) => {
@@ -414,7 +418,7 @@ async function main(): Promise<number> {
 		// 3–5. The refusals, then the comparison, held to the known list.
 		const { answers: runs, unrefused, misconnected } = await transcripts(dirs, dbNames);
 		if (unrefused.length > 0) fail(`somebody who holds nothing was not refused as they should be:\n  ${unrefused.join('\n  ')}`);
-		if (misconnected.length > 0) fail(`connecting a provider was not answered as it should be:\n  ${misconnected.join('\n  ')}`);
+		if (misconnected.length > 0) fail(`not answered as it should be:\n  ${misconnected.join('\n  ')}`);
 		log('refusals: every route of the document is a 403 that names its permission, the same bytes on both, and nothing was saved');
 		const result = holdToKnown(diffTranscripts(runs.nest, runs.hono), KNOWN_DIFFERENCES);
 		if (result.unexpected.length > 0 || result.absent.length > 0) {
@@ -435,6 +439,7 @@ async function main(): Promise<number> {
 		const createRoute = fs.readFileSync(routes, 'utf8').split("app.post('/accounts'")[1]?.split('\n  });')[0] ?? fail(`self-test: no create route in ${routes}`);
 		edit(routes, createRoute, createRoute.replace(/, 201\);$/m, ', 200);'));
 		edit(path.join(dirs.hono, 'src', 'shared', 'http', 'hono.ts'), "'Validation failed (uuid is expected)'", "'Validation failed (uuid expected)'");
+		edit(path.join(dirs.hono, 'src', 'shared', 'http', 'hono.ts'), '    keepNoAnswer(c);\n', '');
 		edit(path.join(dirs.hono, 'src', 'modules', 'crm', 'accounts', 'account.service.ts'), "    this.access.require('account.update');\n", '');
 		const changed = await transcripts(dirs, dbNames);
 		const reported = holdToKnown(diffTranscripts(changed.answers.nest, changed.answers.hono), KNOWN_DIFFERENCES).unexpected;
@@ -464,7 +469,9 @@ async function main(): Promise<number> {
 			if (!reported.some((r) => r.at === `${step} › status`)) fail(`self-test: expected '${step} › status' to differ; reported:\n${describe({ unexpected: reported, absent: [] })}`);
 		}
 		if (changed.misconnected.some((p) => p.startsWith('nest: '))) fail(`self-test: only the Hono app was changed; reported:\n  ${changed.misconnected.join('\n  ')}`);
-		log(`self-test: a callback that takes no cookie and a connect with no step are named (${changed.misconnected.length} problems)`);
+		const kept = "hono: 'create an account' (200) may be kept: cache-control is null";
+		if (!changed.misconnected.includes(kept)) fail(`self-test: expected "${kept}"; reported:\n  ${changed.misconnected.join('\n  ')}`);
+		log(`self-test: a callback that takes no cookie and a connect with no step are named, and an answer that may be kept (${changed.misconnected.length} problems)`);
 		log(`self-test: a changed Hono status and body are reported, with their values (${reported.length} differences)`);
 
 		console.log('\nPASS — Hono parity');
