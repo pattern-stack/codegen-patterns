@@ -166,6 +166,7 @@ anybody with the permission reached every row. Code that reads them all, such as
 loop, says so with `withAllTenants`. A reference to it may now be `null`. `entity new` stops when it can't tell which entity it
 is. In an app with tenants it also warns of every entity that all of them read and that doesn't write `tenant_scoped`: write `true`,
 or `false` when that is meant, as on identity's `user.yaml`. `project access --check` fails until each has said. No migration. What to write is in the entities skill, "The tenant's own table".
+
 ### Migrations are drizzle-kit's
 
 The guides no longer use Atlas: an app migrates with `drizzle-kit generate` and `drizzle-kit migrate`
@@ -194,6 +195,7 @@ Spec: `docs/specs/PART-4.md`. No route takes parts in a body yet.
 
 An `inverse:` with the name of one of the owner's columns, or of its base's, is now a generation error (P7). Before,
 generation passed and the app failed when it started: `relation name collides with column`.
+
 ### A reference that would stop its owner's delete is refused (PART-1, P8)
 
 Spec: `docs/specs/PART-1.md`; the author's view is under `part_of` in `consumer-skills/entities/yaml-reference.md`.
@@ -211,6 +213,7 @@ Spec: `docs/specs/PART-1.md`; the author's view is under `part_of` in `consumer-
 - A model with such a reference stops generating until the reference says `on_delete: cascade`, or, on an optional one,
   `on_delete: set_null` with `nullable: true` (not with `match:`). A `fields:` `foreign_key` moves to `relationships:`. Changing `on_delete`
   changes a foreign key: generate and apply the migration.
+
 ### Identity: who is in a workspace, and who you are
 
 `GET /memberships` (`memberships.list`, `list_members`) lists a workspace's members by name and role, and `GET /users/me` (`users.me`,
@@ -317,6 +320,7 @@ Spec: `docs/specs/DATABASE-1.md`; an app's view is "What the schema can't say" i
   file that `drizzle.config.ts`'s `schema` reads.
 - Replace a bare `drizzle-kit push` in your scripts with `codegen project database --push`. It is for a development database: a deploy
   migrates, runs `--apply`, and ends with `--check`.
+
 ### Messages and texts that say what to do
 
 A comma inside a one-line `description:` still stops at `Unrecognized key`, which now says to put the text in quotes.
@@ -324,10 +328,19 @@ A comma inside a one-line `description:` still stops at `Unrecognized key`, whic
 sign-in returned no `tenantId`. Where the CLI and the generated app named `CONSUMER-SETUP.md`, which the
 package doesn't ship, they give its link. The set-up guide lists the subsystems pattern-stack wiring installs.
 
+### What a removed entity leaves behind is named
+
+Deleting an entity's YAML and running `codegen entity new --all` left its module folder behind, and the app could stop
+compiling without a word about why. The run now names the folders no definition writes any more: a deleted entity or
+junction, or the old folder after a changed `plural:` or `context:`. It deletes nothing. It names your own files in those
+folders and prints the command that removes each one. `--json` has `leftovers`. It is `--all` only. The steps are in the
+entities skill, "Taking an entity out".
+
 ### A description no longer hides a decimal's range
 
 A decimal field with `min:` or `max:` and a `description:` lost the sentence that says its range: the API document
 showed only your text. The create and update fields now say both, your text first. Run `codegen entity new --all`.
+
 ### A vendored project installs what its providers import before they are generated
 
 With `runtime: vendored` and a provider that serves a surface, `entity new` used to succeed without the integration
@@ -421,6 +434,7 @@ nobody, and got a 401. Worse, in the callback that finishes connecting an accoun
 went unseen, and the connect was finished in spite of them. The lines are now joined, as Node does, before the app's
 sign-in or any middleware reads them. On Node, and on Hono, nothing changes. No code of yours changes; run
 `codegen update` where the runtime is vendored.
+
 ### A declared query keeps its order (#903)
 
 #### Fixed
@@ -524,6 +538,7 @@ and how to move a file: the `entities` skill's new `links.md`.
   that is `required: true` must be sent, even with a `default:`; write `nullable: false` with the `default:` to let the
   database fill it. Anyone who may update the entity can now set it: a client that sends the whole row back used to have
   it ignored.
+
 ### The tenant's index also carries a list's order
 
 #### Changed
@@ -612,6 +627,7 @@ and how to move a file: the `entities` skill's new `links.md`.
   go on without the check.
 
 On the first run after you upgrade there is no record yet, so output you haven't committed counts as before: commit it.
+
 ### A subset with no filter is every row of the feed
 
 A request for a subset of an on-demand feed that named no filter, `POST {}` among them, could come back with no rows and no
@@ -951,9 +967,11 @@ Generated code reads the same rows as before, and nothing needs regenerating for
 - `codegen dev up` and Studio's push say when the migrations folder is an older drizzle-kit's, and what to run. The push itself goes on, because it doesn't read the
   folder.
 - `codegen dev up` also names an installed `drizzle-orm` or `drizzle-kit` that isn't codegen's, and what to write in `package.json`. Under `--json` both are in `warnings`.
+
 ### MCP says which related records come with a record
 
 - `describe_entities` lists them under `comes_with` for `find_records` and `get_record`, so an AI client takes an id from the record it has instead of reading rows one by one. No row that is returned changed. **In an app:** run `codegen entity new --all`; with `runtime: vendored`, run `codegen project update` too.
+
 ### Names with a digit after an underscore
 
 `entity new` succeeded and the generated app did not type-check or load.
@@ -1094,6 +1112,7 @@ With `target.http: hono`, on every way in. Another site's page gets a 403 (`fore
   edits to its files and `connection.yaml` (commit first), then delete `connections-auth.module.ts`.
   Commit, then run `codegen entity new --all`.
 - A vendored Nest app updates as before.
+
 ### A scheduled event is written once per slot
 
 #### Fixed
@@ -1272,6 +1291,7 @@ has an actor".
   - For the app's own work write `access.runAs(systemActor(tenantId), fn)`. The upgrade notes begin with the lines to copy, for a
     `@Cron`, a boot hook and an app without a sign-in; then a table, and a search that finds your starts. Schedules and
     triggers are not affected.
+
 ### The request, the answer and the document agree (HTTP-1)
 
 What a read asks for is answered or refused, and what comes back is what the API document says. The same on Nest, on Hono,
@@ -1569,6 +1589,7 @@ HYGEN_TMPLS=node_modules/@pattern-stack/codegen/templates bunx --bun hygen broad
   for your project.
 
 Specs: `docs/specs/USER-1.md`, "An encrypted column never leaves the app"; `docs/specs/BCAST-1.md`, "An app that already has a gateway".
+
 ### Writes and their events are one transaction, in the service (LAYER-3)
 
 A generated service writes its row and every event about it in one transaction, the caller's or its own. They commit
@@ -1894,6 +1915,7 @@ same input, rows and grants. Nest can't have it yet. The guide is `docs/consumer
 
 **In an app:** `bun add @modelcontextprotocol/server@2` when you turn it on. An app that doesn't changes nothing. `@pattern-stack/wiring` has to
 be the release that goes with this one.
+
 ### Migrations see every table (SCHEMA-1)
 
 Spec: `docs/specs/SCHEMA-1.md`.
@@ -2022,6 +2044,7 @@ An entity can be a version of another: one draft being edited, one in force, and
   publishes a ladder's definition and places its subjects. It can't be installed yet; that, and naming a ladder in an
   entity's YAML, come next. The rules are ADR-050's, the build is `docs/specs/LADDER-1.md`.
 - `rowFor` lives in `runtime/keyed-row.ts`, so runtime code can read its tables through it too.
+
 ### Security: an OAuth connect is finished by the browser that started it (AUTH-1)
 
 For apps that mount the auth subsystem's OAuth routes (`AuthModule.forRoot({ enableController: true })`).
@@ -2059,6 +2082,7 @@ For apps that mount the auth subsystem's OAuth routes (`AuthModule.forRoot({ ena
 - People must open `/auth/:provider/connect` in the browser that will approve, on the same host as `redirectUriBase`. An app that
   fetches the provider's link and opens it elsewhere, or passes a full URL as `redirect`, must change:
   `docs/specs/AUTH-1.md` says how.
+
 ### A read written by hand is scoped by the client (#844)
 
 `db.query.<table>.findMany(…)` in app code was scoped at every hop, but at its root only if the author remembered
@@ -2133,6 +2157,7 @@ What changes for hand-written `db.query` reads that already run, with no compile
   `loadSettings({ database: { url: { env: 'DATABASE_URL', secret: true, format: 'string' } } }).database.url`, from
   `@pattern-stack/codegen/runtime/settings` or `../settings`. A pattern-stack app refuses once `entity new` has rewritten
   `<generated>/settings.ts`, a `composeApp({ databaseUrl })` in a test included: set the variable there too.
+
 ### A family child's uniques are per tenant
 
 A child of a tenant-scoped base printed its `unique: true` fields and `unique_indexes:` over all tenants, so two tenants
@@ -2187,6 +2212,7 @@ Spec: `docs/specs/DDL-1.md`; the author's view is `indexes:`, `checks:` and "Raw
   range, so fix those rows first, and migrate where the rows matter: a push that fails there isn't undone (see
   KEY-1's upgrade notes above). A synced row skips the DTO, so an out-of-range value from a provider now fails that record
   (the run goes on).
+
 ### A search filter is applied whenever it is given
 
 `GET /<plural>/search` and the search command. **Two filters answered with rows nobody asked for:**
