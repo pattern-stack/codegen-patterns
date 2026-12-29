@@ -108,14 +108,13 @@ interface SurfaceSpec {
   /** L2 ports the adapter implements (stubbed). */
   l2Ports: L2PortSpec[];
   /**
-   * Interaction surfaces (mail/calendar/transcript) whose reads go through the
-   * `IncrementalRead` enumerate/hydrate primitive (RFC-0003). When `true`, the
-   * scaffold emits a per-entity `IncrementalReadBase<Canonical<Entity>,
-   * ResolvedFilter[]>` subclass and registers it in `changeSources`. When falsy
-   * (e.g. `crm` — field-reader model, no single canonical `T`), the scaffold
-   * keeps the empty author-filled `changeSources` seam.
+   * Interaction surfaces (mail/calendar/transcript/messaging), whose reads go through the `IncrementalRead`
+   * enumerate/hydrate primitive (RFC-0003): the entities the package has a `Canonical<Entity>` type for. The scaffold
+   * emits a per-entity `IncrementalReadBase<Canonical<Entity>, ResolvedFilter[]>` subclass and registers it in
+   * `changeSources`; an entity by another name gets its `Canonical<Entity>` in the scaffold, for the author to fill.
+   * Absent (`crm`: field-reader model, no single canonical `T`): the empty author-filled `changeSources` seam.
    */
-  readPrimitive?: boolean;
+  readPrimitive?: readonly string[];
 }
 
 /**
@@ -162,7 +161,7 @@ export const SURFACE_REGISTRY: Record<string, SurfaceSpec> = {
     capabilitiesType: "CalendarCapabilities",
     noCapsConst: "NO_CALENDAR_CAPABILITIES",
     l2Ports: [],
-    readPrimitive: true,
+    readPrimitive: ["meeting"],
   },
   mail: {
     packageName: "@pattern-stack/codegen-mail",
@@ -170,7 +169,7 @@ export const SURFACE_REGISTRY: Record<string, SurfaceSpec> = {
     capabilitiesType: "MailCapabilities",
     noCapsConst: "NO_MAIL_CAPABILITIES",
     l2Ports: [],
-    readPrimitive: true,
+    readPrimitive: ["email"],
   },
   transcript: {
     packageName: "@pattern-stack/codegen-transcript",
@@ -178,7 +177,7 @@ export const SURFACE_REGISTRY: Record<string, SurfaceSpec> = {
     capabilitiesType: "TranscriptCapabilities",
     noCapsConst: "NO_TRANSCRIPT_CAPABILITIES",
     l2Ports: [],
-    readPrimitive: true,
+    readPrimitive: ["transcript"],
   },
   // messaging (swe-brain ADR-0008) — interaction surface like transcript: the
   // adapter contributes per-entity change sources for `channel` + `message`
@@ -191,7 +190,7 @@ export const SURFACE_REGISTRY: Record<string, SurfaceSpec> = {
     capabilitiesType: "MessagingCapabilities",
     noCapsConst: "NO_MESSAGING_CAPABILITIES",
     l2Ports: [],
-    readPrimitive: true,
+    readPrimitive: ["channel", "message", "reaction"],
   },
 };
 
@@ -251,7 +250,7 @@ export function adapterDetection(
 export function isClientlessProvider(surfaces: readonly string[]): boolean {
   return (
     surfaces.length > 0 &&
-    surfaces.every((s) => SURFACE_REGISTRY[s]?.readPrimitive === true)
+    surfaces.every((s) => SURFACE_REGISTRY[s]?.readPrimitive !== undefined)
   );
 }
 
@@ -362,6 +361,20 @@ interface ReadPrimitiveEmission {
   changeSourceEntries: string[];
 }
 
+/** The record type of an entity the surface's package has none for: the author's, in the author's file. */
+function ownCanonical(entity: string, canonical: string, surface: string, known: readonly string[]): string {
+  const { packageName } = SURFACE_REGISTRY[surface]!;
+  return `/**
+ * One \`${entity}\` as \`toCanonical\` makes it and the sink saves it. Yours to fill in: ${packageName}
+ * has a type for ${known.map((name) => `\`${name}\``).join(", ")} alone.
+ */
+export type ${canonical} = {
+  /** Vendor-prefixed id, e.g. \`google:abc123\`. */
+  externalId: string;
+  [field: string]: unknown;
+};`;
+}
+
 /**
  * Build the read-side emission for an interaction surface (RFC-0003 R3): one
  * `IncrementalReadBase<Canonical<Entity>, ResolvedFilter[]>` subclass per entity
@@ -390,7 +403,9 @@ function buildReadPrimitiveEmission(
     const canonical = `Canonical${pascal}`;
     const className = `${providerPascal}${pascal}IncrementalRead`;
     const constName = `${entityConstCase(entity)}_DETECTION_FILTERS`;
-    canonicalTypes.push(canonical);
+    const known = SURFACE_REGISTRY[surface]!.readPrimitive!;
+    if (known.includes(entity)) canonicalTypes.push(canonical);
+    else blocks.push(ownCanonical(entity, canonical, surface, known));
 
     const det = entityDetection?.get(entity);
     const filters = det?.filters ?? [];
@@ -533,8 +548,13 @@ export function generateAdapterScaffold(
   const subsystemValueImport = rp
     ? `import { IncrementalReadBase } from '${subsystemsSpec}';\n`
     : "";
+  // `IAuthStrategy` is the auth subsystem's. In package mode one barrel serves both, so it shares the list; vendored,
+  // each subsystem has its own entry and it takes a line of its own.
+  const authSpec = subsystemsImport(mode, "auth");
+  const sharesEntry = authSpec === subsystemsSpec;
+  const authTypeImport = patternStack || sharesEntry ? "" : `import type { IAuthStrategy } from '${authSpec}';\n`;
   const subsystemTypeImports = [
-    ...(patternStack ? [] : ["IAuthStrategy"]),
+    ...(patternStack || !sharesEntry ? [] : ["IAuthStrategy"]),
     "IChangeSource",
     ...(rp
       ? [
@@ -638,7 +658,7 @@ ${patternStack ? "" : "import { Inject, Injectable } from '@nestjs/common';\n"}i
 ${surfaceTypeImports}
 } from '${spec.packageName}';
 import { ${spec.noCapsConst} } from '${spec.packageName}';
-${subsystemValueImport}import type {
+${authTypeImport}${subsystemValueImport}import type {
 ${subsystemTypeImports}
 } from '${subsystemsSpec}';
 ${clientTypeImport}${providerTokenImport}

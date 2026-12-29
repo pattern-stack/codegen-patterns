@@ -21,6 +21,8 @@ import { Cli } from 'clipanion';
 
 import { grantEverything } from '../../../test/_grant-everything.js';
 import entityNoun from '../../cli/commands/entity.js';
+import junctionNoun from '../../cli/commands/junction.js';
+import subsystemNoun from '../../cli/commands/subsystem.js';
 import { setJsonMode } from '../../cli/ui/json.js';
 
 const tempDirs: string[] = [];
@@ -82,7 +84,7 @@ function writeBrokenPattern(root: string): string {
 async function run(argv: string[]): Promise<{ code: number; out: string }> {
 	if (argv[0] === 'entity' && argv[1] === 'new') grantEverything(argv[argv.indexOf('--cwd') + 1]!);
 	const cli = new Cli({ binaryName: 'codegen', binaryVersion: '0.0.0' });
-	for (const Cls of entityNoun.commandClasses) cli.register(Cls);
+	for (const noun of [entityNoun, junctionNoun, subsystemNoun]) for (const Cls of noun.commandClasses) cli.register(Cls);
 	const chunks: string[] = [];
 	const push = (...args: unknown[]) => {
 		chunks.push(args.map((a) => String(a)).join(' ') + '\n');
@@ -365,6 +367,101 @@ describe('entity new rejects the run on a provider YAML with a blocking issue (C
 		expect(code).toBe(0);
 		expect(fs.existsSync(providerModule(root))).toBe(true);
 		expect(fs.existsSync(noteEntity(root))).toBe(true);
+	}, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// A provider's adapter imports the integration subsystem
+// ---------------------------------------------------------------------------
+
+const VENDORED = {
+	nest: 'runtime: vendored\npaths:\n  entities: entities\n',
+	'pattern-stack':
+		'runtime: vendored\ntarget:\n  database: postgres\n  orm: drizzle\n  wiring: pattern-stack\npaths:\n  entities: entities\n',
+};
+const NEEDS_INTEGRATION =
+	"definitions/providers: provider hubspot serves a surface, and the integration subsystem its adapter imports isn't installed: run `codegen subsystem install integration`.";
+/** What each wiring's adapter needs: Nest's types its strategy from the auth subsystem. */
+const NEEDS = {
+	nest: "definitions/providers: provider hubspot serves a surface, and the auth and integration subsystems its adapter imports aren't installed: run `codegen subsystem install auth` and `codegen subsystem install integration`.",
+	'pattern-stack': NEEDS_INTEGRATION,
+};
+
+/** A project whose `note` serves the crm surface a provider is declared for, without being integrated from it. */
+function mkProviderProject(config: string): string {
+	const root = mkProject(config);
+	fs.writeFileSync(
+		path.join(root, 'entities', 'note.yaml'),
+		VALID_ENTITY.replace('  plural: notes\n', '  plural: notes\n  surface: crm\n'),
+	);
+	writeProvider(root, 'hubspot.yaml', PROVIDER('crm'));
+	return root;
+}
+
+const integrationsDir = (root: string) => path.join(root, 'src/integrations');
+
+describe('entity new rejects a provider in a vendored project without the integration subsystem', () => {
+	for (const [wiring, config] of Object.entries(VENDORED)) {
+		test(`${wiring} — names the provider and each install command; exit 1, nothing written`, async () => {
+			const root = mkProviderProject(config);
+			const { code, out } = await run(['entity', 'new', '--all', '--force', '--cwd', root]);
+			expect(code).toBe(1);
+			expect(out).toContain(NEEDS[wiring as keyof typeof NEEDS]);
+			expect(fs.existsSync(noteEntity(root))).toBe(false);
+			expect(fs.existsSync(integrationsDir(root))).toBe(false);
+		});
+	}
+
+	test('nest, with integration there and auth not — names auth alone', async () => {
+		const root = mkProviderProject(VENDORED.nest);
+		expect((await run(['subsystem', 'install', 'integration', '--cwd', root])).code).toBe(0);
+		const { code, out } = await run(['entity', 'new', '--all', '--force', '--cwd', root]);
+		expect(code).toBe(1);
+		expect(out).toContain("and the auth subsystem its adapter imports isn't installed: run `codegen subsystem install auth`.");
+	}, 60_000);
+
+	test('a dry run and `junction new` say the same', async () => {
+		const root = mkProviderProject(VENDORED['pattern-stack']);
+		fs.writeFileSync(path.join(root, 'entities', 'user.yaml'), 'entity:\n  name: user\n  plural: users\nfields:\n  email:\n    type: string\n');
+		writeJunction(root, 'note_user.yaml', 'pattern: Junction\nbetween: [note, user]\n');
+		for (const argv of [['entity', 'new', '--all', '--dry-run'], ['junction', 'new', '--all', '--force']]) {
+			const { code, out } = await run([...argv, '--json', '--cwd', root]);
+			expect(code).toBe(1);
+			expect(JSON.parse(out.slice(out.indexOf('{'))).failed).toMatchObject([{ message: NEEDS_INTEGRATION }]);
+		}
+		expect(fs.existsSync(integrationsDir(root))).toBe(false);
+	}, 60_000);
+
+	test('a provider YAML with a mistyped key: `junction new` and a dry run name the file, with no stack', async () => {
+		const root = mkProviderProject(VENDORED['pattern-stack']);
+		writeProvider(root, 'hubspot.yaml', PROVIDER('crm').replace('surfaces:', 'surfacez:'));
+		fs.writeFileSync(path.join(root, 'entities', 'user.yaml'), 'entity:\n  name: user\n  plural: users\nfields:\n  email:\n    type: string\n');
+		writeJunction(root, 'note_user.yaml', 'pattern: Junction\nbetween: [note, user]\n');
+		for (const argv of [['entity', 'new', '--all', '--dry-run'], ['junction', 'new', '--all', '--force']]) {
+			const { code, out } = await run([...argv, '--cwd', root]);
+			expect(code).toBe(1);
+			expect(out).toContain('hubspot.yaml — ');
+			expect(out).not.toContain('Internal Error');
+			expect(out).not.toMatch(/\n\s+at /);
+		}
+	}, 60_000);
+
+	test('the provider YAML may be there first: each install runs, then entity new', async () => {
+		const root = mkProviderProject(VENDORED['pattern-stack']);
+		for (const name of ['auth', 'auth-integrations', 'integration']) {
+			expect((await run(['subsystem', 'install', name, '--cwd', root])).code).toBe(0);
+		}
+		const { code, out } = await run(['entity', 'new', '--all', '--force', '--cwd', root]);
+		expect(out).not.toContain(NEEDS_INTEGRATION);
+		expect(code).toBe(0);
+		expect(fs.existsSync(path.join(root, 'src/integrations/crm/crm-adapters.system.ts'))).toBe(true);
+	}, 120_000);
+
+	test('package mode ships the runtime: a surface with no integrated entity needs no install', async () => {
+		const root = mkProviderProject(VENDORED['pattern-stack'].replace('runtime: vendored', 'runtime: package'));
+		const { code } = await run(['entity', 'new', '--all', '--force', '--cwd', root]);
+		expect(code).toBe(0);
+		expect(fs.existsSync(path.join(root, 'src/integrations/crm/crm-adapters.system.ts'))).toBe(true);
 	}, 60_000);
 });
 

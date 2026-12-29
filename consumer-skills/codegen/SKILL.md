@@ -412,6 +412,8 @@ uncommitted file codegen didn't make.
   stops the whole run before anything is written — exit 1, the file and reason
   printed (`--json`: `failed[]`, `stopped: 'pre-flight'`) — whatever
   `--continue-on-error` says: every entity's output depends on them. So does
+  a provider that serves a surface in a `runtime: vendored` project without
+  `codegen subsystem install integration` (its adapter imports that subsystem's files), and
   everything else generation can't do: an index name Postgres would cut, a
   trigger on an event nobody declares, a role granted a permission that does
   not exist, a live feed of rows it can't keep to their owner. Only an `emits:`

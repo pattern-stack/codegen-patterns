@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { Context } from './context.js';
 import { projectLayout } from './project-layout.js';
 import { isSubsystemInstalled, type SubsystemName } from './subsystem-detect.js';
-import { loadProviderSet } from './provider-module-generator.js';
+import { loadProviderSet, ProviderDefinitionsError } from './provider-module-generator.js';
 import {
 	deriveProjectSettings,
 	SUBSYSTEM_SETTINGS,
@@ -43,9 +43,7 @@ export function projectSettings(ctx: Context): ProjectSetting[] {
 	const providers = loadProviderSet({ providersDir: layout.providers, entitySurfaces: new Set(), skipImportCheck: true });
 	const failures = providers.loadFailures;
 	if (failures.length > 0) {
-		throw new Error(
-			`[codegen] definitions/providers: ${failures.map((f) => `${f.error} (${path.relative(ctx.cwd, f.filePath)})`).join('; ')}`,
-		);
+		throw new ProviderDefinitionsError(failures.map((f) => `${f.error} (${path.relative(ctx.cwd, f.filePath)})`));
 	}
 	return deriveProjectSettings({
 		providers: providers.loaded,

@@ -44,13 +44,18 @@ import {
 	loadProviderSet,
 	resolveTsconfigAliases,
 	collectEntitySurfaces,
+	type ProviderSet,
 } from './provider-module-generator.js';
+import { integrationSurfaces } from './adapter-emission-generator.js';
+import { servingProviders } from './pattern-stack-integrations.js';
+import { rowFor } from '../../utils/keyed-row.js';
+import { resolveRuntimeMode, type RuntimeMode } from './runtime-import.js';
 import { loadEntities } from '../../parser/load-entities.js';
 import { TablesConfigSchema } from '../../schema/codegen-config.schema.js';
 import { entityTableOwners, sqlTableCollisionMessage, sqlTableCollisions, type SqlTableOwner } from '../../config/table-naming.js';
 import { junctionTableName } from '../../config/junction-naming.js';
 import { configOrDefaults } from '../../config/project-config.js';
-import { isPatternStackWiring } from '../../targets/apps.js';
+import { isPatternStackWiring, targetWiring, type TargetWiring } from '../../targets/apps.js';
 import { GeneratedFileError, isForeignError } from '../../utils/generated-file.js';
 import { subsystemsWithTables } from './subsystem-schema-generator.js';
 import { SUBSYSTEM_TABLES, subsystemTableOwners } from './subsystem-tables.js';
@@ -133,6 +138,36 @@ export function subsystemTableRefusal(ctx: Context, name: SubsystemName): string
 		...subsystemTableOwners([name, ...(row.references ?? [])]),
 	]).filter((c) => c.owners.some((o) => o.file === null));
 	return collisions.length === 0 ? null : collisions.map(sqlTableCollisionMessage).join('\n');
+}
+
+/** Whether an import of a subsystem's runtime resolves only once it is installed. `package` mode ships every one. */
+const RUNTIME_NEEDS_INSTALL: Record<RuntimeMode, boolean> = { vendored: true, package: false };
+
+/**
+ * The subsystems the files of a provider that serves a surface import, by wiring: Nest's adapter types its strategy from
+ * `auth`, a pattern-stack one from the provider's own factory.
+ */
+const PROVIDER_IMPORTS: Record<TargetWiring, readonly SubsystemName[]> = { nest: ['auth', 'integration'], 'pattern-stack': ['integration'] };
+
+/**
+ * Vendored, a subsystem's files are there only once it is installed, so without one its adapter imports the app would not
+ * compile or start. Under pattern-stack in package mode the composition has a refusal of its own for runs that need the
+ * `integration` system.
+ */
+function providerSubsystemRejections(ctx: Context, providers: ProviderSet, entities: Parameters<typeof integrationSurfaces>[1]): RunRejection[] {
+	const { target } = configOrDefaults(ctx.config);
+	if (targetPairRow(target).layers === 'storage') return [];
+	if (!rowFor('runtime', RUNTIME_NEEDS_INSTALL, resolveRuntimeMode(ctx.config))) return [];
+	const slugs = servingProviders(integrationSurfaces(providers.loaded, entities).bySurface);
+	const missing = rowFor('target.wiring', PROVIDER_IMPORTS, targetWiring(target)).filter((name) => !isSubsystemInstalled(ctx, name));
+	if (slugs.length === 0 || missing.length === 0) return [];
+	const [what, are] = missing.length === 1 ? [`${missing[0]} subsystem`, "isn't"] : [`${missing.join(' and ')} subsystems`, "aren't"];
+	const [who, whose] =
+		slugs.length === 1
+			? [`provider ${slugs[0]} serves a surface`, 'its adapter imports']
+			: [`providers ${slugs.join(', ')} serve surfaces`, 'their adapters import'];
+	const message = `definitions/providers: ${who}, and the ${what} ${whose} ${are} installed: run ${missing.map((name) => `\`codegen subsystem install ${name}\``).join(' and ')}.`;
+	return [{ file: null, message }];
 }
 
 /**
@@ -372,18 +407,18 @@ export async function preflightEntityTargets(
 	// tsconfig; with no tsconfig it is skipped (slug / surface checks still run).
 	const { providers: providersDir, nonEntityDirs } = projectLayout(ctx.cwd, ctx.config);
 	const tsAliases = resolveTsconfigAliases(ctx.cwd);
+	const surfaceEntities = loadEntitiesFromYaml(listEntityYamls(entitiesDirForEmits, nonEntityDirs)).successes.map(
+		(s) => s.definition,
+	);
 	const providerSet = loadProviderSet({
 		providersDir,
-		entitySurfaces: collectEntitySurfaces(
-			loadEntitiesFromYaml(listEntityYamls(entitiesDirForEmits, nonEntityDirs)).successes.map(
-				(s) => s.definition,
-			),
-		),
+		entitySurfaces: collectEntitySurfaces(surfaceEntities),
 		sourceRoot: tsAliases?.sourceRoot,
 		aliases: tsAliases?.aliases,
 		skipImportCheck: tsAliases === null,
 	});
 	runRejections.push(...issueRejections(providerSet.issues));
+	runRejections.push(...providerSubsystemRejections(ctx, providerSet, surfaceEntities));
 
 	// The junction set (JUNC-0, #678) — loaded ONCE, here. Every junction is
 	// mirrored onto both parents' service + module, which their own templates

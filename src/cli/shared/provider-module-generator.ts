@@ -328,6 +328,17 @@ export interface GenerateProviderModulesResult extends Omit<ProviderSet, "loaded
   written: string[];
 }
 
+/** A provider YAML the author has to fix: codegen's refusal, so it is printed without a stack. */
+export class ProviderDefinitionsError extends Error {
+  /** Clipanion prints `<name>: <message>` without a stack for a `none` meta. */
+  readonly clipanion = { type: "none" as const };
+
+  constructor(reasons: readonly string[]) {
+    super(`definitions/providers: ${reasons.join("; ")}`);
+    this.name = "ProviderDefinitionsError";
+  }
+}
+
 /**
  * Discover, load and cross-validate the provider YAMLs (RFC-0001 §1). Writes
  * nothing. `entity new` runs it in its pre-flight: a blocking issue rejects
