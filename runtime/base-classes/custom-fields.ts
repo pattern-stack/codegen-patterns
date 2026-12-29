@@ -14,6 +14,8 @@ import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
 import { InvalidInputError, type ValidationIssueInput } from '../validation-error';
 import { clearsField, CUSTOM_FIELD_VALUES, type CustomFieldValueRow, isStorable, MAX_CHOICES, MAX_MATCHES, MAX_OPTION_KEY, referenceValue } from './custom-field-values';
 import { type RowFilter, type RowValue, WRITES_FIELDS } from './base-repository';
+import { compareRange } from './column-filter';
+import { isRange, type RangeWord, readRangeWords } from './filter-ranges';
 import { inTransactionAgain } from './inheritance';
 import { rowsNamed, type ScopeConfig, scopeFilter } from './scope-filters';
 import { column, hasColumn } from './table-columns';
@@ -97,7 +99,14 @@ const LIST_VERSION = Symbol('the version of a list of custom fields');
 /** The version of an answer that lists custom fields; `undefined` for any other. */
 export const fieldsVersionOf = (result: unknown): string | undefined => (result as { [LIST_VERSION]?: string } | null | undefined)?.[LIST_VERSION];
 
-/** What a search asks by custom fields: values to match and a field to sort by, each by its key. */
+/** A range a search asks of one field, each end as its column keeps it. */
+interface FieldRange {
+  readonly fieldId: string;
+  readonly prop: string;
+  readonly ends: ReadonlyArray<readonly [word: RangeWord, value: unknown]>;
+}
+
+/** What a search asks by custom fields: values or ranges to match and a field to sort by, each by its key. */
 export interface CustomFieldSearch {
   readonly fields?: CustomFieldInputs | undefined;
   readonly sortBy?: string | undefined;
@@ -373,22 +382,53 @@ export class CustomFieldStore {
     if (filters.length === 0 && sortBy === undefined) return {};
     const tenant = tenantOf();
     const defined = await this.lookUp(on, tenant, sortBy === undefined ? filters : [...filters, [sortBy, null]]);
-    const asked = filters.map(([key, sent]) => {
+    const asked = filters.filter(([, sent]) => !isRange(sent)).map(([key, sent]) => {
       const field = defined.get(key);
       return [key, field === undefined ? sent : this.valueRow(field.type).fromQuery(sent)] as const;
     });
     const { writes, wrong } = await this.checked(on, tenant, asked, defined, null);
     const issues = [...wrong, ...writes.filter((w) => w.write === 'clear').map(({ key }) => ({ key, takes: 'a value to match' }))].map((one) => this.issueOf(one));
+    const ranges: FieldRange[] = [];
+    for (const [key, sent] of filters) {
+      if (!isRange(sent)) continue;
+      const read = this.range(key, sent, defined.get(key));
+      if ('issues' in read) issues.push(...read.issues);
+      else ranges.push(read);
+    }
     const sorted = sortBy === undefined ? undefined : defined.get(sortBy);
     if (sortBy !== undefined) {
       if (sorted === undefined) issues.push({ path: ['sort_by'], code: 'unrecognized_keys', message: 'There is no such custom field.' });
       else if (this.valueRow(sorted.type).prop === null) issues.push({ path: ['sort_by'], code: 'invalid_value', message: 'This field holds several options, so it gives no order.' });
     }
     if (issues.length > 0) throw new InvalidInputError(issues);
+    const where = (table: PgTable) => and(...writes.flatMap((w) => this.matches(table, tenant, w)), ...ranges.map((r) => this.within(table, tenant, r)));
     return {
-      ...(writes.length === 0 ? {} : { where: (table) => and(...writes.flatMap((w) => this.matches(table, tenant, w))) }),
+      ...(writes.length + ranges.length === 0 ? {} : { where }),
       ...(sorted === undefined ? {} : { sort: (table) => this.sortValue(table, tenant, sorted) }),
     };
+  }
+
+  /** A range of one field, ready to be asked, or all that is wrong with it. */
+  private range(key: string, sent: Readonly<Record<string, unknown>>, field: ReturnType<Defined['get']>): FieldRange | { readonly issues: readonly ValidationIssueInput[] } {
+    if (field === undefined) return { issues: [this.issueOf({ key, takes: null })] };
+    const row = this.valueRow(field.type);
+    const refusal = (message: string): ValidationIssueInput => ({ path: ['fields', key], code: 'invalid_value', message });
+    if (row.range === null) return { issues: [refusal('This field has no order, so it takes no range: give it a value to match.')] };
+    const { ends, wrong } = readRangeWords(sent);
+    const read = ends.map(([word, end]) => [word, row.read(end)] as const);
+    // Both ends may be wrong in one way, which is told once.
+    const takes = new Set(read.flatMap(([, one]) => (one.ok ? [] : [row.range?.takes ?? one.takes])));
+    const issues = [...wrong.map(refusal), ...[...takes].map((what) => this.issueOf({ key, takes: what }))];
+    if (issues.length > 0) return { issues };
+    return { fieldId: field.fieldId, prop: row.prop!, ends: read.flatMap(([word, one]) => (one.ok ? [[word, one.value] as const] : [])) };
+  }
+
+  /** The rows of `table` whose value is in the range: one condition, with both ends in it. */
+  private within(table: PgTable, tenant: Tenant, { fieldId, prop, ends }: FieldRange): SQL {
+    const { values } = this.of;
+    const value = aliased('cf_v', values, this.name)(prop);
+    const bounds = ends.map(([word, end]) => compareRange(word, value, sql`${sql.param(end, column(values, prop, this.name))}`));
+    return sql`exists (select 1 from ${values} cf_v where ${this.ofRow(table, values, tenant, fieldId)} and ${sql.join(bounds, sql` and `)})`;
   }
 
   /** The rows of `table` that have this value: one condition for each option of several. */
@@ -400,7 +440,7 @@ export class CustomFieldStore {
     }
     const value = aliased('cf_v', values, this.name)(field.prop);
     const sent = sql`${sql.param(field.value, column(values, field.prop, this.name))}`;
-    return [sql`exists (select 1 from ${values} cf_v where ${this.ofRow(table, values, tenant, field.fieldId)} and ${(EQUALS[field.type] ?? equal)(value, sent)})`];
+    return [sql`exists (select 1 from ${values} cf_v where ${this.ofRow(table, values, tenant, field.fieldId)} and ${this.valueRow(field.type).equals(value, sent)})`];
   }
 
   /** The value a row of `table` has in this field, by which it is sorted: an option by its place among the others, as an answer lists them. */
@@ -555,24 +595,23 @@ function asMany<T>(asked: readonly T[]): readonly T[] {
   throw new InvalidInputError([{ path: ['fields'], code: 'too_big', message: `At most ${MAX_FIELDS_SENT} custom fields in one request; this has ${asked.length}.` }]);
 }
 
-/** An empty list is one too: it is refused, by its key. */
+/** How many values a filter matches: each option of a list is one, and each end of a range. */
+const valuesIn = (sent: unknown): number => {
+  if (Array.isArray(sent)) return sent.length;
+  return isRange(sent) ? Object.values(sent).filter((end) => end !== undefined).length : 1;
+};
+
+/** An empty list or range is one too: it is refused, by its key. */
 function refuseManyMatches(sent: readonly unknown[]): void {
-  const matches = sent.reduce<number>((n, one) => n + (Array.isArray(one) ? Math.max(one.length, 1) : 1), 0);
+  const matches = sent.reduce<number>((n, one) => n + Math.max(valuesIn(one), 1), 0);
   if (matches <= MAX_MATCHES) return;
-  const message = `A search matches at most ${MAX_MATCHES} values of custom fields, and each option in a list is one; this has ${matches}.`;
+  const each = sent.some(isRange) ? 'each option in a list and each end of a range is one' : 'each option in a list is one';
+  const message = `A search matches at most ${MAX_MATCHES} values of custom fields, and ${each}; this has ${matches}.`;
   throw new InvalidInputError([{ path: ['fields'], code: 'too_big', message }]);
 }
 
 /** A column of `table` where a statement calls it `alias`. */
 const aliased = (alias: string, table: PgTable, owner: string) => (name: string) => sql`${sql.identifier(alias)}.${sql.identifier(column(table, name, owner).name)}`;
-
-const equal = (value: SQL, sent: SQL): SQL => sql`${value} = ${sent}`;
-
-/** How a value is matched, where `=` alone would miss its index (`CUSTOM_FIELD_TYPES`, `src/schema/custom-fields.ts`). */
-const EQUALS: Readonly<Partial<Record<string, (value: SQL, sent: SQL) => SQL>>> = {
-  // The index holds a text's start, or a long one wouldn't fit in it.
-  text: (value, sent) => sql`left(${value}, 100) = left(${sent}, 100) and ${value} = ${sent}`,
-};
 
 /** How each type's value is written in the object, from the values table's own column. */
 const AS_JSON: Readonly<Partial<Record<string, (value: SQL) => SQL>>> = {

@@ -6,7 +6,7 @@ import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import { listQuerySchema, type Page } from '@shared/http/page';
 import { customFieldsFilterSchema } from '@shared/http/custom-fields';
-import { queryWithFields } from '@shared/http/query-fields';
+import { queryReader } from '@shared/http/query-fields';
 import { SearchCustomersUseCase } from './use-cases/search-customers.use-case';
 import type { CustomerApiSummary } from './customer.repository';
 
@@ -36,7 +36,7 @@ export class CustomerSearchController {
   @ApiQuery({ name: 'cursor', required: false, type: 'string', description: 'Opaque keyset cursor (accepted; v1 paginates by offset).' })
   @ApiQuery({ name: 'sort_by', required: false, type: 'string', description: "A column of the answer to sort by (default 'id'). fields.<key> sorts by a custom field: rows without it come last, both ways." })
   @ApiQuery({ name: 'sort_order', required: false, enum: ['asc', 'desc'], description: "Sort direction (default 'desc')." })
-  @ApiQuery({ name: 'fields.{key}', required: false, type: 'string', description: 'Only rows whose custom field {key} is this: fields.stage=won. An option is its key; a field with several options takes the parameter more than once, and only rows with all of them match. GET /customers/custom-fields lists the keys.' })
+  @ApiQuery({ name: 'fields.{key}', required: false, type: 'string', description: 'Only rows whose custom field {key} is this: fields.stage=won. An option is its key; a field with several options takes the parameter more than once, and only rows with all of them match. A number, a day or a moment also takes a range, as fields.budget.over=100, with from (this or more), to (this or less), over (more than this), under (less than this). GET /customers/custom-fields lists the keys.' })
   @ApiResponse({
     status: 200,
     schema: {
@@ -57,7 +57,7 @@ export class CustomerSearchController {
   @ApiResponse({ status: 403, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @Get('search')
   async search(
-    @Query(new ZodValidationPipe(CustomerFiltersSchema, queryWithFields))
+    @Query(new ZodValidationPipe(CustomerFiltersSchema, queryReader([])))
     query: z.infer<typeof CustomerFiltersSchema>,
   ): Promise<Page<CustomerApiSummary>> {
     return this.searchUseCase.execute(query);

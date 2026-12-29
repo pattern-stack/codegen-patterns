@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A search's filter takes a range (RANGE-1)
+
+#### Added
+
+- **`from`, `to`, `over` and `under`** on a filter whose type has an order: an `integer`, `decimal`, `date` or `datetime` column a search names under
+  `filters:`, and a `number`, `date` or `moment` custom field. `amount.over=100` in a query string (`fields.budget.over=100` for a custom field),
+  `amount: { over: '100' }` over tRPC, MCP, a command and in code. `from` and `to` include the value, the others leave it out. A moment needs its
+  offset, and in a column it stands for its whole millisecond. A search matches at most 20 values of custom fields, each end being one.
+
+#### Changed
+
+- An entity whose search has such a column generates other code: the filter's type is the value or a range of it. With `runtime: vendored` run
+  `codegen project update` first, then `codegen entity new --all`. No migration.
+- A custom field's filter written as an object is read as a range, so `{ eq: 'won' }` is refused by the word, or by the field's type.
+- A decimal's filter is text or a number: a list, a text of more than 100 digits and a JSON number with more than 15
+  are a 400.
+- A custom field takes a moment without seconds, `2027-03-12T09:30Z`, as a column does.
+
+#### Fixed
+
+- A filter or a value named `__proto__` was dropped, so a search answered with every record. Hono and MCP now refuse it (Hono 4.13.0 or later: an older
+  one drops the name too, so the app asks for that). Under Nest, Express's parser still drops the name before the app sees it.
+
 ### An import records what it changed, and only that (IMPORT-1)
 
 Spec: `docs/specs/IMPORT-1.md`; the author's view is "`natural_key: true`" in `consumer-skills/entities/yaml-reference.md`.

@@ -86,7 +86,7 @@
           "description": "Which entity. describe_entities lists them."
         },
         "filters": {
-          "description": "Exact values to match, by the names describe_entities lists as filters. Every one must match.",
+          "description": "Values to match, by the names describe_entities lists as filters. Every one must match. One with takes_range also takes a range, an object of from, to, over and under: from and to include the value, over and under leave it out.",
           "type": "object",
           "propertyNames": {
             "type": "string"
@@ -161,12 +161,12 @@
           "description": "Which entity. describe_entities lists them."
         },
         "values": {
+          "description": "Its fields, as describe_entities lists them for create_record.",
           "type": "object",
           "propertyNames": {
             "type": "string"
           },
-          "additionalProperties": {},
-          "description": "Its fields, as describe_entities lists them for create_record."
+          "additionalProperties": {}
         }
       },
       "required": [
@@ -204,12 +204,12 @@
           "description": "The record's id."
         },
         "values": {
+          "description": "Only the fields to change, as describe_entities lists them for update_record.",
           "type": "object",
           "propertyNames": {
             "type": "string"
           },
-          "additionalProperties": {},
-          "description": "Only the fields to change, as describe_entities lists them for update_record."
+          "additionalProperties": {}
         }
       },
       "required": [

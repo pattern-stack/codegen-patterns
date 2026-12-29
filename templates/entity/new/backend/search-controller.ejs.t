@@ -28,9 +28,14 @@ import { <%= searchQuery.requestImports.join(', ') %> } from '<%= requestImport 
 import { SignedInGuard } from '<%= signedInGuardImport %>';
 import { ZodValidationPipe } from '<%= zodValidationPipeImport %>';
 import { listQuerySchema, type Page } from '<%= paginationImport %>';
+<% if (searchQuery.ranged) { -%>
+import { ranged } from '<%= rangedImport %>';
+<% } -%>
 <% if (searchQuery.customFields) { -%>
 import { customFieldsFilterSchema } from '<%= customFieldsBodyImport %>';
-import { queryWithFields } from '<%= queryFieldsImport %>';
+<% } -%>
+<% if (searchQuery.queryReader) { -%>
+import { queryReader } from '<%= queryFieldsImport %>';
 <% } -%>
 import { <%= _search.useCase %> } from './use-cases/search-<%= entityPluralFileStem %>.use-case';
 <% if (isInheritanceChild) { -%>
@@ -71,7 +76,7 @@ export class <%= _search.controller %> {
 <%- _docs() %>
   @Get('<%= _search.path.slice(_prefix.length + 1) %>')
   async <%= _search.handler %>(
-    @Query(new ZodValidationPipe(<%= searchQuery.filtersSchemaName %><% if (searchQuery.customFields) { %>, queryWithFields<% } %>))
+    @Query(new ZodValidationPipe(<%= searchQuery.filtersSchemaName %><% if (searchQuery.queryReader) { %>, <%- searchQuery.queryReader %><% } %>))
     query: z.infer<typeof <%= searchQuery.filtersSchemaName %>>,
   ): Promise<Page<<%- isInheritanceChild ? answers.type(`${classNames.entity}Flat`) : `${classNames.entity}ApiSummary` %>>> {
     return <%- isInheritanceChild ? answers.page('this.searchUseCase.execute(query)') : 'this.searchUseCase.execute(query)' %>;

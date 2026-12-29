@@ -152,7 +152,11 @@ import { customFieldIn } from '<%= queryFieldsImport %>';
 <% if (_searchApi && !_filtersByColumn) { -%>
 import { and } from 'drizzle-orm';
 <% } else if (_searchApi) { -%>
-import { and, eq<% if (searchQuery.searchField) { %>, ilike<% } %>, type SQL } from 'drizzle-orm';
+import { and<% if (searchQuery.filters.some((f) => !f.ordered)) { %>, eq<% } %><% if (searchQuery.searchField) { %>, ilike<% } %>, type SQL } from 'drizzle-orm';
+<% if (searchQuery.ranged) { -%>
+import { columnFilter } from '<%= columnFilterImport %>';
+import type { Ranged as RuntimeRanged } from '<%= filterRangesImport %>';
+<% } -%>
 <% } -%>
 <% if (eavEnabled) { -%>
 import { FieldValueService } from '<%= eavFieldValueImportDir %>/<%= eavFieldValueStem %>.service';
@@ -179,7 +183,7 @@ import type { <%= fan.counterpartyPascal %> } from '<%= fan.counterpartyEntityIm
 <% } -%>
 export interface <%= searchQuery.inputTypeName %> extends RuntimeListQuery {
 <% searchQuery.filters.forEach((f) => { -%>
-  <%= f.camelName %>?: <%- f.tsType %>;
+  <%= f.camelName %>?: <%- f.ordered ? `RuntimeRanged<${f.tsType}>` : f.tsType %>;
 <% }) -%>
 <% if (searchQuery.searchField) { -%>
   search?: string;
@@ -990,7 +994,7 @@ _%>
       // Every filter that is given is applied, 0 and empty text included: only `undefined` means there is none.
       const whereTerms: SQL[] = [];
 <%_ searchQuery.filters.forEach((f) => { _%>
-      if (<%= _in %>.<%= f.camelName %> !== undefined) whereTerms.push(eq(t.<%= f.camelName %>, <%= _in %>.<%= f.camelName %>));
+      if (<%= _in %>.<%= f.camelName %> !== undefined) whereTerms.push(<%= f.ordered ? 'columnFilter' : 'eq' %>(t.<%= f.camelName %>, <%= _in %>.<%= f.camelName %>));
 <%_ }) _%>
 <%_ if (searchQuery.searchField) { _%>
       if (<%= _in %>.search) whereTerms.push(ilike(t.<%= searchQuery.searchFieldCamel %>, `%${<%= _in %>.search}%`));

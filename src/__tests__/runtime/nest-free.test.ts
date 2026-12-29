@@ -37,6 +37,8 @@ const ENTRIES = [
   'http/request.ts',
   'http/output.ts',
   'http/query-fields.ts',
+  'http/ranged.ts',
+  'base-classes/column-filter.ts',
   'shared/openapi/index.ts',
   // SET-1: the settings loader every pattern-stack app's `settings` system calls.
   'settings.ts',

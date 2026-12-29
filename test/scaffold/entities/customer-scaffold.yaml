@@ -10,10 +10,18 @@ fields:
   name: { type: string, required: true, max_length: 255 }
   code: { type: string, max_length: 32, unique: true }
   status: { type: enum, choices: [open, won, lost], required: true, default: open, index: true }
+  # One column of each type a search takes a range of (`tests/custom-field-values-http.test.ts`).
+  balance: { type: decimal }
+  visits: { type: integer }
+  joined_on: { type: date }
+  seen_at: { type: datetime }
+  opens_at: { type: datetime, timezone: false }
+  # The database sets it, with microseconds.
+  noted_at: { type: datetime, default: now }
 custom_fields:
   references: [warehouse, catalog_entry]
 queries:
   - name: search
-    filters: [status]
+    filters: [status, balance, visits, joined_on, seen_at, opens_at, noted_at]
 indexes:
   - fields: [status]

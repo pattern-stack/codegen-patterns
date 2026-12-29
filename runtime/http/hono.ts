@@ -134,9 +134,8 @@ function strictViolationMessage(text: string, char: string | undefined): string 
  * (Express also nests bracket keys, `a[b]=1`; the generated list and search queries have none.)
  */
 export function queryOf(c: Context): Record<string, string | string[]> {
-  const out: Record<string, string | string[]> = {};
-  for (const [key, values] of Object.entries(c.req.queries())) out[key] = values.length === 1 ? values[0]! : values;
-  return out;
+  // `fromEntries`, so that a name such as `__proto__` is a key like any other, which the schema refuses.
+  return Object.fromEntries(Object.entries(c.req.queries()).map(([key, values]) => [key, values.length === 1 ? values[0]! : values]));
 }
 
 /**

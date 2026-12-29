@@ -5,8 +5,10 @@
  * The types are the definition's `type` column (`CUSTOM_FIELD_TYPES`, `src/schema/custom-fields.ts`); a test holds the two
  * lists to each other. A type that isn't in the table is an entity the field points at.
  */
+import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import { requestDay, requestMoment } from '../http/request';
+
+import { DECIMAL, digitsIn, exactDecimal, LONG_NUMBER, MAX_DIGITS, MOMENT_END, requestDay, requestMoment } from '../http/request';
 
 /** A value read: as its column keeps it, or what it should have been. */
 export type ReadValue<T = unknown> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly takes: string };
@@ -23,10 +25,16 @@ export interface CustomFieldValueRow {
    * it doesn't know comes back as it is, for `read` to refuse.
    */
   fromQuery(sent: unknown): unknown;
+  /** The exact match of the value column with what was sent. */
+  readonly equals: (value: SQL, sent: SQL) => SQL;
+  /**
+   * `null` for a type with no order, which takes no range. `takes` is what an end should have been, where that says more
+   * than {@link read} does.
+   */
+  readonly range: { readonly takes?: string } | null;
 }
 
 export const MAX_TEXT = 10_000;
-export const MAX_DIGITS = 100;
 export const MAX_CHOICES = 100;
 /**
  * How many values one search matches, each option of a list being one. Each is a condition of its own on the page and on its
@@ -35,13 +43,11 @@ export const MAX_CHOICES = 100;
 export const MAX_MATCHES = 20;
 /** An option's key is no longer than this (its column's `max_length`), so a longer text names none. */
 export const MAX_OPTION_KEY = 255;
-/** A JSON number is a double: up to here every decimal comes out of one as it went in. */
-const EXACT_DIGITS = 15;
-
 const is = <T>(value: T): ReadValue<T> => ({ ok: true, value });
 const takes = (what: string): ReadValue<never> => ({ ok: false, takes: what });
 
 const asSent = (sent: unknown): unknown => sent;
+const equal = (value: SQL, sent: SQL): SQL => sql`${value} = ${sent}`;
 const TRUTH: ReadonlyMap<unknown, boolean> = new Map([['true', true], ['false', false]]);
 
 /**
@@ -50,17 +56,10 @@ const TRUTH: ReadonlyMap<unknown, boolean> = new Map([['true', true], ['false', 
  */
 export const isStorable = (text: string): boolean => !/[\0\p{Surrogate}]/u.test(text);
 
-const DECIMAL = /^-?\d+(\.\d+)?$/;
-const digitsIn = (text: string) => text.replace(/\D/g, '').length;
-/** Those that carry something: without the zeros in front, nor a whole number's at the end. */
-const significant = (text: string) => digitsIn(text.replace(/^[-0.]+/, '').replace(/^(\d+?)0+$/, '$1'));
-
 function readNumber(sent: unknown): ReadValue {
   if (typeof sent === 'number') {
-    const text = String(sent);
-    return DECIMAL.test(text) && significant(text) <= EXACT_DIGITS
-      ? is(text)
-      : takes(`a number; one this long or this large goes as text, "1200.50"`);
+    const text = exactDecimal(sent);
+    return text === null ? takes(LONG_NUMBER) : is(text);
   }
   if (typeof sent !== 'string' || !DECIMAL.test(sent)) return takes('a number, as 1200.5 or "1200.50"');
   return digitsIn(sent) <= MAX_DIGITS ? is(sent) : takes(`a number of at most ${MAX_DIGITS} digits`);
@@ -91,18 +90,35 @@ function readKeys(sent: unknown): ReadValue {
 }
 
 export const CUSTOM_FIELD_VALUES = {
-  text: { prop: 'textValue', names: null, read: readText, fromQuery: asSent },
-  number: { prop: 'numberValue', names: null, read: readNumber, fromQuery: asSent },
+  text: {
+    prop: 'textValue',
+    names: null,
+    read: readText,
+    fromQuery: asSent,
+    // The index holds a text's start, or a long one wouldn't fit in it.
+    equals: (value, sent) => sql`left(${value}, 100) = left(${sent}, 100) and ${value} = ${sent}`,
+    range: null,
+  },
+  number: { prop: 'numberValue', names: null, read: readNumber, fromQuery: asSent, equals: equal, range: {} },
   boolean: {
     prop: 'booleanValue',
     names: null,
     read: (sent) => (typeof sent === 'boolean' ? is(sent) : takes('true or false')),
     fromQuery: (sent) => TRUTH.get(sent) ?? sent,
+    equals: equal,
+    range: null,
   },
-  date: { prop: 'dateValue', names: null, read: readDate, fromQuery: asSent },
-  moment: { prop: 'momentValue', names: null, read: readMoment, fromQuery: asSent },
-  option: { prop: 'optionValue', names: 'option', read: (sent) => (isKey(sent) ? is(sent) : takes("an option's key")), fromQuery: asSent },
-  options: { prop: null, names: 'options', read: readKeys, fromQuery: (sent) => (isKey(sent) ? [sent] : sent) },
+  date: { prop: 'dateValue', names: null, read: readDate, fromQuery: asSent, equals: equal, range: {} },
+  moment: {
+    prop: 'momentValue',
+    names: null,
+    read: readMoment,
+    fromQuery: asSent,
+    equals: equal,
+    range: { takes: MOMENT_END },
+  },
+  option: { prop: 'optionValue', names: 'option', read: (sent) => (isKey(sent) ? is(sent) : takes("an option's key")), fromQuery: asSent, equals: equal, range: null },
+  options: { prop: null, names: 'options', read: readKeys, fromQuery: (sent) => (isKey(sent) ? [sent] : sent), equals: equal, range: null },
 } as const satisfies Record<string, CustomFieldValueRow>;
 
 export type CustomFieldValueType = keyof typeof CUSTOM_FIELD_VALUES;
@@ -115,7 +131,7 @@ const GUID = z.guid();
  */
 export const referenceValue = (type: string, prop: string): CustomFieldValueRow & { readonly takes: string } => {
   const what = `the id of a ${type}`;
-  return { prop, names: null, takes: what, read: (sent) => (GUID.safeParse(sent).success ? is(sent) : takes(what)), fromQuery: asSent };
+  return { prop, names: null, takes: what, read: (sent) => (GUID.safeParse(sent).success ? is(sent) : takes(what)), fromQuery: asSent, equals: equal, range: null };
 };
 
 /** Whether what was sent empties the field, whatever its type: an empty value is no row. */

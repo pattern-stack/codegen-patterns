@@ -54,8 +54,17 @@ export async function types(trpc: Client): Promise<void> {
   const hits = await trpc.customers.search.query({ name: 'a', fields: { budget: '1', tags: ['x', 'y'], vip: true }, sort_by: 'fields.budget', sort_order: 'asc', page: 2, pageSize: 5 });
   const found: Record<string, string | boolean | string[] | undefined> | undefined = hits.items[0]?.fields;
   await trpc.customers.list.query({ sort_by: 'fields.budget' });
-  // @ts-expect-error: a filter's value is never an object.
-  await trpc.customers.search.query({ fields: { budget: { over: 1 } } });
+  // A filter whose type has an order takes a range too, a column's and a custom field's (RANGE-1).
+  await trpc.customers.search.query({ visits: { over: 1, to: '9' }, fields: { budget: { over: 1 } } });
+  await trpc.drafts.search.query({ dueOn: { from: '2027-03-01', to: '2027-03-31' }, createdAt: { over: '2027-03-01T00:00:00Z' } });
+  // @ts-expect-error: a range has the four words alone.
+  await trpc.customers.search.query({ fields: { budget: { amount: 1 } } });
+  // @ts-expect-error: a range has the four words alone.
+  await trpc.drafts.search.query({ dueOn: { eq: '2027-03-01' } });
+  // @ts-expect-error: a day's end is a string, as the day is.
+  await trpc.drafts.search.query({ dueOn: { from: 12 } });
+  // @ts-expect-error: a type with no order takes no range.
+  await trpc.drafts.search.query({ pinned: { over: true } });
   // @ts-expect-error: the filters are an object, by key.
   await trpc.customers.search.query({ fields: 'budget' });
   // @ts-expect-error: a list takes no filter.
@@ -232,7 +241,22 @@ async function customFields(
 
   // A member without read on the record.
   await refused('FORBIDDEN', asCleo.customers.search.query({ fields: { budget: '10' } }), restSearch('fields.budget=10', cleo), 'a search without read');
+  await refused('FORBIDDEN', asCleo.customers.search.query({ visits: { over: 1 } }), restSearch('visits.over=1', cleo), 'a search by a range of a column, without read');
+  await refused('FORBIDDEN', asCleo.customers.search.query({ fields: { budget: { over: 1 } } }), restSearch('fields.budget.over=1', cleo), 'a search by a range of a custom field, without read');
   await refused('FORBIDDEN', asCleo.customers.list.query({ sort_by: 'fields.budget' }), restSearch('sort_by=fields.budget', cleo, north, '/customers'), 'a sorted list without read');
+
+  // Ranges (RANGE-1), answered as REST answers `name.from`. By now: acme 7, two 10, three nothing, four 2.
+  await names('a custom number over', { fields: { budget: { over: 2 } } }, 'fields.budget.over=2', ['two', 'acme']);
+  await names('a custom number, both ends', { fields: { budget: { from: '2', under: '10' } } }, 'fields.budget.from=2&fields.budget.under=10', ['four', 'acme']);
+  for (const [name, visits] of [['two', 2], ['three', 3], ['four', 4]] as const) {
+    const id = (await asAda.customers.search.query({ name })).items[0]!.id;
+    await asAda.customers.update.mutate({ id, visits });
+  }
+  await names('a column from', { visits: { from: 3 } }, 'visits.from=3', ['four', 'three']);
+  await names('a column over', { visits: { over: 3 } }, 'visits.over=3', ['four']);
+  await names('a column and a custom field', { visits: { to: '3' }, fields: { budget: { from: 1 } } }, 'visits.to=3&fields.budget.from=1', ['two']);
+  await no('a range of both lower words', { visits: { from: 1, over: 2 } }, 'visits.from=1&visits.over=2');
+  await no('a range with a wrong end', { visits: { over: 'x' } }, 'visits.over=x');
 
   await asAda.projects.delete.mutate({ id: site });
   same((await asAda.customers.find.query({ id: made.id })).fields, { budget: '7' }, 'a row deleted for good takes the references to it along');

@@ -400,6 +400,17 @@ export async function customFields(send: Send, { sql, recorded }: AppDatabase): 
 	await found('by two fields', 'fields.stage=won&fields.budget=100', ['three']);
 	await found('a column alone', 'status=won', ['two']);
 
+	// A range: the value itself is in `from` and `to`, out of `over` and `under`; a record with no value is in none.
+	await found('a number over', 'fields.budget.over=10', ['five', 'three']);
+	await found('a number from', 'fields.budget.from=10', ['five', 'three', 'one']);
+	await found('a number under', 'fields.budget.under=10', ['two']);
+	await found('a number to', 'fields.budget.to=10', ['two', 'one']);
+	await found('a number, both ends', 'fields.budget.from=10&fields.budget.to=50', ['five', 'one']);
+	await found('a day, both ends', 'fields.start_day.from=2027-01-02&fields.start_day.under=2027-01-04', ['two', 'one']);
+	await found('a moment from', 'fields.call.from=2027-01-01T08%3A00%3A00Z', ['two', 'one']);
+	await found('a moment over', 'fields.call.over=2027-01-01T08%3A00%3A00Z', ['two']);
+	await found('a range, a column, a tag and a sort', 'fields.budget.over=1&status=open&fields.tags=rent&sort_by=fields.budget&sort_order=asc', ['one', 'three']);
+
 	const BY_BUDGET = ['two', 'one', 'five', 'three', 'four'];
 	await found('by number, up', 'sort_by=fields.budget&sort_order=asc', BY_BUDGET);
 	await found('by number, down, the empty one still last', 'sort_by=fields.budget&sort_order=desc', ['three', 'five', 'one', 'two', 'four']);
@@ -441,6 +452,19 @@ export async function customFields(send: Send, { sql, recorded }: AppDatabase): 
 	] as const) {
 		await no(`search: ${step}`, query, [`fields.${key}`]);
 	}
+	for (const [step, query, key] of [
+		['from and over', 'fields.budget.from=1&fields.budget.over=2', 'budget'],
+		['a word there is not', 'fields.budget.eq=1', 'budget'],
+		['a range of text', 'fields.note.over=a', 'note'],
+		['a range of a choice', 'fields.stage.from=won', 'stage'],
+		['a day for a moment', 'fields.call.from=2027-01-01', 'call'],
+		['a wrong end', 'fields.budget.over=many', 'budget'],
+	] as const) {
+		await no(`range: ${step}`, query, [`fields.${key}`]);
+	}
+	// This search has no column that takes a range, so it knows no such name.
+	const unknown = await no('range: of a column with no order', 'status.over=open', ['']);
+	if (!unknown.includes('status.over')) throw new Error(`custom fields: a range of a column with no order is refused without its name: ${unknown}`);
 	await no('search: every wrong filter at once', 'fields.budget=x&fields.colour=y&sort_by=fields.nothing', ['fields.budget', 'fields.colour', 'sort_by']);
 	for (const [step, query] of [
 		['fields[stage]', 'fields%5Bstage%5D=won'],
@@ -511,9 +535,11 @@ export async function customFields(send: Send, { sql, recorded }: AppDatabase): 
 	await no("Ann's key, to Bob", 'fields.stage=won', ['fields.stage'], '/customers/search', 'bob');
 	await no("sort by Ann's key, to Bob", 'sort_by=fields.stage', ['sort_by'], '/customers', 'bob');
 
-	for (const query of ['fields.budget=10', 'sort_by=fields.budget', 'fields.colour=x']) {
+	for (const query of ['fields.budget=10', 'fields.budget.over=10', 'sort_by=fields.budget', 'fields.colour=x']) {
 		await ask(403, `without read, search?${query}`, 'GET', `/customers/search?${query}`, undefined, 'a role that grants nothing');
 	}
+	// A name the search doesn't know is refused before the permission is asked, for a range as for any other.
+	await no('without read, a name there is not', 'status.over=1', [''], '/customers/search', 'a role that grants nothing');
 	await ask(403, 'without read, the sorted list', 'GET', '/customers?sort_by=fields.budget', undefined, 'a role that grants nothing');
 
 	// Steps after this one count the memos.

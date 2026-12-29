@@ -11,7 +11,7 @@ server: skip everything about routes, sign-in and feeds. There are no decorators
 bun init -y
 bun add @pattern-stack/codegen
 bunx codegen project init --yes --with-tsconfig --wiring pattern-stack --http hono
-bun add @pattern-stack/wiring drizzle-orm@1.0.0-rc.5 pg@8 zod@4 hono@4 @hono/node-server@1
+bun add @pattern-stack/wiring drizzle-orm@1.0.0-rc.5 pg@8 zod@4 'hono@^4.13.0' @hono/node-server@1
 bun add -D drizzle-kit@1.0.0-rc.5 typescript@5 @types/pg@8
 # write entities/<name>.yaml, then:
 bunx codegen entity new --all

@@ -83,10 +83,10 @@ describe('what is printed', () => {
 	const withSearch = (docs: Record<string, any>) => (docs.customer.queries = [{ name: 'search', filters: ['status'] }]);
 	const without = (docs: Record<string, any>) => delete docs.customer.custom_fields;
 
-	it('Nest: the search reads the query through queryWithFields, and its schema takes fields', () => {
+	it('Nest: the search reads the query through queryReader, and its schema takes fields', () => {
 		for (const edit of [undefined, withSearch]) {
 			const controller = file(files(edit), 'customer-search.controller.ts')!;
-			expect(controller).toMatch(/new ZodValidationPipe\(\w+, queryWithFields\)/);
+			expect(controller).toMatch(/new ZodValidationPipe\(\w+, queryReader\(\[\]\)\)/);
 			expect(controller).toContain('fields: customFieldsFilterSchema.optional()');
 			expect(controller.includes("name: 'status'")).toBe(edit === withSearch);
 		}
@@ -94,8 +94,8 @@ describe('what is printed', () => {
 
 	it('Hono: the same of its one search route, and of no other', () => {
 		const routes = file(files(undefined, HONO), 'customer.routes.ts')!;
-		expect(routes.match(/queryWithFields\(queryOf\(c\)\)/g)).toHaveLength(1);
-		expect(routes).toMatch(/'\/customers\/search'[^]{0,160}queryWithFields\(queryOf\(c\)\)/);
+		expect(routes.match(/queryReader\(\[\]\)\(queryOf\(c\)\)/g)).toHaveLength(1);
+		expect(routes).toMatch(/'\/customers\/search'[^]{0,160}queryReader\(\[\]\)\(queryOf\(c\)\)/);
 		// `/customers/:id` would take the word for an id.
 		expect(routes.indexOf("'/customers/search'")).toBeLessThan(routes.indexOf("'/customers/:id'"));
 	});
@@ -104,6 +104,7 @@ describe('what is printed', () => {
 		for (const [end, overrides] of [['customer-search.controller.ts', {}], ['customer.routes.ts', HONO]] as const) {
 			const text = file(files(withSearch, overrides), end)!;
 			expect([end, text.includes('fields.{key}'), text.includes('fields.<key> sorts by a custom field: rows without it come last, both ways.')]).toEqual([end, true, true]);
+			expect(text).toContain('A number, a day or a moment also takes a range, as fields.budget.over=100, with from (this or more), to (this or less), over (more than this), under (less than this).');
 		}
 	});
 
@@ -112,7 +113,7 @@ describe('what is printed', () => {
 			for (const queries of [undefined, [{ name: 'search', filters: ['status'], search: 'name' }]]) {
 				const rendered = files((docs) => (without(docs), queries && (docs.customer.queries = queries)), overrides);
 				expect(rendered.size).toBeGreaterThan(5);
-				for (const [to, text] of rendered) expect([to, text.match(/customFields?\w*|queryWithFields|fields\.[<{]|ValueSort/i)?.[0]]).toEqual([to, undefined]);
+				for (const [to, text] of rendered) expect([to, text.match(/customFields?\w*|queryReader|fields\.[<{]|ValueSort/i)?.[0]]).toEqual([to, undefined]);
 			}
 		}
 	});

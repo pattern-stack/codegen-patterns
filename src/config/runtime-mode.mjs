@@ -128,6 +128,10 @@ export function runtimeImportLocals(mode) {
     customFieldsImport: runtimeImport(mode, "base-classes/custom-fields"),
     customFieldsBodyImport: runtimeImport(mode, "http/custom-fields"),
     queryFieldsImport: runtimeImport(mode, "http/query-fields"),
+    // A search's filters by a column whose type has an order: their schema, and their condition.
+    rangedImport: runtimeImport(mode, "http/ranged"),
+    columnFilterImport: runtimeImport(mode, "base-classes/column-filter"),
+    filterRangesImport: runtimeImport(mode, "base-classes/filter-ranges"),
     outputImport: runtimeImport(mode, "http/output"),
     jsonBodyGuardImport: runtimeImport(mode, "http/json-body.guard"),
     // REL-2 (#587): the request-time include-allowlist resolver. Like pagination

@@ -252,6 +252,31 @@ async function times(send: Send, stated: (status: number, ...request: Parameters
 	] as const) {
 		says(DAY, await stated(400, step, 'POST', '/accounts', create('Refused', { openedOn })), step);
 	}
+
+	// A range: `from` and `to` take the value, `over` and `under` leave it out, and a row with no value is in none.
+	const wall = '2027-03-12T09:30:00';
+	for (const [word, names] of [['from', 'Sent back,Timed'], ['to', 'Sent back,Timed'], ['over', ''], ['under', '']] as const) {
+		await found(`search: a time on a wall ${word}`, `opensAt.${word}=${wall}`, names);
+	}
+	await found('search: a time on a wall, both ends', 'opensAt.over=2027-03-12T09:00:00&opensAt.under=2027-03-12T10:00:00', 'Sent back,Timed');
+	await found('search: a day, from and to', 'openedOn.from=2027-03-28&openedOn.to=2027-03-28', 'Dated');
+	const at = encodeURIComponent((timed.body as { createdAt: string }).createdAt);
+	await found('search: a moment, from and to', `createdAt.from=${at}&createdAt.to=${at}`, 'Timed');
+	await found('search: a moment over', `createdAt.over=${at}`, 'Dated,Sent back');
+	await found('search: ranges on two columns and an exact filter', 'status=active&opensAt.from=2027-03-01T00:00:00&openedOn.from=2000-01-01', 'Sent back,Timed');
+	await found('search: a range that can hold nothing', 'opensAt.from=2027-03-13T00:00:00&opensAt.to=2027-03-01T00:00:00', '');
+	for (const [step, query, said] of [
+		['from and over', `opensAt.from=${wall}&opensAt.over=${wall}`, "A range takes 'from' or 'over', not both."],
+		['a word there is not', `opensAt.eq=${wall}`, "A range has no 'eq': it takes from, to, over and under."],
+		['a day is no end of a moment', 'createdAt.from=2027-03-01', 'expected a moment with its zone, as 2027-03-01T00:00:00-05:00, in a year from 100 to 9999'],
+		['a value and a range', `opensAt=${wall}&opensAt.over=${wall}`, 'Give this filter a value to match or a range, not both.'],
+		['a type with no order', 'status.over=active', 'Invalid option: expected one of "active"|"inactive"'],
+	] as const) {
+		says(said, await stated(400, `search: ${step} is 400`, 'GET', `/accounts/search?${query}`), step);
+	}
+	for (const query of ['page.from=1', `opensAt%5Bover%5D=${wall}`, '__proto__.over=1', 'name.over=a', 'sort_by.over=x']) {
+		await stated(400, `search: ${query} is 400`, 'GET', `/accounts/search?${query}`);
+	}
 }
 
 /**
@@ -749,6 +774,8 @@ export async function requests(send: Send, database: AppDatabase): Promise<void>
 
 	await connecting(send, database);
 
+	await stated(400, 'search: a bracket query key', 'GET', '/accounts/search?status[in]=active');
+
 	// Outside any route.
 	await send('an unknown route is 404', 'GET', '/nope?x=1');
 	await send('an unknown method is 404', 'PUT', '/accounts');
@@ -759,5 +786,5 @@ export async function requests(send: Send, database: AppDatabase): Promise<void>
 
 	// The bodies that differ on purpose (`known-differences.ts`), last.
 	await send('list: a path in another case', 'GET', '/ACCOUNTS');
-	await send('search: a bracket query key', 'GET', '/accounts/search?status[in]=active');
+	await send('search: a filter named __proto__', 'GET', '/accounts/search?__proto__=1');
 }

@@ -4,7 +4,7 @@
  * field-definition,field-option}-scaffold.yaml).
  *
  * The store is held by test/integration/custom-field-store.integration.test.ts. Here: what reaches it over HTTP from
- * another tenant's caller, and who may do what.
+ * another tenant's caller, and who may do what; and a search by range (RANGE-1), of a column and of a custom field.
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
  */
@@ -473,5 +473,167 @@ d('custom fields, filter and sort', () => {
 			await as(A, role).get('/customers?sort_by=fields.budget').expect(403);
 		}
 		await as(A, 'reads').get('/customers/search?fields.budget=10').expect(200);
+	});
+});
+
+d('search by range', () => {
+	const BUDGETS = 'fields.budget';
+
+	beforeAll(async () => {
+		if (!SHOULD_RUN_SCAFFOLD) return;
+		await pool.query('delete from customers where tenant_id in ($1, $2)', [A, B]);
+		// `budget` and `tags` with `food` are there when the block above ran; here alone, they are not.
+		const has = async (key: string) => (await as(A).get('/customers/custom-fields').expect(200)).body.some((f: any) => f.key === key);
+		if (!(await has('budget'))) await made(A, '/field_definitions', { entityType: 'customer', key: 'budget', type: 'number', label: 'budget' });
+		const tags = (await as(A).get('/customers/custom-fields').expect(200)).body.find((f: any) => f.key === 'tags');
+		if (!tags.options.some((o: any) => o.key === 'food')) await made(A, '/field_options', { fieldId: a.tags, key: 'food', position: 3, label: 'food' });
+		// Another tenant's records with the same values are never found.
+		if (!(await as(B).get('/customers/custom-fields').expect(200)).body.some((f: any) => f.key === 'budget')) {
+			await made(B, '/field_definitions', { entityType: 'customer', key: 'budget', type: 'number', label: 'budget' });
+		}
+		const rows = [
+			['low', { balance: '99.99', visits: 1, joinedOn: '2027-02-28', seenAt: '2027-03-01T04:59:59.999Z', opensAt: '2027-03-01T08:59:00' }, { budget: '10' }],
+			['edge', { balance: '100', visits: 10, joinedOn: '2027-03-01', seenAt: '2027-03-01T05:00:00Z', opensAt: '2027-03-01T09:00:00' }, { budget: '100', tags: ['food'] }],
+			['high', { balance: '200', visits: 20, joinedOn: '2027-03-31', seenAt: '2027-04-01T00:00:00Z', opensAt: '2027-03-31T17:00:00' }, { budget: '200', tags: ['food'] }],
+			['none', {}, {}],
+		] as const;
+		for (const [name, columns, fields] of rows) {
+			await made(A, '/customers', { name, status: 'open', ...columns, fields });
+			await made(B, '/customers', { name: `their ${name}`, status: 'open', ...columns, fields: 'budget' in fields ? { budget: fields.budget } : {} });
+		}
+	});
+
+	const found = async (query: string, tenant = A): Promise<[string[], number]> => {
+		const body = (await as(tenant).get(`/customers/search?${query}`).expect(200)).body;
+		return [body.items.map((row: any) => row.name).sort(), body.total];
+	};
+	const names = async (query: string, expected: readonly string[]) => expect([query, await found(query)]).toEqual([query, [[...expected].sort(), expected.length]]);
+	const no = async (query: string): Promise<Array<[string, string]>> => (await as(A).get(`/customers/search?${query}`).expect(400)).body.issues.map((i: any) => [i.path, i.message]);
+
+	/** Each column with a value between two of the records': the value of `edge`. */
+	const EDGES = [
+		['balance', '100'],
+		['visits', '10'],
+		['joinedOn', '2027-03-01'],
+		['seenAt', '2027-03-01T00:00:00-05:00'],
+		['opensAt', '2027-03-01T09:00:00'],
+		[BUDGETS, '100'],
+	] as const;
+
+	test.each(EDGES)('%s: from and to take the value, over and under leave it out', async (name, edge) => {
+		const value = encodeURIComponent(edge);
+		await names(`${name}=${value}`, ['edge']);
+		await names(`${name}.from=${value}`, ['edge', 'high']);
+		await names(`${name}.over=${value}`, ['high']);
+		await names(`${name}.to=${value}`, ['edge', 'low']);
+		await names(`${name}.under=${value}`, ['low']);
+		await names(`${name}.from=${value}&${name}.to=${value}`, ['edge']);
+		await names(`${name}.from=${value}&${name}.under=${value}`, []);
+	});
+
+	test('both ends, as "in March"; a range that can hold nothing finds nothing', async () => {
+		await names('joinedOn.from=2027-03-01&joinedOn.to=2027-03-31', ['edge', 'high']);
+		await names('seenAt.from=2027-03-01T00%3A00%3A00-05%3A00&seenAt.under=2027-04-01T00%3A00%3A00-04%3A00', ['edge', 'high']);
+		await names('balance.from=200&balance.to=100', []);
+	});
+
+	test('a column, a custom field, a tag and a sort together, in pages of what is left', async () => {
+		await names('balance.from=100&fields.budget.under=200', ['edge']);
+		await names('visits.over=1&fields.budget.from=100&fields.tags=food&status=open', ['edge', 'high']);
+		const page = (n: number) => as(A).get(`/customers/search?fields.tags=food&balance.over=1&sort_by=joinedOn&sort_order=asc&pageSize=1&page=${n}`).expect(200);
+		for (const [n, name] of [[1, 'edge'], [2, 'high']] as const) {
+			const { body } = await page(n);
+			expect([body.items.map((row: any) => row.name), body.total]).toEqual([[name], 2]);
+		}
+	});
+
+	test('a number with more places than its column holds is not rounded before it is compared', async () => {
+		await pool.query('alter table customers alter column balance type numeric(10, 2)');
+		try {
+			await names('balance.over=99.994', ['edge', 'high']);
+			await names('balance.from=99.994&balance.to=99.996', []);
+			await names('balance.under=100.004', ['edge', 'low']);
+			await names('balance.over=100.004', ['high']);
+		} finally {
+			await pool.query('alter table customers alter column balance type numeric');
+		}
+	});
+
+	test("a row's own moment, as it is shown, finds it where the database set it", async () => {
+		// Microseconds, as `default: now` writes them, past the millisecond an answer shows.
+		await pool.query("update customers set noted_at = '2027-05-05T10:00:00.123456Z' where name = 'edge' and tenant_id = $1", [A]);
+		await pool.query("update customers set noted_at = '2027-01-01T00:00:00Z' where name <> 'edge' and tenant_id = $1", [A]);
+		const { body } = await as(A).get('/customers/search?balance=100').expect(200);
+		expect(body.items[0].notedAt).toBe('2027-05-05T10:00:00.123Z');
+		const own = encodeURIComponent(body.items[0].notedAt);
+		await names(`notedAt=${own}`, ['edge']);
+		await names(`notedAt.to=${own}&notedAt.over=2027-01-01T00%3A00%3A00Z`, ['edge']);
+		await names(`notedAt.from=${own}&notedAt.to=${own}`, ['edge']);
+		await names(`notedAt.from=${own}`, ['edge']);
+		await names(`notedAt.over=${own}`, []);
+		await names(`notedAt.under=${own}`, ['high', 'low', 'none']);
+	});
+
+	test('a moment whose year in UTC is past 9999 or before 100 is refused, by a search, a create and an update', async () => {
+		for (const far of ['9999-12-31T23:59:59-05:00', '0100-01-01T00:00:00+05:00']) {
+			expect((await no(`seenAt=${encodeURIComponent(far)}`)).map(([path]) => path)).toEqual(['seenAt']);
+			expect((await no(`seenAt.to=${encodeURIComponent(far)}`)).map(([path]) => path)).toEqual(['seenAt']);
+			await as(A).post('/customers', { name: 'far', status: 'open', seenAt: far }).expect(400);
+			const [id] = (await as(A).get('/customers/search?balance=100').expect(200)).body.items.map((row: any) => row.id);
+			await as(A).patch(`/customers/${id}`, { seenAt: far }).expect(400);
+		}
+		await names('seenAt.to=9999-12-31T23%3A59%3A59.999Z', ['edge', 'high', 'low']);
+	});
+
+	test('each tenant finds its own', async () => {
+		expect(await found('balance.over=0', B)).toEqual([['their edge', 'their high', 'their low'], 3]);
+		expect(await found('fields.budget.over=10', B)).toEqual([['their edge', 'their high'], 2]);
+	});
+
+	test.each([
+		['balance.from=1&balance.over=2', 'balance', "A range takes 'from' or 'over', not both."],
+		['visits.to=1&visits.under=2', 'visits', "A range takes 'to' or 'under', not both."],
+		['balance.eq=1', 'balance', "A range has no 'eq': it takes from, to, over and under."],
+		['balance.over.x=1', 'balance', "A range has no 'over.x': it takes from, to, over and under."],
+		['balance.__proto__=1', 'balance', "A range has no '__proto__': it takes from, to, over and under."],
+		['balance.over=ten', 'balance', 'expected a number'],
+		['balance.over=', 'balance', 'expected a number'],
+		['balance.over=1&balance.over=2', 'balance', 'expected a number'],
+		['visits.over=1.5', 'visits', 'expected a whole number'],
+		['balance[]=5', 'balance', 'expected a number'],
+		['balance.over[]=6', 'balance', 'expected a number'],
+		['joinedOn.from=March', 'joinedOn', 'expected a day, as 2027-03-12'],
+		['seenAt.from=2027-03-01', 'seenAt', 'expected a moment with its zone, as 2027-03-01T00:00:00-05:00, in a year from 100 to 9999'],
+		['opensAt.from=2027-03-01T09%3A00%3A00Z%2B1', 'opensAt', 'expected a time with no zone, as 2027-03-12T09:30:00'],
+		['balance=1&balance.over=2', 'balance', 'Give this filter a value to match or a range, not both.'],
+		['status.over=open', 'status', 'Invalid option: expected one of "open"|"won"|"lost"'],
+	])('refused, by the filter: %s', async (query, path, message) => {
+		expect(await no(query)).toEqual([[path, message]]);
+	});
+
+	/** A dot or a bracket where no range is taken is a 400, never dropped: dropped, the answer would be every record. */
+	test.each(['page.from=1', 'sort_by.over=x', 'search.over=x', '__proto__.over=x', 'amounts.over=1', 'balance%5Bover%5D=1', 'balance%5Bfrom%5D=1&balance%5Bto%5D=2', 'filters.balance.over=1'])(
+		'refused: %s',
+		async (query) => {
+			expect((await no(query)).length).toBeGreaterThan(0);
+		},
+	);
+
+	test('an exact filter answers and refuses as before', async () => {
+		await names('balance=200', ['high']);
+		await names('visits=10&status=open', ['edge']);
+		expect(await no('balance=ten')).toEqual([['balance', 'expected a number']]);
+		expect(await no('seenAt=2027-03-01')).toEqual([['seenAt', 'expected a moment with its zone, as 2027-03-12T09:30:00Z']]);
+	});
+
+	test('a search the reader may not ask takes no range', async () => {
+		for (const role of ['writes', 'warehouses']) {
+			await as(A, role).get('/customers/search?balance.over=1').expect(403);
+			// What no schema reads is refused before anybody is asked for a permission, a wrong exact value as a wrong range.
+			await as(A, role).get('/customers/search?balance=ten').expect(400);
+			await as(A, role).get('/customers/search?balance.eq=1').expect(400);
+			await as(A, role).get('/customers/search?fields.budget.over=1').expect(403);
+		}
+		await as(A, 'reads').get('/customers/search?balance.over=1').expect(200);
 	});
 });

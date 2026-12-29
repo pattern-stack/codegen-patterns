@@ -481,6 +481,34 @@ export async function mcpCheck(url: string): Promise<void> {
       const { issues } = await asAda.refused('invalid-input', 'find_records', { entity: 'customer', ...args });
       same(issues.map((i) => i.path), [path], `what find_records names for ${JSON.stringify(args)}`);
     }
+    // Ranges (RANGE-1). By now: acme 11, two 10, three nothing, four 2.
+    for (const [name, visits] of [['two', 2], ['three', 3], ['four', 4]] as const) {
+      const id = (await asAda.call('find_records', { entity: 'customer', filters: { name } })).records[0]!.id;
+      await asAda.call('update_record', { entity: 'customer', id, values: { visits } });
+    }
+    for (const [filters, expected] of [
+      [{ fields: { budget: { over: 2 } } }, ['two', 'acme']],
+      [{ fields: { budget: { from: '2', under: '11' } } }, ['four', 'two']],
+      [{ visits: { from: 3 } }, ['four', 'three']],
+      [{ visits: { over: 3 } }, ['four']],
+      [{ visits: { to: '3' }, fields: { budget: { from: 1 } } }, ['two']],
+    ] as const) {
+      same(await names({ filters }), [expected, expected.length], `find_records by ${JSON.stringify(filters)}`);
+    }
+    for (const [filters, path] of [
+      [{ visits: { from: 1, over: 2 } }, 'visits'],
+      [{ visits: { over: 'x' } }, 'visits'],
+      [{ visits: { eq: 1 } }, 'visits'],
+      [{ fields: { budget: { eq: 1 } } }, 'fields.budget'],
+    ] as const) {
+      const { issues } = await asAda.refused('invalid-input', 'find_records', { entity: 'customer', filters });
+      same(issues.map((i) => i.path), [path], `what find_records names for ${JSON.stringify(filters)}`);
+    }
+    await asAda.refused('empty-filter', 'find_records', { entity: 'customer', filters: { visits: { over: '' } } });
+    const searched = (await asAda.call('describe_entities', { entity: 'customer' })) as unknown as { tools: { find_records: { filters: Record<string, { takes_range?: boolean }> } } };
+    const askable = searched.tools.find_records.filters;
+    same([askable['visits']?.takes_range, askable['name']?.takes_range], [true, undefined], 'which filters take a range');
+
     // Ben's workspace: Ada's key is nobody's key, and Ben's own record is all they find and count.
     await asBen.refused('invalid-input', 'find_records', { entity: 'customer', filters: { fields: { budget: '10' } } });
     await asBen.refused('invalid-input', 'find_records', { entity: 'customer', sort_by: 'fields.budget' });
@@ -508,6 +536,8 @@ export async function mcpCheck(url: string): Promise<void> {
       if (who === 'a member without read') {
         await client.refused('forbidden', 'find_records', { entity: 'customer', filters: { fields: { budget: '10' } } });
         await client.refused('forbidden', 'find_records', { entity: 'customer', sort_by: 'fields.budget' });
+        await client.refused('forbidden', 'find_records', { entity: 'customer', filters: { visits: { over: 1 } } });
+        await client.refused('forbidden', 'find_records', { entity: 'customer', filters: { fields: { budget: { over: 1 } } } });
       }
     }
 

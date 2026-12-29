@@ -678,6 +678,142 @@ describe('what a search finds', () => {
   });
 });
 
+describe('a range', () => {
+  /** The names of the tenant's records that are in it, by name. */
+  const found = async (fields: CustomFieldInputs, tenant = A) => {
+    const { where } = await store.search(db, () => tenant, { fields });
+    const rows = await db.select({ name: customers.name }).from(customers).where(and(eq(customers.tenantId, tenant), where?.(customers))).orderBy(customers.name);
+    return rows.map((row) => row.name).join(' ');
+  };
+
+  test.each<[string, string, readonly [unknown, unknown, unknown], (readonly [unknown, unknown, unknown])?]>([
+    ['a number', 'budget', ['99.99', '100', '100.01'], [99.99, 100, 100.01]],
+    ['a day', 'start_day', ['2027-02-28', '2027-03-01', '2027-03-02']],
+    ['a moment, in any zone', 'call', ['2027-03-01T04:59:59.999Z', '2027-03-01T05:00:00Z', '2027-03-01T05:00:00.001Z'], ['2027-03-01T05:59:59.999+01:00', '2027-03-01T00:00:00-05:00', '2027-03-01T05:00:00.001Z']],
+  ])('%s: the value itself is in with from and to, out with over and under', async (_what, key, stored, asked = stored) => {
+    for (const [i, name] of (['below', 'same', 'above'] as const).entries()) await named(name, { [key]: stored[i] });
+    // A record without the field is in no range.
+    await named('none', {});
+    const [low, mid, high] = asked;
+    const got = async (range: object) => found({ [key]: range });
+    expect(await got({ from: mid })).toBe('above same');
+    expect(await got({ over: mid })).toBe('above');
+    expect(await got({ to: mid })).toBe('below same');
+    expect(await got({ under: mid })).toBe('below');
+    expect(await got({ from: low, to: mid })).toBe('below same');
+    expect(await got({ over: low, under: high })).toBe('same');
+    expect(await got({ from: mid, to: mid })).toBe('same');
+    expect(await got({ from: high, to: low })).toBe('');
+    expect(await got({ over: undefined, from: high })).toBe('above');
+  });
+
+  test('with a tag, a sort and a second tenant; total is what it leaves', async () => {
+    for (const [name, budget, tag] of [['a', '50', 'food'], ['b', '150', 'food'], ['c', '300', 'food'], ['d', '500', 'rent']] as const) await named(name, { budget, tags: [tag] });
+    await named('theirs', { budget: '200', tags: ['food'] }, B);
+    const service = new CustomerService(new CustomerRepository(drizzle({ client: pool, relations }) as never));
+    const asked = { fields: { budget: { over: '100' }, tags: 'food' }, sort_by: 'fields.budget', sort_order: 'desc', page: 1, pageSize: 1 } as const;
+    const page = await withRequester({ userId: ANN, tenantId: A, roles: ['member'], grants: new Map([['customer.read', new Set(['tenant'])]]) } as never, () => service.search(asked));
+    expect([(page.items as Customer[]).map((row) => row.name), page.total, page.pageCount]).toEqual([['c'], 2, 2]);
+    expect(await found({ budget: { over: '100' } }, B)).toBe('theirs');
+  });
+
+  test('one condition for the field, with both ends in it', async () => {
+    const { where } = await store.search(db, () => A, { fields: { budget: { from: '100', under: '200' } } });
+    const query = db.select({ id: customers.id }).from(customers).where(where!(customers)).toSQL();
+    expect(query.sql.match(/exists \(/g)).toHaveLength(1);
+    expect(query.sql).toMatch(/"?cf_v"?\."tenant_id" = \$\d+ and "?cf_v"?\."field_id" = \$\d+ and "?cf_v"?\."number_value" >= \$\d+ and "?cf_v"?\."number_value" < \$\d+/);
+  });
+
+  test('all that is wrong is told at once, each by its key', async () => {
+    const day = 'This field takes a moment with its zone, as 2027-03-01T00:00:00-05:00, in a year from 100 to 9999.';
+    const noOrder = 'This field has no order, so it takes no range: give it a value to match.';
+    const write = async (fields: CustomFieldInputs) => (await refused(store.search(db, () => A, { fields })));
+    expect(
+      await write({ nope: { over: 1 }, note: { from: 'a' }, vip: { from: true }, stage: { from: 'won' }, tags: { over: 'food' }, main_warehouse: { from: NOBODY }, budget: { over: 'many' }, start_day: { from: '2027-02-30' }, call: { from: '2027-03-01', to: '2027-03-31' } }),
+    ).toEqual({
+      'fields.nope': 'There is no such custom field.',
+      'fields.note': noOrder,
+      'fields.vip': noOrder,
+      'fields.stage': noOrder,
+      'fields.tags': noOrder,
+      'fields.main_warehouse': noOrder,
+      'fields.budget': 'This field takes a number, as 1200.5 or "1200.50".',
+      'fields.start_day': 'This field takes a day, as 2027-03-12.',
+      'fields.call': day,
+    });
+    expect(await write({ call: { to: '2027-03-12T09:30:00' } })).toEqual({ 'fields.call': day });
+    for (const end of ['', null]) expect(await write({ budget: { from: end } })).toEqual({ 'fields.budget': 'This field takes a number, as 1200.5 or "1200.50".' });
+    expect(await write({ budget: {} })).toEqual({ 'fields.budget': 'This range is empty: it takes from, to, over and under.' });
+    expect(await write({ budget: { from: 1, over: 2 } })).toEqual({ 'fields.budget': "A range takes 'from' or 'over', not both." });
+    expect(await write({ budget: { to: 1, under: 2 } })).toEqual({ 'fields.budget': "A range takes 'to' or 'under', not both." });
+    expect(await write({ budget: { gte: 1 } })).toEqual({ 'fields.budget': "A range has no 'gte': it takes from, to, over and under." });
+    // An exact filter and a write say what they said before.
+    expect(await write({ call: '2027-03-01' })).toEqual({ 'fields.call': 'This field takes a moment with its offset, as 2027-03-12T09:30:00Z, in a year from 100 to 9999.' });
+    expect(await refused(create({ budget: { over: '1' } }))).toEqual({ 'fields.budget': 'This field takes a number, as 1200.5 or "1200.50".' });
+  });
+
+  test("another tenant's key is told like one that never was", async () => {
+    const told = async (key: string) => JSON.stringify(await refused(store.search(db, () => A, { fields: { [key]: { from: 'a' } } }))).replaceAll(key, '<it>');
+    expect(await told('only_b')).toBe(await told('never'));
+  });
+
+  test('each end is one of the 20 values', async () => {
+    const some = Object.fromEntries(Array.from({ length: 19 }, (_, i) => [`k${i}`, 1]));
+    const message = 'A search matches at most 20 values of custom fields, and each option in a list and each end of a range is one; this has 21.';
+    expect(await refused(store.search(db, () => A, { fields: { ...some, budget: { from: 1, to: 2 } } }))).toEqual({ fields: message });
+    expect(Object.keys(await refused(store.search(db, () => A, { fields: { ...some, budget: { from: 1 } } })))).toHaveLength(19);
+  });
+
+  test('a few hundred random ranges find what a plain loop finds', async () => {
+    let seed = 20271227;
+    const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    // Few values, so that ends often land on one.
+    const KINDS = {
+      budget: () => String((next(41) - 20) / 4),
+      start_day: () => `2027-03-${String(1 + next(28)).padStart(2, '0')}`,
+      call: () => `2027-03-01T${String(next(24)).padStart(2, '0')}:00:00Z`,
+    };
+    const num = (key: string, value: string) => (key === 'budget' ? Number(value) : Date.parse(value));
+    const records: { name: string; fields: Record<string, string> }[] = [];
+    for (let i = 0; i < 80; i++) {
+      const fields = Object.fromEntries(Object.entries(KINDS).filter(() => next(5) > 0).map(([key, make]) => [key, make()]));
+      records.push({ name: `r${String(i).padStart(2, '0')}`, fields });
+      await named(records[i]!.name, fields);
+    }
+    const holds = { from: (v: number, e: number) => v >= e, over: (v: number, e: number) => v > e, to: (v: number, e: number) => v <= e, under: (v: number, e: number) => v < e };
+    let some = 0;
+    for (let i = 0; i < 400; i++) {
+      const key = (Object.keys(KINDS) as (keyof typeof KINDS)[])[next(3)]!;
+      const [lower, upper] = [[undefined, 'from', 'over'][next(3)], [undefined, 'to', 'under'][next(3)]];
+      const ends = [lower, upper ?? (lower === undefined ? 'to' : undefined)].flatMap((word) => (word === undefined ? [] : [[word as keyof typeof holds, KINDS[key]()] as const]));
+      const range = Object.fromEntries(ends);
+      const looped = records.filter(({ fields }) => fields[key] !== undefined && ends.every(([word, end]) => holds[word](num(key, fields[key]!), num(key, end))));
+      some += looped.length > 0 ? 1 : 0;
+      expect([key, range, await found({ [key]: range })]).toEqual([key, range, looped.map((r) => r.name).join(' ')]);
+    }
+    // Not a loop that agrees about nothing.
+    expect(some).toBeGreaterThan(300);
+  }, 60_000);
+
+  test('a range is found in the index on field, value and record', async () => {
+    const [field] = await db.select().from(field_definitions).where(sql`tenant_id = ${A} and key = 'budget'`);
+    await pool.query(
+      `with made as (insert into customers (tenant_id, name, status) select $1, 'n' || i, 'open' from generate_series(1, 20000) i returning id)
+       insert into customer_field_values (customer_id, field_id, tenant_id, entity_type, type, number_value)
+       select id, $2, $1, 'customer', 'number', row_number() over () from made`,
+      [A, field!.id],
+    );
+    await pool.query('analyze customers, customer_field_values');
+    const { where } = await store.search(db, () => A, { fields: { budget: { over: '100', under: '120' } } });
+    const query = db.select({ id: customers.id }).from(customers).where(and(eq(customers.tenantId, A), where!(customers))).toSQL();
+    const { rows } = await pool.query(`explain ${query.sql}`, query.params);
+    const plan = rows.map((row) => row['QUERY PLAN']).join('\n');
+    console.log(plan);
+    expect(plan).toMatch(/Index.*customer_field_values_number_value/);
+    expect(plan).toMatch(/Index Cond: .*number_value > .*number_value < /);
+  }, 60_000);
+});
+
 describe("the generated service's page", () => {
   const statements: string[] = [];
   const service = () =>
