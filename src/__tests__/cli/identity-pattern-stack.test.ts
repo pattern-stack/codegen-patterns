@@ -161,10 +161,11 @@ describe('the workspace commands as tRPC procedures (ADR-051)', () => {
 			`  workspaces: router({\n    create: mutation('workspace create', workspaceOperations[0], ${on}),\n    listMine: query('workspace list-mine', workspaceOperations[1], ${on}),\n  }),\n`,
 		);
 		expect(text).toContain(
-			`  memberships: router({\n    add: mutation('membership add', workspaceOperations[2], ${on}),\n    changeRole: mutation('membership change-role', workspaceOperations[3], ${on}),\n    remove: mutation('membership remove', workspaceOperations[4], ${on}),\n  }),\n`,
+			`  memberships: router({\n    add: mutation('membership add', workspaceOperations[2], ${on}),\n    changeRole: mutation('membership change-role', workspaceOperations[3], ${on}),\n    remove: mutation('membership remove', workspaceOperations[4], ${on}),\n    list: query('membership list', workspaceOperations[5], ${on}),\n  }),\n`,
 		);
+		expect(text).toContain(`  users: router({\n    me: query('user me', workspaceOperations[6], ${on}),\n  }),\n`);
 		// Identity's own entities have no way in, so none of their generic operations is there.
-		expect(text).not.toContain('users: router(');
+		expect(text).not.toContain('userCommands');
 	});
 });
 
@@ -225,11 +226,22 @@ describe('the requester system and the workspaces module', () => {
 		expect(commands).toContain('accountCommands');
 	});
 
+	it('the member list and your own row are one read each, through the shape user.yaml declares', () => {
+		const module = file('/generated/workspaces-module.ts')!;
+		expect(module).toContain("import { UserReference } from '../modules/identity/users/user.reference';");
+		expect(module).toContain('repositories.membership.list({');
+		expect(module).toContain('with: { user: UserReference },');
+		expect(module).toContain("{ column: 'createdAt', direction: 'asc' },\n            { column: 'id', direction: 'asc' },");
+		expect(module).toContain('findById(userId, { columns: { ...UserReference.columns, email: true } })');
+		// Nothing of the columns is written here: a user.yaml with no `shapes.reference` answers the id alone.
+		expect(module).not.toContain('displayName');
+	});
+
 	it('the workspace operations are in the commands table, hand-written, on the workspaces module (ID-1b)', () => {
 		const commands = file('/generated/commands.ts')!;
 		expect(commands).toContain("import { workspaceCommandsFor } from '@shared/subsystems/identity/core';");
 		// Exported with each command's own types: a typed way in (tRPC) names them one by one.
-		expect(commands).toContain('export const workspaceOperations = workspaceCommandsFor({ source: workspaceSource, limits: { name: 255, slug: 64 } });');
+		expect(commands).toContain("export const workspaceOperations = workspaceCommandsFor<ModuleApis['workspaces']['service']>({ source: workspaceSource, limits: { name: 255, slug: 64 } });");
 		expect(commands).toContain("import { workspaceSource } from './requester-system';");
 		// The limits are the project's workspace.yaml's; the source is the requester system's.
 		expect(commands).toContain(

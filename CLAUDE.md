@@ -681,7 +681,9 @@ WAYS-1 below: `resolve(RequestFacts) → { requester } | { refusal }`, each refu
 writes the `requester` system (`<generated>/requester-system.ts`: `resolve` for a request, `runAs` for work that acts for a
 person; it builds its own membership repository, and picks each port with `REGISTRY['<value>']`) and the `workspaces` module (`WorkspaceService`: the only writer of workspaces and
 memberships; rights are the `ROLE_RIGHTS` table; the last owner stays, checked on owners locked in the write's
-transaction). The Postgres cache invalidates with `pg_notify` on the change's own transaction (`evict` follows the
+transaction). It also answers who is in a workspace (`membership list`: reference shapes and roles, asking the declared
+`membership.list_members`, never `membership.read`, which opens every workspace's rows) and who the caller is
+(`user me`). The Postgres cache invalidates with `pg_notify` on the change's own transaction (`evict` follows the
 commit), stops caching while its `PgNotifyListener` is down (`onDrop`) and clears on every connect (`onConnect`, both
 optional hooks on the listener) and heartbeats it (`heartbeatMs`), serves no entry past 30 s, and a fill racing an
 eviction never stores (`CacheEntries`). Identity's entities set `generate: { commands: false }` (the derivation's one

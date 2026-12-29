@@ -317,6 +317,11 @@ export const principalSource: PrincipalSource = {
 Put your own row in `users`, and make a workspace with `POST /workspaces`: whoever makes it is its owner. A request names its workspace in the
 `X-Workspace` header (`identity.workspace_from`), and the user's membership there decides their role.
 
+`POST /workspaces` takes `{ "name": "…", "slug": "…" }`. A second person joins like this: Bob signs in, reads his id at `GET /users/me` and
+tells Ann, and Ann sends `POST /memberships` with `{ "userId": "…", "role": "member" }`. **That does not ask Bob:** whoever knows a user's id
+can add them to a workspace and see their name. Invitations come later. Your sign-in should fill in `display_name`, because nothing else does,
+and the member list never shows the email in its place. Every identity route: [identity.md](consumer/identity.md).
+
 ### Connecting an outside account
 
 With `auth`, the connections starter and a provider YAML, `createApp` has `GET /auth/<provider>/connect` and its callback:

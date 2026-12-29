@@ -73,6 +73,13 @@ export async function types(trpc: Client): Promise<void> {
   await trpc.accounts.list.mutate({});
   // @ts-expect-error: `ledger` says `expose: [rest]`.
   await trpc.ledgers.list.query();
+  // Who is in the workspace and who you are (ID-1): their results are the generated shapes.
+  const member = (await trpc.memberships.list.query())[0]!;
+  const memberName: string | null = member.user.displayName;
+  // @ts-expect-error: a member is their reference shape, which has no email.
+  const theirEmail = member.user.email;
+  const own = await trpc.users.me.query();
+  const ownEmail: string = own.email;
   // @ts-expect-error: identity's own entities have no way in.
   await trpc.users.list.query();
 }
@@ -199,6 +206,26 @@ export async function trpcCheck(url: string): Promise<void> {
     const south = (await as(ben).workspaces.create.mutate({ name: 'south', slug: 'trpc-south' })).workspace.id;
     same((await as(ada).workspaces.listMine.query()).map((m) => m.workspace.id), [north], "Ada's workspaces");
     await as(ada, north).memberships.add.mutate({ userId: cleo, role: 'member' });
+
+    // Who is in the workspace, and who you are (ID-1), as REST answers them: typed by the shapes, and no email but your own.
+    const members = await as(cleo, north).memberships.list.query();
+    const named: (string | null)[] = members.map((m) => m.user.displayName);
+    same(members, [{ user: { id: ada, displayName: 'ada' }, role: 'owner' }, { user: { id: cleo, displayName: 'cleo' }, role: 'member' }], 'the members');
+    same(members, (await rest('GET', '/memberships', { who: cleo, workspace: north })).body, 'the members, beside REST');
+    same(named, ['ada', 'cleo'], 'their names');
+    same(await as(ben, south).memberships.list.query(), [{ user: { id: ben, displayName: 'ben' }, role: 'owner' }], "another workspace's members are its own");
+    const me = await as(ada).users.me.query();
+    const email: string = me.email;
+    same(me, { id: ada, displayName: 'ada', email: 'ada@trpc.test' }, 'who you are');
+    same(me, (await rest('GET', '/users/me', { who: ada })).body, 'who you are, beside REST');
+    assert(email !== '', 'your own email');
+    await refused('UNAUTHORIZED', as().users.me.query(), rest('GET', '/users/me'), 'who you are, with nobody signed in');
+    await refused('BAD_REQUEST', as(ada).memberships.list.query(), rest('GET', '/memberships', { who: ada }), 'the members of no workspace');
+    await refused('FORBIDDEN', as(ben, north).memberships.list.query(), rest('GET', '/memberships', { who: ben, workspace: north }), "another's members");
+    for (const sent of [as(ada).users.me.query({ id: ben } as never), as(ben, south).memberships.list.query({ workspaceId: north } as never)]) {
+      const code = await sent.then((r) => JSON.stringify(r), (err: TRPCClientError<AppRouter>) => err.data?.code);
+      same(code, 'BAD_REQUEST', 'an id or a workspace sent to a read that takes none');
+    }
 
     // Every operation, and the row it left is the one REST reads.
     const asAda = as(ada, north);

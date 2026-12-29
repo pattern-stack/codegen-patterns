@@ -13,6 +13,7 @@ import {
 } from '../../../../../runtime/subsystems/identity/core';
 import { WORKSPACE_EXPOSE } from '../../../../../runtime/subsystems/identity/names';
 import { withRequester } from '../../../../../runtime/base-classes/tenant-context';
+import { TENANT_LEVEL } from '../../../../../runtime/access/names';
 import { SUCCESS_STATUS, invokeCommand } from '../../../../../runtime/commands';
 import { allOnApis, type Command } from '@pattern-stack/wiring/commands';
 
@@ -32,6 +33,11 @@ const workspaceListMineCommand = named('workspace list-mine');
 const membershipAddCommand = named('membership add');
 const membershipChangeRoleCommand = named('membership change-role');
 const membershipRemoveCommand = named('membership remove');
+const membershipListCommand = named('membership list');
+const userMeCommand = named('user me');
+
+/** What a requester granted `membership.list_members` carries. */
+const MAY_LIST = new Map([['membership.list_members', new Set([TENANT_LEVEL])]]);
 
 /** A fake workspaces module with A owning W; `as(who, role)` runs a command as that member of W. */
 const setup = async () => {
@@ -50,19 +56,21 @@ describe('where the workspace commands are offered (ADR-051)', () => {
   });
 
   it('a command that changes who is a member is not offered to an agent', () => {
-    expect(COMMANDS.filter((c) => c.expose.mcp !== undefined).map((c) => c.name as string)).toEqual(['workspace create', 'workspace list-mine']);
+    expect(COMMANDS.filter((c) => c.expose.mcp !== undefined).map((c) => c.name as string)).toEqual(['workspace create', 'workspace list-mine', 'membership list', 'user me']);
     expect(COMMANDS.every((c) => c.expose.trpc !== undefined)).toBe(true);
   });
 });
 
 describe('the workspace commands', () => {
-  it('five, each named, with an effect a caller can trust', () => {
+  it('seven, each named, with an effect a caller can trust', () => {
     expect(COMMANDS.map((c) => [c.name, c.effect])).toEqual([
       ['workspace create', 'side-effect'],
       ['workspace list-mine', 'read'],
       ['membership add', 'side-effect'],
       ['membership change-role', 'idempotent'],
       ['membership remove', 'side-effect'],
+      ['membership list', 'read'],
+      ['user me', 'read'],
     ]);
   });
 
@@ -75,11 +83,16 @@ describe('the workspace commands', () => {
       'POST /memberships 201',
       'PATCH /memberships/:userId 200',
       'DELETE /memberships/:userId 204',
+      'GET /memberships 200',
+      'GET /users/me 200',
     ]);
     expect(routes(WORKSPACE_SOURCES.path().routePrefix).slice(2)).toEqual([
       'POST /w/:workspaceId/memberships 201',
       'PATCH /w/:workspaceId/memberships/:userId 200',
       'DELETE /w/:workspaceId/memberships/:userId 204',
+      'GET /w/:workspaceId/memberships 200',
+      // Who you are is at the root, whatever names the workspace.
+      'GET /users/me 200',
     ]);
   });
 
@@ -89,7 +102,7 @@ describe('the workspace commands', () => {
       for (const c of workspaceCommandsFor({ source, limits: LIMITS })) {
         const own = c.http.path.startsWith(source.routePrefix) ? c.http.path.slice(source.routePrefix.length) : c.http.path;
         // Identity's own plurals, which no other entity can take.
-        expect(['workspaces', 'memberships']).toContain(own.split('/')[1]!);
+        expect(['workspaces', 'memberships', 'users']).toContain(own.split('/')[1]!);
         expect(c.http.tag).toBe(own.split('/')[1]!);
         const fields = Object.keys((c.input as unknown as { shape: Record<string, unknown> }).shape);
         for (const p of c.http.binding.path) {
@@ -112,6 +125,8 @@ describe('the workspace commands', () => {
       '/memberships',
       '/memberships/:userId',
       '/memberships/:userId',
+      '/memberships',
+      '/users/me',
     ]);
   });
 
@@ -203,5 +218,65 @@ describe('the workspace commands', () => {
     const t = await setup();
     t.failWith(new Error('the database went away'));
     await expect(t.as(A, 'owner')(membershipAddCommand, { userId: B, role: 'member' })).rejects.toThrow('the database went away');
+  });
+});
+
+describe('who is in the workspace, and who am I', () => {
+  const listAs = (apis: WorkspaceCommandApis, requester: Parameters<typeof withRequester>[0], raw: unknown = {}) =>
+    withRequester(requester, () => invokeCommand(membershipListCommand, apis, raw, {}));
+  const meAs = (apis: WorkspaceCommandApis, requester: Parameters<typeof withRequester>[0], raw: unknown = {}) =>
+    withRequester(requester, () => invokeCommand(userMeCommand, apis, raw, {}));
+  const reason = (outcome: unknown) => (outcome as { refusal?: { reason: string; data: { code?: string } } }).refusal;
+  const granted = (userId: string, extra: object = {}) => ({ userId, tenantId: W, roles: ['member'], grants: MAY_LIST, ...extra });
+
+  it('lists each member as their reference shape and role, in one read of the request’s workspace', async () => {
+    const t = await setup();
+    await t.as(A, 'owner')(membershipAddCommand, { userId: B, role: 'member' });
+    const outcome = await listAs(t.apis, granted(A));
+    expect(outcome).toMatchObject({
+      result: [
+        { user: { id: A, displayName: 'Ann' }, role: 'owner' },
+        { user: { id: B, displayName: null }, role: 'member' },
+      ],
+    });
+    expect(t.listedFor).toEqual([W]);
+    const raw = JSON.stringify(outcome);
+    for (const leak of ['@', 'invitedBy', 'workspaceId', 'createdAt']) expect(raw).not.toContain(leak);
+  });
+
+  it('refuses, without reading: nobody, no workspace (a superuser too), and no grant', async () => {
+    const t = await setup();
+    expect(reason(await listAs(t.apis, {}))?.reason).toBe('unauthenticated');
+    for (const nowhere of [{ userId: A, roles: [], grants: MAY_LIST }, { userId: A, roles: ['owner'], grants: MAY_LIST, tenantScope: 'all' as const }]) {
+      expect(reason(await listAs(t.apis, nowhere))?.data.code).toBe('workspace_required');
+    }
+    const taken = await listAs(t.apis, granted(A, { roles: ['owner'], grants: new Map() }));
+    expect(reason(taken)?.reason).toBe('forbidden');
+    expect(t.listedFor).toEqual([]);
+  });
+
+  it('takes nothing: an id, a workspace or anything else sent is refused before the service', async () => {
+    const t = await setup();
+    for (const raw of [{ userId: B }, { workspaceId: B }, { id: B }]) {
+      expect(reason(await listAs(t.apis, granted(A), raw))?.reason).toBe('invalid-input');
+      expect(reason(await meAs(t.apis, { userId: A }, raw))?.reason).toBe('invalid-input');
+    }
+    expect(t.listedFor).toEqual([]);
+  });
+
+  it('answers the caller alone, in any workspace or none, and needs no grant', async () => {
+    const t = await setup();
+    for (const requester of [{ userId: A }, { userId: A, tenantId: W, roles: ['member'] }]) {
+      expect(await meAs(t.apis, requester)).toMatchObject({ result: { id: A, displayName: 'Ann', email: 'ann@example.test' } });
+    }
+    expect(await meAs(t.apis, { userId: B })).toMatchObject({ result: { id: B, displayName: null } });
+  });
+
+  it('refuses nobody, a person whose row is gone, and a key with no person', async () => {
+    const t = await setup();
+    expect(reason(await meAs(t.apis, {}))?.reason).toBe('unauthenticated');
+    t.profiles.delete(A);
+    expect(reason(await meAs(t.apis, { userId: A }))?.reason).toBe('unauthenticated');
+    expect(reason(await meAs(t.apis, { roles: ['system'], tenantId: W }))?.data.code).toBe('person_required');
   });
 });

@@ -11,6 +11,11 @@ user-invocable: false
 Use this to help a person talk an idea through until the relationships are right. The output is a small tree they
 agree with, then YAML.
 
+## First: people who share rows
+
+A household, team, company or club whose people share rows is identity's workspace. Don't write an entity for it, nor for its
+members. Install identity first (`codegen subsystem install identity`), then write `tenant_scoped: true`.
+
 ## The one idea
 
 One entity is made of many small parts, and it reads back whole. People put everything on one table because that is

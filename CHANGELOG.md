@@ -30,6 +30,12 @@ Spec: `docs/specs/PART-1.md`; the author's view is under `part_of` in `consumer-
 - A model with such a reference stops generating until the reference says `on_delete: cascade`, or, on an optional one,
   `on_delete: set_null` with `nullable: true` (not with `match:`). A `fields:` `foreign_key` moves to `relationships:`. Changing `on_delete`
   changes a foreign key: generate and apply the migration.
+### Identity: who is in a workspace, and who you are
+
+`GET /memberships` (`memberships.list`, `list_members`) lists a workspace's members by name and role, and `GET /users/me` (`users.me`,
+`get_me`) answers your own id, email and name. An app that already has identity must add `permissions: [list_members]` to its
+`membership.yaml`, then grant `membership.list_members`: until it does, the member list is a 403 for everybody, and `entity new` says nothing.
+To show names, add `shapes: { reference: [display_name] }` to its `user.yaml`. See [identity](docs/consumer/identity.md).
 
 ### A row can only point at a row in its own tenant (KEY-1)
 

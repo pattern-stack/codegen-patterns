@@ -1,6 +1,7 @@
 /**
  * The workspace operations (ID-1): create a workspace (its creator is the owner), add an existing user, change a role,
- * remove a member, list mine. The only writer of `workspace` and `membership` (both `writes: false`).
+ * remove a member, list mine, list who is in one, say who the caller is. The only writer of `workspace` and `membership`
+ * (both `writes: false`).
  *
  * The requester comes from the request state (`requireRequester`): add, change and remove act in its workspace
  * (`tenantId`), with its role there. Every id is normalised once, where it comes in (`idOf`), so every check, the
@@ -10,12 +11,14 @@
  *
  * Typed over the generated repositories' members it calls, structurally (as the connection store is, S-2).
  */
+import { requireAnyOf } from '../../access/access';
+import { TENANT_LEVEL } from '../../access/names';
 import { namesNobody, namesUser, requireRequester } from '../../base-classes/tenant-context';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors';
 import { constraintViolationOf } from '../../db-constraint-errors';
 import { nobodySignedIn, personRequired, workspaceRequired } from '../../requester';
 import type { DrizzleClient, DrizzleTx } from '../../types/drizzle';
-import { ROLES, type Role } from './names';
+import { ROLES, WORKSPACE_COMMAND_PERMISSIONS, type Role } from './names';
 import type { MembershipKey, RequesterCache } from './requester-cache';
 import { isGuid, type WorkspaceSource } from './workspace-sources';
 
@@ -49,6 +52,12 @@ export interface UserRows {
   findById(id: string): Promise<{ id: string } | null>;
 }
 
+/** A member as `listMembers` answers: the user's reference shape (`user.yaml`'s `shapes.reference`) and their role. */
+export interface MemberRow<TUser> {
+  user: TUser;
+  role: string;
+}
+
 export interface RoleRights {
   readonly manage: boolean;
   readonly manageOwners: boolean;
@@ -61,11 +70,18 @@ export const ROLE_RIGHTS: Readonly<Record<Role, RoleRights>> = {
   member: { manage: false, manageOwners: false },
 };
 
-export interface WorkspaceServiceDeps {
+export interface WorkspaceServiceDeps<TUser = unknown, TOwn = unknown> {
   db: DrizzleClient;
   workspaces: WorkspaceRows;
   memberships: MembershipRows;
   users: UserRows;
+  /**
+   * The memberships of one workspace with each user's reference shape, in one statement, oldest first and then by id.
+   * The generated module reads it through the membership repository, so the shape is the one `user.yaml` declares.
+   */
+  memberRows(workspaceId: string): Promise<Array<MemberRow<TUser>>>;
+  /** One user's id, email and reference shape, or null. */
+  ownRow(userId: string): Promise<TOwn | null>;
   cache: Pick<RequesterCache, 'invalidate' | 'evict'>;
   /** How a request names its workspace: its `instead` is what a request with none is told. */
   workspaceSource: Pick<WorkspaceSource, 'instead'>;
@@ -78,8 +94,8 @@ export interface WorkspaceServiceDeps {
   ownersForUpdate(workspaceId: string, tx: DrizzleTx): Promise<string[]>;
 }
 
-export class WorkspaceService {
-  constructor(private readonly deps: WorkspaceServiceDeps) {}
+export class WorkspaceService<TUser = unknown, TOwn = unknown> {
+  constructor(private readonly deps: WorkspaceServiceDeps<TUser, TOwn>) {}
 
   /** A membership change: in one transaction with the cache's invalidation, then evicted here once it committed. */
   private async change<T>(key: MembershipKey, write: (tx: DrizzleTx) => Promise<T>): Promise<T> {
@@ -118,6 +134,30 @@ export class WorkspaceService {
       const workspace = workspaces.get(m.workspaceId);
       return workspace ? [{ workspace, role: m.role }] : [];
     });
+  }
+
+  /**
+   * Who is in the requester's workspace, each as their reference shape with their role: never an email, who invited
+   * whom, or the membership's columns. The workspace is the one the request was checked for, and asked for first, so
+   * nothing is listed across workspaces. It needs `membership.list_members` on every row of the workspace.
+   */
+  async listMembers(): Promise<Array<MemberRow<TUser>>> {
+    const requester = requireRequester();
+    if (namesNobody(requester)) throw nobodySignedIn();
+    if (!requester.tenantId) throw workspaceRequired(this.deps.workspaceSource.instead);
+    requireAnyOf(requester, [WORKSPACE_COMMAND_PERMISSIONS['membership list']], (levels) => levels.has(TENANT_LEVEL));
+    const rows = await this.deps.memberRows(idOf(requester.tenantId, 'workspace'));
+    return rows.map(({ user, role }) => ({ user, role }));
+  }
+
+  /**
+   * The requester's own id, email and reference shape. It takes nothing, so nobody else can be named, and needs no
+   * workspace and no permission. A person whose row is gone is nobody signed in.
+   */
+  async me(): Promise<TOwn> {
+    const own = await this.deps.ownRow(principal());
+    if (!own) throw nobodySignedIn();
+    return own;
   }
 
   /** Add an existing user to the requester's workspace. */

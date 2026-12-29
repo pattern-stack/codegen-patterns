@@ -303,9 +303,31 @@ async function withIdentity(tmpDir: string): Promise<void> {
 	if (POSTGRES_URL) {
 		onPostgres(tmpDir, 'hono_requester', 'src/requester-check.ts');
 		log('who is asking, on Postgres: every refusal, and two workspaces that never see each other');
+		memberListRevoked(tmpDir);
 		onPostgres(tmpDir, 'hono_stop', 'src/stop-check.ts');
 		log('a stop with a live feed open: main.ts exits 0 at once, and the feed is told to ask again');
 	}
+}
+
+/**
+ * The member list's grant taken from \`member\` in the identity project's config, and the app generated again: a member is
+ * refused (\`memberListRevokedCheck\`). The config is then put back, for the steps after.
+ */
+function memberListRevoked(tmpDir: string): void {
+	const configPath = path.join(tmpDir, 'codegen.config.yaml');
+	const granted = fs.readFileSync(configPath, 'utf8');
+	const config = parseDocument(granted);
+	const grants = config.getIn(['access', 'roles', 'member', 'grants']) as { toJSON(): string[] } | undefined;
+	if (!grants?.toJSON().includes('see_members')) fail(`identity's install should grant the member list to member:\n${granted}`);
+	config.setIn(['access', 'roles', 'member', 'grants'], config.createNode(grants.toJSON().filter((g) => g !== 'see_members')));
+	fs.writeFileSync(configPath, config.toString());
+	run(`${CLI} entity new --all`, tmpDir);
+	fs.writeFileSync(path.join(tmpDir, 'src/revoked-check.ts'), "import { memberListRevokedCheck } from './requester-check';\nawait memberListRevokedCheck(process.argv[2]!);\n");
+	onPostgres(tmpDir, 'hono_revoked', 'src/revoked-check.ts');
+	fs.rmSync(path.join(tmpDir, 'src/revoked-check.ts'));
+	fs.writeFileSync(configPath, granted);
+	run(`${CLI} entity new --all`, tmpDir);
+	log('the member list with its grant taken from a role: that role gets a 403 that names nobody');
 }
 
 /** The same project with tRPC on (TRPC-1): what turning it on takes, that it compiles, and every call on Postgres. */

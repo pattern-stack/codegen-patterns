@@ -17,6 +17,12 @@ fields:
     nullable: true
     max_length: 255
 
+# What other people in your workspace see of you (`membership list`, and `GET /users/me` for yourself): your id and this.
+# Add an avatar here when you have one. Nothing answers the email to anybody but its owner. Nothing fills the name in but
+# your own sign-in.
+shapes:
+  reference: [display_name]
+
 behaviors:
   - timestamps
 

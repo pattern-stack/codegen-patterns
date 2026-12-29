@@ -6,7 +6,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { outsideActionsOf } from '../../cli/shared/outside-actions';
 import { CodegenConfigSchema } from '../../schema/codegen-config.schema';
-import { WORKSPACE_COMMAND_EFFECTS } from '../../../runtime/subsystems/identity/names';
+import { WORKSPACE_COMMAND_EFFECTS, WORKSPACE_COMMAND_PERMISSIONS } from '../../../runtime/subsystems/identity/names';
 
 const operationsOf = (config: Record<string, unknown>) =>
 	outsideActionsOf({ cwd: '/nowhere', config: CodegenConfigSchema.parse({ runtime: 'package', ...config }), configPath: null } as never).flatMap((o) => o.operations);
@@ -20,7 +20,10 @@ describe('what has no permission', () => {
 		expect(operationsOf({ ...HONO, generate: { mcp: true } })).toEqual(['describe_entities']);
 	});
 
-	it('names every workspace command', () => {
-		expect(operationsOf({ ...HONO, subsystems: { install: ['identity'] } })).toEqual(Object.keys(WORKSPACE_COMMAND_EFFECTS));
+	it('names every workspace command that asks for no permission; the ones that do are in the table', () => {
+		const without = Object.keys(WORKSPACE_COMMAND_EFFECTS).filter((name) => !(name in WORKSPACE_COMMAND_PERMISSIONS));
+		expect(without).toContain('user me');
+		expect(without).not.toContain('membership list');
+		expect(operationsOf({ ...HONO, subsystems: { install: ['identity'] } })).toEqual(without);
 	});
 });
