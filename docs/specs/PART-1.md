@@ -82,7 +82,7 @@ validate`, Studio's write check). Each error names the part, the owner and the k
 | P4 | A part's `context:` equals its owner's: both absent, or the same value. |
 | P5 | A part is `tenant_scoped` exactly when its owner is, on the same column. A family member's tenancy is its base's (R5), so a part of a child entity works. |
 | P6 | The owner declares no `has_many` / `has_one` onto the part over the same key. `inverse` already is that edge, so two would be two names for one edge. |
-| P7 | `inverse` collides with no relation key on the owner (declared, roles, inheritance edges, another part's `inverse`). `push` throws on a collision today; P7 says it earlier, in words. |
+| P7 | `inverse` collides with no relation key on the owner (declared, roles, inheritance edges, another part's `inverse`), nor with a column of the owner's table or its base's, under the name the code reads it by (`createdAt`, `tenantId`; `entityTableColumns` lists them). `push` throws on a collision between relations, and Drizzle refuses a relation named like a column when the app starts; P7 says both at generation. |
 | P8 | *(Gone, 2026-12-23, KEY-1.)* It asked for a NOT NULL tenant column on both sides. A part's key is an ordinary held reference now, and `validateReferences` refuses a part whose own rows may belong to no tenant. The owner's may: such an owner has no parts. |
 
 P4 is an agreement check, not a derivation (Doug, 2026-11-28). Deriving a part's context from its owner would need

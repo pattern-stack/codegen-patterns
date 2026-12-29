@@ -123,7 +123,7 @@ describe('the advice, on a link that is part of something', () => {
 	const PERSON = entity('person', OWN);
 	const onto = (extra: Doc = {}) => link('question_person', { question: part('question', 'people'), person: to('person') }, extra);
 	const refused = (...docs: Doc[]) => [
-		...validateParts(docs.map(parsed), TENANCY).map((i) => i.message),
+		...validateParts(docs.map(parsed), { ...TENANCY, definitions: docs.map((def) => EntityDefinitionSchema.parse({ fields: {}, ...def })) }).map((i) => i.message),
 		...validateVersions(docs.map(parsed), { junctions: [], ...TENANCY }).map((i) => i.message),
 	];
 

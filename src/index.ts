@@ -112,16 +112,18 @@ export async function analyzeDomain(
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
 	});
 	// ADR-048 / PART-1 — a part against its owner (P1–P7), over the whole set like inheritance.
+	// The raw definitions: `ParsedEntity` carries neither the columns nor the custom-field keys.
+	const sources = loadEntitiesFromYaml(listEntityYamls(entitiesDir, opts.nonEntityDirs)).successes;
 	const partIssues = validateParts(entities, {
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
+		definitions: sources.map((s) => s.definition),
 	});
 	// KEY-1 — whether each reference can be held to its row's tenant, and what stands beside it relied on.
 	const referenceIssues = validateReferences(entities, {
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
 	});
-	// EAV-1 — a custom-field value table left open, against the owners and the definitions it holds values of. Raw
-	// definitions: `ParsedEntity` carries none of the keys.
-	const customFieldIssues = validateCustomFields(loadEntitiesFromYaml(listEntityYamls(entitiesDir, opts.nonEntityDirs)).successes, {
+	// EAV-1 — a custom-field value table left open, against the owners and the definitions it holds values of.
+	const customFieldIssues = validateCustomFields(sources, {
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
 		tablePrefix: TablesConfigSchema.parse({ prefix: opts.tablePrefix }).prefix,
 	});

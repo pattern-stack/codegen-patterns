@@ -11,7 +11,7 @@ import { validateParts } from '../../parser/validate-parts';
 import { validateReferences } from '../../parser/validate-references';
 import { validateTenancy } from '../../parser/validate-tenancy';
 import { validateVersions } from '../../parser/validate-versions';
-import { parseRaw, type RawYaml } from './inheritance-family';
+import { definitionsOf, parseRaw, type RawYaml } from './inheritance-family';
 
 const TENANCY = { tenancyColumn: 'tenant_id' };
 const TENANT = { tenant_scoped: true } as const;
@@ -33,7 +33,7 @@ function issuesOf(set: RawYaml[]): AnalysisIssue[] {
 	return [
 		...validateInheritance(entities, { ...TENANCY, syncMode: 'api' }),
 		...validateTenancy(entities, TENANCY),
-		...validateParts(entities, TENANCY),
+		...validateParts(entities, { ...TENANCY, definitions: definitionsOf(set) }),
 		...validateVersions(entities, { junctions: [], ...TENANCY }),
 		...validateReferences(entities, TENANCY),
 		...validateLinks(entities, TENANCY),

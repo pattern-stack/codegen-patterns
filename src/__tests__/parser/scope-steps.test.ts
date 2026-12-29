@@ -76,7 +76,7 @@ describe('the parser and the scope derivation take the same steps', () => {
 		for (const model of models()) {
 			const parsed = NAMES.map((n) => model[n]!.parsed);
 			const say = () => NAMES.map((n) => `${n}<-${Object.values(model[n]!.def.relationships ?? {})[0]?.target ?? '-'}`).join(' ');
-			const refused = validateParts(parsed, { tenancyColumn: 'tenant_id' }).some((i) => i.type === 'part_of_cycle');
+			const refused = validateParts(parsed, { tenancyColumn: 'tenant_id', definitions: NAMES.map((n) => model[n]!.def) }).some((i) => i.type === 'part_of_cycle');
 			const before = scopes(defsOf(model));
 			if (refused !== (before === null)) wrong.push(`${say()}: P3 ${refused ? 'refuses' : 'accepts'} it`);
 			if (before === null) {

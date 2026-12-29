@@ -34,6 +34,11 @@ export function parseRaw(raw: RawYaml, filePath = 'test.yaml'): ParsedEntity {
 	return transformToEntity({ success: true, definition: EntityDefinitionSchema.parse(raw), filePath }, '');
 }
 
+/** The same, as the definitions `validateParts` reads the columns from. */
+export function definitionsOf(raws: readonly RawYaml[]) {
+	return raws.map((raw) => EntityDefinitionSchema.parse(raw));
+}
+
 /**
  * The family with `mutations[entityName](raw)` applied to that entity's raw YAML,
  * then parsed as the loader does. Use `schemaIssues` for single-file cases.

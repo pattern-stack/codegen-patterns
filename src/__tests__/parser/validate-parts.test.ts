@@ -11,7 +11,7 @@ import { describe, expect, it } from 'bun:test';
 import { validateParts } from '../../parser/validate-parts';
 import { RELATIONSHIP_KINDS, RELATIONSHIP_TYPES, holdsKey, onDeleteOf, ownsTarget } from '../../schema/relationship-kinds';
 import { keyPairsOf, partsOf } from '../../schema/parts';
-import { parseRaw, schemaIssues, type RawYaml } from './inheritance-family';
+import { definitionsOf, parseRaw, schemaIssues, type RawYaml } from './inheritance-family';
 
 const OPTS = { tenancyColumn: 'tenant_id' } as const;
 
@@ -62,7 +62,7 @@ function memo(): RawYaml {
 }
 
 function errors(...raws: RawYaml[]): string {
-	return validateParts(raws.map((r, i) => parseRaw(r, `e${i}.yaml`)), OPTS)
+	return validateParts(raws.map((r, i) => parseRaw(r, `e${i}.yaml`)), { ...OPTS, definitions: definitionsOf(raws) })
 		.filter((i) => i.severity === 'error')
 		.map((i) => i.message)
 		.join('\n');
@@ -395,5 +395,45 @@ describe('the whole-set readers', () => {
 		]);
 		// A `match:` that already pins the tenant is not doubled.
 		expect(keyPairsOf({ type: 'part_of', match: ['tenant_id'] }, both)).toEqual([['tenant_id', 'tenant_id']]);
+	});
+});
+
+describe("P7: a part's inverse is no column of its owner", () => {
+	/** The line, with its parts under `inverse`. */
+	const under = (inverse: string) => line((r) => (r.relationships.order.inverse = inverse));
+	const refused = (inverse: string, column: string, owner = "a column of 'order'") =>
+		`'inverse: ${inverse}' names '${column}' on 'order', which is already ${owner}`;
+
+	it('a declared field, and a column codegen adds: the id, a timestamp, the tenant, a soft delete, a reference', () => {
+		const owner = order((r) => {
+			delete r.fields.tenant_id;
+			r.behaviors = ['timestamps', 'soft_delete'];
+			r.relationships = { placed_by: { type: 'belongs_to', target: 'person', foreign_key: 'placed_by_id' } };
+		});
+		for (const [inverse, column] of [
+			['title', 'title'],
+			['id', 'id'],
+			['created_at', 'createdAt'],
+			['tenant_id', 'tenantId'],
+			['deleted_at', 'deletedAt'],
+			['placed_by_id', 'placedById'],
+		] as const) {
+			expect(errors(owner, under(inverse))).toContain(refused(inverse, column));
+		}
+		expect(errors(owner, under('lines'))).toBe('');
+	});
+
+	it("a family child's owner: its own columns, and its base's", () => {
+		const part = (inverse: string): RawYaml => ({
+			entity: { name: 'attachment', plural: 'attachments' },
+			tenant_scoped: true,
+			fields: { tenant_id: { type: 'uuid', required: true } },
+			relationships: { memo: { type: 'part_of', target: 'memo', foreign_key: 'memo_id', inverse } },
+		});
+		expect(errors(doc(), memo(), part('body'))).toContain("names 'body' on 'memo', which is already a column of 'memo'");
+		expect(errors(doc((r) => (r.fields.title = { type: 'string' })), memo(), part('title'))).toContain(
+			"names 'title' on 'memo', which is already a column of its base 'doc'",
+		);
+		expect(errors(doc(), memo(), part('attachments'))).toBe('');
 	});
 });
