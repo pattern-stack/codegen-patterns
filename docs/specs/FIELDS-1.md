@@ -90,11 +90,17 @@ called `<owner>_field_value` or `_field_choice`, with one of the two tables' exp
 that one of the file's types has (`<Owner>FieldValueInsert`); a part's `inverse: fields` on an owner; an entity whose record column would equal another column of the two tables
 (`field`, `option`, or the tenant column without `_id`). Under a version: refused. The same SQL table is a collision.
 
+**Definitions that any tenant can change** (`custom_fields_open_definition_entity`): EAV-2's rule (`EAV-2.md`), through the same
+functions. What the definitions serve is every entity with `custom_fields:`; their options are reached as their part. Refused:
+something served is a tenant's (or a person's, in an app with tenants), the definitions or their options aren't, and a way in writes
+or removes them. The ways out are `tenant_scoped: true` on each entity the message names, or `generate: { writes: false }` on each that
+is open: then every tenant reads one set, which only the app's own code changes.
+
 SQLite: `entity new` refuses (the checks and partial indexes hold the rules). `entity validate` does not read the target.
 
 ## Tests
 
-`schema/custom-fields`, `schema/custom-fields-loaders`, `parser/custom-fields-set`, `backend/custom-field-tables` (the generated
+`schema/custom-fields`, `schema/custom-fields-loaders`, `parser/custom-fields-set`, `parser/open-definitions`, `backend/custom-field-tables` (the generated
 file byte for byte), `cli/custom-field-tables-refusal`, and `test/scaffold/tests/custom-field-tables.test.ts`, where Postgres
 refuses each wrong row by SQLSTATE and constraint name, for two tenants.
 

@@ -1281,6 +1281,11 @@ An app that doesn't write the keys gets no new table or column, but some generat
 reaches its create, update and output DTO, so those files change for any entity with one, and every version's output DTO
 shows a `liveUntil` later than its `liveFrom`. Spec: `docs/specs/FIELDS-1.md`.
 
+**Security.** Definitions of custom fields that any tenant can change are refused, as for `eav:` (EAV-2): an entity with
+`custom_fields:` belongs to a tenant, the definitions or their options don't, and a way in writes or deletes them. A project that generated
+with such shared, open definitions adds `tenant_scoped: true` or `generate: { writes: false }` to each entity the message names, and generates again.
+With `eav:` it is refused in one more case: an app with identity's workspaces in which nothing says `tenant_scoped`, and the custom fields are a user's or a person's.
+
 ### The new package and `entity new --all` are one step
 
 **Never deploy between the two.** Code that 0.33.0 to 0.37.1 generated doesn't start on this version. It stops at start-up, before it answers anything, and

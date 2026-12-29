@@ -91,10 +91,16 @@ const tie = "'field_option' holds the options of 'field_definition', so it needs
 const entity = (name: string) => ({ entity: { name, plural: `${name}s` }, fields: { total: { type: 'integer' } } });
 
 describe('the refusals over the set', () => {
-	test('the example, and a tenant\'s entity with shared definitions, pass', () => {
+	test('the example passes, and so does an app in which everything is shared', () => {
 		expect(refusals()).toEqual([]);
-		expect(refusals((d) => (shared(d.field_definition), shared(d.field_option)))).toEqual([]);
 		expect(refusals((d) => Object.values(d).forEach(shared))).toEqual([]);
+	});
+
+	// Every case of it: `open-definitions.test.ts`.
+	test("a tenant's entity with shared definitions: refused while a way in writes them", () => {
+		const definitions = (over: object) => refusals((d) => [d.field_definition, d.field_option].forEach((doc) => (shared(doc), Object.assign(doc, over))));
+		expect(definitions({})).toEqual([expect.stringContaining("'customer' belongs to a tenant, and 'field_definition', which defines its custom fields, doesn't")]);
+		expect(definitions({ generate: { writes: false } })).toEqual([]);
 	});
 
 	test.each<[string, (d: Record<string, any>) => void, string[]]>([

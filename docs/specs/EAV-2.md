@@ -13,7 +13,8 @@ it, changed it (200) and deleted it (200), and A then got a 404 for its own.
 
 `entity new` and `entity validate` refuse it alike, on every target, before anything is written. All three have to hold:
 
-1. **What the definitions serve is somebody's, in an app with tenants.** It belongs to a tenant, or it belongs to a user and any entity of the set belongs to a tenant. What
+1. **What the definitions serve is somebody's, in an app with tenants.** It belongs to a tenant, or it belongs to a user and the app has tenants: an entity of the set belongs to one,
+   or is the tenant itself (identity's `workspace`, where nothing else says `tenant_scoped`). What
    they serve is each `eav: true` entity, for the definitions `field_value` names, and each value table that names them.
 2. **They aren't**: neither a tenant's, nor each some person's.
 3. **A way in writes them, or deletes them with something else.** Definitions that are each some person's are asked the second half only.
@@ -27,6 +28,18 @@ Open for writing: 'field_definition' (REST, tRPC, MCP, the commands table). Add 
 'field_value'. Give every row there its tenant before the new code runs: a definition that several tenants use becomes a copy for each, with their values pointed at it. Or, if every tenant is meant to share one set, add 'generate: { writes: false }' to
 'field_definition': then only the app's own code changes them, and every tenant still reads all of them.
 ```
+
+### The new kind (`custom_fields:`)
+
+The same rule, through the same functions, for the entity that says `defines_custom_fields:`. What it serves is every entity with
+`custom_fields:`, and its options are reached as its part.
+
+- Another entity with `custom_fields:` that has no tenant is named among those that need `tenant_scoped: true`: a shared entity can't
+  have a tenant's definitions.
+- Where one of them can never be `tenant_scoped` (people seen through a membership, a part of such a person, a part of the tenant
+  itself), only `writes: false` is offered, and the message says why. The same holds for a value table's definitions.
+- Definitions whose own YAML gives them a tenant are not reported because their scope can't be worked out: another rule refuses that.
+- Two entities that both say `defines_custom_fields:` get only the refusal of that.
 
 ### What ends every write
 
@@ -102,7 +115,7 @@ Both files of `examples/eav` say `tenant_scoped: true`; until KEY-1 only the def
 
 | Decision | Alternative | To flip |
 |---|---|---|
-| **A user's custom fields are refused in an app where anything belongs to a tenant, and pass in one where nothing does.** Without tenants there is one set and no second tenant to keep out. With them, people of every tenant would change it | Refuse both | One condition (`ofATenant`). Every app without tenants that uses the starter stops generating |
+| **A user's custom fields are refused in an app with tenants, and pass in one without.** Without tenants there is one set and no second tenant to keep out. With them, people of every tenant would change it | Refuse both | One condition (`hasTenants`). Every app without tenants that uses the starter stops generating |
 | **Definitions whose every row is one person's pass**, by themselves, through their base or through their owner. Nobody else of the tenant, or of another, reads or writes one. What they are a part of is still asked, in every app, when it isn't one person's | Ask for a tenant beside the user | One condition |
 | The base, the kinds, the parts and what they are a part of are asked | The definition entity alone: `PATCH /settings/:id` then changes a definition, and `DELETE /forms/:id` deletes everybody's | One walk (`waysTo`) |
 | An `on_delete` its author wrote on a reference is said, not refused | Refuse it: the way out is `on_delete: restrict`, which is no line of this rule | One list, and a third way out |

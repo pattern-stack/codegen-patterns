@@ -1416,6 +1416,8 @@ relationships:
 - Codegen adds `entity_type`, `key`, `type` to the definitions and `key`, `position` to the options: don't declare them.
 - No tenant entity involved may say `tenant_scoped: { nullable: true }`: a value carries its row's tenant in its keys. A shared
   entity can't have a tenant's definitions or point at a tenant's entity.
+- Where what has custom fields is a tenant's, so are the definitions and their options (`tenant_scoped: true` on both). Shared ones
+  must say `generate: { writes: false }`: otherwise any tenant could change everybody's fields, and generating refuses it.
 - The value tables are `<entity>_field_values` and `<entity>_field_choices` under `tables.prefix`, **whatever the entity's
   `table:` says**. They are in the schema barrel and nowhere else.
 - The entity that holds the options may not have `soft_delete`: an option in use can't be deleted.
@@ -1504,7 +1506,7 @@ Where custom fields are synced onto an entity every tenant shares, let the defin
 
 **Give the definitions a tenant, or close their writes, when they define a tenant's custom fields.** Left open, every tenant reads,
 changes and deletes everybody's. `entity new` and `entity validate` refuse it when an `eav: true` entity, or the value table, belongs to
-a tenant, and when the custom fields are a user's, or a person's (`seen_through:`), and anything else in the app belongs to a tenant:
+a tenant, and when the custom fields are a user's, or a person's (`seen_through:`), and the app has tenants (identity's workspaces are some):
 
 | The definitions are | Write on the definition entity (`field_definition`) |
 |---|---|
