@@ -19,7 +19,9 @@ import { TENANT_LEVEL } from '../../runtime/access/names';
 import { tableScope, UNSCOPED } from '../../runtime/base-classes/scope-filters';
 import { feedRule, type FeedRule } from '../../runtime/sync/feed-rule';
 import { createFeedServer, LOOK_UP_HOLDS_MS } from '../../runtime/sync/feed-server';
+import { createShapeGateway } from '../../runtime/sync/gateway';
 import { FEED_WINDOW_MS, ownFeedWhere, type Feeds } from '../../runtime/sync/open-feed';
+import { ELECTRIC_PUBLICATION, ELECTRIC_ROLE } from '../../src/derived/sync/names';
 import { startElectric, type ElectricStack } from './_electric';
 import { askElectric, Feed, type ElectricMessage, type FeedPosition, type FeedSource, type NameRow } from './_feed';
 import { FEED_PROJECTS, USER, WORKSPACE, type FeedApp, type FeedProject } from './_feed-apps';
@@ -51,12 +53,48 @@ const LIE: FeedRule = { table: '"app_audit_lines"', where: `"workspace_id" = $1 
 let stack: ElectricStack | undefined;
 let pool: Pool | undefined;
 const apps = new Map<string, FeedApp>();
+/** Started with the suite, since it takes Electric up to a minute, and awaited by its test. */
+let newColumn: Promise<number[]> | undefined;
+
+/**
+ * What the gateway answers a client that has read a feed while a migration adds a column and the app asks for it at once: each
+ * status until the feed can be read again, one after the other. Electric may look at the table in the very moment between, so
+ * a second column is added when the first was never refused.
+ */
+async function whileAColumnComes(databaseUrl: string, electric: URL): Promise<number[]> {
+	const db = new Pool({ connectionString: databaseUrl });
+	try {
+		await db.query(`CREATE TABLE app_deployed (id uuid PRIMARY KEY DEFAULT gen_random_uuid());
+			ALTER TABLE app_deployed REPLICA IDENTITY FULL; GRANT SELECT ON app_deployed TO ${ELECTRIC_ROLE}; ALTER PUBLICATION ${ELECTRIC_PUBLICATION} ADD TABLE app_deployed;
+			INSERT INTO app_deployed DEFAULT VALUES`);
+		const gateway = createShapeGateway({ electricUrl: electric.origin, electricSecret: electric.searchParams.get('secret')! });
+		const ask = (columns: string[], from: string) =>
+			gateway(new Request(`http://app.test/sync/shape?${from}`), { id: 'deployed', table: '"app_deployed"', where: 'true', params: {}, columns, log: 'full' });
+		const columns = ['id'];
+		for (;;) {
+			const before = await ask(columns, 'offset=-1');
+			const read = `offset=${before.headers.get('electric-offset')}&handle=${before.headers.get('electric-handle')}`;
+			columns.push(`added_${columns.length}`);
+			await db.query(`ALTER TABLE app_deployed ADD COLUMN ${columns.at(-1)} text`);
+			const answers: number[] = [];
+			for (const giveUp = Date.now() + 100_000; Date.now() < giveUp && (answers.length === 0 || answers.at(-1) === 503); await Bun.sleep(1_000)) {
+				const { status } = await ask(columns, read);
+				if (answers.at(-1) !== status) answers.push(status);
+			}
+			if (answers.length > 1 || columns.length > 3) return answers;
+		}
+	} finally {
+		await db.end();
+	}
+}
 
 beforeAll(async () => {
 	// Both projects are generated from one set, so their tables and their feeds are the same ones, and either's file will do.
 	stack = await startElectric(await projects[0]![1].database());
 	pool = new Pool({ connectionString: stack.databaseUrl });
 	const electric = stack.shapeUrl();
+	newColumn = whileAColumnComes(stack.databaseUrl, electric);
+	newColumn.catch(() => {});
 	Object.assign(process.env, {
 		ELECTRIC_URL: electric.origin,
 		ELECTRIC_SECRET: electric.searchParams.get('secret')!,
@@ -525,4 +563,10 @@ describe("a feed is one person's own, for a while", () => {
 		}
 		await pool!.query('DELETE FROM app_topics WHERE id = ANY($1::uuid[])', [`{${[20, 21].map(at).join(',')}}`]);
 	}, 30_000);
+});
+
+describe('a migration adds a column to a table that streams', () => {
+	it('the client that had read the feed hears "not ready yet", never that it asked wrongly, and then to start over', async () => {
+		expect(await newColumn!).toEqual([503, 409]);
+	}, 240_000);
 });

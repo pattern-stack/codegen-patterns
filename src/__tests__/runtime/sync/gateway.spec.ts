@@ -314,6 +314,43 @@ describe('what the caller gets back', () => {
 		expect(detail).toEqual([]);
 	});
 
+	describe('a 400 of Electric about the part of the question that the app wrote', () => {
+		const about = (errors: unknown) => JSON.stringify({ message: 'Invalid request', errors });
+		const COLUMNS = { columns: ['The following columns are not found on the table: notes'] };
+
+		it('is "not ready yet" to the client, which asks again and keeps its rows; the log names the feed and the column, once', async () => {
+			let body = about(COLUMNS);
+			let status = 400;
+			const ask = gateway(async () => new Response(body, { status }));
+			for (let i = 0; i < 3; i += 1) expect(await refusal(await ask(request(WHOLE, '&offset=0_0&handle=h1')), i + 1)).toEqual([503, 'feed_not_ready']);
+			expect(logged).toHaveLength(1);
+			expect(logged[0]).toStartWith("the feed tasks: Electric doesn't know its table as the app does (columns: The following columns are not found on the table: notes). ");
+			// Read again, and then unknown once more: that is another migration.
+			[body, status] = [ROWS, 200];
+			await ask(request(WHOLE, '&offset=0_0&handle=h1'));
+			[body, status] = [about(COLUMNS), 400];
+			await ask(request(WHOLE, '&offset=0_0&handle=h1'));
+			expect(logged).toHaveLength(2);
+		});
+
+		it('says of a rule only that it is one, since Electric can quote it', async () => {
+			const response = await gateway(answers(400, {}, about({ where: [`At location 0: "tenant" = '${TENANT}'`] })))(request(WHOLE, '&offset=-1'));
+			expect(await refusal(response, 1)).toEqual([503, 'feed_not_ready']);
+			expect(logged[0]).toContain('does (where).');
+			expect(logged[0]).not.toContain(TENANT);
+		});
+
+		it.each([
+			['the place it was read to', { offset: ['has invalid format'] }],
+			['both', { ...COLUMNS, handle: ["can't be blank when offset != -1"] }],
+			['nothing', {}],
+			['no list of errors', null],
+		])("stays the client's when it is about %s", async (_name, errors) => {
+			expect(await refusal(await gateway(answers(400, {}, about(errors)))(request(WHOLE, '&offset=5_0')), 1)).toEqual([400, 'feed_request_refused']);
+			expect(logged).toEqual(['the feed tasks: Electric answered 400']);
+		});
+	});
+
 	// Nest's prints a debug line unless it is told not to, and doesn't read `LOG_LEVEL`. This is the one its `Logger` hands every
 	// line to. `Logger` itself is one for the whole process, which other tests turn off and spy on (`logger.spec.ts` has the binding).
 	it.each([

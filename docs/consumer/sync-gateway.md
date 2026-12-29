@@ -84,6 +84,7 @@ new ShapeStream({ url: `${api}/sync/shape`, params: { feed: 'tasks' }, headers: 
 | `not_available` | 404 | the feed can't be opened: the generated files are out of step. Your server's log says why; run `entity new --all` |
 | `foreign_page` | 403 | the request comes from another site's page |
 | `foreign_host` | 403 | on Hono: the request was sent to a name that isn't the app's. `HTTP_HOSTS` holds the names requests arrive with |
+| `feed_not_ready` | 503 | Electric doesn't know the table as your app does. After a migration that adds a column to a live entity this lasts up to a minute, and generated pages keep their rows and go on by themselves. If it lasts longer, a migration or `electric.sql` has not run on this database: the server's log names the column, once |
 | `feed_unavailable` | 502 | your app can't reach Electric, Electric refused it, or it left a waiting request without an answer for 30 seconds. The server's log says which feed, and which status or error. What Electric said is logged only with `LOG_LEVEL=debug` in the environment, whatever logger the app has, because it can quote the rule: a workspace's id, or a value somebody filtered by |
 
 **When your database is down,** the answer is what your other routes give. On Hono a sign-in look-up that fails is a 500. On Nest it means nobody is signed in, so it is a 401, and your server's log says what failed: **a page must not take one 401 for being signed out or taken out** before it has asked again.

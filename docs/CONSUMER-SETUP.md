@@ -997,6 +997,10 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f src/generated/sync/electric.sql   # o
 bunx codegen project database --check
 ```
 
+- **Then start the new code, and build the pages again.** In that order: the new code asks for columns the migration makes. An added column goes well both ways, since the old code doesn't ask for it. A dropped or renamed one breaks the
+  old code from the migration until the new code runs: add the new column first, and drop the old one a deploy later.
+- **Open pages of a live entity keep their rows** when a column is added. For up to a minute after the start nothing new reaches them, because Electric looks at its tables about once a minute. A deploy that waits a minute between the migration and the new code has no such gap. They have the new column once they are
+  loaded again.
 - **`migrate` exits 1 when a statement is refused, and nothing of what was pending stays.** Stop the deploy there.
 - **`electric.sql` is applied after the migrations, every time:** a migration that makes a table does not publish it
   ([Streaming rows to the browser](./consumer/sync.md#set-up-the-database)).

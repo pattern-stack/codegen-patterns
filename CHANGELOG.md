@@ -235,6 +235,12 @@ A generated hook's `error`, and what an api call rejects with, said `POST /recei
 
 **It costs requests:** while rows change, at most two list requests a second from each open page, none from a tab in the background. A query of your own over the collection (`useLiveQuery`) needs none.
 
+### Adding a column to a live entity no longer empties the open pages
+
+After a migration Electric doesn't know a new column for up to a minute. It refused the feed, the app passed that on as the page's own mistake, and every open page dropped its rows until somebody loaded it anew. The app answers
+503 `feed_not_ready` now: pages keep their rows and go on by themselves, and say `unavailable` only when it lasts longer than a minute. The server's log names the column, once. Generate again (with a vendored runtime,
+`codegen project update` first).
+
 ### A save on a page with no list open no longer says that it failed
 
 `useCreate…` and `useUpdate…` of an entity read over REST ended in `SyncNotInitializedError` when nothing on the page had
