@@ -8,3 +8,16 @@ tenant_scoped: true
 
 fields:
   title: { type: string, required: true, max_length: 255 }
+
+relationships:
+  # Rows not everybody in the workspace may read (REF-2). A memo is deleted for good, so a ticket that names one stops that.
+  memo:
+    type: belongs_to
+    target: memo
+    foreign_key: memo_id
+    nullable: true
+  plan:
+    type: belongs_to
+    target: plan
+    foreign_key: plan_id
+    nullable: true

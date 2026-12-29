@@ -1,0 +1,14 @@
+# Hono parity (REF-2): a workspace's row that one person sees, until it is soft-deleted. What `ticket` may name only as its writer reads it.
+entity:
+  name: plan
+  plural: plans
+  context: crm
+
+tenant_scoped: true
+
+fields:
+  title: { type: string, required: true, max_length: 255 }
+
+behaviors:
+  - user_tracking
+  - soft_delete

@@ -205,15 +205,17 @@ export class OpportunityContactRepository extends JunctionIntegrationRepository<
     tx?: DrizzleTx,
   ): Promise<OpportunityContact[]> {
     this.assertTenantWritable('update');
-    await this.assertFollowedReadable(input as globalThis.Record<string, unknown>, tx, { current: { opportunityId, contactId } });
+    // An end or a key passes when every row this update matches has it, and is then left as each has it.
+    const matched = this.scopeAnd(and(eq(this.table.opportunityId, opportunityId), eq(this.table.contactId, contactId))!);
+    const kept = await this.assertFollowedReadable(input as globalThis.Record<string, unknown>, tx, { current: matched });
     const data = this.deriveColumns(
-      this.guardScopeOnUpdate(this.withTimestamps(input as globalThis.Record<string, unknown>, 'update')),
+      { ...this.guardScopeOnUpdate(this.withTimestamps(input as globalThis.Record<string, unknown>, 'update')), ...kept },
       'update',
     );
     const rows = await this.runner(tx)
       .update(this.table)
       .set(data)
-      .where(this.scopeAnd(and(eq(this.table.opportunityId, opportunityId), eq(this.table.contactId, contactId))!))
+      .where(matched)
       .returning();
     return rows as OpportunityContact[];
   }

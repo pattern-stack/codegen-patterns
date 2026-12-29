@@ -160,7 +160,7 @@ export abstract class IntegratedEntityRepository<
       // 1. FK resolution (provider-scoped). Strict → throw; else opportunistic null.
       const resolvedFks: Record<string, string | null> = {};
       for (const fk of cfg.fkResolvers) {
-        resolvedFks[fk.column] = await this.resolveFk(db, fk, w[fk.writeKey], provider);
+        resolvedFks[fk.column] = await this.resolveFk(db, fk, w[fk.writeKey], provider, w['externalId'] as string);
       }
       // A parent that is not integrated is named by its local id, written as given: an absent key is left out (the
       // column is left alone), an explicit null clears it.
@@ -215,7 +215,7 @@ export abstract class IntegratedEntityRepository<
         const user = this.col(USER_KEY);
         set[USER_KEY] = sql`coalesce(${user}, excluded.${sql.identifier(user.name)})`;
       }
-      await this.assertFollowedReadable(values, db, { lifecycle: false });
+      await this.assertFollowedReadable(values, db, { lifecycle: false, current: this.matchedByUpsert(cfg, values) });
 
       const conflict = this.conflictTarget(cfg, values);
       const rows = await db
@@ -390,12 +390,16 @@ export abstract class IntegratedEntityRepository<
    * Resolve one FK from a parent external id (provider-scoped, in the caller's tenant), through the row of `FK_LOOKUPS`
    * its `lookup` names.
    * Strict resolvers throw when unresolved; non-strict return null. A null/absent write value short-circuits to null.
+   *
+   * A parent the caller can't read is not found (REF-2), so no refusal holds its local id, unless the row being synced
+   * (`externalId`) names it already.
    */
   private async resolveFk(
     db: DrizzleTx,
     fk: IntegrationFkResolver,
     rawExternalId: unknown,
     provider: string,
+    externalId: string,
   ): Promise<string | null> {
     const parentExternalId = rawExternalId as string | null | undefined;
     if (!parentExternalId) {
@@ -435,7 +439,11 @@ export abstract class IntegratedEntityRepository<
         )!;
       },
     });
-    const id = (rows[0]?.id as string | undefined) ?? null;
+    let id = (rows[0]?.id as string | undefined) ?? null;
+    if (id !== null) {
+      const synced = and(eq(this.col('provider'), provider), eq(this.col('externalId'), externalId), this.scopeAnd());
+      if ((await this.askFollowed({ [fk.column]: id }, db, { lifecycle: false, current: synced })).refused !== null) id = null;
+    }
     if (id === null && fk.strict) {
       throw new Error(
         `${this.constructor.name}.integrationUpsertOne: unresolved parent ` +

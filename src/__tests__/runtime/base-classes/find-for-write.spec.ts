@@ -75,7 +75,8 @@ describe('the locked read before an update', () => {
 		await rows.findForWrite('x', { versionId: 'v', price: '1' }, db);
 		expect(sent.map(said)).toEqual(['select lines no key update']);
 		sent.length = 0;
-		await rows.update('x', { versionId: 'v', price: '1' }, db);
+		// The one row this driver answers with is 'x': a version the caller can read.
+		await rows.update('x', { versionId: 'x', price: '1' }, db);
 		expect(sent.map(said)).toEqual(['select versions', 'update lines']);
 	});
 

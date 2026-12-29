@@ -99,7 +99,7 @@ Typed over structural ports of the generated repositories, as the connection sto
 transaction with the cache invalidation, and reads the requester from the request state:
 
 - `createWorkspace({ name, slug })`: any signed-in principal. It writes the workspace and the principal's `owner`
-  membership together.
+  membership together. The membership is written inside `withTenantScope(<the new one>)`: the request names no workspace yet, and a write may only name a row its writer can read (REF-2).
 - `addMember({ userId, role })`, `changeRole({ userId, role })`, `removeMember({ userId })`: in the requester's
   workspace. Allowed for an `owner` or `admin`; only an owner grants or takes away `owner`; the last owner can't be
   demoted or removed (`ConflictError`). A user who doesn't exist is `NotFoundError`, and one already a member is

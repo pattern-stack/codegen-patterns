@@ -18,6 +18,7 @@ relationships:
     type: belongs_to
     target: household
     foreign_key: to_household_id
+    cross_tenant: true # meant to name another household (REF-2)
 
 api:
   includes:

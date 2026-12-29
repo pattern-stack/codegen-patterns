@@ -31,7 +31,7 @@ import {
   OutOfScopeWriteError,
   RepeatedKeyError,
 } from './inheritance';
-import { column, isEncryptedKey, keyColumns } from './table-columns';
+import { column, isEncryptedKey, keyColumns, keyOf } from './table-columns';
 import { assertFeedReadsWhatRepositoryReads, assertGeneratedReadsOwned, GENERATED_READS } from './read-surface';
 import { askedOnce, assertChangeable, assertUpsertKeepsVersion, changeNeedsVersion, insertOnlyRefusal, VersionOperations, type ChangeById, type NewRow, type RowChange, type VersionTree } from './versions';
 import {
@@ -40,6 +40,7 @@ import {
   isUnderTheTenant,
   ownerOfNew,
   repositoryScope,
+  rowsNamed,
   scopeFilter,
   tenantAxisPredicate,
   tenantPredicateFor,
@@ -80,16 +81,6 @@ function describeTenant(value: unknown): string {
   if (value === undefined) return 'no tenant';
   return `'${String(value)}'`;
 }
-
-/** The Postgres integer types an `id` may have — `idKey` compares them as integers. */
-const INTEGER_KEY_TYPES: ReadonlySet<string> = new Set([
-  'smallint',
-  'integer',
-  'bigint',
-  'smallserial',
-  'serial',
-  'bigserial',
-]);
 
 // ============================================================================
 // Typed reads
@@ -175,6 +166,12 @@ export type BehaviorConfig = TenantAxis & {
    */
   ends?: readonly LinkEnd[];
   /**
+   * REF-2: the keys whose target can drop a row inside the tenant (private, soft-deleted, or following such a row). A
+   * write that names one is refused unless its writer can read that row. They narrow no read: a row stays readable when
+   * the one it names is hidden. Read from the relations manifest's `<TABLE>_REFERENCES`, the one printed copy.
+   */
+  references?: readonly LinkEnd[];
+  /**
    * `discriminator:` (FAM-2): a family base's reads leave out a row whose child's owner is out of scope. Absent unless a
    * child has such an owner.
    */
@@ -204,6 +201,20 @@ interface UpsertStatement {
   readonly at: number[];
   readonly values: Record<string, unknown>[];
   readonly conflict: { target: PgColumn[]; targetWhere?: SQL; set: Record<string, unknown> };
+}
+
+/**
+ * The keys a write names that its caller can't, but every row it matches has already: each the column itself, as an update
+ * sets it, so the row keeps the key it has when it is written.
+ */
+export type KeptKeys = Readonly<Record<string, SQL>>;
+
+/** A key of a row that names another row, and what a write that names one asks of it ({@link BaseRepository.followed}). */
+interface NamedRow extends LinkEnd {
+  /** The table the key is a column of: this one, or a family child's base. */
+  readonly of: PgTable;
+  /** A key of `behaviors.references`. Its scope says whose row it may be, the tenant included. */
+  readonly reference?: true;
 }
 
 /** One ordering term, as a COLUMN KEY rather than a rendered expression. */
@@ -603,9 +614,11 @@ export abstract class BaseRepository<
   async update(id: string, input: Partial<TEntity>, tx?: DrizzleTx): Promise<TEntity | null> {
     this.refuseInsertOnly('update');
     this.assertTenantWritable('update');
+    let guarded: Record<string, unknown>;
     let data: Record<string, unknown>;
     try {
-      data = this.deriveColumns(this.guardScopeOnUpdate(this.withTimestamps(input as Record<string, unknown>, 'update')), 'update');
+      guarded = this.guardScopeOnUpdate(this.withTimestamps(input as Record<string, unknown>, 'update'));
+      data = this.deriveColumns(guarded, 'update');
     } catch (err) {
       // Another tenant or user in the input is refused only for a row that is there: one that isn't is not found, whatever
       // the update names, as a service with events answers, whose locked read comes first (HTTP-1).
@@ -613,7 +626,10 @@ export abstract class BaseRepository<
       throw err;
     }
     // First whether the caller may see what the update names, then the version's freeze: a refusal by the freeze names it.
-    if (!(await this.ownersReadable(id, data, tx))) return null;
+    const kept = await this.ownersReadable(id, data, tx);
+    if (kept === null) return null;
+    // Derived again: a column copied from the row a kept key names follows the key the row has when it is written.
+    if (Object.keys(kept).length > 0) data = this.deriveColumns({ ...guarded, ...kept }, 'update');
     // Nothing to set, and SQL has no empty SET: the row as it is, asked for in the same order and under the update's own
     // lock (HTTP-1).
     if (Object.values(data).every((value) => value === undefined)) return this.findForWrite(id, input, tx);
@@ -693,6 +709,8 @@ export abstract class BaseRepository<
    * and the generated repositories each name theirs. The result is in input order, and `created` says whether the row
    * was inserted.
    *
+   *   - A row may name another of its batch by the `id` the batch gives it: such a key is asked after the write, and
+   *     must be among the ids written (REF-2).
    *   - A row with an empty value in its key is `EmptyKeyError`, unless the key says two empty values are equal.
    *   - Each row writes its own values ({@link conflictSet}). Rows that name different columns go in different
    *     statements: in one, a column that only some of them name is `excluded.<default>` for the others.
@@ -719,6 +737,7 @@ export abstract class BaseRepository<
     if (inputs.length === 0) return [];
     const statements = this.upsertStatements(inputs, key);
     const wholeByItself =
+      !this.namesItsOwnRows(inputs) &&
       tx === undefined &&
       (inputs.length === 1 || (statements.length === 1 && this.conflictGuard(statements[0]!.conflict.targetWhere) === undefined));
     try {
@@ -732,14 +751,18 @@ export abstract class BaseRepository<
 
   /**
    * {@link upsertRows} for one row, as one statement: a refusal of its own writes nothing and leaves the caller's
-   * transaction usable, and an error Postgres raises ends it, as `create()`'s does.
+   * transaction usable, and an error Postgres raises ends it, as `create()`'s does. A row that names itself by its own
+   * `id` is written and then asked, so it is taken back in a savepoint.
    */
   protected async upsertRow(
     input: Partial<TEntity>,
     key: ConflictKey,
     tx?: DrizzleTx,
   ): Promise<{ row: TEntity; created: boolean }> {
-    const [written] = await this.writeUpsert(tx, this.upsertStatements([input], key), key);
+    const statements = this.upsertStatements([input], key);
+    const [written] = this.namesItsOwnRows([input])
+      ? await this.runner(tx).transaction((t) => this.writeUpsert(t as unknown as DrizzleTx, statements, key))
+      : await this.writeUpsert(tx, statements, key);
     return written!;
   }
 
@@ -757,7 +780,7 @@ export abstract class BaseRepository<
     const { version } = this.behaviors;
     if (version !== undefined) assertUpsertKeepsVersion(version, this.tableRef, key.conflictTarget, this.constructor.name);
     // First whether the caller may see what the rows name, then the freeze, as `create()` has it.
-    await this.assertBatchFollowsReadable(everyRow, this.runner(tx));
+    const later = await this.assertBatchFollowsReadable(everyRow, key, this.runner(tx));
     return this.changing(everyRow.map((input) => ({ kind: 'create' as const, input })), tx, async (handle) => {
       const on = this.runner(handle);
       const written: Array<{ row: TEntity; created: boolean }> = [];
@@ -775,6 +798,10 @@ export abstract class BaseRepository<
         });
       }
       if (ids.size < written.length) throw new RepeatedKeyError(this.entityName, this.keyColumns(key));
+      // A row the batch named by an `id` it did not keep was never written: the upsert found it by another unique.
+      for (const { named, value } of later) {
+        if (!ids.has(this.idKey(value))) throw this.missingReference(named, value);
+      }
       return written;
     });
   }
@@ -944,13 +971,64 @@ export abstract class BaseRepository<
     return insertedValue(this.col(this.discriminator), (values as Record<string, unknown>)[this.discriminator]);
   }
 
-  /** {@link assertFollowedReadable} for a batch: rows that name the same owner are one read. */
-  private async assertBatchFollowsReadable(rows: ReadonlyArray<Record<string, unknown>>, on: DrizzleClient): Promise<void> {
-    const { ownerScope, ends = [] } = this.behaviors;
-    const keys = [...(ownerScope ? [ownerScope] : []), ...ends].map(({ key }) => key);
-    if (keys.length === 0) return;
-    const named = new Map(rows.map((row) => [JSON.stringify(keys.map((key) => row[key])), row]));
-    for (const row of named.values()) await this.assertFollowedReadable(row, on as DrizzleTx, { lifecycle: false });
+  /**
+   * {@link assertFollowedReadable} for a batch: one read for each key, however many rows name it. Returns the keys that
+   * name a row of the batch itself, which isn't there yet: the caller asks those after it has written.
+   */
+  private async assertBatchFollowsReadable(
+    rows: ReadonlyArray<Record<string, unknown>>,
+    key: ConflictKey,
+    on: DrizzleClient,
+  ): Promise<Array<{ named: NamedRow; value: unknown }>> {
+    this.assertHasTenantToName('a write');
+    const later: Array<{ named: NamedRow; value: unknown }> = [];
+    for (const named of this.followed()) {
+      const own = this.isSelfReference(named) ? this.idsOf(rows) : undefined;
+      const naming: Array<{ row: Record<string, unknown>; value: unknown }> = [];
+      for (const row of rows) {
+        const value = row[named.key];
+        if (value === undefined || value === null) continue;
+        if (own?.has(this.idKey(value))) later.push({ named, value });
+        else naming.push({ row, value });
+      }
+      if (naming.length === 0) continue;
+      const found = await this.readableAmong(named, naming.map(({ value }) => value), on, false);
+      for (const { row, value } of naming) {
+        if (found(value)) continue;
+        if (named.of === this.tableRef && (await this.rowsHave(named.key, value, this.matchedByUpsert(key, row), on))) continue;
+        throw this.missingReference(named, value);
+      }
+    }
+    return later;
+  }
+
+  /** Whether a row of a batch names a row of the batch, itself included, by a key onto this table. */
+  private namesItsOwnRows(rows: ReadonlyArray<Partial<TEntity>>): boolean {
+    const self = this.followed().filter((named) => this.isSelfReference(named));
+    if (self.length === 0) return false;
+    const inputs = rows as ReadonlyArray<Record<string, unknown>>;
+    const ids = this.idsOf(inputs);
+    return inputs.some((row) => self.some(({ key }) => row[key] !== undefined && row[key] !== null && ids.has(this.idKey(row[key]))));
+  }
+
+  /** A reference onto this table's own `id`. */
+  private isSelfReference(named: NamedRow): boolean {
+    return named.reference === true && named.table === this.tableRef && (named.column ?? 'id') === 'id';
+  }
+
+  private idsOf(rows: ReadonlyArray<Record<string, unknown>>): Set<unknown> {
+    return new Set(rows.flatMap((row) => (row['id'] === undefined || row['id'] === null ? [] : [this.idKey(row['id'])])));
+  }
+
+  /** The row an upsert of `values` would update, as far as it may: what "a key the row already has" is asked of. */
+  protected matchedByUpsert(key: ConflictKey, values: Record<string, unknown>): SQL | undefined {
+    const kind = this.discriminator === null ? undefined : eq(this.col(this.discriminator), this.insertedKind(values));
+    return and(
+      ...this.keyColumns(key).map((name) => holdsInserted(this.col(name), values[name])),
+      this.conflictTarget(key, values).targetWhere,
+      kind,
+      this.scopeAnd(),
+    );
   }
 
   /**
@@ -980,16 +1058,16 @@ export abstract class BaseRepository<
   // ============================================================================
 
   /**
-   * Refuse an update that puts a row under an owner the caller can't read ({@link assertFollowedReadable}). `false` when
+   * Refuse an update that names a row the caller can't read ({@link assertFollowedReadable}), unless the row has that
+   * key already: those keys are returned, as the update writes them. `null` when
    * the row to update isn't there itself: that is not found, whatever the update names, with events (whose locked read
    * finds it out) and without (LAYER-3).
    */
-  protected async ownersReadable(id: string, input: Record<string, unknown>, tx?: DrizzleTx): Promise<boolean> {
+  protected async ownersReadable(id: string, input: Record<string, unknown>, tx?: DrizzleTx): Promise<KeptKeys | null> {
     try {
-      await this.assertFollowedReadable(input, tx);
-      return true;
+      return await this.assertFollowedReadable(input, tx, { current: this.liveRow(id) });
     } catch (err) {
-      if (err instanceof MissingReferenceError && !(await this.isLive(id, tx))) return false;
+      if (err instanceof MissingReferenceError && !(await this.isLive(id, tx))) return null;
       throw err;
     }
   }
@@ -1279,34 +1357,9 @@ export abstract class BaseRepository<
     return Object.fromEntries(defined) as C;
   }
 
-  /**
-   * The key an id is compared by — the database's spelling, not the caller's.
-   *
-   * Postgres PARSES an `in (…)` operand into the key's type, so several caller
-   * spellings name one row, and the row comes back in the canonical one.
-   * Comparing the caller's raw string against that would silently drop the row
-   * (READ-1 review #2, R-2). So both sides are canonicalised by the key's type:
-   *   - `uuid` — `'A0EEBC99-…'`, `'{a0eebc99-…}'` and the unhyphenated form all
-   *     become the lowercase hyphenated form;
-   *   - an integer type — `'7'`, `'07'` and the driver's `7` all become `'7'`;
-   *   - anything else (`text`, `varchar`, …) — its text, case kept, as Postgres
-   *     compares it.
-   * A spelling this does not canonicalise makes `inInputOrder` THROW, never drop.
-   */
+  /** The key an id is compared by, the database's spelling ({@link keyOf}). */
   protected idKey(id: unknown): unknown {
-    if (id === null || id === undefined) return id;
-    const type = this.col('id').getSQLType();
-    if (type === 'uuid') {
-      if (typeof id !== 'string') return id;
-      const hex = id.replace(/[{}-]/g, '').toLowerCase();
-      if (!/^[0-9a-f]{32}$/.test(hex)) return id;
-      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-    }
-    if (INTEGER_KEY_TYPES.has(type)) {
-      const text = String(id).trim();
-      return /^[+-]?\d+$/.test(text) ? BigInt(text).toString() : text;
-    }
-    return String(id);
+    return id === null || id === undefined ? id : keyOf(this.col('id'), id);
   }
 
   /**
@@ -1472,50 +1525,95 @@ export abstract class BaseRepository<
   }
 
   /**
-   * Refuse a write that puts this row under one the caller can't read — a part's owner (PART-2), a link's ends
-   * (LINK-1) — with the answer an id that names no row gets, so the refusal never says that the row exists. One
-   * primary-key read per followed row the write names, none for an entity that follows nothing.
+   * Refuse a write that names a row the caller can't read: a part's owner (PART-2), a link's ends (LINK-1), a checked
+   * reference (REF-2). The answer is the one an id that names no row gets, so it never says that the row exists. One
+   * read for each such key the write names, none for any other.
    *
-   * `lifecycle: false` leaves soft deletes out, for the two upserts: a sync or a natural-key upsert finds a part whatever
-   * became of its owner, and may write it back whole. `current` is the row a write addresses; a key it leaves as it is
-   * isn't checked.
+   * `lifecycle: false` leaves soft deletes out, for the upserts: a sync or a natural-key upsert finds a row whatever
+   * became of the one it follows, and may write it back whole.
+   *
+   * `current` is the rows the write matches, as its own `WHERE` says them. A key every one of them already has passes: a
+   * form that sends the whole row back must not fail on another column. It is asked only after a refusal, and in the
+   * database, which reads `A0EE…` as `a0ee…`. Such keys are returned, and an update sets them over its input: each is the
+   * column itself, so a key somebody clears between this and the write isn't put back by a caller who can't name it.
    */
   protected async assertFollowedReadable(
     input: Record<string, unknown>,
     tx?: DrizzleTx,
-    opts: { lifecycle?: boolean; current?: Record<string, unknown> } = {},
-  ): Promise<void> {
+    opts: { lifecycle?: boolean; current?: SQL } = {},
+  ): Promise<KeptKeys> {
     this.assertHasTenantToName('a write');
-    for (const { of, table, key, scope } of this.followed()) {
-      const id = input[key];
-      if (id === undefined || id === null || id === opts.current?.[key]) continue;
-      const owner = `${this.constructor.name}.${key}`;
-      const rowId = column(table, 'id', owner);
-      const rows = await this.runner(tx)
-        .select({ id: rowId })
-        .from(table)
-        .where(
-          and(
-            eq(rowId, id),
-            scopeFilter(table, opts.lifecycle === false ? withoutLifecycle(scope) : scope, owner),
-            scope.tenantScoped ? undefined : this.tenantAxisAbove(table, owner),
-          ),
-        )
-        .limit(1);
-      if (rows.length === 0) throw new MissingReferenceError(column(of, key, owner).name, String(id), getTableName(table));
-    }
+    const { refused, kept } = await this.askFollowed(input, this.runner(tx), opts);
+    if (refused !== null) throw this.missingReference(refused.named, refused.value);
+    return kept;
   }
 
   /**
-   * The rows this one follows, each by the key that names it and the table (`of`) the key is a column of: a part's owner, a
-   * link's ends, and for a family child its base's owner. A child's flat input can name that one, and a write of the child's
-   * own half never does.
+   * What {@link assertFollowedReadable} finds: the first key of `input` it refuses, `null` when the write may name them all,
+   * and the keys that passed only because the rows have them.
    */
-  private followed(): Array<OwnerScope & { of: PgTable }> {
-    const { ownerScope, ends = [], baseScope } = this.behaviors;
+  protected async askFollowed(
+    input: Record<string, unknown>,
+    on: DrizzleClient,
+    opts: { lifecycle?: boolean; current?: SQL } = {},
+  ): Promise<{ refused: { named: NamedRow; value: unknown } | null; kept: KeptKeys }> {
+    const kept: Record<string, SQL> = {};
+    for (const named of this.followed()) {
+      const value = input[named.key];
+      if (value === undefined || value === null) continue;
+      if ((await this.readableAmong(named, [value], on, opts.lifecycle !== false))(value)) continue;
+      if (opts.current !== undefined && named.of === this.tableRef && (await this.rowsHave(named.key, value, opts.current, on))) {
+        kept[named.key] = sql`${this.col(named.key)}`;
+        continue;
+      }
+      return { refused: { named, value }, kept };
+    }
+    return { refused: null, kept };
+  }
+
+  /** Which of `values` name a row the caller can read, in one statement. */
+  private async readableAmong(
+    named: NamedRow,
+    values: readonly unknown[],
+    on: DrizzleClient,
+    lifecycle: boolean,
+  ): Promise<(value: unknown) => boolean> {
+    const { table } = named;
+    const owner = `${this.constructor.name}.${named.key}`;
+    const scope = lifecycle ? named.scope : withoutLifecycle(named.scope);
+    const where = and(
+      scopeFilter(table, scope, owner),
+      // A reference's scope says whose row it may be, a tenant of its own or none (`cross_tenant: true`).
+      named.reference || scope.tenantScoped ? undefined : this.tenantAxisAbove(table, owner),
+    );
+    return rowsNamed(on, table, column(table, named.column ?? 'id', owner), values, where);
+  }
+
+  /** Whether every row of this table that `current` matches holds `value` under `key`. `false` when it matches none. */
+  private async rowsHave(key: string, value: unknown, current: SQL | undefined, on: DrizzleClient): Promise<boolean> {
+    const held = this.col(key);
+    // `coalesce`: an empty key is not this one, and `bool_and` would leave it out.
+    const same = sql<boolean | null>`bool_and(coalesce(${eq(held, value)}, false))`;
+    const [found] = await on.select({ same }).from(this.tableRef).where(current);
+    return found?.same === true;
+  }
+
+  private missingReference(named: NamedRow, value: unknown): MissingReferenceError {
+    const owner = `${this.constructor.name}.${named.key}`;
+    return new MissingReferenceError(column(named.of, named.key, owner).name, String(value), getTableName(named.table));
+  }
+
+  /**
+   * The keys of a row that name a row this write asks about: a part's owner, a link's ends, for a family child its
+   * base's owner (a child's flat input can name that one, and a write of the child's own half never does), and the
+   * checked references.
+   */
+  protected followed(): NamedRow[] {
+    const { ownerScope, ends = [], baseScope, references = [] } = this.behaviors;
     const own = [...(ownerScope ? [ownerScope] : []), ...ends].map((row) => ({ ...row, of: this.tableRef }));
+    const checked = references.map((row) => ({ ...row, of: this.tableRef, reference: true as const }));
     const ofBase = baseScope?.scope.ownerScope;
-    return baseScope && ofBase ? [...own, { ...ofBase, of: baseScope.table }] : own;
+    return [...own, ...(baseScope && ofBase ? [{ ...ofBase, of: baseScope.table }] : []), ...checked];
   }
 
   /**

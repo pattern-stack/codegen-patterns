@@ -620,6 +620,9 @@ export function validateInheritance(
  * reference can read back null (its scope: soft delete, user tracking, tenancy). So rendering an entity alone re-renders
  * them, and flipping it to `api: false` cannot leave a referrer exposing it. Its tenancy decides their keys, too.
  *
+ * REF-2: a referrer is also an entity with a field whose `foreign_key:` names the table of this one, or of one that follows its
+ * scope. Which of its writes are checked is printed in it, so making this one private must not leave it without the list.
+ *
  * FAM-2: and what reads its SCOPE, however far down (`scopeFollowers`), with the referrers of each: `soft_delete` on an
  * owner changes the repository of a part of its part, of a base's children, and of the base of a part that is a child.
  *
@@ -647,11 +650,20 @@ export function inheritanceCounterparts(entities: ParsedEntity[], rendered: Read
 		tenantColumnOf(e) !== null ||
 		[...e.relationships.values()].some((r) => holdsKey(r) && tenantColumns.has(r.foreignKey)) ||
 		[...e.fields.values()].some((f) => f.foreignKey !== undefined && tenantColumns.has(f.name));
+	/** Every key an entity holds: the columns it is in, and the entity it names. */
+	const nameOfTable = new Map(entities.map((e) => [e.table, e.name]));
+	const keysOf = (e: ParsedEntity): Array<{ column: string; target: string }> => [
+		...[...e.relationships.values()].filter((r) => holdsKey(r)).map((r) => ({ column: r.foreignKey, target: r.target })),
+		...[...e.fields.values()].flatMap((f) => {
+			const target = f.foreignKey === undefined ? undefined : nameOfTable.get(f.foreignKey.table);
+			return target === undefined ? [] : [{ column: f.name, target }];
+		}),
+	];
 	const readsTheTenant = tenancy.tenantEntity === null ? [] : [tenancy.tenantEntity, ...followersOf(tenancy.tenantEntity)];
 	const withTheTenant = [
 		...readsTheTenant,
 		...entities
-			.filter((e) => [...e.relationships.values()].some((r) => holdsKey(r) && readsTheTenant.includes(r.target) && r.foreignKey !== tenantColumnOf(e)))
+			.filter((e) => keysOf(e).some((key) => readsTheTenant.includes(key.target) && key.column !== tenantColumnOf(e)))
 			.map((e) => e.name),
 	];
 	const trees = versionTreesOf(entities.map(versionDefinitionOf));
@@ -674,7 +686,7 @@ export function inheritanceCounterparts(entities: ParsedEntity[], rendered: Read
 		const followers = followersOf(name);
 		const followed = new Set([name, ...followers]);
 		const referrers = entities
-			.filter((other) => [...other.relationships.values()].some((r) => holdsKey(r) && followed.has(r.target)))
+			.filter((other) => keysOf(other).some((key) => followed.has(key.target)))
 			.map((other) => other.name);
 		const together = customFields.has(name) ? customFields : [];
 		const lists = new Set(base === undefined ? [name] : [name, base]);

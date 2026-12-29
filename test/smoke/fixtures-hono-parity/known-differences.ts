@@ -42,6 +42,8 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
 	{ at: 'delete a contact › content-type', reason: EMPTY_ANSWER_TYPE },
 	{ at: 'delete an account › content-type', reason: EMPTY_ANSWER_TYPE },
 	{ at: 'delete the second account › content-type', reason: EMPTY_ANSWER_TYPE },
+	{ at: 'naming a row: Cy deletes a plan of their own › content-type', reason: EMPTY_ANSWER_TYPE },
+	{ at: 'naming a row: Ann deletes her memo › content-type', reason: EMPTY_ANSWER_TYPE },
 	{ at: 'custom fields: retire a field › content-type', reason: EMPTY_ANSWER_TYPE },
 	{ at: 'custom fields: delete the memo the record names › content-type', reason: EMPTY_ANSWER_TYPE },
 	{ at: "custom fields: delete Bob's memo › content-type", reason: EMPTY_ANSWER_TYPE },

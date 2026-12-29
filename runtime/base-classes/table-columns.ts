@@ -41,6 +41,46 @@ export function hasColumn(table: PgTable, name: string): boolean {
   return Object.prototype.hasOwnProperty.call(getColumns(table), name);
 }
 
+/** The Postgres integer types a key may have: {@link keyOf} compares them as integers. */
+const INTEGER_KEY_TYPES: ReadonlySet<string> = new Set([
+  'smallint',
+  'integer',
+  'bigint',
+  'smallserial',
+  'serial',
+  'bigserial',
+]);
+
+/**
+ * The key a value of `column` is compared by: the database's spelling, not the caller's.
+ *
+ * Postgres PARSES an `in (…)` operand into the column's type, so several caller
+ * spellings name one row, and the row comes back in the canonical one.
+ * Comparing the caller's raw string against that would silently drop the row
+ * (READ-1 review #2, R-2). So both sides are canonicalised by the column's type:
+ *   - `uuid` — `'A0EEBC99-…'`, `'{a0eebc99-…}'` and the unhyphenated form all
+ *     become the lowercase hyphenated form;
+ *   - an integer type — `'7'`, `'07'` and the driver's `7` all become `'7'`;
+ *   - anything else (`text`, `varchar`, …) — its text, case kept, as Postgres
+ *     compares it.
+ * A spelling this does not canonicalise makes a by-ids read THROW, never drop.
+ */
+export function keyOf(column: PgColumn, value: unknown): unknown {
+  if (value === null || value === undefined) return value;
+  const type = column.getSQLType();
+  if (type === 'uuid') {
+    if (typeof value !== 'string') return value;
+    const hex = value.replace(/[{}-]/g, '').toLowerCase();
+    if (!/^[0-9a-f]{32}$/.test(hex)) return value;
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  if (INTEGER_KEY_TYPES.has(type)) {
+    const text = String(value).trim();
+    return /^[+-]?\d+$/.test(text) ? BigInt(text).toString() : text;
+  }
+  return String(value);
+}
+
 const keyColumnsByTable = new WeakMap<PgTable, ReadonlySet<string>>();
 
 /**

@@ -35,4 +35,14 @@ describe('relationship names', () => {
 		]);
 		expect(issues({ order: { ...part, inverse: 'lineItems_2' } })).toEqual([]);
 	});
+
+	it('refuses two that hold their key in one column, and names both', () => {
+		const second = { type: 'belongs_to', target: 'person', foreign_key: 'account_id' };
+		expect(issues({ account: belongsTo, owner: second })).toEqual([
+			"relationships.owner.foreign_key: 'account_id' already holds the key of relationship 'account', and one column can only point at one entity: give 'owner' a column of its own (foreign_key: owner_id)",
+		]);
+		expect(issues({ account: belongsTo, owner: { ...second, foreign_key: 'owner_id' } })).toEqual([]);
+		// The other side's edge names a column of the other table.
+		expect(issues({ account: belongsTo, notes: { type: 'has_many', target: 'note', foreign_key: 'account_id' } })).toEqual([]);
+	});
 });

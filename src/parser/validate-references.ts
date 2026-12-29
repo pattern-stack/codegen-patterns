@@ -120,7 +120,7 @@ export function validateReferences(entities: ParsedEntity[], options: ProjectTen
 					? null
 					: ([own, options.tenancyColumn].find((column) => hasColumn(target, column)) ?? null);
 			for (const message of [
-				...tenantProblems(entity, own, rel, target, tenantOf(target), holds, key, def, ctx),
+				...tenantProblems(entity, own, rel, target, tenantOf(target), holds, placeOf(target.name), key, def, ctx),
 				...besideProblems(entity, rel, key, def, ctx),
 			]) {
 				error(rel.name, `'${entity.name}' relationship '${rel.name}': ${message}`);
@@ -241,11 +241,16 @@ function tenantProblems(
 	theirs: string | null,
 	/** The tenant's column on a target that is not tenant_scoped; `null` when it has none. */
 	holds: string | null,
+	/** Where the target stands in the tenant (`placeInTenant`). */
+	targetPlace: ReturnType<typeof placeInTenant>,
 	key: EntityKey,
 	def: KeyDefinition,
 	ctx: KeyContext,
 ): string[] {
-	if (rel.crossTenant && theirs === null && holds === null) return [`'${target.name}' is not tenant_scoped, so there is no tenant to cross: remove 'cross_tenant'`];
+	// REF-2: the tenant itself, or a part of it, is a tenant's row with no column to be held by. A key onto one that is not this
+	// row's tenant is checked at the write to name this tenant's, so there it has a tenant to cross.
+	const askedAtTheWrite = targetPlace !== null && rel.foreignKey !== own;
+	if (rel.crossTenant && theirs === null && holds === null && !askedAtTheWrite) return [`'${target.name}' is not tenant_scoped, so there is no tenant to cross: remove 'cross_tenant'`];
 	const matched = matchPairsOf(rel);
 	if (rel.crossTenant && matched.some(([local]) => local === own)) {
 		return [`'cross_tenant' lets it leave this row's tenant and 'match' on '${own}' holds it there: remove one of the two`];

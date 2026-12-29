@@ -14,7 +14,7 @@ import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
 import { InvalidInputError, type ValidationIssueInput } from '../validation-error';
 import { clearsField, CUSTOM_FIELD_VALUES, type CustomFieldValueRow, isStorable, MAX_CHOICES, MAX_OPTION_KEY, referenceValue } from './custom-field-values';
 import { inTransaction } from './inheritance';
-import { type ScopeConfig, scopeFilter } from './scope-filters';
+import { rowsNamed, type ScopeConfig, scopeFilter } from './scope-filters';
 import { column, hasColumn } from './table-columns';
 
 /** What a create or an update takes under `fields`, by key. */
@@ -308,10 +308,8 @@ export class CustomFieldStore {
       const target = this.of.references[type]!;
       const of = pointing.filter((p) => p.type === type);
       const id = column(target.table, 'id', this.name);
-      const rows = await on.select({ id }).from(target.table).where(and(inArray(id, of.map((p) => p.id)), this.inTenant(target, tenant), this.readable(target)));
-      const there = new Set((rows as { id: string }[]).map((row) => row.id));
-      // Postgres writes a uuid in lower case, however it was sent.
-      missing.push(...of.filter((p) => !there.has(p.id.toLowerCase())));
+      const there = await rowsNamed(on, target.table, id, of.map((p) => p.id), and(this.inTenant(target, tenant), this.readable(target)));
+      missing.push(...of.filter((p) => !there(p.id)));
     }
     if (missing.length === 0 || record === null) return missing.map((p) => p.key);
     const { values, recordId } = this.of;

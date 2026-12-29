@@ -16,6 +16,10 @@ import type { JunctionIntegrationConfig } from '<%= junctionIntegrationRepositor
 // The generated relation graph: `Relations` binds the repository's third type
 // parameter (REL-2, #587), and `SCOPES` carries the scope of both its ends (LINK-1).
 import { SCOPES, type Relations } from '<%= relationsImport %>';
+<%_ if (references) { _%>
+// The keys of the payload a write may name only for a row its writer can read (REF-2).
+import { <%= references %> } from '<%= relationsImport %>';
+<%_ } _%>
 <%_ integrationParentImports.forEach((imp) => { _%>
 import { <%= imp.table %> } from '<%= imp.importPath %>';
 <%_ }); _%>
@@ -66,6 +70,9 @@ export class <%= classNames.repository %> extends JunctionIntegrationRepository<
     // the rows it joins are, and `ends` is how (LINK-1).
     tenantScoped: false as const,
     ends: SCOPES.<%= tableVarName %>.ends,
+<%_ if (references) { _%>
+    references: <%= references %>,
+<%_ } _%>
   };
 
   // Inbound-integration write surface (#374). Both endpoints resolve strictly against
@@ -143,15 +150,17 @@ export class <%= classNames.repository %> extends JunctionIntegrationRepository<
     tx?: DrizzleTx,
   ): Promise<<%= classNames.entity %>[]> {
     this.assertTenantWritable('update');
-    await this.assertFollowedReadable(input as globalThis.Record<string, unknown>, tx, { current: { <%= leftColumnCamel %>, <%= rightColumnCamel %> } });
+    // An end or a key passes when every row this update matches has it, and is then left as each has it.
+    const matched = this.scopeAnd(and(eq(this.table.<%= leftColumnCamel %>, <%= leftColumnCamel %>), eq(this.table.<%= rightColumnCamel %>, <%= rightColumnCamel %>))!);
+    const kept = await this.assertFollowedReadable(input as globalThis.Record<string, unknown>, tx, { current: matched });
     const data = this.deriveColumns(
-      this.guardScopeOnUpdate(this.withTimestamps(input as globalThis.Record<string, unknown>, 'update')),
+      { ...this.guardScopeOnUpdate(this.withTimestamps(input as globalThis.Record<string, unknown>, 'update')), ...kept },
       'update',
     );
     const rows = await this.runner(tx)
       .update(this.table)
       .set(data)
-      .where(this.scopeAnd(and(eq(this.table.<%= leftColumnCamel %>, <%= leftColumnCamel %>), eq(this.table.<%= rightColumnCamel %>, <%= rightColumnCamel %>))!))
+      .where(matched)
       .returning();
     return rows as <%= classNames.entity %>[];
   }

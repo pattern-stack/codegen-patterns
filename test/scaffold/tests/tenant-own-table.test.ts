@@ -502,6 +502,20 @@ describe('what is in a household', () => {
 		expect(await db.select().from(homes).where(eq(homes.id, bob))).toEqual([{ id: bob, floors: 2 }]);
 	});
 
+	test.each([
+		['a part of it', () => new RoomRepository(db as never), rooms],
+		['a row that names it', () => new InvoiceRepository(db as never), invoices],
+	] as const)('%s is not made in a deleted household by somebody whose session still names it (REF-2)', async (_which, make, table) => {
+		const parts = make() as unknown as { create(input: object): Promise<unknown> };
+		// The tenant column is stamped, not sent.
+		await as(ann, () => parts.create({ name: 'Before' }));
+		await as(ann, () => service.delete(ann));
+		const said = await as(ann, () => outcome(parts.create({ name: 'After' })));
+		expect(said).toBeInstanceOf(MissingReferenceError);
+		expect((said as Error).message).toBe(`Key (household_id)=(${ann}) is not present in table "households".`);
+		expect(await db.select().from(table)).toHaveLength(1);
+	});
+
 	test("a sync names a household by its external id: the caller's own, any inside `withAllTenants`, another's never", async () => {
 		const bills = new InvoiceRepository(db as never);
 		await as(ann, async () => {

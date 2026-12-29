@@ -173,7 +173,8 @@ d('a local key the change moves or clears', () => {
 
 d('a tenant-scoped Integrated entity under a parent that is not integrated', () => {
   const asTenant = <T>(fn: () => Promise<T>): Promise<T> =>
-    withRequester({ userId: 'user-a', organizationId: null, tenantId: TENANT_A }, fn);
+    // The region's owner: a region is one user's own, and only somebody who can read it may name it (REF-2).
+    withRequester({ userId: OWNER, organizationId: null, tenantId: TENANT_A }, fn);
 
   test('the write carries the region as its local id, and the row is stamped with the caller\'s tenant', async () => {
     expect(beaconsEmitted.integrationConfig.localFks).toEqual([{ column: 'regionId', strict: true }]);

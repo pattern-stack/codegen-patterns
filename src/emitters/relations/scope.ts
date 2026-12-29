@@ -5,11 +5,13 @@
  */
 
 import { camelCase } from '../../config/file-naming.js';
+import { sqlTableName } from '../../config/table-naming.js';
 import { requireImpliedBehaviors } from '../../patterns/implied-behaviors.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import { foreignKeyColumnNullable } from '../../schema/field-nullability.js';
 import { inheritsOf } from '../../schema/inheritance.js';
-import { ownsTarget } from '../../schema/relationship-kinds.js';
+import { deriveRoleRelationships, type RoleDefinition } from '../../roles/derive.js';
+import { holdsKey, isVersionOf, ownsTarget } from '../../schema/relationship-kinds.js';
 import { resolveChildTenancy, resolveTenancy } from '../../schema/tenancy.js';
 import { TENANT_ENTITY_COLUMN, tenantEntityName, type TenancyProject } from '../../schema/tenant-entity.js';
 
@@ -309,6 +311,15 @@ function besidesItsTenant(scope: ScopeConfigLiteral): ScopeConfigLiteral | null 
 }
 
 /**
+ * Whether a row read by its own tenant can still be dropped: by its lifecycle, its user, or those of the rows it follows. The one
+ * question a to-one hop's nullability (`hopCanDropTarget`) and a checked reference (REF-2) both ask. What a child must carry of its
+ * base's scope (`baseScopeOf`) is another one.
+ */
+export function canDropRow(scope: ScopeConfigLiteral): boolean {
+	return besidesItsTenant(scope) !== null;
+}
+
+/**
  * Whether a hop's `where` can drop a row the FK points at — so a to-one
  * include can be `null` even over a NOT NULL FK. `key` is the source's key column, as a property.
  *
@@ -333,7 +344,7 @@ export function hopCanDropTarget(sourceScope: ScopeConfigLiteral | null, targetS
 	if (targetScope === null) return false;
 	// No tenant of its own that the source could share: whatever its scope has, it can drop a row.
 	if (!targetScope.tenantScoped) return !isUnscopedConfig(targetScope);
-	if (besidesItsTenant(targetScope) !== null || !(sourceScope?.tenantScoped ?? false)) return true;
+	if (canDropRow(targetScope) || !(sourceScope?.tenantScoped ?? false)) return true;
 	return isTheTenants(targetScope) && key !== sourceScope?.tenantColumn;
 }
 
@@ -499,4 +510,118 @@ function ownerOf(
 		key: camelCase(owned.foreign_key),
 		scope: scopeWalk(owned.target, input, [...chain, entityName]),
 	};
+}
+
+/** The constant a repository reads its checked references from (REF-2): `accountNotes` → `ACCOUNT_NOTES_REFERENCES`. */
+export function referencesConstName(table: string): string {
+	return scopeConstName(table).replace(/_SCOPE$/, '_REFERENCES');
+}
+
+/** A key a write may name only for a row its writer can read (REF-2): structurally the runtime's `LinkEnd`. */
+export interface CheckedReference {
+	/** The target's schema export. */
+	table: string;
+	/** The referring column's property. */
+	key: string;
+	/** The property of the target's column the key names; absent when that is `id`. */
+	column?: string;
+	/** What is asked of the target's row, as it is asked: its own scope, or for `cross_tenant` that with every tenant axis off. */
+	scope: ScopeConfigLiteral;
+	/** Whether `scope` is the target's whole scope, so the manifest names its constant. */
+	whole: boolean;
+}
+
+/** A key codegen prints a foreign key for. */
+interface DeclaredKey {
+	column: string;
+	target: string;
+	targetColumn: string;
+	/** A field's `foreign_key:` holds the one column, so it carries the tenant only when it is the tenant's. */
+	field: boolean;
+	crossTenant: boolean;
+}
+
+/** A field's `foreign_key:` onto a generated entity's table; a table the app owns gets no foreign key, so no entry. */
+function fieldKeys(
+	fields: Iterable<[string, { readonly foreign_key?: string | null }]>,
+	input: ScopeSet,
+): DeclaredKey[] {
+	const byTable = new Map<string, string>();
+	for (const def of input.definitions()) byTable.set(sqlTableName(def.entity, input.tablePrefix), def.entity.name);
+	const out: DeclaredKey[] = [];
+	for (const [column, field] of fields) {
+		if (!field.foreign_key?.includes('.')) continue;
+		const [table, targetColumn] = field.foreign_key.split('.') as [string, string];
+		const target = byTable.get(table);
+		if (target !== undefined) out.push({ column, target, targetColumn, field: true, crossTenant: false });
+	}
+	return out;
+}
+
+/**
+ * The entries for the keys of one table: one for each target a column names, and a table under one scope once. A key is checked when its target can drop a row
+ * inside the tenant, or when the target is a tenant's and the key doesn't hold it to this row's: another tenant's id is then as
+ * good to the database as this one's (TEN-2). `cross_tenant: true` says it may name one, so there only whose row it is is asked.
+ */
+function checked(keys: readonly DeclaredKey[], source: ScopeConfigLiteral | null, input: ScopeSet): CheckedReference[] {
+	// The tenant column this row carries; the tenant's own `id` is no column a key could be held by.
+	const own = source !== null && source.tenantScoped && !isTheTenants(source) ? source.tenantColumn : undefined;
+	const out: CheckedReference[] = [];
+	const listed = new Set<string>();
+	for (const key of keys) {
+		// A target that isn't in the set has no table here (the manifest warns of it and leaves its edge out).
+		const table = input.pluralOf(key.target);
+		if (table === undefined || !input.definitionOf(key.target)) continue;
+		const scope = scopeOfEntity(key.target, input);
+		if (scope === null) continue;
+		const prop = camelCase(key.column);
+		// KEY-1: a reference's key takes the tenant along when both rows have the column.
+		const carried = own !== undefined && (prop === own || (!key.field && scope.tenantScoped && !isTheTenants(scope)));
+		const whole = !key.crossTenant || !hasTenantAxis(scope);
+		const asked = whole ? scope : besidesItsTenant(scope);
+		if (asked === null || !(canDropRow(scope) || (!key.crossTenant && !carried && hasTenantAxis(scope)))) continue;
+		const column = camelCase(key.targetColumn);
+		const entry = JSON.stringify([prop, table, column, asked]);
+		if (listed.has(entry)) continue;
+		listed.add(entry);
+		out.push({ table, key: prop, ...(column === 'id' ? {} : { column }), scope: asked, whole });
+	}
+	return out;
+}
+
+/**
+ * An entity's checked references (REF-2 §1): its `belongs_to`s, its to-one roles and its fields' `foreign_key:`s. A part's owner
+ * and a version's are asked by `ownerScope` (and a junction's ends by `ends`), so another relationship onto that row by the same
+ * column adds nothing. A field's `foreign_key:` on a column a relationship holds prints no key, so it isn't here either.
+ */
+export function checkedReferencesOf(entityName: string, input: ScopeSet): CheckedReference[] {
+	const def = input.definitionOf(entityName);
+	if (!def) throw new Error(`relations: entity '${entityName}' has no loaded definition — its references cannot be derived.`);
+	const relationships = [
+		...Object.values(def.relationships ?? {}),
+		...Object.values(deriveRoleRelationships(def.roles as Record<string, RoleDefinition> | undefined)),
+	];
+	const holding = relationships.filter((rel) => rel && holdsKey(rel) && rel.foreign_key);
+	const held = new Set(holding.map((rel) => rel.foreign_key));
+	const followed = new Set(holding.filter((rel) => ownsTarget(rel) || isVersionOf(rel)).map((rel) => `${rel.foreign_key} ${rel.target}`));
+	const declared: DeclaredKey[] = [];
+	for (const rel of holding) {
+		if (followed.has(`${rel.foreign_key} ${rel.target}`)) continue;
+		declared.push({ column: rel.foreign_key, target: rel.target, targetColumn: 'id', field: false, crossTenant: rel.cross_tenant === true });
+	}
+	const keys = [...declared, ...fieldKeys(Object.entries(def.fields ?? {}).filter(([column]) => !held.has(column)), input)];
+	return checked(keys, scopeOfEntity(entityName, input), input);
+}
+
+/**
+ * The checked references of a junction's payload (REF-2): its `foreign_key:` fields. `null` when it has no key onto a generated
+ * table, so it names no list; otherwise it does, empty or not, because `entity new` rewrites the manifest and not its files. A
+ * junction row has no tenant column, and its ends are asked by `ends`.
+ */
+export function checkedReferencesOfPayload(
+	fields: Record<string, { readonly foreign_key?: string | null }>,
+	input: ScopeSet,
+): CheckedReference[] | null {
+	const keys = fieldKeys(Object.entries(fields), input);
+	return keys.length === 0 ? null : checked(keys, null, input);
 }

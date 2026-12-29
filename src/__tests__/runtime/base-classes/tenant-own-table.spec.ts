@@ -138,8 +138,9 @@ describe("what is under the tenant's own row", () => {
 		// This client has no household, so each is refused as one under an id that names none.
 		await expect(as<unknown>(ANN, () => make(db).create(input as never))).rejects.toBeInstanceOf(MissingReferenceError);
 		expect(sent).toHaveLength(1);
-		expect(sent[0]!.text.match(/"households"\."id" = /g)).toHaveLength(2);
-		expect(sent[0]!.values.slice(0, 2)).toEqual([ANN, ANN]);
+		// The one it names, and the tenant asked on the household's own `id`.
+		expect(sent[0]!.text).toMatch(/"households"\."id" in \(\$1\)\) and .*"households"\."id" = \$2/);
+		expect(sent[0]!.values).toEqual([ANN, ANN]);
 	});
 
 	it.each([
@@ -176,11 +177,12 @@ describe("what is under the tenant's own row", () => {
 
 	it('a sync looks a household up by its external id among the one it may, or all of them inside `withAllTenants`', async () => {
 		const lookup = async (who: (run: () => Promise<unknown>) => Promise<unknown>) => {
-			const { db, sent } = client([[BOB]]);
+			const { db, sent } = client([[BOB]], [[BOB]], [[ANN]], [[BOB]]);
 			const run = () => new InvoiceRepository(db).integrationUpsertOne({ externalId: 'i1', name: 'Rent', householdId: ANN, payerExternalId: 'x-bob' }, 'crm');
-			// The invoice's own insert has no answer here. Its lookup came before.
+			// The invoice's own insert has no answer here. Before it came its lookup, whether that household may be read, and whether both may be named.
 			await expect(who(run)).rejects.toBeInstanceOf(OutOfScopeWriteError);
-			expect(sent[1]!.values).toContain(BOB);
+			expect(sent).toHaveLength(5);
+			expect(sent[4]!.values).toContain(BOB);
 			return sent[0]!;
 		};
 		const own = await lookup((run) => as(ANN, run));

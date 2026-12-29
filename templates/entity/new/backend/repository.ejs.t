@@ -70,9 +70,10 @@ const _baseWrites = _methods.some((m) => m.kind === 'kind_guard');
 const _createGuard = _methods.some((m) => m.kind === 'create_guard');
 const _discProp = familyBase ? familyBase.discriminatorProp : null;
 // USER-1: an entity that is a part names an owner its caller can read. The base class checks it in `create`, `update` and
-// `upsertRows`; the pair writes this file prints check it themselves.
+// `upsertRows`; the pair writes this file prints check it themselves. So does a reference of its own (REF-2).
+const _checksOwn = !!(followedScopes?.ownerScope || references);
 const _ownerCheck = (values, tx, opts) =>
-  followedScopes?.ownerScope ? `    await this.assertFollowedReadable(${values}, ${tx}${opts ? `, ${opts}` : ''});\n` : '';
+  _checksOwn ? `    await this.assertFollowedReadable(${values}, ${tx}${opts ? `, ${opts}` : ''});\n` : '';
 // The upserts' only: they find a part whatever became of its owner.
 const _LIFECYCLE_OFF = '{ lifecycle: false }';
 // UPSERT-1: every upsert names one of the table's own uniques, printed as the runtime's `ConflictKey`.
@@ -131,6 +132,10 @@ import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '<%= relationsImp
 // The rows this one follows (a child's base, a part's owner, a child's owner), printed once in the manifest's scope constant.
 import { <%= followedScopes.scopeConst %> } from '<%= relationsImport %>';
 <%_ } _%>
+<%_ if (references) { _%>
+// The keys a write of this table may name only for a row its writer can read (REF-2).
+import { <%= references %> } from '<%= relationsImport %>';
+<%_ } _%>
 <%_ if (versionTree) { _%>
 // The version this row <%= versionTree.isVersion ? 'is' : 'is under' %>, and everything under it: a write to a frozen one is refused (VERSION-1).
 import { <%= versionTree.treeConst %> } from '<%= relationsImport %>';
@@ -154,7 +159,7 @@ import { <%= cap.mixin %> } from '<%= cap.importPath %>';
 <% if (hasIntegrationSurface) { -%>
 import type { IntegrationUpsertConfig } from '<%= integrationUpsertConfigImport %>';
 <% } -%>
-import type { <% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes || versionTree || insertOnly) { %>BehaviorConfig, <% } %>ListOptions, ReadOptions, RowFilter } from '<%= baseRepositoryImport %>';
+import type { <% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes || references || versionTree || insertOnly) { %>BehaviorConfig, <% } %>ListOptions, ReadOptions, RowFilter } from '<%= baseRepositoryImport %>';
 <% if (_inhValues.length > 0) { -%>
 import { <%- [..._inhValues, ..._inhTypes.map((t) => `type ${t}`)].join(', ') %> } from '<%= inheritanceImport %>';
 <% } -%>
@@ -462,7 +467,7 @@ const <%= _C('DERIVED') %>: readonly DerivedColumn[] = [
       carries the manifest exactly as a bare spine does. */ _%>
 export class <%= classNames.repository %> extends <%- repositoryExtendsClause %> {
   readonly table = <%= entityNamePlural %>;
-<% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes || versionTree || insertOnly) { -%>
+<% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes || references || versionTree || insertOnly) { -%>
 
 <% if (_child) { -%>
   // Behaviors of a joined-table child (RFC-0006 §2.3). The child declares none of the lifecycle behaviors
@@ -495,6 +500,10 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <% if (followedScopes?.children) { -%>
     // FAM-2: a row is in scope only while its child's owner is (the child's own `ownerScope`).
     children: <%= followedScopes.scopeConst %>.children,
+<% } -%>
+<% if (references) { -%>
+    // REF-2: a write naming a row the caller can't read is refused like one naming no row.
+    references: <%= references %>,
 <% } -%>
 <% if (versionTree) { -%>
     // VERSION-1: every write of this repository reads the version first, and is refused when that is frozen.
@@ -966,9 +975,13 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     return inSavepoint(this.db, <%= _p[2] %>, async (txClient) => {
       const before = await this.<%= _methods.find((x) => x.kind === 'find_for_write').name %>(<%= _p[0] %>, <%= _p[1] %>, txClient);
       if (before === null) return null;
-<%_ if (followedScopes?.ownerScope) { _%>
+<%_ if (_checksOwn) { _%>
       // After the read, so a row that isn't there is not found whatever the update names.
+<%_ if (references) { _%>
+      const kept = await this.assertFollowedReadable(own, txClient, { current: eq(this.col('id'), <%= _p[0] %>) });
+<%_ } else { _%>
       await this.assertFollowedReadable(own, txClient);
+<%_ } _%>
 <%_ } _%>
       // Both halves behind one question, asked while the pair is in the caller's scope: the base's half may take it out (a
       // patch that sets `deletedAt`), and `null` from here means that neither was written.
@@ -988,7 +1001,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
         if (globalThis.Object.keys(own).length === 0) return this.flat(before, baseRow);
         const [childRow] = await this.runner(handle)
           .update(this.table)
-          .set(this.deriveColumns(own, 'update'))
+          .set(this.deriveColumns(<%- references ? '{ ...own, ...kept }' : 'own' %>, 'update'))
           .where(eq(this.col('id'), <%= _p[0] %>))
           .returning();
         return this.flat(childRow, baseRow);
@@ -1150,7 +1163,9 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
   ): Promise<{ row: <%= E %>Flat; created: boolean; baseCreated: boolean }> {
     const { base, own } = splitByOwner(<%= _p[0] %>, <%= _C('BASE_KEYS') %>);
     this.assertOwnKind(base);
+<%_ if (!references) { _%>
 <%- _ownerCheck('own', _p[1], _LIFECYCLE_OFF) -%>
+<%_ } _%>
     // A key that is no column is refused here, before any statement.
     const set = this.conflictSet(own, ['id']);
     return inSavepoint(this.db, <%= _p[1] %>, async (txClient) => {
@@ -1159,6 +1174,10 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
         txClient,
         PAIR_WRITE,
       );
+<%_ if (references) { _%>
+      // After the base row, whose id says which row of this table the upsert writes; a refusal takes both back.
+      await this.assertFollowedReadable(own, txClient, { lifecycle: false, current: this.scopeAnd(eq(this.col('id'), baseRow.id)) });
+<%_ } _%>
       const [written] = await this.runner(txClient)
         .insert(this.table)
         .values(this.childValues({ ...own, id: baseRow.id<% if (childTenantProp) { %>, <%= childTenantProp %>: baseRow.<%= childTenantProp %><% } %> }))

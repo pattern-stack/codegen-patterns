@@ -14,7 +14,17 @@ import type { JunctionDefinition } from '../../schema/junction-definition.schema
 import { familyRelationKey, inheritsOf, inheritsRelationId } from '../../schema/inheritance';
 import { deriveRoleRelationships, roleRelationId, type RoleDefinition } from '../../roles/derive';
 // The scope rule (and `belongsToOptional`) is its own hygen-safe module; re-exported here, where the manifest reads it.
-import { behaviorNames, belongsToOptional, entityScope, hopCanDropTarget, scopeOfEntity, scopeOfLink } from './scope.js';
+import {
+	behaviorNames,
+	belongsToOptional,
+	checkedReferencesOf,
+	checkedReferencesOfPayload,
+	entityScope,
+	hopCanDropTarget,
+	scopeOfEntity,
+	scopeOfLink,
+	type CheckedReference,
+} from './scope.js';
 export { belongsToOptional, entityScope, hopCanDropTarget, scopeOfEntity };
 import {
 	camelCase,
@@ -41,6 +51,11 @@ export interface RelationGraph {
 	 * junction's is its two ends' (`scopeOfLink`, LINK-1).
 	 */
 	tableScopes: Array<{ table: string; scope: ScopeConfigLiteral | null }>;
+	/**
+	 * The keys each table's writes are checked over (REF-2), table-sorted. A table with none is absent, but for a junction
+	 * with a key in its payload.
+	 */
+	references: Array<{ table: string; entries: CheckedReference[] }>;
 	/** Every version entity's tree (VERSION-1), by table export and column property, table-sorted. */
 	versionTrees: VersionTreeLiteral[];
 	/**
@@ -173,18 +188,17 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 	// `null` here would emit the entity as UNSCOPED, an absent input read as
 	// permissive (CLAUDE.md gate rule (c)).
 	const scopes = new Map<string, ScopeConfigLiteral | null>();
+	const scopeSet = {
+		definitions: () => ctx.definitions.values(),
+		definitionOf: (name: string) => ctx.definitions.get(name),
+		pluralOf: (name: string) => registry.get(name)?.plural,
+		tenancyColumn: ctx.tenancyColumn,
+		tablePrefix: ctx.tablePrefix,
+	};
+	const references: RelationGraph['references'] = [];
 	const scopeOf = (entityName: string): ScopeConfigLiteral | null => {
 		if (!scopes.has(entityName)) {
-			scopes.set(
-				entityName,
-				scopeOfEntity(entityName, {
-					definitions: () => ctx.definitions.values(),
-					definitionOf: (name) => ctx.definitions.get(name),
-					pluralOf: (name) => registry.get(name)?.plural,
-					tenancyColumn: ctx.tenancyColumn,
-					tablePrefix: ctx.tablePrefix,
-				}),
-			);
+			scopes.set(entityName, scopeOfEntity(entityName, scopeSet));
 		}
 		return scopes.get(entityName)!;
 	};
@@ -372,6 +386,8 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 			{ table: right.plural, key: rightFk, scope: scopeOf(rightName) },
 		]);
 		linkScopes.push({ table: tableVar, scope: linkScope });
+		const payload = checkedReferencesOfPayload((junction.fields ?? {}) as Record<string, { foreign_key?: string }>, scopeSet);
+		if (payload !== null) references.push({ table: tableVar, entries: payload });
 		const through = (column: string): ColumnRef['through'] => ({
 			table: tableVar,
 			column,
@@ -522,7 +538,14 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 		(a, b) => a.table.localeCompare(b.table),
 	);
 
-	return { tables, warnings, tableScopes, versionTrees: versionTrees(ctx, registry), cascades: cascadesOf(ctx, registry) };
+	for (const entity of ctx.entities) {
+		if (!ctx.definitions.has(entity.name)) continue;
+		const entries = checkedReferencesOf(entity.name, scopeSet);
+		if (entries.length > 0) references.push({ table: entity.plural, entries });
+	}
+	references.sort((a, b) => a.table.localeCompare(b.table));
+
+	return { tables, warnings, tableScopes, references, versionTrees: versionTrees(ctx, registry), cascades: cascadesOf(ctx, registry) };
 }
 
 /** `deriveCascades`, its entity names and columns turned into the schema exports and props the manifest prints. */

@@ -9,9 +9,11 @@ import type { DrizzleClient } from '@shared/types/drizzle';
 // typed. Generated code reaching a generated manifest — the runtime package never
 // sees it (REL-1 §4).
 import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/relations';
+// The keys a write of this table may name only for a row its writer can read (REF-2).
+import { OPPORTUNITIES_REFERENCES } from '../../generated/relations';
 import { CASCADES, SCOPES } from '../../generated/relations';
 import { BaseRepository } from '@shared/base-classes/base-repository';
-import type { ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
+import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { opportunities, type Opportunity } from './opportunity.entity';
 // SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
 import type { OpportunityShapes, OpportunityResultOfRead } from './opportunity.shapes';
@@ -84,6 +86,16 @@ export type OpportunityApiSummary = OpportunityApiShape<
 @Injectable()
 export class OpportunityRepository extends BaseRepository<Opportunity, typeof opportunities, Relations> {
   readonly table = opportunities;
+
+  // Behaviors declared in YAML -> generated as config object
+  protected override readonly behaviors: BehaviorConfig = {
+    timestamps: false,
+    softDelete: false,
+    userTracking: false,
+    tenantScoped: false,
+    // REF-2: a write naming a row the caller can't read is refused like one naming no row.
+    references: OPPORTUNITIES_REFERENCES,
+  };
 
   // FAM-1: other rows go when a row here does. Where one of them is a family child, `delete` takes its base row too.
   protected override readonly cascades = { from: 'opportunities', steps: CASCADES, tables: SCOPES };

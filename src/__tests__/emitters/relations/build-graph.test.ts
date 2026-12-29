@@ -592,7 +592,7 @@ describe('manifest rendering', () => {
 		const empty = emptyRelationsManifest();
 		expect(empty).toContain("import * as schema from './entities-schema';");
 		expect(empty).toContain('export const relations = defineRelations(schema, () => ({}));');
-		expect(empty).toBe(buildRelationsManifest({ tables: [], warnings: [], tableScopes: [], versionTrees: [], cascades: [] }));
+		expect(empty).toBe(buildRelationsManifest({ tables: [], warnings: [], tableScopes: [], references: [], versionTrees: [], cascades: [] }));
 		// SCOPES / inScope exist on every project; an empty one imports nothing from
 		// the runtime (`project init` writes it before any runtime alias resolves).
 		expect(empty).not.toContain('scope-filters');
@@ -630,6 +630,7 @@ describe('manifest rendering', () => {
 			tables: [],
 			warnings: [],
 			tableScopes: [{ table: 'notes', scope: null }],
+			references: [],
 			versionTrees: [],
 			cascades: [],
 		});

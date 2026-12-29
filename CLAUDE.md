@@ -157,6 +157,8 @@ in the same file, and the name check reads it too.
   owner on to its children; the runtime has one predicate for both (`followedRowPredicate`). A part's owner edge is never
   null (`belongsToOptional` reads `owns`); a reference to such a part is optional. A write that puts a part under an owner
   its caller can't read, a soft-deleted one included, is refused (`assertFollowedReadable`, a 422), as it is for a link's end.
+  So is a reference onto a row that can be dropped (REF-2, `docs/specs/REF-2.md`): `checkedReferencesOf` lists the keys, the manifest prints them once as
+  `<TABLE>_REFERENCES`, and the repository reads them as `behaviors.references`. A key the row already has passes and is left as it is; an upsert or a sync leaves soft deletes out.
 - **A family's base row is in scope only while its child's owner is** (FAM-2, `docs/specs/FAM-2.md`). A base carries `children`
   in its scope: each child whose owner can drop a row, with that child's own `ownerScope`, as one `NOT EXISTS`. Never "its
   child is in scope": a real orphan stays visible to `findOrphans()`. An owner chain that comes back through a family is

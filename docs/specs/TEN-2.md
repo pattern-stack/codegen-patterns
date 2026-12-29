@@ -114,10 +114,11 @@ KEY-1's keys learn nothing of the tenant's own table: it has no tenant column, a
   there alone. While it can't be told which entity is the tenant, `validateReferences` isn't asked: its advice could contradict that question.
 - **One `placeInTenant`** (`src/schema/tenant-entity.ts`) says whether an entity is the tenant (or a kind of it), a part of it at any depth, or neither.
 
-**Not in this.** Neither of these is refused, because REF-2 asks at the write whether the writer can read the row a key names:
+**Refused at the write, not at generation.** REF-2 asks there whether the writer can read the row a key names. A write that names another household's row by
+one of these is a 422, unless the reference says `cross_tenant: true`:
 
 - a reference from a tenant's row onto a part of the tenant that has no tenant column (`room`): the database has nothing to hold it by;
-- a second key onto the tenant itself (`gift.to_household_id`), which may name another tenant.
+- a second key onto the tenant itself (`gift.to_household_id`).
 
 ## 5. The upgrade
 

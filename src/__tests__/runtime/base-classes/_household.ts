@@ -168,7 +168,11 @@ export class OpenRuleRepository extends RuleRepository {
 }
 export class InvoiceRepository extends IntegratedEntityRepository<typeof invoices.$inferSelect, typeof invoices, any, Record<string, unknown>> {
 	readonly table = invoices;
-	protected override readonly behaviors: BehaviorConfig = IN_TENANT;
+	// A household can be soft-deleted, so both keys onto it are checked (REF-2), the tenant column among them.
+	protected override readonly behaviors: BehaviorConfig = {
+		...IN_TENANT,
+		references: [IN_ITS_HOUSEHOLD, { table: households, key: 'payerHouseholdId', scope: HOUSEHOLDS_SCOPE }],
+	};
 	protected readonly integrationConfig = synced({
 		localFks: [{ column: 'householdId' }],
 		fkResolvers: [{ column: 'payerHouseholdId', writeKey: 'payerExternalId', lookup: 'parent', ref: HOUSEHOLDS_SCOPE }],

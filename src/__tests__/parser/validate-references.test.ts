@@ -396,6 +396,17 @@ describe('the tenant itself (TEN-2), which is scoped by its id and has no tenant
 		expect(of(tenant({ cross_tenant: true }), account)).toEqual([]);
 	});
 
+	it('cross_tenant has a meaning where only the write asks whose the row is (REF-2): a second key onto the tenant, and a part of it', () => {
+		const crossing = { cross_tenant: true };
+		const gift = mine('gift', { relationships: { to_tenant: ref('tenant', { foreign_key: 'to_tenant_id', ...crossing }) } });
+		expect(of(plain('tenant'), gift)).toEqual([]);
+		const room = plain('room', { relationships: { tenant: { type: 'part_of', target: 'tenant', foreign_key: 'tenant_id', inverse: 'rooms' } } });
+		expect(of(plain('tenant'), room, mine('gift', { relationships: { room: ref('room', crossing) } }))).toEqual([]);
+		// The key that is this row's tenant has none to cross.
+		const own = entity('tenant_note', { relationships: { tenant: ref('tenant', crossing) } });
+		expect(of(plain('tenant'), own).map(([, message]) => message)).toEqual([expect.stringContaining('there is no tenant to cross')]);
+	});
+
 	it('…nor by a field, nor by the other side of a reference nobody declared', () => {
 		const table = (raw: RawYaml) => parseRaw(raw).table;
 		const field = plain('tenant', { fields: { account_id: { type: 'uuid', nullable: true, foreign_key: `${table(account)}.id` } } });

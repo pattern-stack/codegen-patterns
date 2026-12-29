@@ -214,7 +214,7 @@ Each message starts with the entity and the relationship or key.
 |---|---|
 | a shared entity's reference into a tenant, a field's `foreign_key:` included | 'product' is not tenant_scoped and 'customer' is, so a row every tenant reads would name one tenant's customer: make 'product' tenant_scoped, or write `cross_tenant: true` (on a field: make it tenant_scoped and declare a belongs_to, or declare one with `cross_tenant: true`; on a custom-field value table: the first way only) |
 | the same, on a link (PART-3): one refusal for all its ends | 'employment' links 'contact' and 'company', whose rows are a tenant's, and its own rows are not: every tenant that can list it sees which rows belong together. Write `tenant_scoped: true` on 'employment'. If every tenant is meant to see that, write `cross_tenant: true` on its relationships 'contact' and 'company' instead |
-| `cross_tenant`, the target is not scoped and has no tenant column either | 'product' is not tenant_scoped, so there is no tenant to cross: remove it |
+| `cross_tenant`, the target is not scoped and has no tenant column either. Accepted on a second key onto the tenant itself, or onto a part of it: only the write asks there (REF-2) | 'product' is not tenant_scoped, so there is no tenant to cross: remove it |
 | `cross_tenant` on `has_many` / `has_one`; on `part_of`; `false` | this side holds no key: write it on the belongs_to in 'note'; a part lives in its owner's tenant: remove it; the default: leave it out |
 | `cross_tenant` with `on_delete: cascade`, on a tenant's row or a shared one | one tenant's delete would take another tenant's rows with it, or a row every tenant reads: write `on_delete: restrict`, or `set_null` with `nullable: true` |
 | `nullable: true` tenant, a required held reference | a row with no tenant could never have an 'author', which is required: remove `nullable: true` from tenant_scoped, make 'author' nullable, or write `cross_tenant: true` |
@@ -276,9 +276,9 @@ the new keys, because its file only creates tables that are missing.
 **Left out:** a reference to an entity that knows no tenant (`user`): nothing can hold it. A family child's `match:` on its base's column: the child would carry the column, both of the pair's writes would fill it, and it could only move together
 with its reference in one statement (a CTE does that; tried). A foreign key from the tenant column to the tenant's own table (#792). Row-level security (ADR-042 §7). A unique's `fields` still lists the tenant column, as DDL-1 states.
 **Not held either, by nature or for now:** both ends of a `relationship:` table and of a junction (neither has a tenant column); a `foreign_key:` on a relationship's or a junction's own field; an EAV value table's `entity_id`; an `entity_ref` field, which
-names its table in a value. The caller of those checks the tenant itself. **Inside one tenant, a reference to another *user's* row is stored,** as before, though a read by its user leaves it out: some apps want it (a task on a colleague's order). `match: [user_id]` on
-the reference forbids it.
-**Follow-up:** a read of the target in the requester's scope before every such write, so that another user's row and a made-up id get one answer without a `match:`. A *shared* row that points at a membership gets no warning, and `cross_tenant: true` is refused there.
+names its table in a value. The caller of those checks the tenant itself. **Inside one tenant, a reference to another *user's* row is refused at the write** (REF-2), unless the writer can read that row. A row that already names one
+keeps it. `match: [user_id]` on the reference also forbids it for a writer who can read both.
+**Follow-up:** A *shared* row that points at a membership gets no warning, and `cross_tenant: true` is refused there.
 A warning for `set_null` on the *parent's* own tenant column: a delete empties it, and a held row that points at that parent refuses the delete with a 409 that names it, unless its own tenant column cascades from the same
 delete. It needs both entities' tenant relationships at once; the author guide says it beside `set_null`.
 

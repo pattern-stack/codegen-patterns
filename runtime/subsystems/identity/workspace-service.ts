@@ -13,7 +13,7 @@
  */
 import { requireAnyOf } from '../../access/access';
 import { TENANT_LEVEL } from '../../access/names';
-import { namesNobody, namesUser, requireRequester, withAllTenants } from '../../base-classes/tenant-context';
+import { namesNobody, namesUser, requireRequester, withAllTenants, withTenantScope } from '../../base-classes/tenant-context';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors';
 import { constraintViolationOf } from '../../db-constraint-errors';
 import { nobodySignedIn, personRequired, workspaceRequired } from '../../requester';
@@ -115,7 +115,8 @@ export class WorkspaceService<TUser = unknown, TOwn = unknown> {
     let key: MembershipKey | null = null;
     const workspace = await this.deps.db.transaction(async (tx) => {
       const created = await this.deps.workspaces.create(input, tx);
-      await this.deps.memberships.create({ workspaceId: created.id, userId: principalId, role: 'owner' }, tx);
+      // Written in the new workspace: a row may name only what its writer can read (REF-2), and the request names another or none.
+      await withTenantScope(created.id, () => this.deps.memberships.create({ workspaceId: created.id, userId: principalId, role: 'owner' }, tx));
       key = { principalId, workspaceId: created.id };
       await this.deps.cache.invalidate(key, tx);
       return created;

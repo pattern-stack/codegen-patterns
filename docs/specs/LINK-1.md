@@ -193,6 +193,7 @@ revises, `yaml-reference.md` (junctions), `families-and-queries.md`, the codegen
 
 ## Not in this
 
+- A junction's payload key that names a row its writer can't read. Built since (REF-2).
 - The entity side of #702 (`FK_LOOKUPS`), composite tenant keys (#787), a part's create under a soft-deleted owner (PART-2).
 - **A link with a family child as an end still can't sync.** `external_id_tracking` is on the base, and the junction's `refTable` is the
   child's table, so the lookup throws "table has no column 'provider'", as it does today. Pointing `refTable` at the base is not the fix:

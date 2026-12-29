@@ -20,8 +20,8 @@
  *   LK-9  the SQL `links.md` gives an upgrading app, run as written over the old kind's own table: the generated table then
  *         takes every row, an ended link is still an ended one, before its planned end too, and the old unique index is gone
  *   LK-10 its lines for a memo shared with a user: whom it is for moves to `with_user_id`, and `user_id` says whose it is
- *   LK-11 an end its reader may not see reads back `null`, by name or by hand, and the link is its maker's alone; the database
- *         refuses a link to an end of another tenant (KEY-1)
+ *   LK-11 an end its reader may not see can't be named (REF-2); one that is reads back `null`, by name or by hand, and the link
+ *         is its maker's alone; the database too refuses a link to an end of another tenant (KEY-1)
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
  */
@@ -252,10 +252,19 @@ d('a link between a user’s own row and a tenant’s (PART-3)', () => {
 		const ends = { columns: { type: true }, with: { person: { columns: { name: true } }, organization: { columns: { name: true } } } } as const;
 		const minesAlone = [{ type: 'employed_by', person: { name: 'Ada' }, organization: { name: 'Acme' } }];
 		const advises = () => links.create(CreatePersonOrganizationSchema.parse({ ...input(), type: 'advises' }));
+		const code = (write: () => Promise<unknown>) => write().then(() => null, (e: any) => ({ code: e.cause?.code ?? e.code, constraint: e.cause?.constraint }));
+		/** As a link written before its maker lost sight of Ada, or by the app itself: past the repository. */
+		const stored = (userId: string, tenantId: string) =>
+			(getTestDb() as any).execute(sql`
+				insert into person_organizations (person_id, organization_id, type, valid_from, user_id, tenant_id)
+				select person_id, organization_id, 'advises', valid_from, ${userId}, ${tenantId} from person_organizations where type = 'employed_by'`);
 		// Ada is user A's own, and Acme is tenant A's.
 		const seen = { type: 'advises', person: null, organization: { name: 'Acme' } };
 		await as(USER_B, TENANT_A, async () => {
-			const made = await advises();
+			// They can't name Ada (REF-2), and a link that does so already says nothing of her.
+			expect(await code(advises)).toEqual({ code: '23503', constraint: undefined });
+			await stored(USER_B, TENANT_A);
+			const [made] = await links.list();
 			expect(await links.findById(made.id, ends)).toEqual(seen);
 			expect(await links.list(ends)).toEqual([seen]);
 			expect(await (getTestDb() as any).query.person_organizations.findMany(ends)).toEqual([seen]);
@@ -264,8 +273,8 @@ d('a link between a user’s own row and a tenant’s (PART-3)', () => {
 
 		// From another tenant there is no such link, not even their own user's: both ends are tenant A's.
 		await as(USER_A, TENANT_B, async () => {
-			const refused = await advises().then(() => null, (e: { cause?: unknown }) => e.cause);
-			expect(refused).toMatchObject({ code: '23503', constraint: 'person_organizations_person_fk' });
+			expect(await code(advises)).toEqual({ code: '23503', constraint: undefined });
+			expect(await code(() => stored(USER_A, TENANT_B))).toEqual({ code: '23503', constraint: 'person_organizations_person_fk' });
 			expect(await links.list(ends)).toEqual([]);
 		});
 		expect(await mine(() => links.list(ends))).toEqual(minesAlone);
