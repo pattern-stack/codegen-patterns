@@ -78,13 +78,15 @@ export class AppModule {}
 | When the task involves… | Read |
 |---|---|
 | Implementing `IChangeSource<T>` or `IIntegrationSink<T>`; the per-entity feature module; the `detection:` block + provider-keyed factory; triggering a run; multi-tenancy; loopback; testing | `change-sources-and-sinks.md` |
+| Syncing a calendar (Google's `events.list`): deletes, sync tokens, a lost position | `calendar.md` |
 | The `integration_runs` / `integration_run_items` / `integration_subscriptions` shape; the structured `changed_fields` contract; worked drift / staleness / stuck-run queries; orchestrator run lifecycle and failure semantics | `audit-and-detection.md` |
 
 ## Non-obvious rules
 
 1. **One port for three modes.** Poll, CDC, and webhook adapters all implement
-   `IChangeSource<T>` with `listChanges(subscription, cursor): AintegrationIterable<Change<T>>`.
-   Per-mode concerns ride in `Change<T>` metadata (`source`, `dedupKey`). Do not introduce `IPollSource` / `ICdcSource` /
+   `IChangeSource<T>` with `listChanges(subscription, cursor, run?): AintegrationIterable<Change<T>>`.
+   Per-mode concerns ride in `Change<T>` metadata (`source`, `dedupKey`). A record that is missing from an answer is
+   never a delete: only a source that says `deleted` deletes a row. Do not introduce `IPollSource` / `ICdcSource` /
    `IWebhookSource` — the union is deliberate.
 
 2. **Cursors are opaque at the port seam, owned by the orchestrator.** Your

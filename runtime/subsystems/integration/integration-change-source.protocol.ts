@@ -39,21 +39,34 @@ export type ChangeSource = 'poll' | 'cdc' | 'webhook';
  * T supports it (adapters attach it; the sink splits and routes).
  *
  * `dedupKey` — set by CDC (replay_id) and webhook (event_id) paths; absent
- * for polling. Orchestrator uses it for idempotent re-delivery when present,
- * falls back to fingerprint-comparison otherwise.
+ * for polling. Nothing reads it: the runner does not drop a repeated delivery,
+ * so an old event delivered again is applied again, and a delete can be undone
+ * by it. A queue drops an event id it has already given, and gives a record's
+ * events in the provider's order.
  *
  * `cursor` — opaque at this seam. Each strategy types it internally (poll:
  * `{ systemModstamp }`, CDC: `{ replayId }`, webhook: `{ ts }`) and the
  * orchestrator persists whatever the strategy last yielded.
+ *
+ * What the change carries depends on `operation`. Only a change the source says
+ * was deleted deletes anything: a record the source did not send is never one.
+ *
+ *   - `created` / `updated`: the record.
+ *   - `deleted`: the source said so. No record.
+ *   - `unread`: the source sent the record and could not say what it is (its
+ *     `isDeleted` threw). The runner fails that record with `error`, so its row
+ *     stays. No record.
  */
-export interface Change<T> {
+export type Change<T> = {
   readonly externalId: string;
-  readonly operation: 'created' | 'updated' | 'deleted';
-  readonly record: T;
   readonly cursor: unknown;
   readonly source: ChangeSource;
   readonly dedupKey?: string;
-}
+} & (
+  | { readonly operation: 'created' | 'updated'; readonly record: T }
+  | { readonly operation: 'deleted'; readonly record?: undefined }
+  | { readonly operation: 'unread'; readonly error: unknown; readonly record?: undefined }
+);
 
 // ============================================================================
 // Subscription shape (structural — consumer owns the row)
@@ -79,6 +92,15 @@ export interface IntegrationSubscriptionView {
 // IChangeSource
 // ============================================================================
 
+/** What a source can tell the run that is reading it. */
+export interface ChangeRunContext {
+  /**
+   * The source lost its position (an expired token, say) and reads everything again. The first reason given is the
+   * run's: it is logged and on the run's result. Nothing is deleted or cleared for it.
+   */
+  positionLost(why: string): void;
+}
+
 /**
  * The one port every integration adapter implements. Mode-specific concerns
  * (scheduling, rate-limiting, ack contracts, credential refresh) stay in the
@@ -101,9 +123,13 @@ export interface IChangeSource<T> {
    *
    * `cursor` is opaque at this seam — the primitive's cursor strategy types
    * it internally. `null` means "first run, no cursor yet."
+   *
+   * `run` is how a source says what it learned while reading. A source that has nothing to say leaves it out of its
+   * signature.
    */
   listChanges(
     subscription: IntegrationSubscriptionView,
     cursor: unknown | null,
+    run?: ChangeRunContext,
   ): AsyncIterable<Change<T>>;
 }

@@ -117,6 +117,11 @@ interface SurfaceSpec {
    * Absent (`crm`: field-reader model, no single canonical `T`): the empty author-filled `changeSources` seam.
    */
   readPrimitive?: readonly string[];
+  /**
+   * The entities whose `Canonical<Entity>` carries a mark of being deleted: the field that holds it. The scaffold of
+   * such an entity writes `isDeleted`.
+   */
+  deletedMark?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -193,6 +198,7 @@ export const SURFACE_REGISTRY: Record<string, SurfaceSpec> = {
     noCapsConst: "NO_MESSAGING_CAPABILITIES",
     l2Ports: [],
     readPrimitive: ["channel", "message", "reaction"],
+    deletedMark: { message: "deletedAt" },
   },
 };
 
@@ -421,6 +427,20 @@ function buildReadPrimitiveEmission(
   protected override readonly cursorDivisible = false;`
       : "";
 
+    const marked = SURFACE_REGISTRY[surface]!.deletedMark?.[entity];
+    const isDeleted = marked
+      ? `
+  /**
+   * A record with \`${marked}\` was deleted at the source: its row is deleted as the entity says (kept and marked
+   * with \`soft_delete\`, removed without). So \`toCanonical\` has to give a deleted record back, not \`null\`: one it
+   * drops is never asked, and its row stays.
+   */
+  protected override isDeleted(record: ${canonical}): boolean {
+    return record.${marked} != null;
+  }
+`
+      : "";
+
     blocks.push(`/**
  * \`detection.filters\` for \`${entity}\`, emitted from YAML as a static
  * \`ResolvedFilter[]\` (RFC-0003 §4 fork #2); \`filterFor()\` returns it.
@@ -440,11 +460,16 @@ export class ${className} extends IncrementalReadBase<${canonical}, ResolvedFilt
 
   /**
    * TODO: walk the vendor list endpoint → pages of \`Ref\` (id + cursor + meta).
-   * Per-connection (multi-account) adapters resolve credentials here from the
-   * threaded subscription, e.g.
-   * \`const client = <vendorClientFactory>({ accessToken: async () => (await this.auth.resolve(_ctx!.subscription!.externalRef)).accessToken });\`
-   * — there is no provider-level singleton client. Provider-level-auth adapters
-   * ignore \`_ctx\`.
+   * There is no provider-level singleton client. The subscription's \`connection_id\` names the account and its
+   * \`external_ref\` what to read in it. A source is told \`_ctx.subscription\`'s \`id\` and \`externalRef\`, not the
+   * connection: with more than one account, look \`connection_id\` up by \`id\` and resolve its token with
+   * \`this.auth.resolve(connectionId)\`, or give each run a source built for its account (\`sourceOverride\`).
+   *
+   * Deletes: give a ref \`deleted: true\` when the vendor says its record was
+   * deleted; it needs only the id and the cursor, and is not hydrated. A record
+   * that is only missing is never taken for a delete. If the vendor has lost
+   * your position (an expired token), call
+   * \`_ctx?.positionLost?.('<what it answered>')\` and read everything again.
    */
   protected async *enumerate(
     _mode: ReadMode,
@@ -467,7 +492,7 @@ export class ${className} extends IncrementalReadBase<${canonical}, ResolvedFilt
   protected toCanonical(_raw: unknown): ${canonical} | null {
     throw new Error('not implemented: ${className}.toCanonical');
   }
-
+${isDeleted}
   protected override filterFor(
     _subscription: IntegrationSubscriptionView,
   ): ResolvedFilter[] {

@@ -31,6 +31,7 @@ import type {
   StartRunInput,
   IntegrationRunSummary,
 } from './integration-run-recorder.protocol';
+import { storedReason } from './integration-run-recorder.protocol';
 import type { DrizzleTx } from '../../types/drizzle';
 import { FieldDiffSchema } from './integration-field-diff.protocol';
 import { assertTenantId, IntegrationAlreadyRunningError, IntegrationRunLostError } from './integration-errors';
@@ -70,6 +71,7 @@ export interface MemoryRunRecord {
   recordsProcessed: number;
   durationMs: number | null;
   error: string | null;
+  positionLost: string | null;
   tenantId: string | null;
   startedAt: Date;
   completedAt: Date | null;
@@ -119,6 +121,7 @@ export class MemoryRunRecorder implements IIntegrationRunRecorder {
       recordsProcessed: 0,
       durationMs: null,
       error: null,
+      positionLost: null,
       tenantId: input.tenantId ?? null,
       startedAt: new Date(),
       completedAt: null,
@@ -167,6 +170,7 @@ export class MemoryRunRecorder implements IIntegrationRunRecorder {
     run.cursorAfter = input.cursorAfter ?? null;
     run.durationMs = input.durationMs;
     run.error = input.error ?? null;
+    run.positionLost = storedReason(input.positionLost);
     run.completedAt = new Date();
   }
 
@@ -197,6 +201,7 @@ export class MemoryRunRecorder implements IIntegrationRunRecorder {
         startedAt: r.startedAt,
         completedAt: r.completedAt,
         recordsProcessed: r.recordsProcessed,
+        positionLost: r.positionLost,
         tenantId: r.tenantId,
       }));
   }

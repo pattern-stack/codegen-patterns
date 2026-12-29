@@ -17,6 +17,10 @@
  *     miss-tolerant (a mid-run 404 cannot shift alignment).
  *   - `toCanonical(raw) → T | null` — provider payload → canonical record.
  *
+ * A ref the vendor says was deleted carries `deleted: true` and goes no further than that: no filter, no `hydrate`,
+ * no `toCanonical`. A vendor that sends a deleted record whole, with a mark on it, is read by `isDeleted(record)`.
+ * A record that is only missing (from a list, or from `hydrate`'s answer) is never a delete.
+ *
  * The base PROVIDES the orchestration: drain enumerate, **filter before
  * hydrate** (structural — an adapter physically cannot hydrate-then-discard),
  * keyed pairing, per-ref cursor emission, and the `IChangeSource.listChanges`
@@ -36,10 +40,12 @@
 
 import type {
   Change,
+  ChangeRunContext,
   ChangeSource,
   IChangeSource,
   IntegrationSubscriptionView,
 } from './integration-change-source.protocol';
+import { badDeleted, markOf, type DeletedMark } from './source-mark';
 
 // ============================================================================
 // Capability shapes
@@ -70,6 +76,25 @@ export interface Ref<M = Record<string, unknown>> {
   readonly externalId: string;
   readonly cursor: unknown;
   readonly meta: M;
+  /**
+   * The vendor says this record was deleted. `true` makes it a delete: its row is deleted as the entity says, and the
+   * record is neither filtered nor fetched.
+   */
+  readonly deleted?: boolean;
+}
+
+/** A deleted record, on its way to the change it becomes. It has none of the record. */
+interface Gone {
+  readonly externalId: string;
+  readonly cursor: unknown;
+  readonly deleted: true;
+}
+
+/** A ref or record that could not be told deleted or not, on its way to being that record's error. */
+interface Unread {
+  readonly externalId: string;
+  readonly cursor: unknown;
+  readonly error: unknown;
 }
 
 /** A read request: the mode, an optional adapter-typed filter, and page size. */
@@ -94,9 +119,14 @@ export interface ReadRequest<F = unknown> {
  * presence; a provider-level-auth adapter ignores it.
  */
 export interface ReadContext {
-  /** The subscription framing this run; `externalRef` is the upstream scope /
-   *  connection id the adapter resolves credentials + raw-landing keys from. */
+  /** The subscription framing this run; `externalRef` is the upstream scope to
+   *  read (a calendar's id). The connection is the row's `connection_id`. */
   readonly subscription?: IntegrationSubscriptionView;
+  /**
+   * Say that the vendor no longer knows where the last run got to (an expired token, say), before reading everything
+   * again. The run records the first reason it is given. Absent on a `read()` of your own.
+   */
+  positionLost?(why: string): void;
 }
 
 /**
@@ -255,6 +285,13 @@ export abstract class IncrementalReadBase<T, F = unknown, M = Record<string, unk
   /** Provider payload → canonical record. Return `null` to drop a record. */
   protected abstract toCanonical(raw: unknown): T | null;
 
+  /**
+   * For a vendor that sends a deleted record whole, with a mark on it: `true` makes it a delete. Asked of each record
+   * `toCanonical` gives, before `matchesRecord`, which a deleted one doesn't reach. A record `toCanonical` drops is
+   * never asked, so it stays. Answer `true` or `false`: anything else, or a throw, is that record's error.
+   */
+  protected isDeleted?(record: T): boolean;
+
   // ---- Optional filter hooks — exactly one is live per `filterPushdown` ----
 
   /** Pre-hydrate predicate over the cheap ref (preferred — avoids hydration). */
@@ -278,25 +315,57 @@ export abstract class IncrementalReadBase<T, F = unknown, M = Record<string, unk
 
   // ---- PROVIDED by the base ----
 
+  /** `isDeleted` as `markOf` asks for it, still called on this source. */
+  private get marks(): DeletedMark<T> {
+    return this.isDeleted === undefined ? {} : { isDeleted: (record) => this.isDeleted!(record) };
+  }
+
   /**
    * Stream canonical records for a request. Filter is applied BEFORE hydrate
    * (structural: a kept ref is hydrated, a rejected one never is), so an
-   * adapter cannot hydrate-then-discard. A hydrate miss (deleted mid-run) is
-   * skipped, never fabricated.
+   * adapter cannot hydrate-then-discard. A hydrate miss is skipped, never
+   * fabricated and never taken for a delete. A deleted ref has no record, so
+   * it is not here; a sync gets it from `listChanges`.
    */
   async *read(req: ReadRequest<F>, ctx?: ReadContext): AsyncIterable<SourcedRecord<T>> {
+    for await (const item of this.walk(req, ctx)) {
+      // With no run to fail one record of, the read stops.
+      if ('error' in item) throw item.error;
+      if (!('deleted' in item)) yield item;
+    }
+  }
+
+  /** The records, the deleted and the unread, in the order `enumerate` gave them. Under `read()` and `listChanges`. */
+  private async *walk(req: ReadRequest<F>, ctx?: ReadContext): AsyncIterable<SourcedRecord<T> | Gone | Unread> {
     for await (const refPage of this.enumerate(req.mode, req.filter, req.pageSize, ctx)) {
-      const kept = refPage.filter((ref) => this.matchesRef(ref, req.filter));
-      if (kept.length === 0) continue;
-      const raws = await this.hydrate(
-        kept.map((ref) => ref.externalId),
-        ctx,
-      );
+      // A ref that is marked, well or badly, is neither filtered nor fetched.
+      const marked = (ref: Ref<M>): boolean => ref.deleted !== false && ref.deleted !== undefined;
+      const kept = refPage.filter((ref) => marked(ref) || this.matchesRef(ref, req.filter));
+      const live = kept.filter((ref) => !marked(ref));
+      const raws =
+        live.length === 0
+          ? new Map<string, unknown>()
+          : await this.hydrate(
+              live.map((ref) => ref.externalId),
+              ctx,
+            );
       for (const ref of kept) {
+        if (marked(ref)) {
+          const error = badDeleted(ref.deleted, ref.externalId, this.label);
+          const of = { externalId: ref.externalId, cursor: ref.cursor };
+          yield error ? { ...of, error } : { ...of, deleted: true };
+          continue;
+        }
         const raw = raws.get(ref.externalId);
-        if (raw === undefined || raw === null) continue; // deleted mid-run → skip
+        if (raw === undefined || raw === null) continue; // gone mid-run → skip, the row stays
         const record = this.toCanonical(raw);
-        if (record !== null && this.matchesRecord(record, req.filter)) {
+        if (record === null) continue;
+        const mark = markOf(this.marks, record, this.label);
+        if ('error' in mark) {
+          yield { externalId: ref.externalId, cursor: ref.cursor, error: mark.error };
+        } else if (mark.deleted) {
+          yield { externalId: ref.externalId, cursor: ref.cursor, deleted: true };
+        } else if (this.matchesRecord(record, req.filter)) {
           yield { externalId: ref.externalId, record, raw, cursor: ref.cursor };
         }
       }
@@ -317,10 +386,11 @@ export abstract class IncrementalReadBase<T, F = unknown, M = Record<string, unk
 
   /**
    * `IChangeSource<T>` adaptation. Maps the orchestrator's by-value cursor to a
-   * `ReadMode` (`null` → `full` backfill, else `delta`), streams `read()`, and
-   * stamps each `SourcedRecord` into a `Change<T>`. All records surface as
-   * `'updated'`; the orchestrator's diff stage classifies create-vs-update and
-   * deletes arrive as tombstone refs (`toCanonical` may flag them).
+   * `ReadMode` (`null` → `full` backfill, else `delta`), walks the refs, and
+   * stamps each into a `Change<T>`. Records surface as `'updated'` (the
+   * orchestrator's diff stage classifies create-vs-update) and deleted refs as
+   * `'deleted'`. `run.positionLost` is what `enumerate` calls through
+   * `ctx.positionLost`.
    *
    * Cursor emission honors `cursorDivisible` (RFC-0003 §3). Divisible: each
    * record carries its own per-ref cursor. Atomic: per-ref cursors are withheld
@@ -333,6 +403,7 @@ export abstract class IncrementalReadBase<T, F = unknown, M = Record<string, unk
   async *listChanges(
     subscription: IntegrationSubscriptionView,
     cursor: unknown | null,
+    run?: ChangeRunContext,
   ): AsyncIterable<Change<T>> {
     const mode: ReadMode =
       cursor === null || cursor === undefined
@@ -341,11 +412,12 @@ export abstract class IncrementalReadBase<T, F = unknown, M = Record<string, unk
     const filter = this.filterFor(subscription);
     // R5: thread the run's subscription into the read body so `enumerate`/`hydrate`
     // can resolve per-connection credentials (and raw-landing keys) from it.
-    const stream = this.read({ mode, filter }, { subscription });
+    const positionLost = run && ((why: string) => run.positionLost(why));
+    const stream = this.walk({ mode, filter }, { subscription, positionLost });
 
     if (this.cursorDivisible) {
-      for await (const sourced of stream) {
-        yield this.toChange(sourced, sourced.cursor);
+      for await (const item of stream) {
+        yield this.toChange(item, item.cursor);
       }
       return;
     }
@@ -357,22 +429,20 @@ export abstract class IncrementalReadBase<T, F = unknown, M = Record<string, unk
     // it. The base emits a real cursor exactly once, on that final record, so the
     // orchestrator can never persist a mid-walk value. If zero records survive,
     // nothing is persisted (next run re-reads the delta — bounded, never lossy).
-    let prev: SourcedRecord<T> | null = null;
-    for await (const sourced of stream) {
+    let prev: SourcedRecord<T> | Gone | Unread | null = null;
+    for await (const item of stream) {
       if (prev !== null) yield this.toChange(prev, undefined);
-      prev = sourced;
+      prev = item;
     }
     if (prev !== null) yield this.toChange(prev, prev.cursor);
   }
 
-  /** Stamp a `SourcedRecord` into a `Change<T>` with an explicit emitted cursor. */
-  private toChange(sourced: SourcedRecord<T>, cursor: unknown): Change<T> {
-    return {
-      externalId: sourced.externalId,
-      operation: 'updated',
-      record: sourced.record,
-      cursor,
-      source: this.changeSource,
-    };
+  /** Stamp a walked item into a `Change<T>` with an explicit emitted cursor. */
+  private toChange(item: SourcedRecord<T> | Gone | Unread, cursor: unknown): Change<T> {
+    const change = { externalId: item.externalId, cursor, source: this.changeSource };
+    if ('error' in item) return { ...change, operation: 'unread', error: item.error };
+    return 'deleted' in item
+      ? { ...change, operation: 'deleted' }
+      : { ...change, operation: 'updated', record: item.record };
   }
 }

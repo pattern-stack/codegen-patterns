@@ -50,6 +50,7 @@ import type {
 	ChangeIterator,
 	ChangeMiddleware,
 } from "./integration-middleware.protocol";
+import { badDeleted, markOf, type DeletedMark } from "./source-mark";
 
 // ============================================================================
 // Cursor + queue callback shapes
@@ -75,8 +76,8 @@ export interface WebhookFetchContext {
 
 /**
  * Consumer-supplied queue iterator. Returns an async iterable of
- * `{ record, eventId?, cursor? }` tuples — the consumer drains the inbound
- * staging queue and emits already-mapped canonical records `T`. The primitive
+ * {@link WebhookItem}s — the consumer drains the inbound staging queue and
+ * emits already-mapped canonical records `T`, and the deletes it was told of. The primitive
  * stamps `source: 'webhook'` and derives `dedupKey` with this precedence:
  *
  *   1. the yielded `eventId` (vendor delivery metadata — the queue is the
@@ -98,9 +99,24 @@ export interface WebhookFetchContext {
  * and is opaque to the primitive. The cursor the orchestrator saves
  * is the last one the consumer chose to surface, if any.
  */
-export type WebhookFetchCallback<T> = (
-	ctx: WebhookFetchContext,
-) => AsyncIterable<{ record: T; eventId?: string; cursor?: WebhookCursor }>;
+export interface WebhookFetchCallback<T> extends DeletedMark<T> {
+	(ctx: WebhookFetchContext): AsyncIterable<WebhookItem<T>>;
+}
+
+/**
+ * What the queue yields: a record, or a delete the provider sent, which needs
+ * no record. For a provider that sends a deleted record whole, with a mark on
+ * it, give the callback an `isDeleted(record)` member.
+ */
+export type WebhookItem<T> =
+	| { readonly record: T; readonly eventId?: string; readonly cursor?: WebhookCursor; readonly deleted?: false }
+	| {
+			readonly deleted: true;
+			readonly externalId: string;
+			readonly eventId?: string;
+			readonly cursor?: WebhookCursor;
+			readonly record?: undefined;
+	  };
 
 // ============================================================================
 // Constructor options
@@ -203,11 +219,34 @@ export class WebhookChangeSource<T> implements IChangeSource<T> {
 			cursor: cursor as WebhookCursor | null,
 		};
 
-		for await (const {
-			record,
-			eventId: yieldedEventId,
-			cursor: nextCursor,
-		} of this.queue(ctx)) {
+		for await (const item of this.queue(ctx)) {
+			const change = { cursor: item.cursor ?? null, source: "webhook" as const };
+			// Only `true` is a delete: a record that is not sent, or not marked, is never one.
+			const odd: unknown = item.deleted;
+			if (odd !== true && odd !== false && odd !== undefined) {
+				const externalId =
+					(item as { externalId?: unknown }).externalId ??
+					(item.record as Record<string, unknown> | undefined)?.[this.externalIdSourceField];
+				if (typeof externalId !== "string" || externalId.length === 0) {
+					throw new Error("WebhookChangeSource: an item with a `deleted` that is not a boolean has no string 'externalId'");
+				}
+				yield { ...change, externalId, operation: "unread", error: badDeleted(odd, externalId, this.label) };
+				continue;
+			}
+			if (item.deleted === true) {
+				if (typeof item.externalId !== "string" || item.externalId.length === 0) {
+					throw new Error("WebhookChangeSource: a deleted item is missing string 'externalId'");
+				}
+				yield {
+					...change,
+					externalId: item.externalId,
+					operation: "deleted",
+					dedupKey: item.eventId || undefined,
+				};
+				continue;
+			}
+
+			const { record } = item;
 			const externalIdRaw = (record as Record<string, unknown>)[
 				this.externalIdSourceField
 			];
@@ -222,21 +261,16 @@ export class WebhookChangeSource<T> implements IChangeSource<T> {
 			// (the right channel for it), and keeps distinct vendor events for the
 			// same `external_id` (e.g. a message and its edit) from collapsing to
 			// one dedupKey — which a record-field extraction would do.
-			const dedupKey = this.deriveDedupKey(yieldedEventId, record);
-
-			const change: Change<T> = {
+			const named = {
+				...change,
 				externalId: externalIdRaw,
-				// Webhook mode cannot distinguish create vs. update vs. delete on
-				// its own — the orchestrator's diff stage handles classification.
-				// Tombstone / soft-delete detection is consumer-driven (same as
-				// poll mode — see ADR-033).
-				operation: "updated",
-				record,
-				cursor: nextCursor ?? null,
-				source: "webhook",
-				dedupKey,
+				dedupKey: this.deriveDedupKey(item.eventId, record),
 			};
-			yield change;
+			// A record is 'updated': the orchestrator's diff stage handles classification.
+			const mark = markOf(this.queue, record, "WebhookChangeSource");
+			if ("error" in mark) yield { ...named, operation: "unread", error: mark.error };
+			else if (mark.deleted) yield { ...named, operation: "deleted" };
+			else yield { ...named, operation: "updated", record };
 		}
 	}
 

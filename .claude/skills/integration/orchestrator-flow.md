@@ -18,6 +18,7 @@ execute(input)
   │    recordsFound++
   │
   │    try:                                       ← run a second time when the error isn't the record's own
+  │      an `unread` change fails here, with its error (the record's own)
   │      if change.operation !== 'deleted':
   │        existing = sink.findByExternalId(…)
   │        diff = differ.diff(existing, change.record, sink.compares)

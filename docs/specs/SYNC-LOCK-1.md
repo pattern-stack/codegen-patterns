@@ -113,6 +113,7 @@ Save the cursor, which locks the subscription's row by the store's own rule for 
 | File | Change |
 |---|---|
 | `runtime/subsystems/integration/integration-audit.schema.ts`, and its second copy `templates/subsystem/integration/integration-audit.schema.ejs.t` | `lease_until timestamptz null` on `integration_runs` |
+| The same two schema files (SYNC-DELETE-1) | `position_lost text null`: one migration adds it and `lease_until` |
 | `runtime/subsystems/integration/integration-run-recorder.protocol.ts`, both backends | `startRun` claims, and takes `readCursor(tx)`; `renewRun(id)`; `completeRun(id, input, saveCursor(tx))`; `recordItem` refuses a closed run |
 | `runtime/subsystems/integration/integration-cursor-store.*` | `get` and `put` take `tx`; `get` can lock. `put`'s second question, asked when it changed no row, goes on `tx` too, or a pool of one hangs |
 | `runtime/subsystems/integration/integration-errors.ts` | The three errors |

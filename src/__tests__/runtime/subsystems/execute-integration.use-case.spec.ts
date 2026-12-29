@@ -372,7 +372,6 @@ describe('ExecuteIntegrationUseCase', () => {
       const change: Change<CanonicalOpp> = {
         externalId: 'ext-1',
         operation: 'deleted',
-        record: { external_id: 'ext-1' },
         cursor: { systemModstamp: 'c3' },
         source: 'poll',
       };
@@ -390,7 +389,6 @@ describe('ExecuteIntegrationUseCase', () => {
       const change: Change<CanonicalOpp> = {
         externalId: 'missing',
         operation: 'deleted',
-        record: { external_id: 'missing' },
         cursor: { v: 1 },
         source: 'poll',
       };
@@ -400,6 +398,99 @@ describe('ExecuteIntegrationUseCase', () => {
 
       expect(recorder.items[0].operation).toBe('noop');
       expect(recorder.items[0].localId).toBeNull();
+    });
+  });
+
+  describe('a record the source could not say anything about (`unread`)', () => {
+    // Named like a lost connection, which from the sink would stop the run: from the source it is that record's.
+    const why = Object.assign(new Error('isDeleted broke'), { code: 'ECONNRESET' });
+    const changes: Change<CanonicalOpp>[] = [
+      { externalId: 'a', operation: 'unread', error: why, cursor: 1, source: 'poll' },
+      { externalId: 'b', operation: 'updated', record: { external_id: 'b', amount: 2 }, cursor: 2, source: 'poll' },
+    ];
+
+    it('fails that record with its error, keeps its row, and writes the next one', async () => {
+      sink.rows.set('a', { external_id: 'a', amount: 1 });
+      const result = await makeOrchestrator(new ArrayChangeSource(changes), sink, recorder, cursors).execute(makeInput());
+
+      expect(result).toMatchObject({ status: 'success', recordsFound: 2, recordsProcessed: 1, recordsFailed: 1 });
+      expect(sink.rows.get('a')).toEqual({ external_id: 'a', amount: 1 });
+      expect(sink.rows.get('b')).toEqual({ external_id: 'b', amount: 2 });
+      expect(recorder.items.map((i) => [i.externalId, i.operation, i.status])).toEqual([
+        ['a', 'updated', 'failed'],
+        ['b', 'created', 'success'],
+      ]);
+      expect(recorder.items[0]!.error).toContain('isDeleted broke');
+    });
+  });
+
+  describe('a source that lost its position', () => {
+    const reading = (then: () => void): IChangeSource<CanonicalOpp> => ({
+      label: 'lost',
+      async *listChanges(_sub, cursor, run) {
+        if (cursor !== null) return;
+        run?.positionLost('410 gone');
+        run?.positionLost('a second reason');
+        yield { externalId: 'a', operation: 'updated', record: { external_id: 'a', amount: 1 }, cursor: 1, source: 'poll' };
+        then();
+      },
+    });
+    let lines: string[];
+    const before = getLoggerFactory();
+    const listening = async <R>(work: () => Promise<R>): Promise<R> => {
+      lines = [];
+      setLoggerFactory((context) => ({ ...before(context), warn: (m: unknown) => void lines.push(String(m)), error: () => {} }));
+      try {
+        return await work();
+      } finally {
+        setLoggerFactory(before);
+      }
+    };
+    const lost = () => lines.filter((line) => line.includes('lost its position'));
+
+    it('has the first reason on the result and one warning, and the next run has none', async () => {
+      const orch = await listening(async () => makeOrchestrator(reading(() => {}), sink, recorder, cursors));
+      const first = await listening(() => orch.execute(makeInput()));
+      expect(first).toMatchObject({ status: 'success', positionLost: '410 gone' });
+      expect(lost()).toEqual(['the source lost its position (410 gone), so everything is read again: subscription=sub-1.']);
+
+      const next = await listening(() => orch.execute(makeInput()));
+      expect(next).toMatchObject({ status: 'no_changes', positionLost: null });
+      expect(lost()).toEqual([]);
+    });
+
+    it('says something of its own when the source gives no words', async () => {
+      const source: IChangeSource<CanonicalOpp> = {
+        label: 'lost',
+        async *listChanges(_sub, _cursor, run) {
+          run?.positionLost('');
+        },
+      };
+      const orch = await listening(async () => makeOrchestrator(source, sink, recorder, cursors));
+      const result = await listening(() => orch.execute(makeInput()));
+      expect(result.positionLost).toBe('the source gave no reason');
+    });
+
+    it('keeps the reason as text a column can hold', async () => {
+      const source: IChangeSource<CanonicalOpp> = {
+        label: 'lost',
+        async *listChanges(_sub, _cursor, run) {
+          run?.positionLost('410\u0000gone');
+        },
+      };
+      const orch = await listening(async () => makeOrchestrator(source, sink, recorder, cursors));
+      const result = await listening(() => orch.execute(makeInput()));
+      expect(result.positionLost).not.toContain('\u0000');
+      expect(result.positionLost).toContain('gone');
+    });
+
+    it('keeps the reason on a run that then fails', async () => {
+      const source = reading(() => {
+        throw new Error('boom');
+      });
+      const orch = await listening(async () => makeOrchestrator(source, sink, recorder, cursors));
+      const result = await listening(() => orch.execute(makeInput()));
+      expect(result).toMatchObject({ status: 'failed', positionLost: '410 gone' });
     });
   });
 

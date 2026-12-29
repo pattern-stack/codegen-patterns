@@ -1,6 +1,6 @@
 # SYNC-DELETE-1: a row deleted at the source
 
-**Status:** part 1 built; part 2 decided, not built. File and line numbers are at 6efc10b00; "repository" is `runtime/base-classes/integrated-entity-repository.ts`, `integration/` is `runtime/subsystems/integration/`.
+**Status:** built, both parts. File and line numbers are at 6efc10b00; "repository" is `runtime/base-classes/integrated-entity-repository.ts`, `integration/` is `runtime/subsystems/integration/`.
 **Builds on:** SYNC-TX-1 (one transaction a record; a second delete is a `noop`), SYNC-LOCK-1, SYNC-DIFF-1 (`compares`).
 **Next:** SYNC-HELD-1, then SYNC-PARENT-1.
 
@@ -136,7 +136,14 @@ One for the whole model, not one for each entity: `restrict` is the default, so 
     // and on the callback itself, for a record that comes whole, with a mark on it
     isDeleted?(record: T): boolean
 
-- `isDeleted` is a member of the callback, so the generated factories don't change.
+- `isDeleted` is a member of the callback, so the generated factories don't change. `source-mark.ts` reads it for both
+  sources. A promise it answers is not waited for, and its rejection is swallowed.
+- `IncrementalReadBase` has `isDeleted(record)` too, optional: asked of each record `toCanonical` gives, before
+  `matchesRecord`. The messaging scaffold writes it for `message` (`deletedAt`).
+- A `deleted` that is not `true`, `false` or left out is that record's error (`unread`), in all three sources; `read()`
+  throws it.
+- Only `deleted: true` is a delete, on a ref and on what a callback yields. A polling delete needs `dedupKey` under
+  `provenance: cdc`, as a record needs its field; a webhook delete with no `eventId` has no `dedupKey`.
 - **A deleted reference skips `matchesRef`, `hydrate`, `toCanonical` and `matchesRecord`.** It keeps its place in the order, and carries the cursor when it is last. `read()` leaves it out.
 - **`isDeleted` answers `true` or `false`.** Anything else, a promise too, is an error of that record, as is a throw.
 
@@ -147,7 +154,9 @@ One for the whole model, not one for each entity: `restrict` is the default, so 
       | { operation: 'deleted'; record?: undefined }
       | { operation: 'unread'; error: unknown; record?: undefined });   // isDeleted threw
 
-The runner throws an `unread` change's error where it would write the record; the log row says `updated`, `failed`. The loopback middleware asks only about a change with a record.
+An `unread` change is that record's own failure whatever its error looks like (a lost connection's code too): the runner
+neither tries it again nor stops for it, unless the error is about who is asking (`saysNonRetryable`), as for any record.
+The log row says `updated`, `failed`. The loopback middleware asks only about a change with a record.
 
 ### A lost position
 
@@ -157,8 +166,11 @@ The runner throws an `unread` change's error where it would write the record; th
 
 - **`integration_runs.position_lost text null`** holds the first reason given, whatever the run's status. `completeRun` writes it, through `storableText`. Not in `error`, which belongs to a failure.
 - **It comes in one migration with `lease_until`** (SYNC-LOCK-1).
-- It is on the result and in `listRecent` as `positionLost`, and logged once as a warning: "the source lost its position (410 …), so everything is read again: subscription=…."
+- It is written by the statement that closes the run, which only a run that still holds its lease reaches. It is on the result and in `listRecent` as `positionLost`, and logged once as a warning: "the source lost its position (410 …), so everything is read again: subscription=…."
 - A poll callback can't say it: its middlewares pass on two arguments. A source whose token can end is an incremental read.
+
+`IChangeSource.listChanges`'s third argument is `ChangeRunContext`. Only `IncrementalReadBase` passes it on, so a
+source of your own that leaves it out compiles as before.
 
 ## The first use: Google Calendar's `events.list`
 
@@ -187,7 +199,19 @@ Read on 28 December 2026 in Google's pages "Synchronize resources efficiently", 
 **The guide says of the hole:** "Google sometimes forgets where you were (a 410). That run then reads the whole calendar again, and `integration_runs.position_lost` says so. An event that was deleted before, and that Google has forgotten too, is in no
 answer: its row stays, and nothing tells you which." Whole lists aren't compared: a 410 also comes when access to a calendar changes, so the list can be short with no error.
 
-**It is not known** what Google sends for the single dates of a deleted series. The guide says so: whoever builds the first adapter tries it on a calendar of their own.
+**As built:** `consumer-skills/integration/calendar.md`, with `singleEvents: false`. `enumerate` holds one page back, so
+that the last page with events carries the sync token when an empty page follows. A record leaves out what a cancelled
+date does not have, and the upsert leaves those columns as they are. `hydrate` takes each event from the list it came
+in; the cancelled dates wait for the end of the read, so that one whose series was deleted in the same read is deleted.
+`primary` is refused as a calendar's id.
+
+**28 December 2026:** the guide's entity is `tenant_scoped` and `user_tracking`, since "sync my calendar" puts several
+people's private events in one table; without them whoever could read calendar events read everybody's. Two people who
+both sync one shared calendar have one row, the first one's: the second one's run writes and deletes it, and that person
+never reads it. Tried on Postgres (`sync-calendar.test.ts`); the guide says to sync a shared calendar with one account.
+
+**It is not known** what Google sends for the single dates of a deleted series. The guide says so, what stays behind if
+it sends only the series, and the way out: whoever builds the first adapter tries it on a calendar of their own.
 
 ## Where
 
@@ -208,6 +232,8 @@ answer: its row stays, and nothing tells you which." Whole lists aren't compared
 | `integration/integration-change-source.protocol.ts`, `loopback.middleware.ts`, `integration-runner.ts` | `Change`, `unread`, the third argument |
 | `integration/integration-audit.schema.ts` and `templates/subsystem/integration/integration-audit.schema.ejs.t`; the recorder's port and both backends | `position_lost` |
 | `src/cli/shared/adapter-emission-generator.ts:447` | The scaffold's `enumerate` comment names `deleted: true` and `positionLost` |
+| `integration/source-mark.ts` (new) | What `isDeleted` answered |
+| `consumer-skills/integration/calendar.md`, `test/scaffold/entities/calendar-event-scaffold.yaml` | The guide, and its entity as the scaffold runs it (`helpdesk` serves `calendar` too) |
 
 Both wirings use this runner and these sinks.
 
@@ -267,6 +293,10 @@ Two pull requests, a builder each, with their own guides and changelog. **Part 1
 Asking the source by id for rows that weren't in a full list, and trying a refused delete again (both SYNC-HELD-1, the next release). An event for `restore`, or for a row that a cascade takes.
 
 ## What was run, and what was only read
+
+- **Part 2, run:** each source into rows on Postgres through the generated sink and runner (Nest's parts); the guide's
+  source there against a stand-in for Google. No calendar was asked. Not run: a delete from a source on the
+  pattern-stack wiring on Postgres (it compiles there).
 
 - **Run before,** on Postgres 17 with a generated app: the problem table's first three lines.
 - **Run by the critique,** on Postgres 18 with hand-made tables: the `case` in the orders of the table, also while a person or another run deletes; `is distinct from`; 23001, 23503 and 23502. With tsc: the `never` line.

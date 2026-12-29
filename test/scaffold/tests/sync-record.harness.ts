@@ -89,7 +89,7 @@ export interface Options {
 
 export type Parts = ReturnType<typeof partsOn>;
 
-function partsOn(db: any, multiTenant: boolean) {
+export function partsOn(db: any, multiTenant = false) {
   const access = testAccess();
   // What the app's typed bus does for an event: one row in the outbox, on the publisher's transaction.
   // The typed bus stamps the routing metadata `domain_events` checks for.

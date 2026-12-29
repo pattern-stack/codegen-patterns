@@ -42,11 +42,16 @@ export class GoogleMeetingIncrementalRead extends IncrementalReadBase<CanonicalM
 
   /**
    * TODO: walk the vendor list endpoint → pages of \`Ref\` (id + cursor + meta).
-   * Per-connection (multi-account) adapters resolve credentials here from the
-   * threaded subscription, e.g.
-   * \`const client = <vendorClientFactory>({ accessToken: async () => (await this.auth.resolve(_ctx!.subscription!.externalRef)).accessToken });\`
-   * — there is no provider-level singleton client. Provider-level-auth adapters
-   * ignore \`_ctx\`.
+   * There is no provider-level singleton client. The subscription's \`connection_id\` names the account and its
+   * \`external_ref\` what to read in it. A source is told \`_ctx.subscription\`'s \`id\` and \`externalRef\`, not the
+   * connection: with more than one account, look \`connection_id\` up by \`id\` and resolve its token with
+   * \`this.auth.resolve(connectionId)\`, or give each run a source built for its account (\`sourceOverride\`).
+   *
+   * Deletes: give a ref \`deleted: true\` when the vendor says its record was
+   * deleted; it needs only the id and the cursor, and is not hydrated. A record
+   * that is only missing is never taken for a delete. If the vendor has lost
+   * your position (an expired token), call
+   * \`_ctx?.positionLost?.('<what it answered>')\` and read everything again.
    */
   protected async *enumerate(
     _mode: ReadMode,
@@ -1371,11 +1376,16 @@ export class GoogleEmailIncrementalRead extends IncrementalReadBase<CanonicalEma
 
   /**
    * TODO: walk the vendor list endpoint → pages of \`Ref\` (id + cursor + meta).
-   * Per-connection (multi-account) adapters resolve credentials here from the
-   * threaded subscription, e.g.
-   * \`const client = <vendorClientFactory>({ accessToken: async () => (await this.auth.resolve(_ctx!.subscription!.externalRef)).accessToken });\`
-   * — there is no provider-level singleton client. Provider-level-auth adapters
-   * ignore \`_ctx\`.
+   * There is no provider-level singleton client. The subscription's \`connection_id\` names the account and its
+   * \`external_ref\` what to read in it. A source is told \`_ctx.subscription\`'s \`id\` and \`externalRef\`, not the
+   * connection: with more than one account, look \`connection_id\` up by \`id\` and resolve its token with
+   * \`this.auth.resolve(connectionId)\`, or give each run a source built for its account (\`sourceOverride\`).
+   *
+   * Deletes: give a ref \`deleted: true\` when the vendor says its record was
+   * deleted; it needs only the id and the cursor, and is not hydrated. A record
+   * that is only missing is never taken for a delete. If the vendor has lost
+   * your position (an expired token), call
+   * \`_ctx?.positionLost?.('<what it answered>')\` and read everything again.
    */
   protected async *enumerate(
     _mode: ReadMode,
@@ -1805,11 +1815,16 @@ export class GoogleTranscriptIncrementalRead extends IncrementalReadBase<Canonic
 
   /**
    * TODO: walk the vendor list endpoint → pages of \`Ref\` (id + cursor + meta).
-   * Per-connection (multi-account) adapters resolve credentials here from the
-   * threaded subscription, e.g.
-   * \`const client = <vendorClientFactory>({ accessToken: async () => (await this.auth.resolve(_ctx!.subscription!.externalRef)).accessToken });\`
-   * — there is no provider-level singleton client. Provider-level-auth adapters
-   * ignore \`_ctx\`.
+   * There is no provider-level singleton client. The subscription's \`connection_id\` names the account and its
+   * \`external_ref\` what to read in it. A source is told \`_ctx.subscription\`'s \`id\` and \`externalRef\`, not the
+   * connection: with more than one account, look \`connection_id\` up by \`id\` and resolve its token with
+   * \`this.auth.resolve(connectionId)\`, or give each run a source built for its account (\`sourceOverride\`).
+   *
+   * Deletes: give a ref \`deleted: true\` when the vendor says its record was
+   * deleted; it needs only the id and the cursor, and is not hydrated. A record
+   * that is only missing is never taken for a delete. If the vendor has lost
+   * your position (an expired token), call
+   * \`_ctx?.positionLost?.('<what it answered>')\` and read everything again.
    */
   protected async *enumerate(
     _mode: ReadMode,
@@ -2162,11 +2177,16 @@ export class GoogleMeetingIncrementalRead extends IncrementalReadBase<CanonicalM
 
   /**
    * TODO: walk the vendor list endpoint → pages of \`Ref\` (id + cursor + meta).
-   * Per-connection (multi-account) adapters resolve credentials here from the
-   * threaded subscription, e.g.
-   * \`const client = <vendorClientFactory>({ accessToken: async () => (await this.auth.resolve(_ctx!.subscription!.externalRef)).accessToken });\`
-   * — there is no provider-level singleton client. Provider-level-auth adapters
-   * ignore \`_ctx\`.
+   * There is no provider-level singleton client. The subscription's \`connection_id\` names the account and its
+   * \`external_ref\` what to read in it. A source is told \`_ctx.subscription\`'s \`id\` and \`externalRef\`, not the
+   * connection: with more than one account, look \`connection_id\` up by \`id\` and resolve its token with
+   * \`this.auth.resolve(connectionId)\`, or give each run a source built for its account (\`sourceOverride\`).
+   *
+   * Deletes: give a ref \`deleted: true\` when the vendor says its record was
+   * deleted; it needs only the id and the cursor, and is not hydrated. A record
+   * that is only missing is never taken for a delete. If the vendor has lost
+   * your position (an expired token), call
+   * \`_ctx?.positionLost?.('<what it answered>')\` and read everything again.
    */
   protected async *enumerate(
     _mode: ReadMode,
@@ -3950,11 +3970,16 @@ export class GoogleEmailIncrementalRead extends IncrementalReadBase<CanonicalEma
 
   /**
    * TODO: walk the vendor list endpoint → pages of \`Ref\` (id + cursor + meta).
-   * Per-connection (multi-account) adapters resolve credentials here from the
-   * threaded subscription, e.g.
-   * \`const client = <vendorClientFactory>({ accessToken: async () => (await this.auth.resolve(_ctx!.subscription!.externalRef)).accessToken });\`
-   * — there is no provider-level singleton client. Provider-level-auth adapters
-   * ignore \`_ctx\`.
+   * There is no provider-level singleton client. The subscription's \`connection_id\` names the account and its
+   * \`external_ref\` what to read in it. A source is told \`_ctx.subscription\`'s \`id\` and \`externalRef\`, not the
+   * connection: with more than one account, look \`connection_id\` up by \`id\` and resolve its token with
+   * \`this.auth.resolve(connectionId)\`, or give each run a source built for its account (\`sourceOverride\`).
+   *
+   * Deletes: give a ref \`deleted: true\` when the vendor says its record was
+   * deleted; it needs only the id and the cursor, and is not hydrated. A record
+   * that is only missing is never taken for a delete. If the vendor has lost
+   * your position (an expired token), call
+   * \`_ctx?.positionLost?.('<what it answered>')\` and read everything again.
    */
   protected async *enumerate(
     _mode: ReadMode,
@@ -4491,11 +4516,16 @@ export class GoogleTranscriptIncrementalRead extends IncrementalReadBase<Canonic
 
   /**
    * TODO: walk the vendor list endpoint → pages of \`Ref\` (id + cursor + meta).
-   * Per-connection (multi-account) adapters resolve credentials here from the
-   * threaded subscription, e.g.
-   * \`const client = <vendorClientFactory>({ accessToken: async () => (await this.auth.resolve(_ctx!.subscription!.externalRef)).accessToken });\`
-   * — there is no provider-level singleton client. Provider-level-auth adapters
-   * ignore \`_ctx\`.
+   * There is no provider-level singleton client. The subscription's \`connection_id\` names the account and its
+   * \`external_ref\` what to read in it. A source is told \`_ctx.subscription\`'s \`id\` and \`externalRef\`, not the
+   * connection: with more than one account, look \`connection_id\` up by \`id\` and resolve its token with
+   * \`this.auth.resolve(connectionId)\`, or give each run a source built for its account (\`sourceOverride\`).
+   *
+   * Deletes: give a ref \`deleted: true\` when the vendor says its record was
+   * deleted; it needs only the id and the cursor, and is not hydrated. A record
+   * that is only missing is never taken for a delete. If the vendor has lost
+   * your position (an expired token), call
+   * \`_ctx?.positionLost?.('<what it answered>')\` and read everything again.
    */
   protected async *enumerate(
     _mode: ReadMode,

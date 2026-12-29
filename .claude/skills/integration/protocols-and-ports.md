@@ -17,17 +17,20 @@ interface IChangeSource<T> {
   listChanges(
     subscription: IntegrationSubscriptionView,
     cursor: unknown | null,
+    run?: { positionLost(why: string): void },   // the source lost its position and reads everything again
   ): AsyncIterable<Change<T>>;
 }
 
-interface Change<T> {
+type Change<T> = {
   externalId: string;
-  operation: 'created' | 'updated' | 'deleted';
-  record: T;                           // canonical shape — provider mapping happens in the adapter
   cursor: unknown;                     // typed internally; opaque at the seam
-  source: 'poll' | 'cdc' | 'webhook';  // provenance for run-log audit
-  dedupKey?: string;                   // CDC replay_id / webhook event_id when available
-}
+  source: 'poll' | 'cdc' | 'webhook';  // provenance for the run-log audit
+  dedupKey?: string;                   // CDC replay_id / webhook event id when available
+} & (
+  | { operation: 'created' | 'updated'; record: T }   // canonical shape — provider mapping happens in the adapter
+  | { operation: 'deleted' }                          // no record
+  | { operation: 'unread'; error: unknown }           // `isDeleted` could not answer: that record fails
+);
 ```
 
 **One adapter per `(provider, detection-mode, canonical-entity)` tuple.**
@@ -80,7 +83,18 @@ abstract class IncrementalReadBase<T, F = unknown, M = Record<string, unknown>>
 
 The base PROVIDES `read()` (filter-before-hydrate, keyed pairing, per-ref cursor), `get()`
 (`RandomRead`, free as `toCanonical ∘ hydrate([id])` — the "list cheaply, fill on click" atom),
-and `listChanges()` (adapts `read()` → `Change<T>`).
+and `listChanges()` (adapts the same walk → `Change<T>`). A ref with `deleted: true` is a delete: it skips
+`matchesRef`, `hydrate`, `toCanonical` and `matchesRecord`, keeps its place and cursor, and `read()` leaves it out.
+A source with a record that comes whole declares `isDeleted(record)` (optional; asked after `toCanonical`, before
+`matchesRecord`; the messaging scaffold writes it for `message`). A `deleted` that is neither a boolean nor left out is
+that record's `unread` change (`read()` throws).
+`ctx.positionLost(why)` is `listChanges`'s third argument (SYNC-DELETE-1); the run keeps the first reason in
+`integration_runs.position_lost`.
+
+**Saying a delete** (`PollChangeSource`, `WebhookChangeSource`): the callback yields `{ deleted: true, externalId,
+cursor }`, or has an `isDeleted(record)` member for a provider that sends the record whole (`source-mark.ts`: `true` or
+`false`; anything else is an `unread` change, which the runner fails as that record's own). Nothing is ever inferred
+from a record that is missing.
 
 **North star — the reference app's HubSpot `canonical-adapter.listSince`.** CRM search returns full
 objects, so it `async *`-streams, pushes the filter server-side (`filterGroups` + `GT`), and

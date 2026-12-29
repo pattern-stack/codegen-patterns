@@ -129,6 +129,30 @@ describe("a read-primitive surface's record types", () => {
   });
 });
 
+describe("a read primitive whose record carries a mark of being deleted", () => {
+  const slack = loadDef('google.yaml');
+
+  it("writes `isDeleted` for a message, on both wirings, and for no other record", () => {
+    for (const wiring of ['nest', 'pattern-stack'] as const) {
+      const out = generateAdapterScaffold(slack, 'messaging', ['channel', 'message', 'reaction'], undefined, 'package', wiring);
+      expect(out.match(/isDeleted\(/g)).toHaveLength(1);
+      expect(out).toContain('protected override isDeleted(record: CanonicalMessage): boolean {\n    return record.deletedAt != null;\n  }');
+    }
+    const calendar = generateAdapterScaffold(slack, 'calendar', ['meeting']);
+    expect(calendar).not.toContain('isDeleted');
+  });
+
+  it("names a field the surface package's record has", () => {
+    for (const { packageName, deletedMark } of Object.values(SURFACE_REGISTRY)) {
+      const file = resolve(import.meta.dir, '../../../packages', packageName.split('/')[1]!, 'src/canonical.ts');
+      for (const [entity, field] of Object.entries(deletedMark ?? {})) {
+        const type = new RegExp(`export type Canonical${pascalCase(entity)} = \\{[\\s\\S]*?\n\\};`).exec(readFileSync(file, 'utf8'))?.[0];
+        expect(type).toContain(`  ${field}: Date | null;`);
+      }
+    }
+  });
+});
+
 describe('emitAdapters — orchestration', () => {
   function run(outRoot: string, dryRun = false): EmitAdaptersResult {
     return emitAdapters({

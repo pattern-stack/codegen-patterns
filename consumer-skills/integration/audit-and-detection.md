@@ -54,6 +54,7 @@ One row per `ExecuteIntegrationUseCase.execute()` invocation.
 | `cursor_before` / `cursor_after` | jsonb NULL | Opaque cursor snapshots |
 | `duration_ms` | int NULL | Stamped at completion |
 | `error` | text NULL | Run-level error only |
+| `position_lost` | text NULL | Why the source lost its position and read everything again, the first reason it gave. A run can have one and still succeed |
 | `started_at` | ts, default now | |
 | `completed_at` | ts NULL | NULL while `status='running'` |
 | `tenant_id` | text NULL | Always there; `NULL` is a row with no tenant |
@@ -159,6 +160,17 @@ SELECT id, subscription_id, started_at, action, lease_until
 FROM integration_runs
 WHERE status = 'running'
   AND started_at < now() - interval '1 hour';
+```
+
+**"Which subscriptions lost their position this week?"** Each such run read everything again. A record deleted at
+the source while the position was lost may be in no answer, and its row stays.
+
+```sql
+SELECT subscription_id, started_at, status, position_lost
+FROM integration_runs
+WHERE position_lost IS NOT NULL
+  AND started_at > now() - interval '7 days'
+ORDER BY started_at DESC;
 ```
 
 **"When did opportunity X first become Closed Won?"**
@@ -287,6 +299,7 @@ execute(input)
   ├─ for await (change of source.listChanges(sub, cursorBefore)):
   │    recordsFound++
   │    try:                                       ← run a second time when the error isn't the record's own
+  │      a record the source could not say anything about (`unread`) fails here, with its error
   │      if change.operation !== 'deleted':
   │        existing = sink.findByExternalId(…)
   │        diff = differ.diff(existing, change.record, sink.compares)
@@ -327,7 +340,9 @@ execute(input)
      moves past the failures. `result.recordsPassedOver` counts them, and each
      one's error is on its `integration_run_items` row. They are not read again:
      watch that number, and replay them with `action: 'manual'` and a
-     `sourceOverride`.
+     `sourceOverride`. **Such a run saves its own cursor as the subscription's,**
+     and the next sync starts from there. So give each change the cursor that
+     your `listChanges` was handed: the saved one then stays as it was.
    - A record that always fails, alone, is tried again by every run until another
      one is processed beside it.
 

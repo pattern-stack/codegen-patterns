@@ -109,6 +109,8 @@ export const integrationRuns = pgTable(
     cursorAfter: jsonb('cursor_after').$type<unknown>(),
     durationMs: integer('duration_ms'),
     error: text('error'),
+    /** Why the source lost its position and read everything again (SYNC-DELETE-1); null when it didn't. */
+    positionLost: text('position_lost'),
     startedAt: timestamp('started_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

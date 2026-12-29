@@ -51,7 +51,7 @@ a scheduled job, a CLI command, a webhook handler, an operator UI button.
 ## Writing an `IChangeSource<T>`
 
 The one port every adapter implements. The signature is
-`listChanges(subscription, cursor): AintegrationIterable<Change<T>>`:
+`listChanges(subscription, cursor, run?): AintegrationIterable<Change<T>>`:
 
 ```ts
 interface IChangeSource<T> {
@@ -62,14 +62,16 @@ interface IChangeSource<T> {
   ): AintegrationIterable<Change<T>>;
 }
 
-interface Change<T> {
+type Change<T> = {
   externalId: string;
-  operation: 'created' | 'updated' | 'deleted';
-  record: T;                           // canonical shape — provider mapping happens in the adapter
   cursor: unknown;                     // typed internally; opaque at the seam
   source: 'poll' | 'cdc' | 'webhook';  // provenance for the run-log audit
-  dedupKey?: string;                   // CDC replay_id / webhook event id when available (webhook: prefers the eventId yielded by WebhookFetchCallback, else webhook.eventIdField)
-}
+  dedupKey?: string;                   // CDC replay_id / webhook event id when available
+} & (
+  | { operation: 'created' | 'updated'; record: T }   // canonical shape — provider mapping happens in the adapter
+  | { operation: 'deleted' }                          // no record
+  | { operation: 'unread'; error: unknown }           // `isDeleted` could not answer: that record fails
+);
 ```
 
 A worked poll adapter:
@@ -107,13 +109,11 @@ export class SalesforceOpportunityChangeSource
     );
 
     for (const r of records) {
-      yield {
-        externalId: r.Id,
-        operation: r.IsDeleted ? 'deleted' : 'updated',
-        record: toCanonicalOpportunity(r),
-        cursor: { systemModstamp: r.SystemModstamp },
-        source: 'poll',
-      };
+      const change = { externalId: r.Id, cursor: { systemModstamp: r.SystemModstamp }, source: 'poll' as const };
+      // A delete carries no record.
+      yield r.IsDeleted
+        ? { ...change, operation: 'deleted' }
+        : { ...change, operation: 'updated', record: toCanonicalOpportunity(r) };
     }
   }
 }
@@ -128,7 +128,7 @@ several changes of one record are then played again (`audit-and-detection.md`, "
    computes `'created'` vs `'updated'` itself, based on whether
    `sink.findByExternalId` returns null. Don't pre-compute it in the adapter —
    you have no cheap way to check local state, and duplicating the check wastes
-   DB round-trips. Yield `'deleted'` only for genuine upstream deletions.
+   DB round-trips. Yield `'deleted'` only when the source says the record was deleted ("Saying that a record was deleted").
 
 2. **The cursor must never go backwards.** Order by your cursor column ASC.
    Records may share a cursor (a modified time, say): a run that stops among them
@@ -145,6 +145,66 @@ several changes of one record are then played again (`audit-and-detection.md`, "
 (`{ systemModstamp }`, `{ replayId }`, `{ ts }`, …). **Do not add mode-specific
 methods** to `IChangeSource`; if a new mode emerges, add a value to the
 `source` union and a metadata field, not a new port.
+
+## Saying that a record was deleted
+
+**A record that is missing is never a delete.** An empty answer, a list that is shorter than last time, a read that
+breaks off and a fetch by id that finds nothing all leave every row as it is. Only a source that says so deletes.
+
+Each of the shipped sources has a way to say it, and no record is needed for it:
+
+| Source | How |
+|---|---|
+| `IncrementalReadBase` | `deleted: true` on the ref `enumerate` yields. It is not filtered, hydrated or converted, and `read()` leaves it out. For a record that comes whole with a mark on it, the member `isDeleted(record)` |
+| `PollChangeSource` | the callback yields `{ deleted: true, externalId, cursor }` (`dedupKey` too under `provenance: cdc`) |
+| `WebhookChangeSource` | the callback yields `{ deleted: true, externalId, cursor }` (and `eventId`) |
+
+A provider that sends the deleted record whole, with a mark on it, needs one more member on the callback:
+
+```ts
+const fetchContacts: PollFetchCallback<Contact> = async function* (ctx) { /* yields records as usual */ };
+fetchContacts.isDeleted = (record) => record.archived;
+```
+
+In an incremental read the same member is on the source, and is asked of each record after `toCanonical`, before
+`matchesRecord`: a record that `toCanonical` answers `null` for is never asked, so it stays.
+
+```ts
+protected override isDeleted(record: CanonicalMessage): boolean {
+  return record.deletedAt != null;
+}
+```
+
+The adapter scaffold writes exactly this for a messaging `message`, so its `toCanonical` has to give a deleted message
+back, not `null`. Its row is then deleted as the entity says: with
+`soft_delete` it is kept and marked, without it the message is removed.
+
+`isDeleted` answers `true` or `false`, and is not waited for. Anything else, a promise too, and a throw are that
+record's error: its log row says `failed`, its row stays, and the run goes on. The same holds for a `deleted` that is
+neither `true`, `false` nor left out (a provider's `1` or `'true'`).
+
+`isDeleted` is looked for on the callback you hand to the source. A callback that was wrapped or bound
+(`fetch.bind(client)`) has no such member, nor has one where the name is misspelt, and nothing says so: every delete then
+arrives as an update.
+
+**A webhook delivered again is applied again.** Nothing drops a repeated event (`dedupKey` is not read), so an old update
+that arrives after a delete brings the record back, and the provider won't send the delete a second time. A webhook's
+queue drops an event id it has already given, and gives a record's events in the provider's order.
+
+**List deleted children before their parents** (see "A real delete" below).
+
+### When the source has lost your position
+
+Some providers forget where you were (an expired token), and you have to read everything again. An incremental read says
+so, and the run records the first reason it is given:
+
+```ts
+ctx?.positionLost?.('410 fullSyncRequired');   // in `enumerate`, before reading from the start
+```
+
+It is on the run's result as `positionLost` and logged as a warning. Nothing is cleared: read everything, and rows are
+updated in place. A record deleted while your position was lost may be in no answer, and its row stays. A polling
+callback cannot say it, so a source whose token can end is an incremental read. `calendar.md` builds one.
 
 ## Writing an `IIntegrationSink<T>`
 
@@ -229,7 +289,7 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
 
 ### A record deleted at its source
 
-An adapter yields the change with `operation: 'deleted'`. What happens to the row is the entity's
+A source says it (above), and the change has `operation: 'deleted'`. What happens to the row is the entity's
 `integration.sink.delete`:
 
 | `delete` | The row | Allowed |
@@ -287,7 +347,9 @@ run for nobody passes `userId: 'system'`, as the poll and webhook examples below
 names none in such a run fails, by name, before anything is written.
 
 An external record has one owner per provider (and tenant): whoever it was first synced for. A later sync updates the
-row and leaves its owner; to move it, `update` it. When `user_id` is a `belongs_to` onto a user that is itself integrated,
+row and leaves its owner; to move it, `update` it. So when two people sync one shared record, the second one's run writes
+the first one's row, and deletes it when its source says so, and the second person never reads it: sync what is shared
+with one account (`calendar.md`, "Two people who both sync one shared calendar"). When `user_id` is a `belongs_to` onto a user that is itself integrated,
 the write names the owner by that user's external id, as it does any parent. A row that arrives before its user belongs to
 nobody (only a superuser reads it) until a later run finds the user.
 

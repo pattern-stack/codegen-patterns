@@ -63,8 +63,10 @@ export type CanonicalChannel = {
 
 /**
  * An atomic, MUTABLE message (ADR-0008 §1). Edits/deletes arrive post-ingest and
- * are absorbed by `integrationUpsert` (dedup on `externalId`); `deletedAt` is a
- * soft-delete tombstone preserved as signal.
+ * are absorbed by `integrationUpsert` (dedup on `externalId`). A `deletedAt` says
+ * the message was deleted at the source: the adapter's `isDeleted` makes it a
+ * delete, and its row is then deleted as the entity says (with `soft_delete` it is
+ * kept, marked).
  *
  * `conversationExternalId` is intentionally ABSENT from the canonical read type:
  * conversation membership is assigned by the domain segmentation step, never by
@@ -104,7 +106,7 @@ export type CanonicalMessage = {
   files: MessageFileRef[] | null;
   /** Edit time when the message was edited post-send (drives upsert). */
   editedAt: Date | null;
-  /** Soft-delete tombstone (preserved as signal). */
+  /** When the source says the message was deleted: it counts as deleted there. `null` when it wasn't. */
   deletedAt: Date | null;
   /**
    * The visibility the message was observed at (`public` | `private`) — the

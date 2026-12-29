@@ -94,13 +94,11 @@ export class SalesforceOpportunityChangeSource
       `SELECT ... FROM Opportunity WHERE SystemModstamp > ${since}`,
     );
     for (const r of records) {
-      yield {
-        externalId: r.Id,
-        operation: r.IsDeleted ? 'deleted' : 'updated',
-        record: toCanonicalOpportunity(r),
-        cursor: { systemModstamp: r.SystemModstamp },
-        source: 'poll',
-      };
+      const change = { externalId: r.Id, cursor: { systemModstamp: r.SystemModstamp }, source: 'poll' as const };
+      // A delete carries no record.
+      yield r.IsDeleted
+        ? { ...change, operation: 'deleted' }
+        : { ...change, operation: 'updated', record: toCanonicalOpportunity(r) };
     }
   }
 }

@@ -113,6 +113,8 @@ function generate(dir: string): void {
 	const tsconfigPath = path.join(dir, 'tsconfig.json');
 	const tsconfig = JSON.parse(fs.readFileSync(tsconfigPath, 'utf8').replace(/^\s*\/\/.*$/gm, ''));
 	tsconfig.compilerOptions.paths['@app/*'] = ['./src/*'];
+	// The surface packages import their port's types from here: the branch's runtime, not the published package's.
+	tsconfig.compilerOptions.paths['@pattern-stack/codegen/subsystems'] = [path.join(REPO_ROOT, 'runtime/subsystems/index.ts')];
 	for (const surface of SURFACES) {
 		tsconfig.compilerOptions.paths[`@pattern-stack/codegen-${surface}`] = [path.join(REPO_ROOT, `packages/codegen-${surface}/src/index.ts`)];
 	}

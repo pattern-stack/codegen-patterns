@@ -172,7 +172,16 @@ for (const surface of SURFACES) {
 	holds(`${entity}, third run: events`, third.events, [`${entity}_edited`]);
 	holds(`${entity}, third run: rows written`, after.map((row, i) => row.version !== created[i]?.version), [false, true, false]);
 
-	console.log(`${entity} (${surface.provider}): three runs, ${after.length} rows`);
+	// A message that carries `deletedAt` was deleted at the source: the adapter scaffold's `isDeleted` makes it a delete.
+	if (entity === 'message') {
+		records[2] = { ...records[2]!, deletedAt: records[2]!.editedAt };
+		const fourth = await run('fourth');
+		holds(`${entity}, fourth run: operations`, fourth.items.map((i) => i.operation), ['noop', 'noop', 'deleted']);
+		holds(`${entity}, fourth run: events`, fourth.events, [`${entity}_deleted`]);
+		holds(`${entity}, fourth run: rows`, (await stored()).map((row) => row.external_id), [records[0]!.externalId, records[1]!.externalId]);
+	}
+
+	console.log(`${entity} (${surface.provider}): ${after.length} rows`);
 }
 
 await db.end();
