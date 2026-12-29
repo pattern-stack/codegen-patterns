@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { type Proof, REPORT_WINDOW, Report } from './copy/report.ts';
 import { MAX_PAGE } from './create-file-store.ts';
 import { BadOptionError, FileExistsError, FileNotFoundError, FileStoreError, StoreUnavailableError } from './errors.ts';
-import type { FileFacts, FileStore, ListedFile, OpenFile } from './file-store.ts';
+import type { FileFacts, FileStore, ListedFile, OpenFile, PassedOver } from './file-store.ts';
 
 /** What can become of a file, how it is said, and whether the source's file is then in the target as it should be. */
 export const OUTCOMES = {
@@ -11,6 +11,8 @@ export const OUTCOMES = {
   different: { says: 'different', good: false },
   changed: { says: 'changed', good: false },
   failed: { says: 'failed', good: false },
+  // The source holds it and can't give it: whoever closes the source then would lose it.
+  passedOver: { says: 'passed over', good: false },
   // A copy owes the target nothing for a file that the source doesn't have.
   deleted: { says: 'deleted', good: true },
   onlyInTarget: { says: 'only in the target', good: true },
@@ -27,6 +29,7 @@ export interface CopyNumbers extends Record<Outcome, number> {
 /** A file there is something to say of: every one that is neither copied nor there already. */
 export interface Finding {
   outcome: Exclude<Outcome, 'copied' | 'already'>;
+  /** Of what was passed over, the name the source has for it, which can hold any character. */
   key: string;
   /** A few words for people. No secret, address or folder. */
   why: string;
@@ -41,14 +44,14 @@ export interface CopyOptions {
   overwrite?: boolean;
   /** The path of the report file: what is proved is written there, and what an earlier run proved is not read again. */
   report?: string;
-  /** Hears of every finding, however many there are; the copy waits for it. */
+  /** Hears of every finding, however many there are (of what is passed over, the first 20 on each page of the source's list); the copy waits for it. */
   onFinding?(finding: Finding): void | Promise<void>;
   /** Called very often: at each piece of a file, and at each file that is done. */
   onProgress?(soFar: CopyNumbers): void;
 }
 
 export interface CopyAnswer {
-  /** Every file the source showed is in the target, with the same bytes and type. */
+  /** Every file of the source is in the target, with the same bytes and type, and its list passed nothing over. */
   ok: boolean;
   numbers: CopyNumbers;
   /** The first 1000 of each outcome. `onFinding` hears all of them. */
@@ -109,7 +112,7 @@ interface Task {
 }
 
 interface Settled {
-  outcome: Exclude<Outcome, 'onlyInTarget'>;
+  outcome: Exclude<Outcome, 'onlyInTarget' | 'passedOver'>;
   why: string;
   proof?: Proof;
 }
@@ -118,7 +121,7 @@ class Copy {
   readonly #options: CopyOptions;
   readonly #report: Report | null;
   readonly #numbers = { ...(Object.fromEntries(OUTCOME_NAMES.map((name) => [name, 0])) as Record<Outcome, number>), bytesRead: 0 };
-  readonly #findings: CopyAnswer['findings'] = { different: [], changed: [], failed: [], deleted: [], onlyInTarget: [] };
+  readonly #findings: CopyAnswer['findings'] = { different: [], changed: [], failed: [], passedOver: [], deleted: [], onlyInTarget: [] };
   #stopped: CopyAnswer['stopped'] = null;
   #ended = false;
   /** What a callback threw. */
@@ -212,6 +215,7 @@ class Copy {
     let last = '';
     for (let after: string | null = ''; after !== null; ) {
       const page: Awaited<ReturnType<FileStore['list']>> = await from(side, this.#options[side].list({ after, limit: MAX_PAGE }));
+      if (side === 'from') await this.#passedOver(page.passedOver);
       for (const file of page.files) {
         if (file.key <= last) throw new Trouble(side, new StoreUnavailableError('its list is not in the order of the keys'));
         last = file.key;
@@ -376,8 +380,8 @@ class Copy {
     this.#oneDone();
   }
 
-  #count(outcome: Outcome): void {
-    this.#numbers[outcome]++;
+  #count(outcome: Outcome, many = 1): void {
+    this.#numbers[outcome] += many;
     this.#progress();
   }
 
@@ -393,10 +397,20 @@ class Copy {
   }
 
   async #found(finding: Finding): Promise<void> {
+    this.#count(finding.outcome);
+    await this.#tell(finding);
+  }
+
+  async #tell(finding: Finding): Promise<void> {
     const kept = this.#findings[finding.outcome];
     if (kept.length < FINDINGS_KEPT) kept.push(finding);
-    this.#count(finding.outcome);
     await this.#options.onFinding?.(finding);
+  }
+
+  async #passedOver({ count, names }: PassedOver): Promise<void> {
+    if (count === 0) return;
+    this.#count('passedOver', count);
+    for (const key of names) await this.#tell({ outcome: 'passedOver', key, why: 'the source holds it under a name that is no key, or it is damaged' });
   }
 
   #onlyInTarget(key: string): Promise<void> {

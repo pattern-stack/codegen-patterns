@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { openStore, STORAGE_BACKENDS, type StorageSettings } from './backends.ts';
 import { copyFiles, type CopyAnswer, type CopyNumbers, type CopyOptions, OUTCOME_NAMES, OUTCOMES, saidBy } from './copy.ts';
 import { BadOptionError } from './errors.ts';
+import { isKey } from './keys.ts';
 
 const USAGE = `pattern-stack-storage copy --from <settings.json> --to <settings.json> [options]
 
@@ -126,6 +127,10 @@ function resultOf({ ok, numbers, stopped }: CopyAnswer): { code: number; line: s
     : { code: 1, line: `NOT everything is there and the same: ${all}.` };
 }
 
+/** Somebody else's name can hold anything, a line break or a terminal's commands too. */
+const shown = (key: string) =>
+  isKey(key) ? key : JSON.stringify(key).replace(/\p{C}/gu, (letter) => `\\u{${letter.codePointAt(0)?.toString(16)}}`);
+
 /** Waits until it is taken, so that a slow reader of very many lines doesn't fill the memory. */
 const say = (stream: NodeJS.WriteStream, line: string) => new Promise<void>((done) => stream.write(`${line}\n`, () => done()));
 
@@ -145,7 +150,7 @@ async function main(): Promise<number> {
     onProgress: (numbers) => {
       soFar = numbers;
     },
-    onFinding: ({ outcome, key, why }) => say(process.stdout, `${OUTCOMES[outcome].says}: ${key} (${why})`),
+    onFinding: ({ outcome, key, why }) => say(process.stdout, `${OUTCOMES[outcome].says}: ${shown(key)} (${why})`),
   };
   const timer = setInterval(() => {
     const seconds = Math.round((Date.now() - began) / 1000);

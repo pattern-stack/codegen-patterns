@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
@@ -18,6 +18,7 @@ import { newFolder } from './_folder.ts';
 const bytes = (text: string) => new Uint8Array(Buffer.from(text));
 const textOf = async (store: FileStore, key: string) => new Response((await store.get(key)).body).text();
 const HOUR = 60 * 60 * 1000;
+const NOTHING = { count: 0, names: [] };
 
 async function filled(files: Record<string, string>, store = memoryStore(), options?: PutOptions): Promise<FileStore> {
   for (const [key, text] of Object.entries(files)) await store.put(key, bytes(text), options);
@@ -46,7 +47,7 @@ async function copy(options: CopyOptions) {
   const told: Finding[] = [];
   const answer = await copyFiles({ ...options, onFinding: (finding) => void told.push(finding) });
   const { bytesRead, ...counts } = answer.numbers;
-  assert.equal(told.length, counts.different + counts.changed + counts.failed + counts.deleted + counts.onlyInTarget);
+  assert.equal(told.length, counts.different + counts.changed + counts.failed + counts.passedOver + counts.deleted + counts.onlyInTarget);
   const some = Object.fromEntries(Object.entries(counts).filter(([, count]) => count > 0));
   return { ...answer, bytesRead, counts: some, told: told.map(({ outcome, key }) => `${outcome} ${key}`).sort(), whys: told.map(({ why }) => why) };
 }
@@ -107,6 +108,31 @@ test('what differs in the target is told by name and left alone, and the run goe
   assert.deepEqual([second.ok, second.counts], [true, { copied: 3, already: 1, onlyInTarget: 1 }]);
   for (const [key, text] of Object.entries(files)) assert.equal(await textOf(to, key), text);
   assert.equal((await to.head('type'))?.contentType, 'application/octet-stream');
+});
+
+test('what the source holds and its list passes over: told, and not everything is there', async () => {
+  const good = await filled(many(1500));
+  const names = ['My invoice (1).pdf', 'M\u00fcller.pdf'];
+  const from: FileStore = {
+    ...good,
+    // More than the page names.
+    list: async (options) => ({ ...(await good.list(options)), passedOver: options?.after ? NOTHING : { count: 7, names } }),
+  };
+  const told: Finding[] = [];
+  const answer = await copyFiles({ from, to: memoryStore(), onFinding: (finding) => void told.push(finding) });
+  assert.deepEqual([answer.ok, answer.stopped, answer.numbers.copied, answer.numbers.passedOver], [false, null, 1500, 7]);
+  assert.deepEqual(told.map(({ outcome, key }) => [outcome, key]), names.map((name) => ['passedOver', name]));
+  assert.deepEqual(answer.findings.passedOver, told);
+  // In the target it is nobody's loss.
+  assert.equal((await copyFiles({ from: good, to: { ...memoryStore(), list: from.list } })).numbers.passedOver, 0);
+});
+
+test('a damaged file in a folder is not left out in silence', async () => {
+  const folder = await newFolder();
+  const from = await filled({ 'contract.pdf': 'x'.repeat(5000), good: 'one' }, localStore({ folder }));
+  await truncate(join(folder, 'files/contract.pdf@'), 300);
+  const { ok, counts, told } = await copy({ from, to: memoryStore() });
+  assert.deepEqual([ok, counts, told], [false, { copied: 1, passedOver: 1 }, ['passedOver contract.pdf']]);
 });
 
 test('files only in the target are told and not touched, over many pages', async () => {
@@ -309,8 +335,8 @@ test('a list that fails, or lies, ends the run', async () => {
       const page = await good.list(options);
       return { ...page, files: page.files.reverse() };
     },
-    'goes round': async () => ({ files: [], next: 'f' }),
-    'is empty all at once': async (options) => (options?.after || options?.limit === 1 ? { files: [], next: null } : good.list(options)),
+    'goes round': async () => ({ files: [], next: 'f', passedOver: NOTHING }),
+    'is empty all at once': async (options) => (options?.after || options?.limit === 1 ? { files: [], next: null, passedOver: NOTHING } : good.list(options)),
   };
   for (const [name, list] of Object.entries(lists)) {
     const { ok, stopped } = await copy({ from: { ...good, list }, to: memoryStore() });

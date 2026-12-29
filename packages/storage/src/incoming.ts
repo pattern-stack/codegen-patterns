@@ -65,6 +65,9 @@ function open(body: FileBody): AsyncIterator<Uint8Array> {
   if (typeof body !== 'object' || body === null || !(Symbol.asyncIterator in body)) {
     throw new BadOptionError('A body is bytes (Uint8Array) or a stream of them.');
   }
+  // A Node stream can fail before its first piece is asked for, while the store still opens something. An error that nobody
+  // listens for ends the process; whoever reads gets it from the iterator all the same.
+  if ('on' in body && typeof body.on === 'function') body.on('error', () => {});
   // Not by their iterators: one that wasn't asked for a piece yet does nothing when told to stop, so a web stream would
   // never be cancelled and a Node one would keep its file or socket open.
   if (body instanceof ReadableStream) return readerOf(body);

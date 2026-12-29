@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, mkdir, open, readdir, readFile, stat, truncate, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, open, opendir, readdir, readFile, stat, truncate, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -59,22 +60,50 @@ test('deleting the last file of a folder takes the folder away, and no other', a
   assert.deepEqual(await readdir(join(folder, 'files')), []);
 });
 
-test('what is not ours in the folder is passed over', async () => {
+test('what is not ours in the folder is passed over, and told', async () => {
   const folder = await newFolder();
   const store = localStore({ folder });
   await store.put('a', bytes('a'));
   const files = join(folder, 'files');
-  for (const name of ['.DS_Store', 'readme', 'B@', 'b,0@', 'c,zz@', '@', '..@', 'empty@', 'x y@']) {
-    await writeFile(join(files, name), '');
-  }
+  const names = ['.DS_Store', 'a', 'readme', 'B@', 'b,0@', 'c,zz@', '@', '..@', 'x y@'];
+  for (const name of names) await writeFile(join(files, name), '');
+  await writeFile(join(files, 'empty@'), '');
   await mkdir(join(files, 'folder@'));
   await mkdir(join(files, 'lost+found'));
-  assert.deepEqual(await keysOf(store), ['a']);
+  const { files: listed, passedOver } = await store.list();
+  assert.deepEqual(listed.map(({ key }) => key), ['a']);
+  assert.equal(passedOver.count, 12);
+  assert.deepEqual(passedOver.names.sort(), [...names, 'empty', 'folder@', 'lost+found'].sort());
+});
+
+test('a file of ours that was cut off is told by its key, on the page where it would stand', async () => {
+  const folder = await newFolder();
+  const store = localStore({ folder });
+  for (const key of ['a', 'b/Contract.pdf', 'c', 'd']) await store.put(key, bytes(key));
+  for (const name of ['b/contract.pdf,800@', 'd@']) await truncate(join(folder, 'files', name), 300);
+  const pages = [await store.list({ limit: 1 }), await store.list({ limit: 1, after: 'a' })];
+  assert.deepEqual(
+    pages.map(({ files, passedOver, next }) => [files.map(({ key }) => key), passedOver, next]),
+    [[['a'], { count: 0, names: [] }, 'a'], [['c'], { count: 2, names: ['b/Contract.pdf', 'd'] }, null]],
+  );
+  await assert.rejects(store.head('b/Contract.pdf'), StoreUnavailableError);
+});
+
+test("a file in somebody else's folders, deeper than a key is long, is told and not listed", async () => {
+  const folder = await newFolder();
+  const store = localStore({ folder });
+  await store.put('a', bytes('a'));
+  const one = await readFile(join(folder, 'files/a@'));
+  const deep = Array.from({ length: 5 }, () => 'd'.repeat(90)).join('/');
+  await mkdir(join(folder, 'files', deep), { recursive: true });
+  await writeFile(join(folder, 'files', deep, 'x@'), one);
+  const { files, passedOver } = await store.list();
+  assert.deepEqual([files.map(({ key }) => key), passedOver], [['a'], { count: 1, names: [`${deep}/x`] }]);
 });
 
 test('a folder that is not there yet is an empty store', async () => {
   const store = localStore({ folder: join(await newFolder(), 'not/yet') });
-  assert.deepEqual(await store.list(), { files: [], next: null });
+  assert.deepEqual(await store.list(), { files: [], next: null, passedOver: { count: 0, names: [] } });
   assert.equal(await store.head('a'), null);
   await store.delete('a');
   await store.put('a', bytes('a'));
@@ -155,6 +184,36 @@ test('a process killed while it writes leaves the old file, and nothing a list s
     assert.ok(tries < 100, 'the leftover is still there');
     await new Promise((done) => setTimeout(done, 20));
   }
+});
+
+test('a store that runs on takes away later what a crash left just before it began', async () => {
+  const folder = await newFolder();
+  const store = localStore({ folder });
+  const leftover = join(folder, 'tmp/left-by-a-crash');
+  await mkdir(join(folder, 'tmp'));
+  await writeFile(leftover, 'half');
+  const minutes = (count: number) => count * 60 * 1000;
+  const almostADay = new Date(Date.now() - minutes(23 * 60 + 30));
+  await utimes(leftover, almostADay, almostADay);
+  await store.put('first', bytes('x'));
+  await new Promise((done) => setTimeout(done, 100));
+  assert.ok((await stat(leftover)).size > 0, 'a young one may be somebody\'s');
+  // Only an hour on: the store's own new files get their time from the system, and must not look a day old.
+  const real = Date.now;
+  Date.now = () => real() + minutes(61);
+  try {
+    await store.put('second', bytes('x'));
+    for (let tries = 0; (await readdir(join(folder, 'tmp'))).length > 0; tries++) {
+      assert.ok(tries < 100, 'the leftover is still there');
+      await new Promise((done) => setTimeout(done, 20));
+    }
+  } finally {
+    Date.now = real;
+  }
+});
+
+test('a source that fails while the store still opens its file does not end the process', async () => {
+  assert.equal(await outputOf(await newFolder(), 'early'), 'ENOENT');
 });
 
 test('an error says what is wrong, never where the folder is', async () => {
@@ -267,7 +326,30 @@ test('a folder that lies too deep is refused when the store is made', () => {
   assert.throws(() => localStore({ folder: `/${'deep/'.repeat(1000)}` }), BadSettingsError);
 });
 
-test('a folder with more names than are held at once is listed in order', async () => {
+/** Counts, while `work` runs, how many folders are opened and how many names are read out of them. */
+async function looksOf(work: () => Promise<unknown>): Promise<{ folders: number; names: number }> {
+  const one = await opendir(tmpdir());
+  const prototype = Object.getPrototypeOf(one) as typeof one;
+  await one.close();
+  const real = prototype[Symbol.asyncIterator];
+  const looks = { folders: 0, names: 0 };
+  prototype[Symbol.asyncIterator] = async function* (this: typeof one) {
+    looks.folders++;
+    for await (const entry of real.call(this)) {
+      looks.names++;
+      yield entry;
+    }
+  } as typeof real;
+  try {
+    await work();
+  } finally {
+    prototype[Symbol.asyncIterator] = real;
+  }
+  assert.ok(looks.folders > 0, 'no folder was read, so nothing was counted');
+  return looks;
+}
+
+test('a folder with more names than are held at once is listed in order, each page for one look at each name', async () => {
   const folder = await newFolder();
   const store = localStore({ folder });
   await store.put('n/0000', bytes('x'));
@@ -278,10 +360,19 @@ test('a folder with more names than are held at once is listed in order', async 
     await Promise.all(names.slice(i, i + 100).map((name) => writeFile(join(folder, `files/n/${name}@`), one)));
   }
   const listed: string[] = [];
+  const once = { folders: 1, names: names.length };
   for (let after: string | null = ''; after !== null; ) {
-    const page = await store.list({ prefix: 'n/', after });
-    listed.push(...page.files.map(({ key }) => key));
-    after = page.next;
+    let next: string | null = null;
+    const looks = await looksOf(async () => {
+      const page = await store.list({ prefix: 'n/', after: after ?? '' });
+      listed.push(...page.files.map(({ key }) => key));
+      next = page.next;
+    });
+    assert.deepEqual(looks, once, `the page after '${after}'`);
+    after = next;
   }
   assert.deepEqual(listed, names.map((name) => `n/${name}`));
+  // Neither does it matter how far back the prefix lies, or the one file asked for.
+  assert.deepEqual(await looksOf(() => store.list({ prefix: 'n/44' })), once);
+  assert.deepEqual(await looksOf(() => store.list({ prefix: 'n/', after: 'n/4400', limit: 1 })), once);
 });

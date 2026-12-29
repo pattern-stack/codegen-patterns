@@ -65,7 +65,10 @@ export interface Entry {
 /** The entry a name on disk stands for, or `null` when it isn't one of ours. */
 export function entryOf(name: string): Entry | null {
   const isFile = name.endsWith(FILE_MARK);
-  const [lower = '', capitals = ''] = (isFile ? name.slice(0, -1) : name).split(CAPITALS_MARK);
+  const plain = isFile ? name.slice(0, -1) : name;
+  // Most names have no capitals, and a list asks this of every name in a folder.
+  if (/^[a-z0-9._-]+$/.test(plain) && plain !== '.' && plain !== '..') return { name, isFile, begins: isFile ? plain : `${plain}/` };
+  const [lower = '', capitals = ''] = plain.split(CAPITALS_MARK);
   const segment = [...lower]
     .map((letter, i) => {
       const digit = Number.parseInt(capitals[Math.floor(i / 4)] ?? '0', 16);

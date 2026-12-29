@@ -186,7 +186,7 @@ const nothing = {
   read: async () => null,
   head: async () => null,
   delete: async () => {},
-  list: async () => ({ files: [], next: null }),
+  list: async () => ({ files: [], next: null, passedOver: { count: 0, names: [] } }),
 };
 
 test('the answer itself says how long it is', async () => {

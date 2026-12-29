@@ -2,13 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { type FileHandle, link, mkdir, open, opendir, readdir, rename, rm, rmdir, stat, unlink } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { createFileStore } from './create-file-store.ts';
-import { type ByteSource, type ListQuery, rangeWithin, type StoreDriver, type WriteOptions } from './driver.ts';
+import { type ByteSource, type ListQuery, passOver, rangeWithin, type StoreDriver, type WriteOptions } from './driver.ts';
 import { BadSettingsError, FileExistsError, StoreUnavailableError } from './errors.ts';
-import type { ByteRange, FileFacts, FilePage, FileStore, ListedFile } from './file-store.ts';
-import { type FileKey, MAX_KEY_LENGTH } from './keys.ts';
+import type { ByteRange, FileFacts, FilePage, FileStore, ListedFile, PassedOver } from './file-store.ts';
+import { type FileKey, isKey, MAX_KEY_LENGTH } from './keys.ts';
 import {
   contentTypeIn,
-  type Entry,
   entryOf,
   filePathOf,
   folderPathOf,
@@ -23,10 +22,16 @@ export interface LocalStoreOptions {
 }
 
 const PIECE = 256 * 1024;
-/** How many of a folder's names a list holds at once, however many there are. */
-const NAMES_AT_ONCE = 1000;
+/**
+ * How many of a folder's names a list holds at once, however many there are. More than the largest page needs, because each
+ * batch reads the whole folder.
+ */
+const NAMES_AT_ONCE = 2000;
+/** How many names the system hands over in one go. Its own 32 make reading a large folder several times slower. */
+const NAMES_PER_READ = 1024;
 /** Writing touches a file, so one that lay still this long belongs to nobody. */
 const LEFTOVER_AGE_MS = 24 * 60 * 60 * 1000;
+const TIDY_EVERY_MS = 60 * 60 * 1000;
 /** Each try can fail only because another process took the folder away in the moment between two calls. */
 const TRIES = 100;
 /**
@@ -48,7 +53,7 @@ export function localStore(options: LocalStoreOptions): FileStore {
 class LocalDriver implements StoreDriver {
   readonly #files: string;
   readonly #unfinished: string;
-  #tidied = false;
+  #tidiedAt = Number.NEGATIVE_INFINITY;
 
   constructor(folder: string) {
     const root = resolve(folder);
@@ -64,7 +69,7 @@ class LocalDriver implements StoreDriver {
     const path = this.#pathOf(key);
     // Only spares the upload. What decides is the `link` below.
     if (!overwrite && (await unlessMissing(stat(path)))) throw new FileExistsError(key);
-    this.#tidyOnce();
+    this.#tidyNowAndThen();
     await mkdir(this.#unfinished, { recursive: true });
     const unfinished = join(this.#unfinished, randomUUID());
     try {
@@ -116,29 +121,47 @@ class LocalDriver implements StoreDriver {
 
   async list({ prefix, after, limit }: ListQuery): Promise<FilePage> {
     const files: ListedFile[] = [];
+    const passedOver: PassedOver = { count: 0, names: [] };
+    // Since the last file: the next page's, if this one ends there.
+    let since: PassedOver = { count: 0, names: [] };
     // The folder the prefix lies in; what follows its last slash is compared below.
     const base = prefix.slice(0, prefix.lastIndexOf('/') + 1);
-    for await (const file of this.#walk(base, prefix, after)) {
-      if (files.length === limit) return { files, next: files.at(-1)?.key ?? null };
-      files.push(file);
+    for await (const found of this.#walk(base, prefix, after)) {
+      if (typeof found === 'string') {
+        passOver(since, 1, [found]);
+        continue;
+      }
+      if (files.length === limit) return { files, next: files.at(-1)?.key ?? null, passedOver };
+      files.push(found);
+      passOver(passedOver, since.count, since.names);
+      since = { count: 0, names: [] };
     }
-    return { files, next: null };
+    passOver(passedOver, since.count, since.names);
+    return { files, next: null, passedOver };
   }
 
-  async *#walk(base: string, prefix: string, after: string): AsyncGenerator<ListedFile, void, undefined> {
+  /** The files in the order of their keys, and in their places the names of what is none. */
+  async *#walk(base: string, prefix: string, after: string): AsyncGenerator<ListedFile | string, void, undefined> {
     const folder = base === '' ? this.#files : join(this.#files, folderPathOf(base.slice(0, -1)));
-    for await (const entry of entriesInOrder(folder)) {
-      const begins = base + entry.begins;
-      if (entry.isFile) {
-        if (!begins.startsWith(prefix) || begins <= after) continue;
-        const found = await unlessMissing(stat(join(folder, entry.name)));
-        // Deleted since its name was read, or no file of ours.
-        if (!found?.isFile() || found.size < HEADER_SIZE) continue;
-        yield { key: begins, size: found.size - HEADER_SIZE, modifiedAt: found.mtime };
+    // Asked of each name as it is read. So a page reads a folder once, wherever in it the page begins.
+    const wanted = ({ kind, begins }: Found) => {
+      const whole = base + begins;
+      if (kind !== 'folder') return whole.startsWith(prefix) && whole > after;
+      return (whole.startsWith(prefix) || prefix.startsWith(whole)) && (whole > after || after.startsWith(whole));
+    };
+    for await (const { name, kind, begins } of entriesInOrder(folder, wanted)) {
+      const key = base + begins;
+      if (kind === 'folder') {
+        yield* this.#walk(key, prefix, after);
+      } else if (kind === 'other') {
+        yield base + name;
       } else {
-        const mayMatch = begins.startsWith(prefix) || prefix.startsWith(begins);
-        const allBefore = begins <= after && !after.startsWith(begins);
-        if (mayMatch && !allBefore) yield* this.#walk(begins, prefix, after);
+        const found = await unlessMissing(stat(join(folder, name)));
+        // Deleted since its name was read.
+        if (!found) continue;
+        // Shorter than any we write: cut off. And folders that somebody else made can lie deeper than a key is long.
+        const good = found.isFile() && found.size >= HEADER_SIZE && isKey(key);
+        yield good ? { key, size: found.size - HEADER_SIZE, modifiedAt: found.mtime } : key;
       }
     }
   }
@@ -147,10 +170,13 @@ class LocalDriver implements StoreDriver {
     return join(this.#files, filePathOf(key));
   }
 
-  /** Takes away what crashes left behind. Beside the first write and never in its way: a leftover harms nobody. */
-  #tidyOnce(): void {
-    if (this.#tidied) return;
-    this.#tidied = true;
+  /**
+   * Takes away what crashes left behind. Beside a write and never in its way: a leftover harms nobody. Not only beside the
+   * first one: what a crash has just left is too young then, and a server runs for months.
+   */
+  #tidyNowAndThen(): void {
+    if (Date.now() - this.#tidiedAt < TIDY_EVERY_MS) return;
+    this.#tidiedAt = Date.now();
     void (async () => {
       for (const name of await readdir(this.#unfinished)) {
         const path = join(this.#unfinished, name);
@@ -261,11 +287,26 @@ function sourceOf(handle: FileHandle, { offset, length }: Required<ByteRange>): 
   };
 }
 
-/** A folder's entries in order, a batch at a time: memory stays small however many there are. */
-async function* entriesInOrder(folder: string): AsyncGenerator<Entry, void, undefined> {
+interface Found {
+  name: string;
+  kind: 'file' | 'folder' | 'other';
+  /** What the keys below begin with, as in `Entry`; of something else, its place among them. */
+  begins: string;
+}
+
+function foundAs(name: string, isFolder: boolean): Found {
+  const entry = entryOf(name);
+  // Something else can have a name like ours: a folder `a@`, a file `a`.
+  if (entry && entry.isFile !== isFolder) return { name, kind: isFolder ? 'folder' : 'file', begins: entry.begins };
+  // No name has a zero in it, so no key has the same place, and a page that ends at a key has a clear end.
+  return { name, kind: 'other', begins: `${name}\0` };
+}
+
+/** A folder's wanted entries in order, a batch at a time: memory stays small however many there are. */
+async function* entriesInOrder(folder: string, wanted: (found: Found) => boolean): AsyncGenerator<Found, void, undefined> {
   let after = '';
   for (;;) {
-    const batch = await nextEntries(folder, after);
+    const batch = await nextEntries(folder, after, wanted);
     yield* batch;
     const last = batch.at(-1);
     if (!last || batch.length < NAMES_AT_ONCE) return;
@@ -273,22 +314,27 @@ async function* entriesInOrder(folder: string): AsyncGenerator<Entry, void, unde
   }
 }
 
-async function nextEntries(folder: string, after: string): Promise<Entry[]> {
-  const first = (entries: Entry[]) =>
+async function nextEntries(folder: string, after: string, wanted: (found: Found) => boolean): Promise<Found[]> {
+  const first = (entries: Found[]) =>
     entries.sort((a, b) => (a.begins < b.begins ? -1 : 1)).slice(0, NAMES_AT_ONCE);
-  let kept: Entry[] = [];
+  let kept: Found[] = [];
   try {
-    for await (const found of await opendir(folder)) {
-      const entry = entryOf(found.name);
-      // Something else that has a name like ours is passed over too.
-      if (!entry || entry.isFile === found.isDirectory() || entry.begins <= after) continue;
-      kept.push(entry);
+    for await (const { name, isFolder } of namesIn(folder)) {
+      const found = foundAs(name, isFolder);
+      if (found.begins <= after || !wanted(found)) continue;
+      kept.push(found);
       if (kept.length >= NAMES_AT_ONCE * 2) kept = first(kept);
     }
   } catch (error) {
     if (codeOf(error) !== 'ENOENT') throw error;
   }
   return first(kept);
+}
+
+async function* namesIn(folder: string): AsyncGenerator<{ name: string; isFolder: boolean }, void, undefined> {
+  for await (const found of await opendir(folder, { bufferSize: NAMES_PER_READ })) {
+    yield { name: found.name, isFolder: found.isDirectory() };
+  }
 }
 
 /** `null` when there is no such file, or no folder it could be in. */

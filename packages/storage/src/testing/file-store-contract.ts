@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import {
   BadKeyError,
   BadOptionError,
@@ -20,6 +21,11 @@ export interface FileStoreHarness {
   keepsFilesInMemory?: boolean;
   /** How many files or connections the store has open now, if that can be counted. */
   openHandles?(): Promise<number>;
+  /**
+   * Puts something into the store past this package, as somebody else would, under a name that is no key (`a b`). Answers
+   * how to take it away. Leave it out only for a store that nobody else can reach.
+   */
+  layOther?(name: string): Promise<() => Promise<void>>;
 }
 
 /** One case. Framework-free: register each with your runner (`test(c.name, c.run)`). */
@@ -367,6 +373,49 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
     },
   },
   {
+    name: 'a Node stream that fails before it is read: its own error, and the process goes on',
+    async check({ store, at }) {
+      for (const overwrite of [false, true]) {
+        const broke = new Error('no such file');
+        const body = new Readable({ read() {} });
+        // Nobody listening would end the process, and this run with it. So it is noted instead.
+        let unheard = false;
+        const emit = body.emit.bind(body);
+        body.emit = (event: string | symbol, ...args: unknown[]) => {
+          if (event !== 'error' || body.listenerCount('error') > 0) return emit(event, ...args);
+          unheard = true;
+          return false;
+        };
+        body.destroy(broke);
+        await assert.rejects(store.put(at('file'), body, { overwrite }), (error) => error === broke);
+        assert.ok(!unheard, 'nobody listened when the source failed');
+        assert.equal(await store.head(at('file')), null);
+      }
+    },
+  },
+  {
+    name: 'a put that is refused lets go of its source',
+    async check({ store, at }) {
+      await store.put(at('taken'), bytesOf('x'));
+      const refusals: Record<string, (body: FileBody) => Promise<unknown>> = {
+        'a bad key': (body) => refusal(store.put(at('a b'), body), BadKeyError),
+        'a bad type': (body) => refusal(store.put(at('new'), body, { contentType: 'png' }), BadOptionError),
+        'a taken key': (body) => refusal(store.put(at('taken'), body), FileExistsError),
+      };
+      for (const [why, refused] of Object.entries(refusals)) {
+        const node = new Readable({ read() {} });
+        node.push(bytesOf('more to come'));
+        if (why === 'a taken key') node.push(null);
+        await refused(node);
+        assert.ok(node.destroyed, `${why}: the Node stream is still open`);
+        if (why === 'a taken key') continue;
+        let cancelled = false;
+        await refused(new ReadableStream({ cancel: () => void (cancelled = true) }));
+        assert.ok(cancelled, `${why}: the web stream was not cancelled`);
+      }
+    },
+  },
+  {
     name: 'a buffer that is changed afterwards changes no file',
     async check({ store, at }) {
       const mine = bytesOf('mine');
@@ -452,7 +501,7 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
       const early = await store.list({ prefix: at('b'), after: at('a/b') });
       assert.deepEqual(keysOf(early), [at('b')], 'an after that lies before the prefix');
       const late = await store.list({ prefix: at('a'), after: at('b') });
-      assert.deepEqual(late, { files: [], next: null }, 'an after that lies behind the prefix');
+      assert.deepEqual(late, { files: [], next: null, passedOver: { count: 0, names: [] } }, 'an after that lies behind the prefix');
     },
   },
   {
@@ -480,6 +529,39 @@ const CASES: { name: string; slow?: boolean; check: (bench: Bench) => Promise<vo
       const pages = await pagesOf(store, { prefix: at('') });
       assert.ok(pages.length > 1 && pages.every(({ files }) => files.length <= 1000));
       assert.deepEqual(pages.flatMap(keysOf), names.map(at).sort());
+    },
+  },
+  {
+    name: 'what is no file here is passed over, and each page says what',
+    async check({ store, at, layOther }) {
+      const files = ['b', 'd', 'd/e', 'f'];
+      for (const name of files) await store.put(at(name), bytesOf(name));
+      const nothing = { count: 0, names: [] };
+      assert.deepEqual((await store.list({ prefix: at('') })).passedOver, nothing);
+      if (!layOther) return;
+      const takeAway: (() => Promise<void>)[] = [];
+      try {
+        const others = ['a a', 'c (1).pdf', 'c c', 'd d', 'd/x x', 'z z'];
+        for (const name of others) takeAway.push(await layOther(at(name)));
+        for (let limit = 1; limit <= files.length + 1; limit++) {
+          const pages = await pagesOf(store, { prefix: at(''), limit });
+          assert.deepEqual(pages.flatMap(keysOf), files.map(at), `with ${limit} to a page`);
+          let after = '';
+          for (const { passedOver, next } of pages) {
+            assert.equal(passedOver.count, passedOver.names.length);
+            for (const name of passedOver.names) assert.ok(name > after && (next === null || name < next), `'${name}' is on the wrong page`);
+            after = next ?? '';
+          }
+          assert.deepEqual(pages.flatMap(({ passedOver }) => passedOver.names).sort(), others.map(at), `with ${limit} to a page`);
+        }
+        assert.deepEqual((await store.list({ prefix: at('d') })).passedOver, { count: 2, names: ['d d', 'd/x x'].map(at) });
+        assert.deepEqual((await store.list({ prefix: at('b') })).passedOver, nothing);
+        for (let i = 0; i < 25; i++) takeAway.push(await layOther(at(`many/${i} ${i}`)));
+        const { files: none, passedOver } = await store.list({ prefix: at('many/') });
+        assert.deepEqual([none.length, passedOver.count, passedOver.names.length], [0, 25, 20], 'all are counted, and the first few named');
+      } finally {
+        for (const undo of takeAway) await undo();
+      }
     },
   },
   {

@@ -1,8 +1,9 @@
 /**
  * Another process that uses the same folder: `<folder> race <name> <keys>` tries to be the first at each key and says at
  * which it was; `<folder> churn <name> <rounds>` fills and empties one folder; `<folder> hang <key>` begins a file, says
- * so, and never ends it.
+ * so, and never ends it; `<folder> early` keeps a file that isn't there to be read, and says what it was told.
  */
+import { createReadStream } from 'node:fs';
 import { localStore } from '@pattern-stack/storage/local';
 import { FileExistsError } from '@pattern-stack/storage';
 
@@ -30,6 +31,12 @@ const works: Record<string, () => Promise<void>> = {
     }
     await store.put(`churn/deep/er/${name}`, Buffer.from(name));
     process.stdout.write('done');
+  },
+  async early() {
+    const told = await store.put('a', createReadStream('/no/such/file')).catch((error) => error.code);
+    // Whatever else the source has to say, it says before this.
+    await new Promise((done) => setTimeout(done, 100));
+    process.stdout.write(`${told}`);
   },
   async hang() {
     const body = async function* () {

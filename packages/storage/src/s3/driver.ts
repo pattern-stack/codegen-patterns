@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import type { HeadObjectCommandOutput } from '@aws-sdk/client-s3';
-import { type ByteSource, type ListQuery, rangeWithin, type StoreDriver, type WriteOptions } from '../driver.ts';
+import { type ByteSource, type ListQuery, passOver, rangeWithin, type StoreDriver, type WriteOptions } from '../driver.ts';
 import { FileExistsError, FileTooLargeError, StoreUnavailableError } from '../errors.ts';
-import type { ByteRange, FileFacts, FilePage, ListedFile } from '../file-store.ts';
+import type { ByteRange, FileFacts, FilePage, PassedOver } from '../file-store.ts';
 import { type FileKey, isKey } from '../keys.ts';
-import { type Connection, nameOf, statusOf, TOO_LATE, withoutSecrets } from './connection.ts';
+import { type Connection, nameOf, statusOf, TOO_LATE, TRIES, withoutSecrets } from './connection.ts';
 
 export interface S3Limits {
   /** A file up to this size goes in one request, a longer one in parts of it. At least 5 MB, or S3 refuses the parts. */
@@ -16,6 +16,12 @@ export interface S3Limits {
   readSize: number;
   /** Milliseconds for one request with its retries, and for each piece of a file being read. */
   answerWithin: number;
+  /**
+   * Bytes a second. A request that carries a file, or a part of one, has as much longer as its bytes take at this pace, in
+   * each of its tries. The client can't tell an upload that is slow from one that stands still: on Bun it doesn't see the
+   * bytes go.
+   */
+  slowestUpload: number;
   /** The same for putting a file's parts together, which can take Amazon minutes. */
   completeWithin: number;
 }
@@ -27,6 +33,7 @@ export const S3_LIMITS: S3Limits = {
   maxParts: 10_000,
   readSize: 2 * MB,
   answerWithin: 60_000,
+  slowestUpload: 32 * 1024,
   completeWithin: 300_000,
 };
 
@@ -92,7 +99,12 @@ class S3Driver {
       Metadata: { [WRITE_ID]: id, [TYPE]: contentType },
       ...unlessTaken(overwrite),
     });
-    await this.#decide(key, id, overwrite, () => ask((client, options) => client.send(put, options), this.#limits.answerWithin));
+    await this.#decide(key, id, overwrite, () => ask((client, options) => client.send(put, options), this.#uploadWithin(bytes)));
+  }
+
+  #uploadWithin(bytes: Uint8Array): number {
+    const { answerWithin, slowestUpload } = this.#limits;
+    return answerWithin + (TRIES * 1000 * bytes.length) / slowestUpload;
   }
 
   /** One part after the other, so only one is in memory. Nobody sees the file before the completing request. */
@@ -121,7 +133,7 @@ class S3Driver {
         const PartNumber = done.length + 1;
         if (PartNumber > maxParts) throw new FileTooLargeError(key, partSize * maxParts);
         const part = new sdk.UploadPartCommand({ ...upload, PartNumber, Body: bytes });
-        const { ETag } = await ask((client, options) => client.send(part, options), answerWithin);
+        const { ETag } = await ask((client, options) => client.send(part, options), this.#uploadWithin(bytes));
         done.push({ PartNumber, ETag });
       };
       await send(first);
@@ -272,6 +284,7 @@ class S3Driver {
     const dots = /(?<=^|\/)\.\.?$/.test(prefix);
     const folder = dots ? prefix.slice(0, prefix.lastIndexOf('/') + 1) : prefix;
     const start = dots && after < prefix ? prefix : after;
+    const passedOver: PassedOver = { count: 0, names: [] };
     for (let token: string | undefined; ; ) {
       const list = new sdk.ListObjectsV2Command({
         Bucket: bucket,
@@ -283,15 +296,19 @@ class S3Driver {
       const page = await ask((client, options) => client.send(list, options), this.#limits.answerWithin);
       const contents = page.Contents ?? [];
       const inside = contents.filter(({ Key }) => Key?.startsWith(prefix));
-      const files = inside.flatMap(({ Key = '', Size, LastModified }): ListedFile[] => {
+      const files = inside.flatMap(({ Key = '', Size, LastModified }, place) => {
         // Somebody else's, with a name that no method here would take.
         if (!isKey(Key)) return [];
         if (Size === undefined || !LastModified) throw incomplete();
-        return [{ key: Key, size: Size, modifiedAt: LastModified }];
+        return [{ place, file: { key: Key, size: Size, modifiedAt: LastModified } }];
       });
-      if (!page.IsTruncated || inside.length < contents.length) return { files, next: null };
       const last = files.at(-1);
-      if (last) return { files, next: last.key };
+      const ends = !page.IsTruncated || inside.length < contents.length;
+      // The next page begins after the last file, and meets what follows it here once more.
+      const told = ends || !last ? inside : inside.slice(0, last.place);
+      const names = told.flatMap(({ Key = '' }) => (isKey(Key) ? [] : [Key]));
+      passOver(passedOver, names.length, names);
+      if (ends || last) return { files: files.map(({ file }) => file), next: ends ? null : (last?.file.key ?? null), passedOver };
       // A page of nothing but others' files.
       token = page.NextContinuationToken;
       if (token === undefined) throw incomplete();

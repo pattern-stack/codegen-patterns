@@ -4,6 +4,7 @@ export {
   type ByteSource,
   type ListQuery,
   type OpenSource,
+  passOver,
   rangeWithin,
   type StoreDriver,
   type WriteOptions,
@@ -30,6 +31,7 @@ export type {
   ListedFile,
   ListOptions,
   OpenFile,
+  PassedOver,
   PutOptions,
   StoredFile,
 } from './file-store.ts';

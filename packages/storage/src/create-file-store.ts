@@ -12,11 +12,11 @@ const MAX_CONTENT_TYPE_LENGTH = 255;
 export function createFileStore(driver: StoreDriver): FileStore {
   return {
     async put(key, body, options = {}) {
-      const fileKey = checkKey(key);
-      const contentType = checkContentType(options.contentType);
+      // Before anything is refused: from here on, whatever happens, the source is let go of.
       const incoming = takeIn(body);
       try {
-        await driver.write(fileKey, incoming.pieces, {
+        const contentType = checkContentType(options.contentType);
+        await driver.write(checkKey(key), incoming.pieces, {
           contentType,
           overwrite: options.overwrite ?? false,
           size: incoming.size,
@@ -30,7 +30,7 @@ export function createFileStore(driver: StoreDriver): FileStore {
       }
       const outcome = incoming.outcome();
       if (outcome.state !== 'complete') throw new Error('The adapter kept a file without reading its body to the end.');
-      return { key: fileKey, size: outcome.size, sha256: outcome.sha256 };
+      return { key, size: outcome.size, sha256: outcome.sha256 };
     },
 
     async get(key, options = {}) {

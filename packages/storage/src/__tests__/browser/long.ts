@@ -38,7 +38,7 @@ export function longSound(): { store: FileStore; parts: Part[] } {
   const store = createFileStore({
     write: async () => {},
     delete: async () => {},
-    list: async () => ({ files: [], next: null }),
+    list: async () => ({ files: [], next: null, passedOver: { count: 0, names: [] } }),
     head: async (key) => factsOf(key),
     async read(key, asked) {
       const range = rangeWithin(key, asked, SIZE);

@@ -1,5 +1,5 @@
 import { RangeNotSatisfiableError } from './errors.ts';
-import type { ByteRange, FileFacts, FilePage } from './file-store.ts';
+import type { ByteRange, FileFacts, FilePage, PassedOver } from './file-store.ts';
 import type { FileKey, KeyPrefix } from './keys.ts';
 
 /**
@@ -18,6 +18,7 @@ export interface StoreDriver {
   head(key: FileKey): Promise<FileFacts | null>;
   /** Silent when there is no such file. */
   delete(key: FileKey): Promise<void>;
+  /** Whatever lies in the store and isn't given goes into `passedOver`, by `passOver`: a copy must not lose it in silence. */
   list(query: ListQuery): Promise<FilePage>;
 }
 
@@ -47,6 +48,14 @@ export interface ListQuery {
   /** Empty: from the start. */
   after: KeyPrefix;
   limit: number;
+}
+
+const NAMES_KEPT = 20;
+
+/** Adds to what a page passes over: all to the number, and the first few names. There may be millions. */
+export function passOver(soFar: PassedOver, count: number, names: readonly string[]): void {
+  soFar.count += count;
+  soFar.names.push(...names.slice(0, NAMES_KEPT - soFar.names.length));
 }
 
 /** The bytes a range means in a file of this size. Refuses one that begins at or after the end, as S3 does. */
