@@ -1,6 +1,6 @@
 import type { StepEntry } from '../define/define-job.ts';
 import type { ErasedContext, ErasedMapStep } from '../define/step.ts';
-import { errorRecordOf, errorTypeOf } from '../model/errors.ts';
+import { errorRecordOf, errorTypeOf, saysProcessStopping } from '../model/errors.ts';
 import type { Run } from '../model/run.ts';
 import type { Counts, StepState } from '../model/step-state.ts';
 import { speculationOf } from '../policy/stop.ts';
@@ -170,6 +170,10 @@ async function planStep(
     }
     return { kind: 'planned', state };
   } catch (err) {
+    if (saysProcessStopping(err)) {
+      deps.onProcessStopping?.();
+      return { kind: 'aborted' };
+    }
     if (signal.aborted) return { kind: 'aborted' };
     await store.failStep(run.id, name, errorRecordOf(err));
     await events.emit({

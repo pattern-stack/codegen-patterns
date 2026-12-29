@@ -21,6 +21,7 @@ export type {
   IntegrationSubscriptionView,
 } from './integration-change-source.protocol';
 export type {
+  CursorClaim,
   CursorSnapshot,
   ICursorStore,
 } from './integration-cursor-store.protocol';
@@ -49,6 +50,8 @@ export type {
   CompleteRunInput,
   IIntegrationRunRecorder,
   RecordItemInput,
+  ReadCursor,
+  SaveCursor,
   StartRunInput,
   IntegrationRunSummary,
 } from './integration-run-recorder.protocol';
@@ -141,6 +144,7 @@ export {
   type ExecuteIntegrationResult,
 } from './integration-runner';
 export { COMPARISONS, DeepEqualDiffer } from './deep-equal.differ';
+export { RunsInHand } from './runs-in-hand';
 export { MemoryCursorStore } from './integration-cursor-store.memory-backend';
 export {
   MemoryRunRecorder,
@@ -158,11 +162,23 @@ export {
   INTEGRATION_MODULE_OPTIONS,
   INTEGRATION_MULTI_TENANT,
   INTEGRATION_RUN_RECORDER,
+  INTEGRATION_RUNS_IN_HAND,
+  INTEGRATION_SILENT_SOURCE_MINUTES,
   INTEGRATION_SINK,
 } from './integration.tokens';
 
 // Errors + shared guards
-export { MissingTenantIdError, SubscriptionNotSavedError, SinkComparesError, assertTenantId } from './integration-errors';
+export {
+  AppIsStoppingError,
+  IntegrationAlreadyRunningError,
+  IntegrationRunLostError,
+  IntegrationSubscriptionLockedError,
+  MissingTenantIdError,
+  SinkComparesError,
+  SubscriptionNotFoundError,
+  SubscriptionNotSavedError,
+  assertTenantId,
+} from './integration-errors';
 
 // What a generated sink asks of a day before it writes it (DATE-1)
 export { assertDays } from './assert-days';

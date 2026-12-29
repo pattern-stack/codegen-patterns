@@ -18,6 +18,8 @@ export interface EngineDeps {
   limiters: Limiters;
   /** The executor's early-stop scans, so reading a step's stop never re-reads its whole prefix. Default: none kept. */
   stops?: StopScans;
+  /** A job's code threw an error that says this process is stopping (`saysProcessStopping`): take no more work. */
+  onProcessStopping?: () => void;
 }
 
 export interface AdvanceDeps extends EngineDeps {

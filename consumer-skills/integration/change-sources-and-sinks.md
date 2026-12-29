@@ -215,7 +215,7 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
 - **Return the local id** so the orchestrator can record it on `integration_run_items.local_id`.
 - **`softDeleteByExternalId` returns `null` for a row that is already deleted**, so a delete read again does nothing (the
   generated repository does).
-- **Re-entry tolerance is the sink's job.** A webhook retry or polling overlap
+- **Re-entry tolerance is the sink's job.** A webhook retry, or a run that reads the last records again,
   can deliver the same record twice — make the upsert idempotent (the generated
   repository's `integrationUpsertOne` is: `ON CONFLICT` on the row's identity,
   `(provider, external_id)`, in the caller's tenant). A write with no external id
@@ -357,6 +357,7 @@ job, `definitions/jobs/*.yaml`, emits this shape for you):
 
 ```ts
 import { defineJob, injected, jobFactory, step } from '@pattern-stack/jobs';
+import { IntegrationAlreadyRunningError } from '@shared/subsystems/integration';
 import { z } from 'zod';
 
 export const opportunityPoll = jobFactory({
@@ -373,11 +374,19 @@ export const opportunityPoll = jobFactory({
         s.add('sync', step({
           limiter: 'batch',
           run: async ({ input, tenantId }) => {
-            const result = await execute.execute({
-              subscription: { id: input.subscriptionId, domain: 'opportunity' },
-              userId: 'system', provider: 'salesforce-crm', direction: 'inbound', action: 'poll', tenantId,
-            });
-            // A run that stopped is returned, not thrown: throw, or the step counts as done.
+            let result;
+            try {
+              result = await execute.execute({
+                subscription: { id: input.subscriptionId, domain: 'opportunity' },
+                userId: 'system', provider: 'salesforce-crm', direction: 'inbound', action: 'poll', tenantId,
+              });
+            } catch (error) {
+              // Another run of this subscription has it: nothing to do, the next poll reads the rest.
+              if (error instanceof IntegrationAlreadyRunningError) return { recordsProcessed: 0 };
+              throw error;
+            }
+            // A run that stopped at a record or at its source is returned, not thrown: throw, or the step counts as
+            // done. A run the app's stop ended is thrown (`app_is_stopping`): leave it, the job is finished elsewhere.
             if (result.status === 'failed') throw new Error(`sync ${result.runId} failed: ${result.error}`);
             return { recordsProcessed: result.recordsProcessed };
           },
@@ -386,18 +395,46 @@ export const opportunityPoll = jobFactory({
 });
 ```
 
-**Webhook handler** — pass `action: 'webhook'` and, if the payload carries the
-records, a `sourceOverride` adapter that yields them instead of the DI-bound
-source:
+A subscription has one run at a time (`audit-and-detection.md`, "One run at a time"). Take the refusal as done only
+where the next run reads the same records, as a poll does. It should be rare: when it comes each time, a run is
+holding the subscription and getting nowhere.
+
+**Webhook handler** — don't sync in the handler. A subscription has one run at a time, so **two deliveries arriving
+together are enough for a 409**, with no long run at all: the second one is refused, and a provider that doesn't send it
+again loses its records. Store the delivery by starting a job with the records as its input, answer the provider, and let
+the job's step sync them, with a retry policy long enough to outlast a normal run:
 
 ```ts
-return this.execute.execute({
-  subscription: { id: sub.id, domain: 'opportunity' },
-  userId: 'system', provider: 'salesforce-crm',
-  direction: 'inbound', action: 'webhook', tenantId: sub.tenantId,
-  sourceOverride: new SalesforceWebhookChangeSource(body.records),
-});
+// The handler, after it has checked the signature. The job is in the database when this returns.
+await this.jobs.start('opportunity_webhook', { subscriptionId: sub.id, records: body.records }, { tenantId: sub.tenantId });
+
+// The job (`jobs`: `JobStarter`; `execute`: its dependency, as in the poll above).
+input: z.object({ subscriptionId: z.string(), records: z.array(z.unknown()) }),
+output: z.object({ recordsProcessed: z.number() }),
+limits: { maxItems: 1, maxUsd: 1, maxCalls: 1, maxDurationMs: 1_800_000 },
+steps: (s) =>
+  s.add('sync', step({
+    limiter: 'batch',
+    // About ten minutes of trying: 5 s, 10 s, 20 s, 40 s, then a minute each. Longer than your longest run.
+    retry: { initialIntervalMs: 5_000, backoffCoefficient: 2, maximumIntervalMs: 60_000, maximumAttempts: 15 },
+    run: async ({ input, tenantId }) => {
+      // Catch nothing: a refusal fails the attempt, and the next one tries again with the same records.
+      const result = await execute.execute({
+        subscription: { id: input.subscriptionId, domain: 'opportunity' },
+        userId: 'system', provider: 'salesforce-crm', direction: 'inbound', action: 'webhook', tenantId,
+        sourceOverride: new SalesforceWebhookChangeSource(input.records),
+      });
+      if (result.status === 'failed') throw new Error(`sync ${result.runId} failed: ${result.error}`);
+      return { recordsProcessed: result.recordsProcessed };
+    },
+  })),
 ```
+
+Jobs that wait their turn don't keep the order of the deliveries: an older one can be applied after a newer one. Where
+that matters, have the source fetch each record's current state by its id instead of writing what the delivery carried.
+
+Syncing in the handler is only safe with a provider that sends a delivery again after a 409, and keeps at it for longer
+than your longest run. Then pass `sourceOverride` to `execute` there and catch nothing.
 
 **Manual operator re-sync** — `action: 'manual'` distinguishes operator runs
 from scheduled ones in the audit log:
@@ -409,6 +446,9 @@ await this.execute.execute({
   direction: 'inbound', action: 'manual', tenantId: actor.tenantId,
 });
 ```
+
+While another run has the subscription, this throws the 409 `integration_already_running` (with `runId` and
+`startedAt`): tell the person that it is running.
 
 ## Emitting events on successful integration
 
@@ -453,7 +493,8 @@ Three things change when `multi_tenant: true`:
 3. **The schema does not change.** All three integration tables have `tenant_id` with the flag off too.
 
 The memory backends (tests) keep tenants apart as the Drizzle ones do; with `multiTenant: true` the memory run list
-also refuses a call that names none. A cursor save that changes no row throws `SubscriptionNotSavedError`, and the run
+also refuses a call that names none. A run of a subscription with no row for its tenant is refused at its start (404,
+`integration_subscription_not_found`). A cursor save that changes no row throws `SubscriptionNotSavedError`, and the run
 fails.
 
 ## Loopback suppression (optional)

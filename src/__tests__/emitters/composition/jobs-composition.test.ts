@@ -47,7 +47,13 @@ function jobsInput(over: Partial<CompositionJobsInput> = {}): CompositionJobsInp
 	};
 }
 
-function plan(jobs: CompositionJobsInput | null, events: typeof EVENTS | { backend: 'memory' } & Omit<typeof EVENTS, 'backend'> = EVENTS) {
+const INTEGRATION = { backend: 'drizzle' as const, multiTenant: false, coreImport: '@shared/subsystems/integration/core', runtimeImport: (relpath: string) => `@shared/${relpath}` };
+
+function plan(
+	jobs: CompositionJobsInput | null,
+	events: typeof EVENTS | { backend: 'memory' } & Omit<typeof EVENTS, 'backend'> = EVENTS,
+	integration: typeof INTEGRATION | null = null,
+) {
 	const files = planComposition({
 		relations: loadProjectApiContext(ROOT, null, {
 			entitiesDir: FIXTURES,
@@ -63,6 +69,7 @@ function plan(jobs: CompositionJobsInput | null, events: typeof EVENTS | { backe
 		banner: '// @generated',
 		access: { source: 'config', coreImport: '@shared/access/index' },
 		events,
+		integration,
 		settings: {
 			settings: deriveProjectSettings({
 				providers: [],
@@ -127,6 +134,21 @@ describe('the jobs system (J-1)', () => {
 		const { paths, get } = plan(null);
 		expect(paths.some((p) => p.endsWith('jobs-system.ts') || p.endsWith('job-deps.ts'))).toBe(false);
 		expect(get('/generated/wiring.ts')).not.toContain('JobsApi');
+	});
+});
+
+describe('stopping a sync inside a job step (SYNC-LOCK-1)', () => {
+	it('`integration` stops before `jobs`: it comes after it in SYSTEMS, and systems stop in reverse', () => {
+		const composition = plan(jobsInput(), EVENTS, INTEGRATION).get('/generated/composition.ts');
+		expect(composition).toContain('export const SYSTEMS = [settingsSystem, accessSystem, jobsSystem, eventsSystem, integrationSystem] as const;');
+	});
+
+	it('jobDeps stops the jobs engine before any system stops, so it asks the runs to end first', () => {
+		const deps = plan(jobsInput(), EVENTS, INTEGRATION).get('/generated/job-deps.ts');
+		expect(deps).toContain("uses: ['jobs', 'integration'],");
+		expect(deps).toContain('    return { jobs: deps.jobs, runs: deps.integration.runs };');
+		expect(deps).toContain('  stop: ({ jobs, runs }) => {\n    runs.ask();\n    return jobs.stop();\n  },');
+		expect(plan(jobsInput()).get('/generated/job-deps.ts')).not.toContain('runs');
 	});
 });
 

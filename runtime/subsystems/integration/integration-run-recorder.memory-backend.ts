@@ -25,13 +25,15 @@
 import type {
   CompleteRunInput,
   IIntegrationRunRecorder,
+  ReadCursor,
   RecordItemInput,
+  SaveCursor,
   StartRunInput,
   IntegrationRunSummary,
 } from './integration-run-recorder.protocol';
 import type { DrizzleTx } from '../../types/drizzle';
 import { FieldDiffSchema } from './integration-field-diff.protocol';
-import { assertTenantId } from './integration-errors';
+import { assertTenantId, IntegrationAlreadyRunningError, IntegrationRunLostError } from './integration-errors';
 
 /**
  * Optional per-subscription metadata a test can seed on the memory backend
@@ -98,7 +100,12 @@ export class MemoryRunRecorder implements IIntegrationRunRecorder {
 
   constructor(private readonly multiTenant: boolean = false) {}
 
-  async startRun(input: StartRunInput): Promise<{ id: string }> {
+  /** A second run of a subscription is refused in the same process. There is no lease: nothing here outlives it. */
+  async startRun(input: StartRunInput, readCursor: ReadCursor): Promise<{ id: string; cursorBefore: unknown | null }> {
+    const cursorBefore = await readCursor(undefined);
+    // Looked for and inserted with no `await` between, so two starts can't both pass.
+    const held = this.getRunsForSubscription(input.subscriptionId).find((run) => run.status === 'running');
+    if (held) throw new IntegrationAlreadyRunningError(input.subscriptionId, held);
     const id = crypto.randomUUID();
     this.runs.set(id, {
       id,
@@ -106,7 +113,7 @@ export class MemoryRunRecorder implements IIntegrationRunRecorder {
       direction: input.direction,
       action: input.action,
       status: 'running',
-      cursorBefore: input.cursorBefore ?? null,
+      cursorBefore: cursorBefore ?? null,
       cursorAfter: null,
       recordsFound: 0,
       recordsProcessed: 0,
@@ -117,7 +124,11 @@ export class MemoryRunRecorder implements IIntegrationRunRecorder {
       completedAt: null,
     });
     this.items.set(id, []);
-    return { id };
+    return { id, cursorBefore };
+  }
+
+  async renewRun(runId: string): Promise<boolean> {
+    return this.runs.get(runId)?.status === 'running';
   }
 
   /** No transaction here: `work` gets none, and a throw rolls nothing back. */
@@ -136,16 +147,20 @@ export class MemoryRunRecorder implements IIntegrationRunRecorder {
           `Call startRun(...) first.`,
       );
     }
+    if (this.runs.get(input.integrationRunId)?.status !== 'running') throw new IntegrationRunLostError(input.integrationRunId);
     bucket.push(input);
   }
 
-  async completeRun(runId: string, input: CompleteRunInput): Promise<void> {
+  async completeRun(runId: string, input: CompleteRunInput, saveCursor?: SaveCursor): Promise<void> {
     const run = this.runs.get(runId);
     if (!run) {
       throw new Error(
         `MemoryRunRecorder.completeRun: no run started for id '${runId}'.`,
       );
     }
+    if (run.status !== 'running') throw new IntegrationRunLostError(runId);
+    // No transaction: the cursor is saved first, and a save that fails leaves the run open.
+    await saveCursor?.(undefined);
     run.status = input.status;
     run.recordsFound = input.recordsFound;
     run.recordsProcessed = input.recordsProcessed;

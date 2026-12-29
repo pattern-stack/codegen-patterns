@@ -188,6 +188,7 @@ export function patternStackIntegrationInput(ctx: Context): CompositionIntegrati
 	return {
 		backend: integration.backend ?? 'drizzle',
 		multiTenant: integration.multi_tenant ?? false,
+		...(integration.silent_source_minutes === undefined ? {} : { silentSourceMinutes: integration.silent_source_minutes }),
 		coreImport: subsystemCoreImport(mode, 'integration'),
 		runtimeImport: (relpath) => runtimeImport(mode, relpath),
 	};

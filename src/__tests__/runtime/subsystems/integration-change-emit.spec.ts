@@ -17,6 +17,7 @@ import 'reflect-metadata';
 import { describe, it, expect } from 'bun:test';
 import { Test } from '@nestjs/testing';
 import { Module } from '@nestjs/common';
+import { RunsInHand } from '../../../../runtime/subsystems/integration/runs-in-hand';
 import { AccessModule } from '../../../../runtime/nest-access.module';
 import { IntegrationModule } from '../../../../runtime/subsystems/integration/integration.module';
 import {
@@ -315,6 +316,7 @@ describe('ExecuteIntegrationUseCase — EMIT-CHANGES seam', () => {
       differ: new DeepEqualDiffer<CanonicalMsg>(),
       sink: new MapSink(),
       recorder,
+      runs: new RunsInHand(),
       emitter: publishingTo(async (event) => void sent.push(event.aggregateId)),
     }).execute(input());
 

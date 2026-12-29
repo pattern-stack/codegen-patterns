@@ -24,7 +24,7 @@ import { drizzle } from 'drizzle-orm/pg-proxy';
 import { ZodError } from 'zod';
 import type { DrizzleClient } from '../../../../runtime/types/drizzle';
 import { DrizzleIntegrationRunRecorder } from '../../../../runtime/subsystems/integration/integration-run-recorder.drizzle-backend';
-import { MissingTenantIdError } from '../../../../runtime/subsystems/integration/integration-errors';
+import { IntegrationRunLostError, MissingTenantIdError } from '../../../../runtime/subsystems/integration/integration-errors';
 
 interface Captured {
   sql: string;
@@ -38,10 +38,18 @@ function makeCapturingDb(
   const captures: Captured[] = [];
   const db = drizzle(async (sql, params, method) => {
     captures.push({ sql, params, method });
+    // The start of a run asks whether another is running: none, whatever the test answers elsewhere.
+    if (sql.startsWith('select "id", "started_at"')) return { rows: [] };
     return response as { rows: unknown[] };
-  }) as unknown as DrizzleClient;
-  return { db, captures };
+  });
+  // The proxy driver has no transactions: the start's statements run one after another here, on the same capture.
+  Object.assign(db, { transaction: (work: (tx: unknown) => unknown) => work(db) });
+  return { db: db as unknown as DrizzleClient, captures };
 }
+
+/** The subscription's cursor, as the runner reads it inside the start. */
+const readCursor = (cursor: unknown = null) => () => Promise.resolve(cursor);
+const inserted = (captures: Captured[]) => captures.find((c) => c.sql.startsWith('insert'))!;
 
 const RUN_UUID = '11111111-1111-1111-1111-111111111111';
 
@@ -63,12 +71,12 @@ describe('DrizzleIntegrationRunRecorder — single-tenant', () => {
         subscriptionId: 'sub-1',
         direction: 'inbound',
         action: 'poll',
-        cursorBefore: null,
-      });
+      }, readCursor());
 
       expect(result.id).toBe(RUN_UUID);
-      expect(captures).toHaveLength(1);
-      const [{ sql, params }] = captures;
+      expect(captures.map((c) => c.sql.split(' ')[0])).toEqual(['set', 'update', 'select', 'insert']);
+      const { sql, params } = inserted(captures);
+      expect(sql).toContain('clock_timestamp()');
       expect(sql.toLowerCase()).toContain('insert');
       expect(sql).toContain('"integration_runs"');
       expect(sql.toLowerCase()).toContain('returning');
@@ -84,9 +92,8 @@ describe('DrizzleIntegrationRunRecorder — single-tenant', () => {
         subscriptionId: 'sub-1',
         direction: 'inbound',
         action: 'poll',
-        cursorBefore: { systemModstamp: '2026-04-21' },
-      });
-      const [{ params }] = captures;
+      }, readCursor({ systemModstamp: '2026-04-21' }));
+      const { params } = inserted(captures);
       // cursor_before is jsonb: bound as the object itself under 1.0.
       expect(params).toContainEqual({ systemModstamp: '2026-04-21' });
     });
@@ -100,15 +107,14 @@ describe('DrizzleIntegrationRunRecorder — single-tenant', () => {
           subscriptionId: 'sub-1',
           direction: 'inbound',
           action: 'poll',
-          cursorBefore: null,
-        }),
+        }, readCursor()),
       ).rejects.toThrow(/RETURNING produced no id/);
     });
   });
 
   describe('recordItem', () => {
     beforeEach(() => {
-      ({ db, captures } = makeCapturingDb({ rows: [] }));
+      ({ db, captures } = makeCapturingDb({ rows: [[RUN_UUID]] as unknown[][] }));
       recorder = new DrizzleIntegrationRunRecorder(db);
     });
 
@@ -172,7 +178,7 @@ describe('DrizzleIntegrationRunRecorder — single-tenant', () => {
 
   describe('completeRun', () => {
     beforeEach(() => {
-      ({ db, captures } = makeCapturingDb({ rows: [] }));
+      ({ db, captures } = makeCapturingDb({ rows: [[RUN_UUID]] as unknown[][] }));
       recorder = new DrizzleIntegrationRunRecorder(db);
     });
 
@@ -238,15 +244,14 @@ describe('DrizzleIntegrationRunRecorder — multi-tenant', () => {
           subscriptionId: 'sub-1',
           direction: 'inbound',
           action: 'poll',
-          cursorBefore: null,
-        }),
+        }, readCursor()),
       ).rejects.toBeInstanceOf(MissingTenantIdError);
       expect(captures).toHaveLength(0);
     });
 
     it('takes null: a run for the rows that belong to none', async () => {
-      await recorder.startRun({ subscriptionId: 'sub-1', direction: 'inbound', action: 'poll', cursorBefore: null, tenantId: null });
-      expect(captures).toHaveLength(1);
+      await recorder.startRun({ subscriptionId: 'sub-1', direction: 'inbound', action: 'poll', tenantId: null }, readCursor());
+      expect(inserted(captures).params).toContain('running');
     });
 
     it('accepts a valid tenantId and binds it as a param', async () => {
@@ -254,18 +259,16 @@ describe('DrizzleIntegrationRunRecorder — multi-tenant', () => {
         subscriptionId: 'sub-1',
         direction: 'inbound',
         action: 'poll',
-        cursorBefore: null,
         tenantId: 'tenant-a',
-      });
-      expect(captures).toHaveLength(1);
-      const [{ params }] = captures;
+      }, readCursor());
+      const { params } = inserted(captures);
       expect(params).toContain('tenant-a');
     });
   });
 
   describe('recordItem — strict tenancy', () => {
     it('throws MissingTenantIdError when tenantId is omitted', async () => {
-      ({ db, captures } = makeCapturingDb({ rows: [] }));
+      ({ db, captures } = makeCapturingDb({ rows: [[RUN_UUID]] as unknown[][] }));
       recorder = new DrizzleIntegrationRunRecorder(db, true);
 
       await expect(
@@ -282,7 +285,7 @@ describe('DrizzleIntegrationRunRecorder — multi-tenant', () => {
     });
 
     it('accepts a valid tenantId and binds it', async () => {
-      ({ db, captures } = makeCapturingDb({ rows: [] }));
+      ({ db, captures } = makeCapturingDb({ rows: [[RUN_UUID]] as unknown[][] }));
       recorder = new DrizzleIntegrationRunRecorder(db, true);
 
       await recorder.recordItem({
@@ -305,7 +308,7 @@ describe('DrizzleIntegrationRunRecorder — multi-tenant', () => {
       // tenancy); forcing another check here would require threading
       // tenantId through every call path. The run id is a uuid and not
       // guessable cross-tenant.
-      ({ db, captures } = makeCapturingDb({ rows: [] }));
+      ({ db, captures } = makeCapturingDb({ rows: [[RUN_UUID]] as unknown[][] }));
       recorder = new DrizzleIntegrationRunRecorder(db, true);
 
       await recorder.completeRun(RUN_UUID, {
@@ -430,8 +433,49 @@ describe('DrizzleIntegrationRunRecorder — multiTenant constructor default', ()
       subscriptionId: 'sub-1',
       direction: 'inbound',
       action: 'poll',
-      cursorBefore: null,
+    }, readCursor());
+    expect(inserted(captures).params).toContain('sub-1');
+  });
+});
+
+describe('DrizzleIntegrationRunRecorder — the lease (SYNC-LOCK-1)', () => {
+  const noRows = () => new DrizzleIntegrationRunRecorder(makeCapturingDb({ rows: [] }).db);
+
+  it('a log row is inserted from the run, only while it is running, sharing its row', async () => {
+    const { db, captures } = makeCapturingDb({ rows: [[RUN_UUID]] as unknown[][] });
+    await new DrizzleIntegrationRunRecorder(db).recordItem({
+      integrationRunId: RUN_UUID, entityType: 'opportunity', externalId: 'ext-1', operation: 'noop', status: 'success', changedFields: {},
     });
-    expect(captures).toHaveLength(1);
+    const [{ sql, params }] = captures;
+    expect(sql).toContain('from "integration_runs" where');
+    expect(sql).toContain('for share');
+    expect(params).toContain('running');
+  });
+
+  it('no row added, or closed: the run is lost', async () => {
+    await expect(
+      noRows().recordItem({ integrationRunId: RUN_UUID, entityType: 'o', externalId: 'e', operation: 'noop', status: 'success', changedFields: {} }),
+    ).rejects.toBeInstanceOf(IntegrationRunLostError);
+    await expect(
+      noRows().completeRun(RUN_UUID, { status: 'success', recordsFound: 0, recordsProcessed: 0, cursorAfter: null, durationMs: 1 }),
+    ).rejects.toBeInstanceOf(IntegrationRunLostError);
+    expect(await noRows().renewRun(RUN_UUID)).toBe(false);
+  });
+});
+
+describe('DrizzleIntegrationRunRecorder — the end (SYNC-LOCK-1)', () => {
+  it('saves the cursor on the transaction, before it closes the run', async () => {
+    const { db, captures } = makeCapturingDb({ rows: [[RUN_UUID]] as unknown[][] });
+    let statementsBefore = -1;
+    let given: unknown;
+    await new DrizzleIntegrationRunRecorder(db).completeRun(
+      RUN_UUID,
+      { status: 'success', recordsFound: 1, recordsProcessed: 1, cursorAfter: null, durationMs: 1 },
+      async (tx) => {
+        statementsBefore = captures.length;
+        given = tx;
+      },
+    );
+    expect([statementsBefore, given === db, captures.length]).toEqual([0, true, 1]);
   });
 });

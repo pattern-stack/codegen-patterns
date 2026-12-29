@@ -26,9 +26,10 @@ import { describe, it, expect, beforeEach } from 'bun:test';
 import { Test } from '@nestjs/testing';
 import { MemoryCursorStore } from '../../../../runtime/subsystems/integration/integration-cursor-store.memory-backend';
 import { DeepEqualDiffer } from '../../../../runtime/subsystems/integration/deep-equal.differ';
+import { RunsInHand } from '../../../../runtime/subsystems/integration/runs-in-hand';
 import { ForbiddenError } from '../../../../runtime/errors';
 import { getLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
-import { SinkComparesError } from '../../../../runtime/subsystems/integration/integration-errors';
+import { SinkComparesError, SubscriptionNotFoundError } from '../../../../runtime/subsystems/integration/integration-errors';
 import { GivenUpError } from '../../../../runtime/given-up';
 import { testAccess } from '../../../../runtime/access/testing';
 import { SYSTEM_TENANT } from '@pattern-stack/jobs';
@@ -47,6 +48,8 @@ import type { IIntegrationChangeEmitter } from '../../../../runtime/subsystems/i
 import type { IIntegrationSink } from '../../../../runtime/subsystems/integration/integration-sink.protocol';
 import type {
   IIntegrationRunRecorder,
+  ReadCursor,
+  SaveCursor,
   RecordItemInput,
   CompleteRunInput,
 } from '../../../../runtime/subsystems/integration/integration-run-recorder.protocol';
@@ -139,12 +142,15 @@ class FakeRecorder implements IIntegrationRunRecorder {
   readonly completions: Array<{ runId: string; input: CompleteRunInput }> = [];
   private nextId = 1;
 
-  async startRun(input: Parameters<IIntegrationRunRecorder['startRun']>[0]): Promise<{
-    id: string;
-  }> {
+  async startRun(input: Parameters<IIntegrationRunRecorder['startRun']>[0], readCursor: ReadCursor) {
+    const cursorBefore = await readCursor();
     const id = `run-${this.nextId++}`;
     this.starts.push({ runId: id, input });
-    return { id };
+    return { id, cursorBefore };
+  }
+
+  async renewRun(): Promise<boolean> {
+    return true;
   }
 
   transaction<R>(work: () => Promise<R>): Promise<R> {
@@ -154,7 +160,8 @@ class FakeRecorder implements IIntegrationRunRecorder {
     this.items.push(input);
   }
 
-  async completeRun(runId: string, input: CompleteRunInput): Promise<void> {
+  async completeRun(runId: string, input: CompleteRunInput, saveCursor?: SaveCursor): Promise<void> {
+    await saveCursor?.();
     this.completions.push({ runId, input });
   }
 }
@@ -197,6 +204,7 @@ function makeOrchestrator(
     sink,
     recorder,
     testAccess({ tenants: true, grants: { system: { 'task.update': ['tenant'] } } }),
+    new RunsInHand(),
     false,
     emitter,
   );
@@ -781,7 +789,7 @@ describe('ExecuteIntegrationUseCase', () => {
       const RUNNERS: Record<string, (tenants: boolean) => Promise<Pick<IntegrationRunner<CanonicalOpp>, 'execute'>>> = {
         'IntegrationRunner (pattern-stack)': async (tenants) =>
           new IntegrationRunner<CanonicalOpp>({
-            access: testAccess({ tenants }), source: new ArrayChangeSource([]), cursors, differ: new DeepEqualDiffer<CanonicalOpp>(), sink, recorder,
+            access: testAccess({ tenants }), source: new ArrayChangeSource([]), cursors, differ: new DeepEqualDiffer<CanonicalOpp>(), sink, recorder, runs: new RunsInHand(),
           }),
         "ExecuteIntegrationUseCase (Nest's container)": async (tenants) => {
           const moduleRef = await Test.createTestingModule({
@@ -843,7 +851,7 @@ describe('ExecuteIntegrationUseCase', () => {
 
     it.each([[undefined], [NO_TENANT]])('with multi_tenant on, %p is no tenant: refused before the run is opened', async (tenantId) => {
       const orch = new ExecuteIntegrationUseCase<CanonicalOpp>(
-        new ArrayChangeSource([]), cursors, new DeepEqualDiffer<CanonicalOpp>(), sink, recorder, testAccess(), true,
+        new ArrayChangeSource([]), cursors, new DeepEqualDiffer<CanonicalOpp>(), sink, recorder, testAccess(), new RunsInHand(), true,
       );
       const refused = await withRequester({ userId: 'u' }, () => orch.execute({ ...makeInput(), tenantId })).then(() => null, (err: Error) => err.name);
       expect([refused, recorder.starts.length]).toEqual(['MissingTenantIdError', 0]);
@@ -852,20 +860,21 @@ describe('ExecuteIntegrationUseCase', () => {
 
   it.each([[null], [SYSTEM_TENANT]])('with multi_tenant on, %p is the rows with no tenant: the run goes on', async (tenantId) => {
     const orch = new ExecuteIntegrationUseCase<CanonicalOpp>(
-      new ArrayChangeSource([]), cursors, new DeepEqualDiffer<CanonicalOpp>(), sink, recorder, testAccess(), true,
+      new ArrayChangeSource([]), cursors, new DeepEqualDiffer<CanonicalOpp>(), sink, recorder, testAccess(), new RunsInHand(), true,
     );
     await withRequester({ userId: 'u' }, () => orch.execute({ ...makeInput(), tenantId }));
     expect((recorder.starts[0]!.input as { tenantId?: string | null }).tenantId).toBe(null);
   });
 
-  it("a subscription that is another tenant's: the run fails and says why, it doesn't report success", async () => {
+  it("a subscription that is another tenant's: it is refused at its start, with no run row", async () => {
     cursors = new MemoryCursorStore();
     cursors.subscriptions.set(SUB.id, { connectionId: 'c', adapter: 'a', domain: 'd', externalRef: null, updatedAt: new Date(0), tenantId: 'tenant-b' });
     const source = new ArrayChangeSource([{ externalId: 'a', operation: 'created', record: { external_id: 'a', amount: 1 } as CanonicalOpp, cursor: { v: 1 } } as Change<CanonicalOpp>]);
-    const orch = new ExecuteIntegrationUseCase<CanonicalOpp>(source, cursors, new DeepEqualDiffer<CanonicalOpp>(), sink, recorder, testAccess());
-    const result = await withRequester({ userId: 'u' }, () => orch.execute({ ...makeInput(), tenantId: 'tenant-a' }));
-    expect(result.status).toBe('failed');
-    expect(recorder.completions[0]!.input.error).toContain("is not tenant 'tenant-a''s");
+    const orch = new ExecuteIntegrationUseCase<CanonicalOpp>(source, cursors, new DeepEqualDiffer<CanonicalOpp>(), sink, recorder, testAccess(), new RunsInHand());
+    const run = withRequester({ userId: 'u' }, () => orch.execute({ ...makeInput(), tenantId: 'tenant-a' }));
+    await expect(run).rejects.toBeInstanceOf(SubscriptionNotFoundError);
+    expect(recorder.starts).toHaveLength(0);
+    expect(sink.upsertCalls).toBe(0);
   });
 
   describe('cursor passthrough (#226-2)', () => {

@@ -80,6 +80,7 @@ const TRPC_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'trpc-c
 const MCP_FIXTURES = ['vault', 'receipt', 'widget', 'document', 'memo', 'letter', 'section', 'footnote', 'appendix'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', `${f}.yaml`));
 const MCP_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'mcp-check.ts');
 const ADDRESSES_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'addresses-check.ts');
+const SYNC_ROUTE = path.join(import.meta.dirname, 'fixtures-hono-usage', 'sync-route.ts');
 const STOP_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'stop-check.ts');
 const FRONTEND_FIXTURES = path.join(import.meta.dirname, 'fixtures-hono-usage', 'frontend');
 const FRONTEND_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'frontend-check.ts');
@@ -167,6 +168,47 @@ async function serveAndStop(tmpDir: string): Promise<void> {
 	log(`main.ts served on ${port} (Nest's 404 for an unknown route, a 401 for a generated one with nobody signed in) and stopped on SIGTERM`);
 }
 
+/**
+ * SYNC-LOCK-1: `bun src/main.ts` with a run a request holds open (`fixtures-hono-usage/sync-route.ts`), and SIGTERM: the
+ * run ends before its next record, the request is answered, and the app exits 0.
+ */
+async function stopWithASyncHeld(tmpDir: string, mainTs: string): Promise<void> {
+	const main = path.join(tmpDir, 'src/main.ts');
+	const served = mainTs
+		.replace('fetch: createApp(app, { listenOn, stopping: stopping.signal }).fetch', 'fetch: withSyncNow(app, createApp(app, { requester: { resolve: async () => ({ requester: {} }) }, listenOn, stopping: stopping.signal })).fetch')
+		.replace("import { serve, type ServerType } from '@hono/node-server';", "import { serve, type ServerType } from '@hono/node-server';\nimport { withSyncNow } from './sync-route';");
+	if (!served.includes('withSyncNow(app,')) fail(`main.ts should serve createApp as the check expects:\n${mainTs}`);
+	fs.writeFileSync(main, served);
+	const port = 20000 + ((process.pid + 1) % 20000);
+	const child = spawn('bun', ['src/main.ts'], { cwd: tmpDir, env: { ...process.env, PORT: String(port) } });
+	let out = '';
+	child.stdout.on('data', (d) => (out += String(d)));
+	child.stderr.on('data', (d) => (out += String(d)));
+	const exited = new Promise<number | null>((resolve) => child.on('exit', (code) => resolve(code)));
+	const soon = async (says: string) => {
+		for (let i = 0; i < 100 && !out.includes(says); i++) await new Promise((r) => setTimeout(r, 100));
+		if (!out.includes(says)) fail(`main.ts should print '${says}': ${out}`);
+	};
+	try {
+		await soon('listening on');
+		const answer = fetch(`http://localhost:${port}/sync-now`, { method: 'POST', headers: { connection: 'close' } }).then(
+			async (r) => ({ status: r.status, body: (await r.json()) as { code?: string } }),
+		);
+		await soon('sync: waiting');
+		child.kill('SIGTERM');
+		const held = await answer;
+		if (held.status !== 409 || held.body.code !== 'app_is_stopping') {
+			fail(`the held run should end before its second record and be answered 409: ${held.status} ${JSON.stringify(held.body)}\n${out}`);
+		}
+		const code = await exited;
+		if (code !== 0) fail(`main.ts should stop cleanly with a sync held open (exit ${code}): ${out}`);
+	} finally {
+		child.kill('SIGKILL');
+		fs.writeFileSync(main, mainTs);
+	}
+	log('a stop with a run a request holds open: it ends before its next record, is answered, and main.ts exits 0');
+}
+
 /** `bun src/main.ts` over routed entities with nothing that says who is asking: it exits, naming them. */
 function refusesToStart(tmpDir: string): void {
 	const port = String(20000 + (process.pid % 20000));
@@ -240,6 +282,8 @@ async function noRequester(tmpDir: string): Promise<void> {
 	log('init: target.http hono; main.ts serves createApp; http.ts over no entity; the HTTP settings in .env.example; compiles');
 
 	// 3. Entities.
+	run(`${CLI} subsystem install integration --yes`, tmpDir);
+	fs.copyFileSync(SYNC_ROUTE, path.join(tmpDir, 'src', 'sync-route.ts'));
 	fs.copyFileSync(USAGE_FILE, path.join(tmpDir, 'src', 'http-check.ts'));
 	fs.copyFileSync(PAGE_CHECK, path.join(tmpDir, 'src', 'page-check.ts'));
 	withEntities(tmpDir, [...FIXTURES, ...SYNCED_FAMILY, ...OWN_ROUTES_FIXTURES]);
@@ -270,7 +314,7 @@ async function noRequester(tmpDir: string): Promise<void> {
 	const main = path.join(tmpDir, 'src/main.ts');
 	fs.writeFileSync(main, mainTs.replace('createApp(app, { listenOn, stopping', 'createApp(app, { requester: { resolve: async () => ({ requester: {} }) }, listenOn, stopping'));
 	await serveAndStop(tmpDir);
-	fs.writeFileSync(main, mainTs);
+	await stopWithASyncHeld(tmpDir, mainTs);
 
 	// 5. On Postgres.
 	if (POSTGRES_URL) {

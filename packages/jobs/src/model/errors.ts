@@ -21,6 +21,15 @@ export class NonRetryableError extends Error {
 export const failsEveryItem = (err: unknown): boolean =>
   typeof err === 'object' && err !== null && (err as { nonRetryable?: unknown }).nonRetryable === true;
 
+/**
+ * Whether an error says of itself that this process is stopping: `processStopping: true`. A host's own error does, when
+ * it gave up its work because the process is on its way out. Nothing is failed and no attempt is spent: the step or chunk
+ * is left for another process, and this executor takes no more work. By shape, as `failsEveryItem` is. Only `true`
+ * counts.
+ */
+export const saysProcessStopping = (err: unknown): boolean =>
+  typeof err === 'object' && err !== null && (err as { processStopping?: unknown }).processStopping === true;
+
 /** A mistake in a job's definition or a request against it (a hydrate that returns the wrong count). Never retried. */
 export class JobDefinitionError extends NonRetryableError {
   constructor(message: string) {

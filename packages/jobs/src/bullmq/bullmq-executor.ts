@@ -258,6 +258,9 @@ export class BullmqExecutor implements Executor {
         return () => this.inFlight.delete(controller);
       },
       stoppingWithoutDrain: () => this.stopping,
+      processStopping: () => {
+        this.accepting = false;
+      },
       report: (err) =>
         this.warn(`@pattern-stack/jobs bullmq: ${errorTypeOf(err)} off a job's path`),
     };

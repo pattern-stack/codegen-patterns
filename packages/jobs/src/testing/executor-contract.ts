@@ -325,5 +325,117 @@ export function executorContract(make: () => ExecutorHarness): ContractCase[] {
     assert.deepEqual(seen, { admit: want, batch: want, accept: want, step: want });
   });
 
+  it('a step that says its process is stopping fails nothing and spends no attempt: a second executor finishes it', async () => {
+    const { store, tenants } = make();
+    let stopping = true;
+    let runs = 0;
+    const job = defineJob({
+      key: 'contract.stopping',
+      input: z.object({}),
+      output: z.object({ ok: z.boolean() }),
+      steps: (s) =>
+        s.add(
+          'work',
+          step({
+            // One attempt: a spent one would fail the run in the next process.
+            retry: { initialIntervalMs: 1, backoffCoefficient: 1, maximumAttempts: 1 },
+            run: async () => {
+              runs++;
+              // Bounded, so that an executor that takes the run again fails the test instead of spinning.
+              if (stopping && runs < 20) throw Object.assign(new Error('the app is stopping'), { processStopping: true });
+              return { ok: true };
+            },
+          }),
+        ),
+    });
+    const registry = createRegistry([job]);
+    const request = { jobKey: job.key, input: {}, tenantId: tenants[0], trigger: 'eval' as const, requestedBy: null, budget: { maxItems: 100 } };
+    const a = new InProcessExecutor({ store, registry, ...fast, owner: 'a' });
+    await a.start();
+    const { run } = await startRun({ registry, store }, request);
+    let second: Run;
+    try {
+      await a.submit(run.id);
+      await until(async () => a.processStopping, 5_000, 'the step to say its process is stopping');
+      ({ run: second } = await startRun({ registry, store }, request));
+      await a.submit(second.id);
+      // Many polls and open sweeps: neither run is taken again.
+      await new Promise((r) => setTimeout(r, 200));
+    } finally {
+      await a.stop();
+    }
+    assert.equal(runs, 1);
+    assert.equal((await store.getRun(run.id)).status, 'running');
+    assert.equal((await store.getRun(second.id)).status, 'pending');
+    assert.equal((await store.stepStates(run.id))[0]?.attempts, 0);
+
+    stopping = false;
+    const b = new InProcessExecutor({ store, registry, ...fast, owner: 'b' });
+    await b.start();
+    try {
+      await until(ended(store, run.id), 5_000, 'the second executor to finish the run');
+      await until(ended(store, second.id), 5_000, 'the second executor to finish the other run');
+    } finally {
+      await b.stop();
+    }
+    assert.equal((await store.getRun(run.id)).status, 'completed');
+    assert.equal((await store.getRun(second.id)).status, 'completed');
+    assert.equal(runs, 3);
+  });
+
+  it("a map step's batch that says its process is stopping leaves its chunk and items for a second executor", async () => {
+    const { store, tenants } = make();
+    let stopping = true;
+    let batches = 0;
+    const job = defineJob({
+      key: 'contract.stopping-map',
+      input: z.object({}),
+      output: z.unknown(),
+      steps: (s) =>
+        s.add(
+          'items',
+          mapStep({
+            items: () => ['a', 'b'],
+            key: (r) => `k:${r}`,
+            retry: { initialIntervalMs: 1, backoffCoefficient: 1, maximumAttempts: 1 },
+            run: async (batch) => {
+              batches++;
+              if (stopping && batches < 20) throw Object.assign(new Error('the app is stopping'), { processStopping: true });
+              return batch.map(() => ({ ok: true }));
+            },
+            batch: { max: 10 },
+            limiter: 'contract-calls',
+          }),
+        ),
+    });
+    const registry = createRegistry([job]);
+    const a = new InProcessExecutor({ store, registry, ...fast, owner: 'a' });
+    await a.start();
+    const { run } = await startRun({ registry, store }, { jobKey: job.key, input: {}, tenantId: tenants[0], trigger: 'eval', requestedBy: null, budget: { maxItems: 100 } });
+    try {
+      await a.submit(run.id);
+      await until(async () => a.processStopping, 5_000, 'the batch to say its process is stopping');
+      await new Promise((r) => setTimeout(r, 200));
+    } finally {
+      await a.stop();
+    }
+    assert.equal(batches, 1);
+    const [chunk] = await store.chunks(run.id);
+    assert.equal(chunk?.status, 'pending');
+    assert.equal(chunk?.attempts, 0);
+    assert.equal((await store.stepStates(run.id))[0]?.counts.failed, 0);
+
+    stopping = false;
+    const b = new InProcessExecutor({ store, registry, ...fast, owner: 'b' });
+    await b.start();
+    try {
+      await until(ended(store, run.id), 5_000, 'the second executor to finish the run');
+    } finally {
+      await b.stop();
+    }
+    assert.equal((await store.getRun(run.id)).status, 'completed');
+    assert.equal((await store.stepStates(run.id))[0]?.counts.done, 2);
+  });
+
   return cases;
 }

@@ -24,12 +24,13 @@ async function seedRun(
     subscriptionId,
     direction: 'inbound',
     action: 'poll',
-    cursorBefore: null,
     tenantId: options.tenantId ?? null,
-  });
+  }, async () => null);
   const run = recorder.runs.get(id);
   if (!run) throw new Error(`seedRun: missing run ${id}`);
   run.startedAt = new Date(startedAtMs);
+  // A seeded run has ended unless the test says `running`: a subscription has one open run at most.
+  run.status = options.status ?? 'success';
   if (options.status && options.status !== 'running') {
     run.status = options.status;
     run.recordsProcessed = options.recordsProcessed ?? 0;

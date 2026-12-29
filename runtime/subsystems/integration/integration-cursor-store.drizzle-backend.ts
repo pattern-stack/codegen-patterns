@@ -25,13 +25,14 @@
  * A `put` that changes no row throws `SubscriptionNotSavedError`.
  */
 import { and, desc, eq, isNull, or, type SQL } from 'drizzle-orm';
-import type { DrizzleClient } from '../../types/drizzle';
+import type { DrizzleClient, DrizzleTx } from '../../types/drizzle';
 import type {
+  CursorClaim,
   CursorSnapshot,
   ICursorStore,
 } from './integration-cursor-store.protocol';
 import { integrationSubscriptions } from './integration-audit.schema';
-import { assertTenantId, SubscriptionNotSavedError } from './integration-errors';
+import { assertTenantId, SubscriptionNotFoundError, SubscriptionNotSavedError } from './integration-errors';
 
 export class PostgresCursorStore implements ICursorStore {
   private readonly multiTenant: boolean;
@@ -46,16 +47,19 @@ export class PostgresCursorStore implements ICursorStore {
   async get(
     subscriptionId: string,
     tenantId?: string | null,
+    claim?: CursorClaim,
   ): Promise<unknown | null> {
     const where = this.buildWhere(subscriptionId, tenantId, 'cursor.get');
 
-    const rows = await this.db
+    const read = (claim?.tx ?? this.db)
       .select({ cursor: integrationSubscriptions.cursor })
       .from(integrationSubscriptions)
       .where(where)
       .limit(1);
+    // `no key update`: the foreign key of a run's row can still be checked.
+    const rows = await (claim ? read.for('no key update') : read);
 
-    if (rows.length === 0) return null;
+    if (rows.length === 0 && claim) throw new SubscriptionNotFoundError(subscriptionId, tenantId);
     return rows[0]?.cursor ?? null;
   }
 
@@ -63,10 +67,13 @@ export class PostgresCursorStore implements ICursorStore {
     subscriptionId: string,
     cursor: unknown,
     tenantId?: string | null,
+    tx?: DrizzleTx,
   ): Promise<void> {
     const where = this.buildWhere(subscriptionId, tenantId, 'cursor.put');
+    // Every statement on the same connection: a pool of one has no second.
+    const db = tx ?? this.db;
 
-    const saved = await this.db
+    const saved = await db
       .update(integrationSubscriptions)
       .set({
         cursor,
@@ -77,7 +84,7 @@ export class PostgresCursorStore implements ICursorStore {
       .returning({ id: integrationSubscriptions.id });
     if (saved.length > 0) return;
 
-    const found = await this.db
+    const found = await db
       .select({ id: integrationSubscriptions.id })
       .from(integrationSubscriptions)
       .where(eq(integrationSubscriptions.id, subscriptionId))

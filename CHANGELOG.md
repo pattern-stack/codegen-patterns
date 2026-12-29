@@ -38,6 +38,46 @@ a proxy that keeps its connections to the app, that was somebody else's request,
 - **Hono on Node:** any request over 100 kB, and a live feed's; half a second. Hono on Bun was not affected.
 - Generate again; with a vendored runtime, `codegen project update` first.
 
+### One run of a subscription at a time (SYNC-LOCK-1)
+
+Spec: `docs/specs/SYNC-LOCK-1.md`. Before, nothing stopped two runs of one subscription: events came twice, an old value
+could be written over a new one, and a killed run's row said `running` for good.
+
+- A run holds a lease on its run row. A second start is refused at once: 409 `integration_already_running`. A killed
+  run's subscription is free within 30 seconds, and the next start closes its row.
+- A start that can't get its lock within 2 seconds is another error, 409 `integration_subscription_locked`, with a
+  warning in the log: something holds the row, and there may be no run.
+- **Two webhook deliveries at the same moment are enough for a 409** when a handler syncs directly, with no long run at
+  all. A provider that doesn't send a delivery again loses its records, which were written before this release. Store
+  the delivery by starting a job with the records as its input, and let the job's step sync them with a long retry
+  policy (the integration skill's webhook example).
+- A source that gives nothing for 15 minutes loses its place. `integration.silent_source_minutes` changes that.
+- A run that was closed by another start writes no log row, moves no cursor and throws `integration_run_lost` (409).
+- Stopping the app ends each run after the record in hand, closes it and saves its cursor. **`execute` then throws**
+  409 `app_is_stopping` (with `runId`), as it does for a start while the app stops. It returns no `failed` result.
+- `@pattern-stack/jobs`: an error with `processStopping: true` fails nothing. The step or chunk is left for another
+  process with no attempt spent, and the executor that saw it takes no more work. A `JobStore` of your own has
+  `returnAttempt`. It comes with the jobs package of this release.
+- A run of a subscription that isn't there, or isn't the tenant's, is a 404 with no run row.
+- The cursor is read when the run is opened, and saved in the transaction that closes it. The run log's transactions
+  are `read committed`, whatever the database's default is.
+- On Nest, `SUBSYSTEM_MODULES` lists the integration module first, so the runs are asked to stop before the event bus
+  waits for its subscribers.
+
+#### Upgrading
+
+- **A migration:** one nullable column, `integration_runs.lease_until`. With `runtime: vendored` run
+  `codegen project update`, then `codegen subsystem install integration --force` (commit first: it writes over the
+  subsystem's files and its schema file, and keeps the config block). Then generate again (`codegen entity new --all`)
+  and make the migration.
+- **Stop the old workers before the new ones start.** The old version renews no lease, so the new one closes its runs
+  while they still write.
+- A schedule or a job that polls takes `integration_already_running` as nothing to do. A webhook handler starts a job.
+- **Breaking:** a test double or a backend of your own: the run recorder's `startRun` takes a second argument and
+  returns `cursorBefore`, it has `renewRun`, `recordItem` refuses a closed run, and `completeRun` takes a third
+  argument; the cursor store's `get` and `put` take the transaction. An `IntegrationRunner` you construct yourself
+  takes `runs: new RunsInHand()`, and you call its `stop` when the app stops.
+
 ### The first ten minutes: the version, the secrets, and what to install
 
 - **`codegen --version` said `0.0.0`** in every installed package. It reads the package's own `package.json` now.

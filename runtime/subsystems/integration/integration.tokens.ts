@@ -72,3 +72,9 @@ export const INTEGRATION_MULTI_TENANT = 'INTEGRATION_MULTI_TENANT' as const;
  * string here for internal consistency with the other INTEGRATION_* tokens.
  */
 export const ENTITY_CHANGE_SOURCE_REGISTRY = 'ENTITY_CHANGE_SOURCE_REGISTRY' as const;
+
+/** The app's `RunsInHand`, provided by `IntegrationModule.forRoot(...)`, which ends them when the app stops. */
+export const INTEGRATION_RUNS_IN_HAND = 'INTEGRATION_RUNS_IN_HAND' as const;
+
+/** `integration.silent_source_minutes`, provided by `IntegrationModule.forRoot(...)`; `undefined` when not set. */
+export const INTEGRATION_SILENT_SOURCE_MINUTES = 'INTEGRATION_SILENT_SOURCE_MINUTES' as const;

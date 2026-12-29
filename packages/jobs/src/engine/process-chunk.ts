@@ -11,6 +11,7 @@ import {
   failsEveryItem,
   GateClosedError,
   JobDefinitionError,
+  saysProcessStopping,
   throttleOf,
 } from '../model/errors.ts';
 import type { Keyed } from '../model/item.ts';
@@ -300,6 +301,7 @@ async function runBatches(
       err instanceof ClaimLostError ||
       err instanceof JobDefinitionError ||
       failsEveryItem(err) ||
+      saysProcessStopping(err) ||
       signal.aborted
     ) {
       recordFatal(err);
@@ -479,6 +481,11 @@ export async function processChunk(
     if (err instanceof ClaimLostError) return 'lost';
     if (err instanceof GateClosedError && !signal.aborted)
       return parkOn(err.gate);
+    // The process is stopping: the chunk goes back as it was, its items still pending and its attempt not spent.
+    if (saysProcessStopping(err)) {
+      deps.onProcessStopping?.();
+      return settle({ kind: 'yield' });
+    }
     failure = err;
   }
   const stopped = (status: string) =>

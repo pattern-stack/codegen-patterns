@@ -944,6 +944,8 @@ export const IntegrationConfigSchema = z
   .object({
     backend: drizzleOrMemory.optional(),
     multi_tenant: z.boolean().optional(),
+    /** SYNC-LOCK-1: a run whose source has given nothing for this long stops renewing its lease. 15 when left out. */
+    silent_source_minutes: z.number().int().min(1).optional(),
   })
   .strict();
 

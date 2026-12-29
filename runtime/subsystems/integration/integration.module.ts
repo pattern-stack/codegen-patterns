@@ -8,6 +8,8 @@
  *   - `INTEGRATION_RUN_RECORDER`    — Drizzle or Memory run recorder
  *   - `INTEGRATION_FIELD_DIFFER`    — default `DeepEqualDiffer`
  *   - `INTEGRATION_MULTI_TENANT`    — resolved boolean flag (defaults to false)
+ *   - `INTEGRATION_RUNS_IN_HAND`    — the runs this app has in hand; the module ends them in `onModuleDestroy`,
+ *     before the jobs engine drains and before the server closes (SYNC-LOCK-1)
  *   - `INTEGRATION_MODULE_OPTIONS`  — the options object itself, for backends
  *     that need to inspect config at construction time
  *
@@ -61,7 +63,7 @@
  * `global: true` means feature modules do not need to re-import
  * `IntegrationModule` — the substrate tokens are available project-wide.
  */
-import { Module, type DynamicModule, type Provider } from '@nestjs/common';
+import { Inject, Module, type DynamicModule, type OnModuleDestroy, type Provider } from '@nestjs/common';
 import type { DrizzleClient } from '../../types/drizzle';
 import { DRIZZLE } from '../../constants/tokens';
 import {
@@ -70,12 +72,15 @@ import {
   INTEGRATION_MODULE_OPTIONS,
   INTEGRATION_MULTI_TENANT,
   INTEGRATION_RUN_RECORDER,
+  INTEGRATION_RUNS_IN_HAND,
+  INTEGRATION_SILENT_SOURCE_MINUTES,
 } from './integration.tokens';
 import { MemoryCursorStore } from './integration-cursor-store.memory-backend';
 import { MemoryRunRecorder } from './integration-run-recorder.memory-backend';
 import { PostgresCursorStore } from './integration-cursor-store.drizzle-backend';
 import { DrizzleIntegrationRunRecorder } from './integration-run-recorder.drizzle-backend';
 import { DeepEqualDiffer } from './deep-equal.differ';
+import { RunsInHand } from './runs-in-hand';
 import { useNestLogger } from '../../nest-logger';
 
 export interface IntegrationModuleOptions {
@@ -103,10 +108,23 @@ export interface IntegrationModuleOptions {
    * Defaults to `false`.
    */
   multiTenant?: boolean;
+
+  /** `integration.silent_source_minutes`: how long a run's source may give nothing. 15 when left out. */
+  silentSourceMinutes?: number;
 }
 
 @Module({})
-export class IntegrationModule {
+export class IntegrationModule implements OnModuleDestroy {
+  constructor(@Inject(INTEGRATION_RUNS_IN_HAND) private readonly runs: RunsInHand) {}
+
+  /**
+   * Nest's first shutdown hook (SYNC-LOCK-1): before the jobs engine drains (`beforeApplicationShutdown`), which would
+   * otherwise wait for a step whose run nobody had told to stop, and before the server closes.
+   */
+  async onModuleDestroy(): Promise<void> {
+    await this.runs.stop();
+  }
+
   static forRoot(options: IntegrationModuleOptions): DynamicModule {
     // The runner logs through the logger port (S-3); a Nest app's lines go through Nest's Logger, as before.
     useNestLogger();
@@ -115,6 +133,8 @@ export class IntegrationModule {
     const sharedProviders: Provider[] = [
       { provide: INTEGRATION_MODULE_OPTIONS, useValue: options },
       { provide: INTEGRATION_MULTI_TENANT, useValue: multiTenant },
+      { provide: INTEGRATION_RUNS_IN_HAND, useValue: new RunsInHand() },
+      { provide: INTEGRATION_SILENT_SOURCE_MINUTES, useValue: options.silentSourceMinutes },
       // Default differ — consumers can override by binding a different
       // `IFieldDiffer<T>` to `INTEGRATION_FIELD_DIFFER` in their feature module.
       {
@@ -163,6 +183,8 @@ export class IntegrationModule {
       exports: [
         INTEGRATION_MODULE_OPTIONS,
         INTEGRATION_MULTI_TENANT,
+        INTEGRATION_RUNS_IN_HAND,
+        INTEGRATION_SILENT_SOURCE_MINUTES,
         INTEGRATION_FIELD_DIFFER,
         INTEGRATION_CURSOR_STORE,
         INTEGRATION_RUN_RECORDER,

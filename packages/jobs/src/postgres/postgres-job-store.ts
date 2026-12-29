@@ -951,6 +951,17 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
       throw new Error(`no step ${name} started on run ${runId}`);
   }
 
+  async returnAttempt(runId: string, name: string, expect: { attempts: number }): Promise<void> {
+    const S = this.tables.steps;
+    if (!UUID.test(runId)) throw new RunNotFoundError(runId);
+    await rowsOf(
+      this.db,
+      sql`UPDATE ${S} SET ${refOf(S.attempts)} = ${S.attempts} - 1, ${refOf(S.updatedAt)} = ${tsOf(this.now())}
+        WHERE ${S.runId} = ${runId} AND ${S.name} = ${name} AND ${S.status} = 'running' AND ${S.attempts} = ${expect.attempts}
+        RETURNING 1 AS "one"`,
+    );
+  }
+
   async recordStep(
     runId: string,
     name: string,

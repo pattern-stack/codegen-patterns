@@ -46,6 +46,7 @@ export async function runAdvanceJob(
       // Every run is its own trace root: a child's advance carries none of its parent's.
       submit: (id) => rt.enqueueAdvance(id, undefined),
       onChange: dispatchSoon,
+      onProcessStopping: rt.processStopping,
     },
     data.runId,
   ),

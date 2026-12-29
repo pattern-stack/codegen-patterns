@@ -21,3 +21,9 @@ integration:
   # off). Turned on later, set tenant_id on the integration_subscriptions rows
   # there are: a run reads only its own tenant's cursor.
   multi_tenant: <%= multiTenant %>
+
+  # ── One run at a time ──
+  # A subscription's run keeps other starts out. One whose source has given
+  # nothing for this many minutes loses its place, and the next start takes over.
+  #
+  # silent_source_minutes: 15

@@ -23,6 +23,8 @@
  * hide who's enforcing. Matches JOB-8 / EVT-6 precedent — tenant ids flow
  * through input shapes, not through wrapper layers.
  */
+import type { DrizzleTx } from '../../types/drizzle';
+
 /**
  * Denormalized snapshot of one `integration_subscriptions` row for the OBS-5
  * observability composer (epic #195). `cursor` is opaque (the port's
@@ -45,14 +47,23 @@ export interface CursorSnapshot {
   readonly tenantId: string | null;
 }
 
+/**
+ * The start of a run (SYNC-LOCK-1): `get` locks the subscription's row in this transaction, until it ends, and throws
+ * `SubscriptionNotFoundError` when there is none for the tenant. A backend with no transaction is given no `tx`.
+ */
+export interface CursorClaim {
+  readonly tx?: DrizzleTx;
+}
+
 export interface ICursorStore {
   /**
    * Return the last persisted cursor for `subscriptionId`, or `null`.
    *
    * @param tenantId  required when `INTEGRATION_MULTI_TENANT` is on (backend
    *                  scopes the SELECT by tenant); used whenever given.
+   * @param claim     lock the row and read it, as a run's start does.
    */
-  get(subscriptionId: string, tenantId?: string | null): Promise<unknown | null>;
+  get(subscriptionId: string, tenantId?: string | null, claim?: CursorClaim): Promise<unknown | null>;
 
   /**
    * Persist `cursor` for `subscriptionId`. Overwrites.
@@ -64,11 +75,13 @@ export interface ICursorStore {
    *
    * @param tenantId  required when `INTEGRATION_MULTI_TENANT` is on (backend
    *                  scopes the UPDATE by tenant); used whenever given.
+   * @param tx        the transaction every statement of the save runs on, when given.
    */
   put(
     subscriptionId: string,
     cursor: unknown,
     tenantId?: string | null,
+    tx?: DrizzleTx,
   ): Promise<void>;
 
   /**

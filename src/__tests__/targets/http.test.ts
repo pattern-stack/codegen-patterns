@@ -45,7 +45,7 @@ describe('HTTP_LAYERS', () => {
 
 const CONTACT = { module: 'crm', key: 'contact', routesFunction: 'contactRoutes', registerPathsFunction: 'registerContactPaths', routesImport: '../modules/crm/contacts/contact.routes' };
 const appFile = (requester: HttpAppRequester, entities = [CONTACT]) =>
-	HTTP_RENDERERS.hono.appFile({ banner: '// banner', entities, runtimeImport: '@shared/http/hono', openApiImport: '@shared/openapi', requester, waysIn: [], sync: null });
+	HTTP_RENDERERS.hono.appFile({ banner: '// banner', entities, runtimeImport: '@shared/http/hono', openApiImport: '@shared/openapi', requester, waysIn: [], sync: null, integration: false });
 const OPTION: HttpAppRequester = { from: 'option', portImport: '@shared/requester', routed: ['task', 'note'] };
 
 describe('an entity\'s routes template', () => {
@@ -554,6 +554,21 @@ export const FEEDS = {
 				expect(() => createApp(app, options)).toThrow('serve({ fetch: createApp(app, { listenOn }).fetch, hostname: listenOn, port: Number(port) })');
 			}
 		});
+	});
+});
+
+describe('a run held open by a request (SYNC-LOCK-1)', () => {
+	const appFile = (integration: boolean) =>
+		HTTP_RENDERERS.hono.appFile({ banner: '// banner', entities: [], runtimeImport: '@shared/http/hono', openApiImport: '@shared/openapi', requester: { from: 'system' }, waysIn: [], sync: null, connect: null, integration });
+
+	it('createApp asks the runs to end where `stopping` is aborted, and only with the integration system', () => {
+		expect(appFile(true)).toContain("options.stopping?.addEventListener('abort', () => app.system('integration').runs.ask(), { once: true });");
+		expect(appFile(false)).not.toContain("app.system('integration')");
+	});
+
+	it('main.ts aborts `stopping` before it closes the server', () => {
+		const main = HTTP_RENDERERS.hono.mainContent({ composeImport: './compose', httpImport: './generated/http' });
+		expect(main.indexOf('stopping.abort();')).toBeLessThan(main.indexOf('server.close('));
 	});
 });
 

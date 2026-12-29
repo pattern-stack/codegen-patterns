@@ -1048,6 +1048,26 @@ export function storeContract(make: () => StoreHarness): ContractCase[] {
     assert.equal(state?.settledBy, null);
   });
 
+  it('returnAttempt gives back the attempt a start spent, only while the step still runs it', async () => {
+    const h = make();
+    const { store } = h;
+    const run = await running(h);
+    const step = { name: 'gated', index: 2, kind: 'step' as const };
+    const attempts = async () => (await store.stepStates(run.id)).find((s) => s.name === 'gated')?.attempts;
+    await store.startStep(run.id, step, { attempts: 0 });
+    // Another attempt than the one that runs: nothing changes.
+    await store.returnAttempt(run.id, 'gated', { attempts: 2 });
+    assert.equal(await attempts(), 1);
+    await store.returnAttempt(run.id, 'gated', { attempts: 1 });
+    assert.equal(await attempts(), 0);
+    // The step starts again from there, as a step with one attempt has to.
+    assert.equal((await store.startStep(run.id, step, { attempts: 0 }))?.attempts, 1);
+    // An ended step keeps what it spent.
+    await store.recordStep(run.id, 'gated', { status: 'completed' });
+    await store.returnAttempt(run.id, 'gated', { attempts: 1 });
+    assert.equal(await attempts(), 1);
+  });
+
   it('park and unpark are CASes on the step and its run; a waiting run holds its dedupe key and is not open work', async () => {
     const h = make();
     const { store, clock } = h;

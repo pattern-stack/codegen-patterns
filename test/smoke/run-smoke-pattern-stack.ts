@@ -455,6 +455,8 @@ async function main(): Promise<number> {
 				log('jobs: invoice_created started invoice.follow_up through the bridge, and it completed; a run killed mid-step resumed in a new process');
 				log('actors: every statement on an entity ran as somebody whose grants were resolved, and in the bridge and job processes as the app itself');
 				tripwireCanFail(tmpDir, dbUrl, publish);
+				runWatched(tmpDir, 'sync-stop', 'own-work', ['src/sync-check.ts', 'stop', dbUrl]);
+				log('sync: app.stop() ended a run inside a job step before its next record; the next run started at once');
 				// Last: its events name invoices that don't exist, which no bridge process should drain before its own.
 				killAndReadAgain(tmpDir, dbUrl);
 			} finally {
