@@ -20,3 +20,4 @@ fields:
 unique_indexes:
   - fields: [ref]
     natural_key: true
+    user: false # one ref for everybody (UNIQUE-1): the person is on the kinds' owners

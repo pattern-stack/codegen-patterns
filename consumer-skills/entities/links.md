@@ -155,8 +155,8 @@ Ask whom the link is for:
     - { fields: [memo_id, with_user_id], natural_key: true }
   ```
 
-- **Its maker**, as with how far Ann has read her own mailbox. Key it by the other end alone, `fields: [mailbox_id]`: a
-  mailbox is one user's already, so `user_id` in the key says nothing more.
+- **Its maker**, as with how far Ann has read a thread. Leave `user_id` out of the key: `user_tracking` makes the pair one
+  per person by itself.
 
 **A link that every user can read.**
 
@@ -297,7 +297,7 @@ Then push. With nothing left to drop, drizzle-kit has no renames to ask about. W
 | `valid_from` becomes `NOT NULL` when it is in the natural key | fill its NULLs, or write `nulls_not_distinct: true` on the entry |
 | `is_current` goes, and `valid_to` alone says a link has ended | set `valid_to` on the ended rows without one, or with one still to come, and decide about the current rows that have one |
 | A field you declare `required: true` or `nullable: false` becomes `NOT NULL`; the old kind left an enum field nullable, with no `DEFAULT` | fill its NULLs |
-| The unique index gains the tenant column, and `valid_from` if you add it (with `temporal:` or `types:` left out, the old one didn't hold it) | drop the old one |
+| The unique index gains the tenant column, `valid_from` if you add it (with `temporal:` or `types:` left out, the old one didn't hold it), and `user_id`, last, when the link is one user's | drop the old one |
 | A field with `foreign_key:` gets a real constraint, and is `NOT NULL` unless you write `nullable: true`; the old column was nullable even when the field was `required: true` | fix rows that point at nothing, and fill its NULLs |
 | A field with `min:` or `max:` gets a CHECK, which the old kind left out | fix rows outside it |
 | `unique: true` and `index: true` build their indexes, which the old kind left out | fix duplicates |

@@ -31,3 +31,4 @@ relationships:
 unique_indexes:
   - fields: [album_id, caption]
     natural_key: true
+    user: false

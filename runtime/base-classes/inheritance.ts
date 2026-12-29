@@ -226,6 +226,30 @@ export class EmptyKeyError extends Error {
 }
 
 /**
+ * A `unique: true` finder found two rows (UNIQUE-1). The unique is per person and per tenant, so a reader who sees several
+ * people's or tenants' rows can meet one of each.
+ */
+export class SeveralRowsError extends Error {
+  constructor(
+    readonly repository: string,
+    readonly finder: string,
+  ) {
+    super(
+      `${repository}.${finder}: 'unique: true' says one row at most, and two fit. A reader who sees several people's or ` +
+        `tenants' rows can meet one of each: run it as one person in one tenant, or add the column that tells them apart ` +
+        `to 'by:'. If one person sees both, no unique in the database holds them to one: declare it under 'unique_indexes:'.`,
+    );
+    this.name = 'SeveralRowsError';
+  }
+}
+
+/** The one row of a `unique: true` finder that read up to two, or `null`; two is {@link SeveralRowsError}. */
+export function atMostOne<T>(rows: readonly T[], repository: string, finder: string): T | null {
+  if (rows.length > 1) throw new SeveralRowsError(repository, finder);
+  return rows[0] ?? null;
+}
+
+/**
  * Split a flat input into the base's slice and the child's. Pure.
  *
  * `baseKeys` are the base table's column keys. A key the base owns goes to

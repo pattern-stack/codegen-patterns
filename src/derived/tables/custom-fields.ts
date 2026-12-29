@@ -395,6 +395,7 @@ export function customFieldKeyUniques(table: string, tenant: string | null, of: 
 	return uniqueFactsOf({
 		keys: columns.map((c) => ({ name: c, prop: camelCase(c), nullable: false })),
 		tenant: tenant === null ? null : { name: tenant, prop: camelCase(tenant), nullable: false },
+		person: null,
 		where: of === 'definitions' ? about('deleted_at', ' is null') : null,
 		nullsNotDistinct: undefined,
 		names: uniqueNames(table, columns, tenant, `${table}_key_uniq`),

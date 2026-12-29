@@ -116,7 +116,7 @@ import { deriveRanges } from '../../../../src/derived/constraints/range.js';
 import { onDeleteAction } from '../../../../src/derived/constraints/on-delete.js';
 import { answerColumns, declaredTimes, hiddenColumns, inputColumns, outputColumns } from '../../../../src/derived/tables/columns.js';
 import { entityTableColumns } from '../../../../src/derived/tables/entity.js';
-import { eavValueNames, identityNames, NO_TENANT_SUFFIX, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
+import { eavValueNames, identityNames, NO_TENANT_SUFFIX, keysBesideTenant, personOfRule, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
 import { DECIMAL_TEXT, INTEGER_LIMITS } from '../../../../src/schema/field-range.js';
 import { quoteLiteral, textChoicesColumn } from '../../../../src/targets/drizzle/postgres/columns.js';
 import { quoteSql } from '../../../../src/derived/constraints/choices.js';
@@ -810,14 +810,15 @@ function checkRecord(expr, name, source, comment = null) {
  * `unique: true` lowered by `fieldUniqueEntries` (#511), the top-level `unique_indexes:` entries, then the ones the
  * generator declares: a custom-field value table's key (`eavValueEntries`) and the `external_id_tracking` identity
  * (`identityEntries`). Each entry is
- * `{ fields, name?, where?, nulls_not_distinct?, tenant?, natural_key?, names?, note?, source }`; `names` and `note` are
+ * `{ fields, name?, where?, nulls_not_distinct?, tenant?, user?, natural_key?, names?, note?, source }`; `names` and `note` are
  * the generator's own.
  *
  * What an entry becomes, one constraint or two, and what they are called is `uniqueFactsOf` / `uniqueNames`
  * (`src/derived/constraints/uniques.ts`, the one owner of when two empty values collide). The builder and its text are
  * the target's (`constraints.unique`, TGT-1). What is decided here is what is refused, as a generation error:
  * - C1 a listed name that is not a column of the table;
- * - C2 the tenant column listed (a tenant_scoped entity adds it, and a global rule leaves it out), or a key listed twice;
+ * - C2 the tenant column listed (a tenant_scoped entity adds it, and a global rule leaves it out), except as the one field
+ *   of a rule that says one per tenant (`keysBesideTenant`), or a key listed twice;
  * - C6 a `natural_key` whose upsert could never conflict for a row with no tenant (`nulls_not_distinct: false` over a
  *   tenant column that can be empty; the schema's R11 covers the listed columns);
  * - what any raw SQL over a table refuses (`tableSql`, DDL-1).
@@ -827,12 +828,15 @@ function checkRecord(expr, name, source, comment = null) {
  */
 function processUniqueIndexes(
   entries,
-  { table, constraints },
+  { table, userColumn, constraints },
 ) {
   const { entityName, tableName, columns: tableColumns, tenantColumn } = table;
   const columnByName = new Map(tableColumns.map((c) => [c.name, c]));
   const tenant = tenantColumn === null ? null : columnByName.get(tenantColumn);
   if (tenant === undefined) throw new Error(`[codegen] '${entityName}': the tenant column '${tenantColumn}' is not a column of '${tableName}'.`);
+  // UNIQUE-1: the column that says whose row it is, when the entity has one of its own.
+  const person = userColumn === null ? null : columnByName.get(userColumn);
+  if (person === undefined) throw new Error(`[codegen] '${entityName}': the user column '${userColumn}' is not a column of '${tableName}'.`);
 
   return entries.flatMap((ui) => {
     const label = `[codegen] '${entityName}' ${ui.source}`;
@@ -840,13 +844,22 @@ function processUniqueIndexes(
     const isGlobal = ui.tenant === false;
     if (isGlobal) requireTenant(table, label);
     const seen = new Set();
-    const targets = ui.fields.map((raw, i) => {
+    const listed = keysBesideTenant(ui, tenant?.name ?? null);
+    // With no key of its own, a partial rule would need an index over nothing for the rows with no tenant.
+    if (listed.length === 0 && ui.where !== undefined && ui.nulls_not_distinct === undefined && tenant.nullable && personOfRule(ui, person) === null) {
+      throw new Error(
+        `${label}: a 'where:' over the tenant column alone can't count the rows with no tenant as one, and '${tenant.name}' can be empty. ` +
+          `Write 'nulls_not_distinct: false' to leave those rows free, or drop 'where:'.`,
+      );
+    }
+    const targets = listed.map((raw, i) => {
       const key = typeof raw === 'string' ? { field: raw } : raw;
       if (tenant !== null && key.field === tenant.name) {
         throw new Error(
           isGlobal
             ? `${label}: with the tenant column '${key.field}' the rule is per tenant again. Remove '${key.field}' for a global rule, or 'tenant: false' for one per tenant.`
-            : `${label}: '${key.field}' must not be listed in fields — it is the tenant column, and a tenant_scoped entity prefixes it automatically.`,
+            : `${label}: '${key.field}' must not be listed in fields — it is the tenant column, and a tenant_scoped entity prefixes it automatically. ` +
+              `It is listed only as the one field of a rule that is not a natural_key: one per tenant.`,
         );
       }
       const on = keyTarget(key, table, key.expression === undefined ? label : `${label} fields[${i}]`);
@@ -866,6 +879,7 @@ function processUniqueIndexes(
     const facts = uniqueFactsOf({
       keys: targets.map((on) => ('column' in on ? columnByName.get(on.column) : on)),
       tenant: isGlobal ? 'global' : tenant,
+      person: personOfRule(ui, person),
       where,
       nullsNotDistinct: ui.nulls_not_distinct,
       names:
@@ -876,7 +890,7 @@ function processUniqueIndexes(
       const { expr, builder, comment } = constraints.unique(fact, T);
       return {
         name: fact.name,
-        comment: [ui.note, comment].filter(Boolean).join('; ') || null,
+        comment: [ui.note, comment, fact.person ? 'user_tracking: each person has their own' : null].filter(Boolean).join('; ') || null,
         expr,
         builder,
         partial: fact.where !== null,
@@ -900,6 +914,7 @@ function identityEntries({ hasExternalIdTracking, tableName, tenantColumn }) {
   return [
     {
       fields: ['provider', 'external_id'],
+      user: false, // UNIQUE-1: the identity is not per person here; a sync's own step adds that.
       names: identityNames(tableName, tenantColumn !== null),
       note: 'external_id_tracking behavior — ON CONFLICT target for integrationUpsert',
       source: 'external_id_tracking',
@@ -917,6 +932,7 @@ function eavValueEntries({ eavValueTable, tableName }) {
   return [
     {
       fields: [...EAV_VALUE_KEY],
+      user: false,
       names: eavValueNames(tableName),
       note: 'eav_value_table: one current value per owner and field — ON CONFLICT target for upsertCurrentValues',
       source: 'eav_value_table',
@@ -2342,7 +2358,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       ...eavValueEntries({ eavValueTable, tableName: entityTableName }),
       ...identityEntries({ hasExternalIdTracking, tableName: entityTableName, tenantColumn: ownTenantColumn }),
     ],
-    { table: ruledTable, constraints },
+    { table: ruledTable, userColumn: userColumnOf(definition)?.column ?? null, constraints },
   );
 
   // FIELDS-1: what the entity that defines custom fields, and the one holding their options, must keep true.
@@ -2374,17 +2390,11 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   }));
 
   // `natural_key: true` (R11): the conflict target of `upsertByNaturalKey` — the declared columns, tenant-prefixed
-  // exactly as the unique is. Always ONE constraint every row takes part in: R11 and C6 refuse a key that would split.
-  // A child declares none (R11); its upsert uses its base's.
+  // and person-suffixed exactly as the unique is. A rule per person whose tenant can be empty is two indexes (UNIQUE-1):
+  // the first is the key, and `noTenantIndex` says the other is there. A child declares none (R11); it uses its base's.
   const naturalKeyIndex = naturalKeyIndexOf(definition);
   const naturalKeyEntries =
     naturalKeyIndex < 0 ? [] : uniqueIndexExpressions.filter((u) => u.source === `unique_indexes[${naturalKeyIndex}]`);
-  if (naturalKeyEntries.length > 1) {
-    throw new Error(
-      `[codegen] '${entityName}' unique_indexes[${naturalKeyIndex}]: natural_key became ${naturalKeyEntries.length} indexes ` +
-        `(${naturalKeyEntries.map((u) => u.name).join(', ')}), and an upsert has one conflict target.`,
-    );
-  }
   // Whether a unique has a second index, for the rows with no tenant (IDENT-1): an upsert's target depends on it.
   const hasNoTenantIndex = (source) => uniqueIndexExpressions.some((u) => u.source === source && u.noTenant);
   // A unique as the runtime's `ConflictKey` (UPSERT-1), its columns as it has them: the tenant's first.
@@ -2393,7 +2403,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     noTenantIndex: hasNoTenantIndex(u.source),
     emptyValuesEqual: u.fact.nullsNotDistinct,
   });
-  const naturalKey = naturalKeyEntries.length === 1 ? conflictKeyOf(naturalKeyEntries[0]) : null;
+  const naturalKey = naturalKeyEntries.length > 0 ? conflictKeyOf(naturalKeyEntries[0]) : null;
 
   // The key of `upsertCurrentValues`: the value table's own unique.
   const eavValueUnique = uniqueIndexExpressions.find((u) => u.source === 'eav_value_table');
@@ -2533,6 +2543,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         where: null,
         nullsNotDistinct: false,
         referenced: true,
+        person: false,
         tenant: null,
       },
       T,

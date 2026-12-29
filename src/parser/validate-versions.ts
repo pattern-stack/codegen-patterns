@@ -259,6 +259,7 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 							: { expression: [{ text: f.expression }] },
 					),
 					tenant: !isTenantScoped(e.tenantScoped) ? null : u.acrossTenants ? 'global' : { name: 'tenant', prop: 'tenant', nullable: true },
+					person: null,
 					where: u.where === undefined ? null : [{ text: u.where }],
 					nullsNotDistinct: u.nullsNotDistinct,
 					names: { name: u.at, noTenantName: u.at },

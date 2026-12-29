@@ -46,6 +46,7 @@ export {
   assertBaseOnlyKind,
   baseRowsUnder,
   EmptyKeyError,
+  SeveralRowsError,
   fillDerivedColumns,
   flattenBase,
   inSavepoint,

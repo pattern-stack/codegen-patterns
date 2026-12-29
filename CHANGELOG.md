@@ -40,6 +40,33 @@ Identity's `user.yaml` comes with it. An app with its own `user` and `member` wr
 - Rows that name somebody who was never in the workspace read `null`. To find them:
   `select p.id from purchases p left join memberships m on m.user_id = p.paid_by_id and m.workspace_id = p.workspace_id where p.paid_by_id is not null and m.id is null;`
 
+### A unique on a `user_tracking` entity is per person (UNIQUE-1)
+
+Spec: `docs/specs/UNIQUE-1.md`, step A; the author's view is "Uniqueness" in `consumer-skills/entities/yaml-reference.md`.
+
+#### Changed
+
+- **A unique on a `user_tracking` entity is per person.** Look at each one: **a value that must be one for everybody, such
+  as a token, needs `user: false`**. Only one that a `unique: true` finder looks up by itself is warned of. A field's `unique: true` takes no `user:`: move it to
+  `unique_indexes: [{ fields: [token], user: false }]`.
+- **Refused at generation:** a unique on a part or a kind of such rows until it says whose (`user: false`, or the key to the
+  owner); a `has_one` onto rows that are each one person's; a field's `foreign_key:` to a column other than `id` that no
+  unique holds over every row; `user: false` where it leaves nothing out.
+- The tenant column may be listed in a `unique_indexes:` entry as its only field: one per tenant, and with `user: false`
+  one per tenant for everybody.
+- `upsertMany` names `userId` in its key. `upsertByNaturalKey` reaches the row of the person it is for.
+- **A `unique: true` finder throws `SeveralRowsError` when two rows fit,** where it returned the first. It names the finder
+  and never whose the rows are.
+
+#### Upgrading
+
+Index names don't change, so the migration asks nothing. One exception: where the tenant may be empty, a per-person rule
+is two indexes, the second named `<name>_no_tenant`, so a `name:` of your own over 53 bytes is now refused, with a text
+that says so. On SQLite, drop each unique index of a `user_tracking` entity before applying the `.sql` files again: they
+say `IF NOT EXISTS` under the same name, so the old rule would stay. Migrate and deploy together: until the new code runs,
+`upsertByNaturalKey` on a `user_tracking` entity fails and writes nothing, so stop its jobs over the deploy. Migrating back
+fails once two people hold one value, or once a key made by hand points at an old unique.
+
 ### A crash's line in the log names the cause, and no value (RETRY-1)
 
 The log names the cause of a crash on Nest, and no longer prints a row's values on Hono, tRPC or MCP: one builder

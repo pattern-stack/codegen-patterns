@@ -14,7 +14,6 @@ fields:
     type: string
     nullable: true
     max_length: 64
-    unique: true
   note:
     type: string
     nullable: true
@@ -27,5 +26,7 @@ relationships:
     inverse: tags
 
 unique_indexes:
+  - fields: [code]
+    user: false
   - fields: [checklist_id, name]
     natural_key: true

@@ -434,7 +434,7 @@ describe('natural_key: emits the upsert and nothing else (S4)', () => {
 	});
 
 	// The read behind a refused upsert matches what the insert carried: `upsert.spec.ts`, on the runtime that holds it.
-	it('a key column that can be empty (nulls_not_distinct: true, IDENT-1): one constraint, which the upsert names', () => {
+	it('a key column that can be empty (nulls_not_distinct: true, IDENT-1): one constraint, which the upsert names, the person last (UNIQUE-1)', () => {
 		const base = [
 			'entity: { name: item, plural: items }',
 			'discriminator: kind',
@@ -456,9 +456,9 @@ describe('natural_key: emits the upsert and nothing else (S4)', () => {
 		expect(`${r.status} ${r.status === 0 ? '' : r.out}`).toBe('0 ');
 		const read = (rel: string) => fs.readFileSync(path.join(root, 'src/modules', rel), 'utf8');
 		expect(read('items/item.entity.ts')).toContain(
-			"unique('items_source_group_key_uniq').on(tCols.source, tCols.groupKey).nullsNotDistinct()",
+			"unique('items_source_group_key_uniq').on(tCols.source, tCols.groupKey, tCols.userId).nullsNotDistinct()",
 		);
-		expect(read('items/item.repository.ts')).toContain("this.upsertRow(input, { conflictTarget: ['source', 'groupKey'], emptyValuesEqual: true }, tx)");
+		expect(read('items/item.repository.ts')).toContain("this.upsertRow(input, { conflictTarget: ['source', 'groupKey', 'userId'], emptyValuesEqual: true }, tx)");
 	});
 
 	it("a base whose user is its owner's (a part, USER-1): its upsert is the runtime's, which reads the owner's scope from `behaviors`", () => {
@@ -473,7 +473,7 @@ describe('natural_key: emits the upsert and nothing else (S4)', () => {
 				'relationships:',
 				'  binder: { type: part_of, target: binder, foreign_key: binder_id, inverse: items }',
 				'unique_indexes:',
-				'  - { fields: [source], natural_key: true }',
+				'  - { fields: [source], natural_key: true, user: false }',
 				'',
 			].join('\n'),
 			'book.yaml': ['entity: { name: book, plural: books }', 'inherits: item', 'fields:', '  pages: { type: integer }', ''].join('\n'),

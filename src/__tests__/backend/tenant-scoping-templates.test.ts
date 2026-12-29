@@ -310,17 +310,6 @@ describe('tenant_scoped — uniqueness is per tenant', () => {
       expect(() => localsFor(keyed(true, { nulls_not_distinct: false }))).not.toThrow();
       expect(() => localsFor(keyed({ nullable: true }, {}))).not.toThrow();
     });
-
-    it('a key that became two indexes is refused, whatever let it through (R11 does, in the schema)', () => {
-      const def = noteDefinition({
-        tenant_scoped: { nullable: true },
-        fields: { title: { type: 'string' } },
-        unique_indexes: [{ fields: ['title'], natural_key: true }],
-      });
-      expect(() => localsFor(def)).toThrow(
-        "'note' unique_indexes[0]: natural_key became 2 indexes (notes_tenant_id_title_uniq, notes_title_uniq), and an upsert has one conflict target.",
-      );
-    });
   });
 
   it('a name that clashes with a second index says which index has it: its author never wrote that name', () => {

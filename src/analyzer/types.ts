@@ -188,6 +188,8 @@ export interface ParsedUniqueIndex {
 	natural_key?: boolean;
 	/** `false`: unique across every tenant. */
 	tenant?: false;
+	/** `false`: one value for everybody, not one per person (UNIQUE-1). */
+	user?: false;
 }
 
 export interface ParsedQuery {

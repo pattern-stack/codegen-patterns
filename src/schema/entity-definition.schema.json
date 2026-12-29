@@ -1524,6 +1524,11 @@
             "type": "boolean",
             "const": false
           },
+          "user": {
+            "description": "false: one value for everybody, on a user_tracking entity or on rows that are one person's by their owner or base. Left out, each person has their own values",
+            "type": "boolean",
+            "const": false
+          },
           "natural_key": {
             "description": "The ON CONFLICT target of the pair upsert. At most one per entity; every column NOT NULL, unless nulls_not_distinct: true makes an empty value a value; a child declares none (RFC-0006 R11)",
             "type": "boolean"

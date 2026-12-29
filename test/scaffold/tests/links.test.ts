@@ -16,7 +16,7 @@
  *         by its repository, by a read written by hand and as an include; with nobody asking, it refuses
  *   LK-6  a declared `is_active` is stored as sent, `true` when it isn't, and changes with an update
  *   LK-7  a link outlives a soft-deleted end, which reads back `null`
- *   LK-8  the pair is unique per tenant and each end has an index that serves it, read back from Postgres
+ *   LK-8  the pair is unique per tenant and person, and each end has an index that serves it, read back from Postgres
  *   LK-9  the SQL `links.md` gives an upgrading app, run as written over the old kind's own table: the generated table then
  *         takes every row, an ended link is still an ended one, before its planned end too, and the old unique index is gone
  *   LK-10 its lines for a memo shared with a user: whom it is for moves to `with_user_id`, and `user_id` says whose it is
@@ -280,14 +280,14 @@ d('a link between a user’s own row and a tenant’s (PART-3)', () => {
 		expect(await mine(() => links.list(ends))).toEqual(minesAlone);
 	});
 
-	test('LK-8: unique per tenant, and an index that serves each end behind the tenant', async () => {
+	test('LK-8: unique per tenant and person, and an index that serves each end behind the tenant', async () => {
 		const indexes = await rowsOf(sql`select indexname, indexdef from pg_indexes where tablename = 'person_organizations' order by 1`);
 		const columns = Object.fromEntries(indexes.map((i) => [i.indexname, /\((.*)\)/.exec(String(i.indexdef))?.[1]]));
 		expect(columns).toEqual({
 			person_organizations_pkey: 'id',
 			person_organizations_tenant_id_idx: 'tenant_id, created_at, id',
 			person_organizations_tenant_id_organization_id_idx: 'tenant_id, organization_id',
-			person_organizations_unique_idx: 'tenant_id, person_id, organization_id, type, valid_from',
+			person_organizations_unique_idx: 'tenant_id, person_id, organization_id, type, valid_from, user_id',
 			person_organizations_user_id_idx: 'user_id',
 		});
 		// A second period is a second row, and the same one updates the first.

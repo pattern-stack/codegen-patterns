@@ -12,6 +12,10 @@
  * key that can be NULL (DDL-1): whether it is can't be read from the YAML, and no renderer can write one NULLS NOT
  * DISTINCT.
  *
+ * **A unique is per person** (UNIQUE-1): on a `user_tracking` entity the person's column is the last key. It counts among
+ * the columns that can be empty, and we never make such a rule NULLS NOT DISTINCT: only the author's
+ * `nulls_not_distinct: true` does.
+ *
  * A rule the author made global (`tenant: false`) is the same rule on an entity with no tenant, and its fact says so.
  *
  * Facts, never a target's text (ADR-047): a renderer writes each. Hygen-safe: reached from `entity-locals.js`; its
@@ -22,7 +26,7 @@ import type { ColumnFact } from '../tables/types.js';
 import type { PredicateSegment } from './predicate.js';
 import type { KeyTarget, UniqueFact } from './types.js';
 
-type UniqueColumn = Pick<ColumnFact, 'name' | 'prop' | 'nullable'>;
+export type UniqueColumn = Pick<ColumnFact, 'name' | 'prop' | 'nullable'>;
 /** One thing a rule lists: a column of the table, or an expression over its columns. */
 type UniqueKey = UniqueColumn | { readonly expression: readonly PredicateSegment[] };
 
@@ -38,11 +42,45 @@ export interface UniqueRule {
 	readonly keys: readonly UniqueKey[];
 	/** The column that carries the row's tenant; `'global'` when the author left it out (`tenant: false`); `null` with no tenant. */
 	readonly tenant: UniqueColumn | 'global' | null;
+	/** The person's column when each person has their own values ({@link personOfRule}); `null` when the rule has none. */
+	readonly person: UniqueColumn | null;
 	/** The `where:` of a partial rule, tokenized; `null` when it covers every row. */
 	readonly where: readonly PredicateSegment[] | null;
 	/** `nulls_not_distinct:` as the author wrote it; `undefined` when they did not. */
 	readonly nullsNotDistinct: boolean | undefined;
 	readonly names: UniqueNames;
+}
+
+/**
+ * The person a rule is per, or `null`: the rows' own `user_tracking` column, unless the rule says one value for everybody
+ * (`user: false`, or `tenant: false`) or already lists the column, and is then left as written. The one decision, for the
+ * printed uniques and for the names `validate-index-names.ts` reads.
+ */
+export function personOfRule(
+	entry: {
+		readonly fields: readonly (string | { readonly field?: string; readonly expression?: unknown })[];
+		readonly tenant?: false;
+		readonly user?: false;
+	},
+	userColumn: UniqueColumn | null,
+): UniqueColumn | null {
+	if (userColumn === null || entry.tenant === false || entry.user === false) return null;
+	const listed = entry.fields.some((key) => (typeof key === 'string' ? key : key.field) === userColumn.name);
+	return listed ? null : userColumn;
+}
+
+/**
+ * What an entry lists besides the tenant column, which goes in front of every rule. The column may be listed only as the
+ * one field, which says one per tenant, as `unique: true` on it does: the list is then empty. Listed any other way it is
+ * left in, and refused. Not beside `tenant: false`, and not as a `natural_key`, which an upsert matches by listed columns.
+ */
+export function keysBesideTenant<K extends string | { readonly field?: string; readonly expression?: string }>(
+	entry: { readonly fields: readonly K[]; readonly tenant?: false; readonly natural_key?: boolean },
+	tenantColumn: string | null,
+): readonly K[] {
+	const [only, ...rest] = entry.fields;
+	const alone = only !== undefined && rest.length === 0 && (typeof only === 'string' ? only : only.field) === tenantColumn;
+	return alone && entry.tenant !== false && entry.natural_key !== true ? [] : entry.fields;
 }
 
 /** What the index over the rows with no tenant adds to an author's own `name:`. */
@@ -86,7 +124,9 @@ function amongRowsWithNoTenant(where: UniqueRule['where'], tenant: UniqueColumn)
 export function uniqueFactsOf(rule: UniqueRule): readonly UniqueFact[] {
 	const { tenant, where, nullsNotDistinct, names } = rule;
 	const target = (key: UniqueKey): KeyTarget => ('expression' in key ? { expression: key.expression } : { column: key.name, prop: key.prop });
-	const keys = rule.keys.map(target);
+	const { person } = rule;
+	const all = person === null ? rule.keys : [...rule.keys, person];
+	const keys = all.map(target);
 	const perTenant = tenant === null || tenant === 'global' ? null : tenant;
 	const own: UniqueFact = {
 		name: names.name,
@@ -94,11 +134,12 @@ export function uniqueFactsOf(rule: UniqueRule): readonly UniqueFact[] {
 		where,
 		nullsNotDistinct: nullsNotDistinct === true,
 		referenced: false,
+		person: person !== null,
 		tenant: perTenant === null ? (tenant as 'global' | null) : 'each',
 	};
 	// The author's word is final; and with no tenant column, Postgres's own rule (NULLs are distinct) is the right one.
 	if (nullsNotDistinct !== undefined || perTenant === null) return [own];
-	if (where === null && rule.keys.every((key) => !('expression' in key) && !key.nullable)) return [{ ...own, nullsNotDistinct: true }];
+	if (person === null && where === null && all.every((key) => !('expression' in key) && !key.nullable)) return [{ ...own, nullsNotDistinct: true }];
 	if (!perTenant.nullable) return [own];
 	return [own, { ...own, name: names.noTenantName, keys, where: amongRowsWithNoTenant(where, perTenant), tenant: 'none' }];
 }

@@ -83,6 +83,8 @@ export interface UniqueFact {
 	readonly nullsNotDistinct: boolean;
 	/** A UNIQUE constraint other tables' foreign keys reference, rather than a unique index. */
 	readonly referenced: boolean;
+	/** The last of `keys` is the person's column: each person has their own values (UNIQUE-1). For the comment only. */
+	readonly person: boolean;
 	/**
 	 * On a tenant-scoped entity, the rows the rule compares: `'each'` tenant's own (its column is the first of `keys`), the
 	 * ones with no tenant (`'none'`, the second index of a rule `./uniques.ts` splits), or every tenant's (`'global'`,

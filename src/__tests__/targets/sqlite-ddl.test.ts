@@ -109,7 +109,7 @@ describe('SQLite-only rules, on rows', () => {
 		constraints: [
 			{
 				kind: 'unique',
-				fact: { name: 'items_tenant_id_code_uniq', keys: [{ column: 'tenant_id', prop: 'tenantId' }, { column: 'code', prop: 'code' }], where: null, nullsNotDistinct: true, referenced: false, tenant: 'each' },
+				fact: { name: 'items_tenant_id_code_uniq', keys: [{ column: 'tenant_id', prop: 'tenantId' }, { column: 'code', prop: 'code' }], where: null, nullsNotDistinct: true, referenced: false, person: false, tenant: 'each' },
 			},
 		],
 		...over,
@@ -244,9 +244,9 @@ describe('a tenant-scoped unique over a column that can be empty (IDENT-1), on r
 		export: 'suppliers',
 		columns: [col('id', 'id', false, { origin: 'id', kind: 'uuid' }), tenant, email, code],
 		constraints: [
-			...uniqueFactsOf({ keys: [email], tenant, where: null, nullsNotDistinct, names: uniqueNames('suppliers', ['email'], 'tenant_id', undefined) }),
+			...uniqueFactsOf({ keys: [email], tenant, person: null, where: null, nullsNotDistinct, names: uniqueNames('suppliers', ['email'], 'tenant_id', undefined) }),
 			// One that says an empty value is a value, before and after.
-			...uniqueFactsOf({ keys: [code], tenant, where: null, nullsNotDistinct: true, names: uniqueNames('suppliers', ['code'], 'tenant_id', undefined) }),
+			...uniqueFactsOf({ keys: [code], tenant, person: null, where: null, nullsNotDistinct: true, names: uniqueNames('suppliers', ['code'], 'tenant_id', undefined) }),
 		].map((fact) => ({ kind: 'unique' as const, fact })),
 	});
 	let n = 0;
@@ -340,5 +340,33 @@ describe('the unique a custom-field value table gets (UPSERT-1), on rows', () =>
 		}
 		// By default every row has a tenant (KEY-1).
 		expect(() => database({ tenant_scoped: true })('o1', 'f1', null)).toThrow(/NOT NULL constraint failed: field_values.tenant_id/);
+	});
+});
+
+describe('a unique per person, on rows (UNIQUE-1)', () => {
+	const column = (name: string, prop: string, nullable: boolean, kind: 'uuid' | 'string') =>
+		({ name, prop, path: [name], origin: 'field', kind, isArray: false, nullable, default: null, choices: null, maxLength: null, withTimezone: null, generatedId: false }) as ColumnFact;
+	const tenant = column('tenant_id', 'tenantId', true, 'uuid');
+	const name = column('name', 'name', false, 'string');
+	const user = column('user_id', 'userId', false, 'uuid');
+	const facts = uniqueFactsOf({ keys: [name], tenant, person: user, where: null, nullsNotDistinct: undefined, names: uniqueNames('tasks', ['name'], 'tenant_id', undefined) });
+	const db = () => {
+		const open = new Database(':memory:');
+		open.exec(
+			renderSqliteDdl([
+				{ name: 'tasks', export: 'tasks', columns: [tenant, name, user], constraints: facts.map((fact) => ({ kind: 'unique' as const, fact })) },
+			]),
+		);
+		return open;
+	};
+	const insert = (open: Database, ten: string | null, who: string) => open.query('INSERT INTO tasks (tenant_id, name, user_id) VALUES (?, ?, ?)').run(ten, 'Taxes', who);
+
+	it('two people each hold the name, in a tenant and in none; one person holds it once', () => {
+		const open = db();
+		for (const ten of ['t1', 't2', null]) {
+			insert(open, ten, 'u1');
+			insert(open, ten, 'u2');
+			expect(() => insert(open, ten, 'u1')).toThrow(/UNIQUE constraint failed/);
+		}
 	});
 });
