@@ -158,6 +158,8 @@ async function send<T>(method: string, path: string, body: unknown, dates: DateP
 \tconst { url, headers } = toServer(path);
 \tconst res = await fetch(url, {
 \t\tmethod,
+\t\t// An address answers each person with their own rows, and the Back button takes what the browser kept of the last one's.
+\t\tcache: 'no-store',
 \t\theaders: { 'Content-Type': 'application/json', ...headers },
 \t\tbody: body === undefined ? undefined : JSON.stringify(columnsOf(body)),
 \t});

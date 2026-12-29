@@ -27,6 +27,12 @@ To upgrade:
 
 How it all goes is in `docs/consumer/sync-gateway.md`, "The generated frontend".
 
+### The Back button no longer shows the last person's rows
+
+After a sign-out and a new sign-in, Back could show rows of whoever was signed in before: from the browser's disk, or on a page
+the browser had frozen. The generated REST client now keeps no answer in the browser's cache, and a page lets go of its rows
+before it is frozen. What your app shows itself, such as a name, is yours to ask for again (`docs/consumer/sync-gateway.md`).
+
 ### The second page of a list no longer goes blank
 
 An entity read over REST has one collection for all its hooks, and that collection asks for the first page by itself. Each

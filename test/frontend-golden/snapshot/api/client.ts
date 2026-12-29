@@ -113,6 +113,8 @@ async function send<T>(method: string, path: string, body: unknown, dates: DateP
 	const { url, headers } = toServer(path);
 	const res = await fetch(url, {
 		method,
+		// An address answers each person with their own rows, and the Back button takes what the browser kept of the last one's.
+		cache: 'no-store',
 		headers: { 'Content-Type': 'application/json', ...headers },
 		body: body === undefined ? undefined : JSON.stringify(columnsOf(body)),
 	});

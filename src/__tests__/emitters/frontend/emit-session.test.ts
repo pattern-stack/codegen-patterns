@@ -104,7 +104,7 @@ function browserNames(files: Map<string, string>): string[] {
 		const used = program.getSemanticDiagnostics().flatMap((d) => {
 			const said = ts.flattenDiagnosticMessageText(d.messageText, ' ');
 			// A name nobody declares, or one read from `globalThis` that it hasn't.
-			const ours = /^Cannot find name /.test(said) || /typeof globalThis/.test(said);
+			const ours = /^Cannot find name |typeof globalThis|^Namespace 'globalThis' has no exported member/.test(said);
 			return ours && d.file ? [`${d.file.fileName.slice(dir.length + 1)}: ${said.split('.')[0]}`] : [];
 		});
 		return [...new Set([...missing, ...used])].sort();
@@ -124,10 +124,11 @@ describe('a server’s type check of the generated files', () => {
 	});
 
 	it('would find one', () => {
-		const probe = new Map([['probe.ts', 'export const here = [window, document.title, globalThis.localStorage, globalThis.location];\n']]);
+		const probe = new Map([['probe.ts', 'export const here = [window, document.title, globalThis.localStorage, globalThis.location];\nexport type There = globalThis.Window;\n']]);
 		const said = browserNames(probe).join('\n');
 		expect(said).toContain("Cannot find name 'window'");
 		expect(said).toContain("Cannot find name 'document'");
 		expect(said).toContain("type 'typeof globalThis'");
+		expect(said).toContain("no exported member 'Window'");
 	});
 });
