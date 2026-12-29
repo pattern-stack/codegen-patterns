@@ -10,7 +10,7 @@ Delivered by `EVT-1` through `EVT-8`:
 
 - Drizzle schema: `domain_events` outbox with first-class `pool` and `direction` columns (EVT-1); `tenant_id` emitted scaffold-time by the Hygen template when `events.multi_tenant: true` (EVT-8 precedent mirrors JOB-6).
 - Protocol: `IEventBus` (narrow port — `publish / publishMany / subscribe`), unchanged by the formalization.
-- Backends: Drizzle outbox poller (`FOR UPDATE SKIP LOCKED`, pool-filtered drain via `opts.pools`), Memory (sync test backend with `publishedEvents[]`, `publishedEventsForPool()`, `publishedEventsForDirection()`, `clear()`, and `opts.pools` filtering that mirrors Drizzle).
+- Backends: Drizzle outbox poller (pool-filtered drain via `opts.pools`), Memory (sync test backend with `publishedEvents[]`, `publishedEventsForPool()`, `publishedEventsForDirection()`, `clear()`, and `opts.pools` filtering that mirrors Drizzle).
 - YAML source of truth: `events/<name>.yaml` plus entity `events:` sugar that desugars to top-level files at parse time.
 - Generator: `src/cli/shared/event-codegen-generator.ts` emits five files under `runtime/subsystems/events/generated/` — `types.ts` (`AppDomainEvent` union, `EventOfType<T>`, `PayloadOfType<T>`), `schemas.ts` (Zod payload schemas), `registry.ts` (`eventRegistry` keyed by type with direction/pool/aggregate/version), `bus.ts` (`TypedEventBus` facade, stamps metadata, enforces multi-tenant `tenantId`), `index.ts` (re-export surface).
 - Typed facade: `TypedEventBus` injectable wrapper with `publish<T>()` / `subscribe<T>()` overloads. Stamps `metadata.pool`, `metadata.direction`, `metadata.version`. Throws `MissingTenantIdError` when `multiTenant: true` and neither `metadata.tenantId` nor the requester names a tenant.

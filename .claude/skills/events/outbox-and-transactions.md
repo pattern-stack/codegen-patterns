@@ -44,7 +44,7 @@ Same guarantee; the facade stamps `id`, `occurredAt`, `metadata.pool`, `metadata
 | `occurred_at`       | Wall-clock                                             |
 | `processed_at`      | NULL until drained                                     |
 | `status`            | `pending | processed | failed`                         |
-| `error`             | What the failed subscribers threw; null when none did  |
+| `error`             | Why the transaction failed, or what the failed subscribers threw; else null |
 | `metadata` (jsonb)  | Routing hints (still carries `pool`/`direction` for protocol stability) |
 | `pool`              | Routing pool column (EVT-1). Populated at insert by `DrizzleEventBus.publish()` from `metadata.pool`. |
 | `direction`         | Routing direction column (EVT-1). Populated from `metadata.direction`. |
@@ -59,35 +59,34 @@ First-class columns exist so the drain loop can filter by pool without unpacking
 
 ## The polling loop
 
-`runtime/subsystems/events/event-bus.drizzle-backend.ts` uses the Drizzle
-query builder (not raw SQL) to claim batches:
+`runtime/subsystems/events/event-bus.drizzle-backend.ts`. One loop, `drain()`, which the tick (1s) and a
+`listen_notify` wake both call: it reads a batch, delivers it, and goes on until a batch is short. One loop for a
+process: a call during a drain asks it to look once more before it ends (`docs/specs/DRAIN-1.md`).
 
 ```ts
-tx.select()
+db.select()
   .from(domainEvents)
-  .where(
-    pools?.length
-      ? and(eq(status, 'pending'), inArray(pool, pools))
-      : eq(status, 'pending'),
-  )
+  .where(and(eq(status, 'pending'), lte(occurredAt, now), inPools, eq(tier, 'domain'), isNull(error)))
   .orderBy(asc(occurredAt))
   .limit(50)
-  .for('update', { skipLocked: true });
+  .offset(offset);
 ```
 
-The claim is its own transaction; its locks go when it commits, before dispatch. Default interval: 1000ms. Default batch size: 50.
+The reads say `for update skip locked` in no transaction, so their locks end with the statement; the stamp decides which process has a row. Neither a read nor a write waits for a row another transaction holds.
 
 **Per-batch dispatch flow:**
-1. Claim rows with `FOR UPDATE SKIP LOCKED`.
-2. For each row, one transaction: `status='processed'`, `processed_at=now()` (guarded by `status='pending'`), then the bridge hook. The claim's locks end with the claim, so another drain can hold the same row; the stamp that changes no row loses, and that drain runs no bridge hook and no handler for it. A throw rolls both back and the next poll claims the row again.
+1. Read up to 50 `tier: domain` events, oldest first, filled up with `tier: audit` events. With `pools` set there is no audit read. At most once a second, read 5 rows that have an `error` too, in random order.
+2. For each row, one transaction: `status='processed'`, `processed_at=now()`, `error=null` (only on a `pending` row nobody holds: its id comes from a `for update skip locked` select), then the bridge hook. A stamp that changes no row loses: another process has the event, so no bridge hook and no handler runs, and the next read starts 50 further on (back to 0 after a batch without a loss). A throw rolls both back; the reason is then written to the row's `error`, which takes it out of the reads of new events. Where the database refuses that write too, the drain ends and waits for the tick.
 3. After the commit: invoke all registered handlers for `event.type`. One that throws does not stop the others.
 4. If any threw, a separate statement writes their error names and messages to the row's `error` (one a line, at most 2,000 characters; a Drizzle query error is read as its cause, and copied `Failed query:` text is cut from there on; the database's own message can still quote a value). If that write fails it is logged and the drain goes on. **No retry and no other status:** whether a failed subscriber should run again is an open design question.
 
+`stop()` ends the drain between two events and waits for the one in hand, its subscribers included. It has no time limit of its own.
+
 **Pool filtering (EVT-4, shipped).** Each worker process can restrict itself to a subset of pools by passing `pools: [...]` to `EventsModule.forRoot({...})`. E.g. an inbound-webhook worker drains `events_inbound` only; a change-event worker drains `events_change` only. This is how lane isolation is enforced at the bus layer — the jobs-side pools are the destination for event-triggered work; the bus-side pool-filtered drain is what carries events into those jobs. `pools` defaults to `undefined` → drain all (backwards-compatible default).
 
-**No stale-event sweeper (EVT-Q7).** Unlike jobs (`job_run.claimed_at`), events have no claim timestamp. A row is either `pending` (claimed again by the next poll) or `processed`, so nothing is stranded. If you find yourself tempted to add a "sweep stuck pending" recovery loop, stop.
+**No stale-event sweeper (EVT-Q7).** Unlike jobs (`job_run.claimed_at`), events have no claim timestamp. A row is either `pending` (read again by a later drain) or `processed`, so nothing is stranded. If you find yourself tempted to add a "sweep stuck pending" recovery loop, stop.
 
-**Test hook.** `DrizzleEventBus.drainOnce()` runs exactly one `processBatch` cycle and returns. Use it in integration tests instead of sleeping past the poll interval.
+**Test hook.** `DrizzleEventBus.drainOnce()` runs exactly one batch, the failed events tried too, and returns. Use it in integration tests instead of sleeping past the poll interval.
 
 ## Idempotency
 
@@ -100,7 +99,7 @@ Rules:
 
 ## Ordering guarantees
 
-- **Events for the same aggregate arrive in insertion order** — `ORDER BY occurred_at ASC` + `SKIP LOCKED` gives FIFO per aggregate under a single worker. Two drains on one pool can split a batch between them, so two events of one aggregate can run at the same time in two processes: no order is guaranteed then.
+- **Events of one tier for one aggregate arrive in insertion order** under a single process (`ORDER BY occurred_at ASC`), unless one fails and steps aside. A domain event can overtake an audit event of the same row. Two drains on one pool can split the queue between them, so two events of one aggregate can run at the same time in two processes: no order is guaranteed then.
 - **Events across aggregates are NOT strictly ordered.** Treat cross-aggregate ordering as "roughly" wall-clock, not exact. If you need strict global ordering, you're on the wrong tool.
 
 If your handler depends on strict cross-aggregate ordering — it probably shouldn't. Re-shape the computation to tolerate independent aggregate timelines.
@@ -108,9 +107,10 @@ If your handler depends on strict cross-aggregate ordering — it probably shoul
 ## Failure modes & what to check
 
 - **Events published outside a transaction.** Look for `publish(event)` (no `tx`) inside a `db.transaction(async (tx) => ...)` block. That's a bug — the publish is not part of the transaction.
-- **Handlers doing heavy I/O synchronously.** A handler that makes an HTTP call on every event blocks the drain batch. The drain loop serially dispatches a batch of 50. Handlers should be fast; slow work belongs in a job (see `directions-and-pools.md` — subscriber enqueues a job into `events_outbound` or a user pool).
-- **`error` is set on `processed` rows.** A subscriber failed and its work was not done. Fix the handler. Nothing runs it again by itself; setting the row back to `status='pending'` delivers it to every subscriber and the bridge again.
-- **Throughput ceiling.** The outbox drain maxes around ~1000 events/s on a modest Postgres. If you blow through that, the escape hatch is a backend swap (Redis Streams, NATS) — `IEventBus.forRoot({ backend: '...' })`, no use-case changes.
+- **Handlers doing heavy I/O synchronously.** A handler that makes an HTTP call on every event blocks the drain batch. The drain loop dispatches one event at a time. Handlers should be fast; slow work belongs in a job (see `directions-and-pools.md` — subscriber enqueues a job into `events_outbound` or a user pool).
+- **`error` is set on `pending` rows.** Their transaction (the stamp and the bridge) failed; they are tried again, five a second at random, so behind N rows that always fail, a good one that failed once waits N/5 seconds on average. Fix the cause the text names, or take those rows out of the queue (delete them, or set `status='failed'`).
+- **`error` is set on `processed` rows.** A subscriber failed and its work was not done. Fix the handler. Nothing runs it again by itself; setting the row back to `status='pending'` and `error` to null delivers it to every subscriber and the bridge again.
+- **Throughput ceiling.** One event is one transaction, so the database's commits set the rate. If you blow through that, the escape hatch is a backend swap (Redis Streams, NATS) — `IEventBus.forRoot({ backend: '...' })`, no use-case changes.
 
 ## See also
 

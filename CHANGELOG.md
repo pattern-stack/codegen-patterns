@@ -66,6 +66,24 @@ that says so. On SQLite, drop each unique index of a `user_tracking` entity befo
 say `IF NOT EXISTS` under the same name, so the old rule would stay. Migrate and deploy together: until the new code runs,
 `upsertByNaturalKey` on a `user_tracking` entity fails and writes nothing, so stop its jobs over the deploy. Migrating back
 fails once two people hold one value, or once a key made by hand points at an old unique.
+### The event queue goes on while there is work
+
+The Drizzle event bus took 50 events and then waited a second, so an event behind an import's audit events waited
+for minutes, and 50 events whose transaction always failed stopped the queue for good. `docs/specs/DRAIN-1.md`.
+
+What an app has to know:
+
+- **A process now delivers without pause while events wait,** domain events before audit events. So a domain event can
+  overtake an older audit event of the same row. Subscribers still run one at a time.
+- **An event whose transaction fails stays `pending`, with the reason in `error`,** and steps aside: 5 such rows are
+  tried again at most once a second, picked at random. A query for failed subscribers now needs `status = 'processed'`
+  as well.
+- **Events that always fail slow the retry of the others.** Behind N of them, a good event that failed once waits N/5
+  seconds on average. Mend the cause, or take those rows out of the queue.
+- **Shutdown waits for the event in hand,** its subscribers included. A subscriber that never returns holds it, and a
+  subscriber must not await `stop()`.
+
+No column, index or setting is added.
 
 ### A crash's line in the log names the cause, and no value (RETRY-1)
 

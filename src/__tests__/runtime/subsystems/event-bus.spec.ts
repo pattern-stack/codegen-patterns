@@ -16,6 +16,7 @@ import { getLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { Logger } from '@nestjs/common';
 import { RedisEventBus } from '../../../../runtime/subsystems/events/event-bus.redis-backend';
+import { outboxSelect, type OutboxRead } from './_outbox-reads';
 
 // ============================================================================
 // Helpers
@@ -470,35 +471,15 @@ describe('DrizzleEventBus', () => {
       values: mock(async (_args: unknown) => []),
     };
 
-    // Fluent select builder: select().from().where().orderBy().limit().for()
-    // — the terminal `.for(...)` awaits to rows.
-    const selectRows: unknown[] = [];
-    const selectState: {
-      whereArg: unknown;
-      orderByArg: unknown;
-      limitArg: number | undefined;
-      forArgs: unknown[];
-    } = { whereArg: undefined, orderByArg: undefined, limitArg: undefined, forArgs: [] };
-
-    const selectBuilder = {
-      from: mock(() => selectBuilder),
-      where: mock((arg: unknown) => {
-        selectState.whereArg = arg;
-        return selectBuilder;
-      }),
-      orderBy: mock((arg: unknown) => {
-        selectState.orderByArg = arg;
-        return selectBuilder;
-      }),
-      limit: mock((n: number) => {
-        selectState.limitArg = n;
-        return selectBuilder;
-      }),
-      for: mock((...args: unknown[]) => {
-        selectState.forArgs = args;
-        return Promise.resolve(selectRows);
-      }),
-    };
+    const reads: OutboxRead[] = [];
+    const selectState: { whereArg: unknown } = { whereArg: undefined };
+    const select = outboxSelect((read) => (reads.push(read), []));
+    const selectBuilder = select();
+    const where = selectBuilder.where;
+    selectBuilder.where = mock((arg: never) => {
+      selectState.whereArg = arg;
+      return where(arg);
+    });
 
     const updateBuilder = {
       set: mock(() => updateBuilder),
@@ -509,16 +490,10 @@ describe('DrizzleEventBus', () => {
       insert: mock(() => insertBuilder),
       select: mock(() => selectBuilder),
       update: mock(() => updateBuilder),
-      transaction: mock(async (cb: (tx: unknown) => Promise<unknown>) => {
-        // The drain runs its select inside a transaction; hand the same
-        // fluent builder to the callback.
-        return cb({
-          select: () => selectBuilder,
-        });
-      }),
+      transaction: mock(async (cb: (tx: unknown) => Promise<unknown>) => cb({})),
     };
 
-    return { db, insertBuilder, selectBuilder, selectState, updateBuilder };
+    return { db, insertBuilder, selectBuilder, selectState, updateBuilder, reads };
   }
 
   // --------------------------------------------------------------------------
@@ -714,7 +689,7 @@ describe('DrizzleEventBus', () => {
     }
 
     it('composes WHERE with inArray when opts.pools is set', async () => {
-      const { db, selectBuilder, selectState } = makeMockDb();
+      const { db, selectState, reads } = makeMockDb();
       const bus = new DrizzleEventBus(db as never, testAccess(), {
         backend: 'drizzle',
         pools: ['events_change'],
@@ -722,7 +697,8 @@ describe('DrizzleEventBus', () => {
 
       await bus.drainOnce();
 
-      expect(selectBuilder.where).toHaveBeenCalledTimes(1);
+      // The failed events and the domain events: an audit event has no pool.
+      expect(reads.map((r) => r.tier)).toEqual([null, 'domain']);
       const tokens = flatten(selectState.whereArg);
       // The status predicate, the inArray(pool, ...) fragment, and the
       // occurred_at readiness gate should all be present in the composed WHERE.
@@ -732,17 +708,16 @@ describe('DrizzleEventBus', () => {
       expect(tokens).toContain('pending');
       // Readiness gate: occurred_at <= now keeps future scheduler slots unclaimed.
       expect(tokens).toContain('col:occurred_at');
-      // The FOR UPDATE SKIP LOCKED modifier was applied to the claim.
-      expect(selectBuilder.for).toHaveBeenCalledWith('update', { skipLocked: true });
     });
 
     it('omits the inArray clause when opts.pools is undefined', async () => {
-      const { db, selectBuilder, selectState } = makeMockDb();
+      const { db, selectState, reads } = makeMockDb();
       const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle' });
 
       await bus.drainOnce();
 
-      expect(selectBuilder.where).toHaveBeenCalledTimes(1);
+      // The failed events, then domain events filled up with audit events.
+      expect(reads.map((r) => [r.tier, r.limit, r.offset])).toEqual([[null, 5, 0], ['domain', 50, 0], ['audit', 50, 0]]);
       const tokens = flatten(selectState.whereArg);
       // The status='pending' predicate and the occurred_at readiness gate, but
       // no pool reference.
@@ -753,12 +728,12 @@ describe('DrizzleEventBus', () => {
     });
 
     it('omits the inArray clause when opts.pools is an empty array', async () => {
-      const { db, selectBuilder, selectState } = makeMockDb();
+      const { db, selectState, reads } = makeMockDb();
       const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle', pools: [] });
 
       await bus.drainOnce();
 
-      expect(selectBuilder.where).toHaveBeenCalledTimes(1);
+      expect(reads).toHaveLength(3);
       const tokens = flatten(selectState.whereArg);
       expect(tokens).not.toContain('col:pool');
     });
@@ -844,24 +819,18 @@ describe('DrizzleEventBus — BRIDGE-4 drain modification', () => {
       ),
     };
 
-    const selectBuilder = {
-      from: mock(() => selectBuilder),
-      where: mock(() => selectBuilder),
-      orderBy: mock(() => selectBuilder),
-      limit: mock(() => selectBuilder),
-      for: mock(async () => claimedRows),
-    };
+    const select = outboxSelect(({ tier }) => (tier === 'domain' ? claimedRows : []));
 
     const db = {
       insert: mock(() => ({ values: mock(async () => []) })),
-      select: mock(() => selectBuilder),
+      select: mock(select),
       update: mock(() => updateBuilder),
       transaction: mock(async (cb: (tx: unknown) => Promise<unknown>) => {
         txCalls++;
         log.push({ phase: `tx_${txCalls}` });
         // Tx body sees the same builders.
         return cb({
-          select: () => selectBuilder,
+          select,
           update: () => updateBuilder,
         });
       }),
@@ -875,7 +844,7 @@ describe('DrizzleEventBus — BRIDGE-4 drain modification', () => {
     };
   }
 
-  it('opens a per-event tx (in addition to the claim tx) and stamps processed_at inside it', async () => {
+  it('opens a tx for the event and stamps processed_at inside it', async () => {
     const m = makeDrainMockDb([
       {
         id: 'evt-1',
@@ -891,8 +860,8 @@ describe('DrizzleEventBus — BRIDGE-4 drain modification', () => {
 
     await bus.drainOnce();
 
-    // 1 tx for the SELECT FOR UPDATE claim + 1 tx per event = 2 total
-    expect(m.txCalls).toBe(2);
+    // One transaction for each event; the reads are outside it.
+    expect(m.txCalls).toBe(1);
     expect(m.updateWhereWasCalled).toBe(true);
     expect(m.updateSetArg).toMatchObject({ status: 'processed' });
     expect(m.updateSetArg?.processedAt).toBeInstanceOf(Date);
@@ -980,7 +949,7 @@ describe('DrizzleEventBus — BRIDGE-4 drain modification', () => {
     const bus = new DrizzleEventBus(m.db as never, testAccess(), { backend: 'drizzle' });
     // No third arg — bridgeHook defaults to null.
     await bus.drainOnce();
-    expect(m.txCalls).toBe(2); // claim tx + per-event tx
+    expect(m.txCalls).toBe(1); // the event's own
     // No assertion on hook — there is no hook. The test passes if drain
     // completes cleanly without errors.
     expect(m.updateWhereWasCalled).toBe(true);
@@ -1005,20 +974,18 @@ describe('DrizzleEventBus — a failed subscriber is written on its event', () =
   }
 
   /**
-   * Claims `ids` and records every `update().set()` that commits: a transaction that throws leaves none behind.
+   * Reads `ids` and records every `update().set()` that commits: a transaction that throws leaves none behind.
    * `takenElsewhere` are claimed rows another bus stamps first, so this bus's stamp of one changes no row.
    * `failErrorWrite` refuses the write of `error`.
    */
   function makeDb(ids: string[], opts: { failErrorWrite?: boolean; takenElsewhere?: string[] } = {}) {
     const sets: Array<Record<string, unknown>> = [];
     let stamps = 0;
-    const select = {
-      from: () => select,
-      where: () => select,
-      orderBy: () => select,
-      limit: () => select,
-      for: async () => ids.map(row),
-    };
+    const reads: OutboxRead[] = [];
+    const select = outboxSelect((read) => {
+      reads.push(read);
+      return read.tier === 'domain' && read.offset === 0 ? ids.map(row) : [];
+    });
     const updateInto = (into: Array<Record<string, unknown>>) => () => ({
       set: (arg: Record<string, unknown>) => ({
         where: () =>
@@ -1037,17 +1004,17 @@ describe('DrizzleEventBus — a failed subscriber is written on its event', () =
       }),
     });
     const db = {
-      select: () => select,
+      select,
       update: updateInto(sets),
       transaction: async (cb: (tx: unknown) => Promise<unknown>) => {
         const staged: Array<Record<string, unknown>> = [];
-        const result = await cb({ select: () => select, update: updateInto(staged) });
+        const result = await cb({ select, update: updateInto(staged) });
         sets.push(...staged);
         return result;
       },
     };
     const errorWrites = () => sets.filter((s) => s['error'] != null);
-    return { db, sets, errorWrites };
+    return { db, sets, errorWrites, reads };
   }
 
   /** Drains once, returning what was logged at `error`. */
@@ -1311,14 +1278,43 @@ describe('DrizzleEventBus — a failed subscriber is written on its event', () =
   }
 
   it('runs no bridge hook and no subscriber for an event another bus stamped first, and logs nothing', async () => {
-    const m = makeDb(['evt-1', 'evt-2'], { takenElsewhere: ['evt-1'] });
+    const m = makeDb(['evt-1', 'evt-2'], { takenElsewhere: ['evt-2'] });
     const { bus, hooked, seen } = hookedBus(m.db);
 
     const logged = await drain(bus);
 
-    expect(hooked).toEqual(['evt-2']);
-    expect(seen).toEqual(['evt-2']);
+    expect(hooked).toEqual(['evt-1']);
+    expect(seen).toEqual(['evt-1']);
     expect(logged).toEqual([]);
+  });
+
+  it('leaves the batch when another bus has one of its events, and reads 50 further on', async () => {
+    const m = makeDb(['evt-1', 'evt-2'], { takenElsewhere: ['evt-1'] });
+    const { bus, hooked } = hookedBus(m.db);
+
+    await bus['drain']();
+
+    expect(hooked).toEqual([]);
+    expect(m.reads.map((r) => [r.tier, r.offset])).toEqual([
+      [null, 0],
+      ['domain', 0],
+      ['audit', 0],
+      ['domain', 50],
+      ['audit', 50],
+    ]);
+  });
+
+  it('looks once more when a wake comes during a drain', async () => {
+    let domainReads = 0;
+    const select = outboxSelect(({ tier }) => {
+      if (tier === 'domain' && ++domainReads === 1) void bus['drain']();
+      return [];
+    });
+    const bus = busOn({ select });
+
+    await bus['drain']();
+
+    expect(domainReads).toBe(2);
   });
 
   it('runs the bridge hook and the subscriber for an event it stamped', async () => {
@@ -1339,7 +1335,8 @@ describe('DrizzleEventBus — a failed subscriber is written on its event', () =
 
     await drain(bus);
 
-    expect(m.sets).toEqual([]);
+    // The stamp rolled back; the reason alone is written, so the row steps aside.
+    expect(m.sets).toEqual([{ error: 'Error: ledger unavailable' }]);
     expect(seen).toEqual([]);
   });
 

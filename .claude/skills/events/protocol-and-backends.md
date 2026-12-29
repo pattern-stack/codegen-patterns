@@ -56,10 +56,10 @@ Application code injects `@Inject(EVENT_BUS) private readonly bus: IEventBus`. O
 
 - **`publish(event, tx?)`** — inserts one row into `domain_events`. Uses `tx` if provided, else the top-level `DrizzleClient`. Never fails silently; throws if the DB is unreachable.
 - **`subscribe(type, handler)`** — registers in an in-memory `Map<string, Set<handler>>`. **Per-process subscription**: an event's subscribers run in one process, the one whose drain stamped it. Every process draining a pool needs the same subscribers for it; one without a subscriber still takes the event. The same holds for the bridge: a drain without it stamps the event and starts no trigger's run.
-- **Polling loop** — `OnApplicationBootstrap` starts a 1s-interval poll, so subscribe in a constructor or in `onModuleInit`; a subscriber added in `onApplicationBootstrap` can still miss events. Each cycle: `SELECT ... FOR UPDATE SKIP LOCKED LIMIT 50`, stamp each row `processed`, then dispatch to handlers. A row another process stamped first is passed over. `OnModuleDestroy` stops the loop cleanly.
+- **Polling loop** — `OnApplicationBootstrap` starts a 1s-interval poll, so subscribe in a constructor or in `onModuleInit`; a subscriber added in `onApplicationBootstrap` can still miss events. One loop reads 50 events (domain events first), stamps each row `processed`, dispatches to handlers, and goes on while there is work. A row another process stamped first, or holds, is passed over. A row whose transaction fails steps aside, with the reason in `error`. `OnModuleDestroy` waits for the event in hand.
 - **Failed subscribers** — not retried. The row stays `processed` and `error` says what threw (see `outbox-and-transactions.md`).
 
-Strengths: zero new infra beyond Postgres; transactional guarantee; survives process crashes. Weaknesses: ~1000 events/s ceiling; polling latency floor of 1s; not real-time.
+Strengths: zero new infra beyond Postgres; transactional guarantee; survives process crashes. Weaknesses: one transaction an event, so the database's commits set the rate; polling latency floor of 1s; not real-time.
 
 **Extensions (Drizzle-specific, opt-in):**
 - `LISTEN/NOTIFY` for sub-second drain wakeups — opt-in, not portable to other backends.

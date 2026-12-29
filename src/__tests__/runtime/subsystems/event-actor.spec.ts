@@ -16,6 +16,7 @@ import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.
 import type { DomainEvent, IEventBus } from '../../../../runtime/subsystems/events/event-bus.protocol';
 import { EventsModule } from '../../../../runtime/subsystems/events/events.module';
 import { EVENT_BUS } from '../../../../runtime/subsystems/events/events.tokens';
+import { outboxSelect } from './_outbox-reads';
 
 const GRANTS = { system: { 'invoice.send': ['tenant'] } };
 const access = testAccess({ tenants: true, grants: GRANTS });
@@ -62,9 +63,9 @@ const BUSES: Record<string, (event: DomainEvent, handler?: () => unknown) => Pro
 	},
 	drizzle: async (e, handler) => {
 		const seen: { trigger?: RequesterContext | undefined } = {};
-		const rows = { from: () => rows, where: () => rows, orderBy: () => rows, limit: () => rows, for: async () => [e] };
+		const select = outboxSelect(({ tier }) => (tier === 'domain' ? [e] : []));
 		const update = { set: () => ({ where: () => ({ returning: async () => [{ id: e.id }] }) }) };
-		const tx = { select: () => rows, update: () => update };
+		const tx = { select, update: () => update };
 		const db = { ...tx, transaction: async (fn: (t: unknown) => unknown) => fn(tx) };
 		const bridge = { processEvent: async () => void (seen.trigger = tryGetRequester()) };
 		const bus = new DrizzleEventBus(db as never, access, { backend: 'drizzle' }, bridge as never);

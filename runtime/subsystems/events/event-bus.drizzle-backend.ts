@@ -2,8 +2,11 @@
  * DrizzleEventBus — Postgres-backed event bus using the transactional outbox pattern.
  *
  * Events are inserted into the `domain_events` table within the caller's
- * Drizzle transaction. A background polling loop (started on module init)
- * reads unprocessed events and dispatches them to registered subscribers.
+ * Drizzle transaction. A background loop (`start()`) reads unprocessed events and
+ * dispatches them to registered subscribers. It goes on while there is work, and
+ * then waits for the next tick or a wake (`drain`). An event whose transaction
+ * fails steps aside: the reason goes into its row's `error`, and a few such rows
+ * are tried again each second, so they hold up nothing behind them.
  *
  * When the transaction rolls back, the event is never persisted — no
  * phantom events.
@@ -19,7 +22,7 @@
  *   drains all pending rows (backwards-compatible behaviour).
  *
  * EVT-Q7: No stale-event sweeper. A row is `pending` until the transaction
- * that stamps it `processed` commits, so the next poll claims again whatever
+ * that stamps it `processed` commits, so a later read finds again whatever
  * was not stamped. There is no `claimed_at` semantic (unlike jobs).
  *
  * This backend is suitable until you need real-time fan-out or very high
@@ -27,7 +30,7 @@
  * via EventsModule.forRoot({ backend: '...' }) without touching use cases.
  */
 import { randomUUID } from 'node:crypto';
-import { eq, and, inArray, asc, desc, gte, lt, lte, or, sql, type SQL } from 'drizzle-orm';
+import { eq, and, inArray, asc, desc, isNull, isNotNull, gte, lt, lte, or, sql, type SQL } from 'drizzle-orm';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import type {
   DomainEvent,
@@ -66,10 +69,18 @@ import {
 const SCHEDULE_SLOT_INDEX = 'idx_domain_events_schedule_slot';
 /** How long to wait between polling cycles (ms). */
 const POLL_INTERVAL_MS = 1_000;
-/** Max events claimed per polling cycle to bound memory usage. */
-const POLL_BATCH_SIZE = 50;
+/** Max events read in one batch, to bound memory usage. */
+const BATCH_SIZE = 50;
+/** Max failed events tried again in one go, at most once a `POLL_INTERVAL_MS`. */
+const RETRY_SIZE = 5;
 /** Most characters of subscriber failures kept in `domain_events.error`. */
 const ERROR_MAX_LENGTH = 2_000;
+
+/**
+ * How one event of a batch ended: `stamped` by this drain, `taken` by another process first, `failed` (its
+ * transaction threw), or `refused` (it failed, and the database refused to have that written on it).
+ */
+type Delivery = 'stamped' | 'taken' | 'failed' | 'refused';
 
 /**
  * Row shape built from `metadata` for writing into `domain_events`. Keeps
@@ -169,16 +180,20 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
   private readonly logger = createLogger(DrizzleEventBus.name);
   private polling = false;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  /** `stop()` was called: a drain ends after the event in hand. Its own flag, as `drainOnce()` runs unstarted. */
+  private stopped = false;
+  /** The drain in flight. One for a process. */
+  private draining: Promise<void> | null = null;
+  /** A wake or a tick arrived during a drain: it looks once more before it ends. */
+  private lookAgain = false;
+  /** From when the failed events are tried again. */
+  private retryAt = 0;
   private readonly handlers = new Map<string, Set<(event: DomainEvent) => Promise<void>>>();
   private readonly opts: EventsModuleOptions;
 
-  // LISTEN-NOTIFY-1 — dedicated wake listener + debounce state. `null` when
-  // `listenNotify` is off (the common case); polling is the only driver then.
+  // LISTEN-NOTIFY-1 — dedicated wake listener. `null` when `listenNotify` is off
+  // (the common case); the tick is the only driver then.
   private notifyListener: PgNotifyListener | null = null;
-  /** True while a wake-driven drain is in flight (debounce gate). */
-  private wakeDraining = false;
-  /** A notify arrived mid-drain → re-drain once when the current drain ends. */
-  private wakeRecheckPending = false;
 
   constructor(
     private readonly db: DrizzleClient,
@@ -219,6 +234,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
 
   /** Starts the drain loop (and the LISTEN wake listener, when `listenNotify`). */
   async start(): Promise<void> {
+    this.stopped = false;
     this.polling = true;
     this.schedulePoll();
 
@@ -240,8 +256,13 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
     }
   }
 
-  /** Stops the drain loop and the wake listener. A drain in flight finishes; no new one starts. */
+  /**
+   * Stops the drain loop and the wake listener. A drain in flight ends after the event in hand, and this waits for
+   * that event, its subscribers included: nothing is handled once it returns. So a subscriber that never returns
+   * holds it, and a subscriber must not await it.
+   */
   async stop(): Promise<void> {
+    this.stopped = true;
     this.polling = false;
     if (this.pollTimer) {
       clearTimeout(this.pollTimer);
@@ -255,37 +276,19 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
       }
       this.notifyListener = null;
     }
+    await this.draining;
   }
 
   /**
    * Wake handler — a `codegen_events_wake` notification arrived. A pool-filtered
    * drainer (`opts.pools` set) ignores payloads naming a pool it doesn't own; an
-   * all-pools drainer wakes for any. Debounced: a notify mid-drain just flags a
-   * re-check so a burst collapses to at most one extra drain (D3).
+   * all-pools drainer wakes for any. A burst during a drain costs one more look.
    */
   private onWake(payload: string): void {
     if (!this.polling) return;
     const pools = this.opts.pools;
     if (pools && pools.length > 0 && !pools.includes(payload)) return;
-    if (this.wakeDraining) {
-      this.wakeRecheckPending = true;
-      return;
-    }
-    void this.drainOnWake();
-  }
-
-  private async drainOnWake(): Promise<void> {
-    this.wakeDraining = true;
-    try {
-      do {
-        this.wakeRecheckPending = false;
-        await this.processBatch();
-      } while (this.wakeRecheckPending && this.polling);
-    } catch (err) {
-      this.logger.error(crashLine('wake drain error', err));
-    } finally {
-      this.wakeDraining = false;
-    }
+    void this.drain();
   }
 
   // ============================================================================
@@ -584,34 +587,107 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
   // Polling
   // ============================================================================
 
-  /**
-   * Test-only hook. Runs exactly one drain cycle and returns. Production
-   * code goes through `start` → `schedulePoll`, which calls the
-   * same `processBatch` under a timer.
-   */
+  /** Test-only hook: one batch, failed events tried too. Production code goes through `start` → `drain`. */
   async drainOnce(): Promise<void> {
-    await this.processBatch();
+    this.retryAt = 0;
+    await this.processBatch(0);
   }
 
   private schedulePoll(): void {
     if (!this.polling) return;
     this.pollTimer = setTimeout(async () => {
-      try {
-        await this.processBatch();
-      } catch (err) {
-        this.logger.error(crashLine('Poll cycle error', err));
-      } finally {
-        this.schedulePoll();
-      }
+      await this.drain();
+      this.schedulePoll();
     }, POLL_INTERVAL_MS);
   }
 
   /**
-   * Drain one batch (BRIDGE-4 restructure of EVT-4).
+   * The one loop, which the tick and a wake both call: batch after batch while there is work. A call during a drain
+   * starts no second one; the drain looks once more before it ends. Never rejects.
+   */
+  private drain(): Promise<void> {
+    if (this.draining) {
+      this.lookAgain = true;
+      return this.draining;
+    }
+    this.draining = this.drainWhileThereIsWork()
+      .catch((err) => this.logger.error(crashLine('drain error', err)))
+      .finally(() => {
+        this.draining = null;
+      });
+    return this.draining;
+  }
+
+  private async drainWhileThereIsWork(): Promise<void> {
+    do {
+      this.lookAgain = false;
+      let offset: number | null = 0;
+      while (offset !== null && !this.stopped) offset = await this.processBatch(offset);
+    } while (this.lookAgain && !this.stopped);
+  }
+
+  /**
+   * Pending, due events of this process's pools that also meet `condition`, in `order`.
+   *
+   * The readiness gate (`occurred_at <= now`) is what makes a scheduler-materialised *future* slot wait. The
+   * EventScheduler pre-inserts the next slot with `occurred_at = slotStart` in the future and does not NOTIFY-wake
+   * the drainer for it (see materializeScheduledEvent). Normal events publish with `occurred_at = now()`, so the
+   * gate is transparent to them.
+   */
+  private async readPending(
+    condition: SQL<unknown>,
+    limit: number,
+    offset = 0,
+    order: SQL<unknown> = asc(domainEvents.occurredAt),
+  ): Promise<DomainEventRecord[]> {
+    const pools = this.opts.pools;
+    return (await this.db
+      .select()
+      .from(domainEvents)
+      .where(
+        and(
+          eq(domainEvents.status, 'pending'),
+          lte(domainEvents.occurredAt, new Date()),
+          pools && pools.length > 0 ? inArray(domainEvents.pool, pools) : undefined,
+          condition,
+        ),
+      )
+      .orderBy(order)
+      .limit(limit)
+      .offset(offset)
+      // A row another transaction holds is passed over: a read never waits for it.
+      .for('update', { skipLocked: true })) as DomainEventRecord[];
+  }
+
+  /**
+   * The event's row, while it is pending and no other transaction holds it. A write through this never waits for
+   * another's (a frozen process, a cut connection); it changes no row instead.
+   */
+  private freeRow(db: DrizzleClient, id: string): SQL {
+    return inArray(
+      domainEvents.id,
+      db
+        .select({ id: domainEvents.id })
+        .from(domainEvents)
+        .where(and(eq(domainEvents.id, id), eq(domainEvents.status, 'pending')))
+        .for('update', { skipLocked: true }),
+    );
+  }
+
+  /**
+   * Drains one batch, and says where the next one starts, or `null` when the drain ends.
+   *
+   * A batch is up to 50 `tier: domain` events, oldest first, filled up with audit events: a line of audit events never
+   * holds up an event that starts work. An audit event has no pool, so a process with `opts.pools` reads none.
+   *
+   * A failed event steps aside: those two reads take only rows with no `error`. A third, at most once a second, takes
+   * 5 of the rows that have one, in random order, so that no few of them hold up the rest; when one of the five works,
+   * the next batch reads five more at once. Every event a drain reads is then stamped, another process's, or out of
+   * its reads, so it never spins. Where the database refuses even the write of `error`, the drain ends.
    *
    * Each event is handled as the app's own actor, in the tenant it names
    * (`eventActor`): the bridge's triggers and the subscribers alike. The
-   * drain itself, the claim and the stamp, touches the outbox alone.
+   * drain itself, the reads and the stamp, touches the outbox alone.
    *
    * Two-phase per drained event:
    *
@@ -619,8 +695,8 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
    *      fanout (`bridgeHook.processEvent`). Both write through the same `tx`.
    *      A throw inside the tx (only infra-level failures should reach here,
    *      since the hook tolerates null direction and registry misses inline)
-   *      rolls back the stamp AND the bridge inserts; the event is claimed
-   *      again on the next drain cycle.
+   *      rolls back the stamp AND the bridge inserts; the reason is written to
+   *      the row's `error` and the row stays `pending`.
    *
    *   2. **After commit** — dispatch in-process subscribers (`IEventBus.subscribe`
    *      handlers). This deliberately runs OUTSIDE the per-event tx (lead
@@ -633,47 +709,30 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
    *      `failed`-stamping path were removed in BRIDGE-4 along with their
    *      coupling.
    *
-   * The stamp decides which drain has the event. The claim's locks end with
-   * the claim's transaction, so two drains on one outbox can claim the same
-   * row. The stamp carries `AND status='pending'`: the second one waits for
-   * the first's transaction and then changes no row, and that drain runs no
-   * bridge hook and no subscriber for the event. So an event's subscribers
-   * run in one process, the one that stamped it.
+   * The stamp decides which process has the event: the reads are in no transaction, so their locks end with the
+   * statement, and two drains on one outbox can read the same row. The stamp takes only a row that is pending and that
+   * nobody holds (`freeRow`). Else it changes no row, and that drain runs no bridge hook and no subscriber for the
+   * event. So an event's subscribers run in one process, the one that stamped it. The other process is on this batch,
+   * so the drain leaves it and reads 50 further on. Neither a read nor a write waits for a row another holds.
    */
-  private async processBatch(): Promise<void> {
-    const pools = this.opts.pools;
+  private async processBatch(offset: number): Promise<number | null> {
+    let failed: DomainEventRecord[] = [];
+    if (Date.now() >= this.retryAt) {
+      this.retryAt = Date.now() + POLL_INTERVAL_MS;
+      failed = await this.readPending(isNotNull(domainEvents.error), RETRY_SIZE, 0, sql`random()`);
+    }
+    const fresh = isNull(domainEvents.error);
+    const domain = await this.readPending(and(eq(domainEvents.tier, 'domain'), fresh)!, BATCH_SIZE, offset);
+    const left = BATCH_SIZE - domain.length;
+    const audit =
+      !this.opts.pools?.length && left > 0
+        ? await this.readPending(and(eq(domainEvents.tier, 'audit'), fresh)!, left, offset)
+        : [];
+    const rows = [...domain, ...audit];
 
-    // Build WHERE: status='pending' AND occurred_at <= now [AND pool IN (...)].
-    //
-    // The readiness gate (`occurred_at <= now`) is what makes a scheduler-
-    // materialised *future* slot wait. The EventScheduler pre-inserts the next
-    // slot with `occurred_at = slotStart` in the future and deliberately does
-    // NOT NOTIFY-wake the drainer for it (see materializeScheduledEvent: a
-    // future slot is claimed by polling once its `occurred_at` passes). Without
-    // this predicate the claim is status-only, so the very next poll grabs the
-    // future-dated row and stamps `processed_at = now()` early — surfacing rows
-    // that read "N minutes from now" yet are already processed, and firing
-    // scheduled triggers up to one interval ahead of their slot. Normal events
-    // publish with `occurred_at = now()`, so the gate is transparent to them.
-    const ready = lte(domainEvents.occurredAt, new Date());
-    const whereClause: SQL<unknown> = pools && pools.length > 0
-      ? (and(eq(domainEvents.status, 'pending'), ready, inArray(domainEvents.pool, pools)) as SQL<unknown>)
-      : (and(eq(domainEvents.status, 'pending'), ready) as SQL<unknown>);
-
-    // Claim a batch with FOR UPDATE SKIP LOCKED. The locks are released when
-    // this transaction commits, so another drain can claim the same rows; the
-    // stamp below decides which of the two dispatches each one.
-    const rows = await this.db.transaction(async (tx) => {
-      return tx
-        .select()
-        .from(domainEvents)
-        .where(whereClause)
-        .orderBy(asc(domainEvents.occurredAt))
-        .limit(POLL_BATCH_SIZE)
-        .for('update', { skipLocked: true });
-    }) as Array<typeof domainEvents.$inferSelect>;
-
-    for (const row of rows) {
+    let worked = false;
+    for (const row of [...failed, ...rows]) {
+      if (this.stopped) return null;
       const event: DomainEvent = {
         id: row.id,
         type: row.type,
@@ -683,12 +742,30 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
         occurredAt: row.occurredAt instanceof Date ? row.occurredAt : new Date(row.occurredAt as unknown as string),
         metadata: (row.metadata ?? undefined) as Record<string, unknown> | undefined,
       };
-      await this.access.runAs(eventActor(event), () => this.deliver(event));
+      const again = row.error != null;
+      // `deliver` never throws, so the catch sees a failure to build the event's requester, which sets the event aside.
+      const delivery = await this.access.runAs(eventActor(event), () => this.deliver(event, again)).catch((err) =>
+        this.setAside(event, failureReason(err), again),
+      );
+      if (delivery === 'refused') return null;
+      // A lost retry says nothing about where the other process is.
+      if (delivery === 'taken' && !again) return offset + BATCH_SIZE;
+      if (delivery === 'stamped' && again) worked = true;
     }
+    if (worked) {
+      // What failed works again: go on with the failed ones at once.
+      this.retryAt = 0;
+      return 0;
+    }
+    // A full batch: there may be more.
+    return rows.length === BATCH_SIZE ? 0 : null;
   }
 
-  /** One event, both phases: the stamp and the bridge in its transaction, then its subscribers. */
-  private async deliver(event: DomainEvent): Promise<void> {
+  /**
+   * One event, both phases: the stamp and the bridge in its transaction, then its subscribers. `failedBefore`: its row
+   * already says why it failed.
+   */
+  private async deliver(event: DomainEvent, failedBefore: boolean): Promise<Delivery> {
     // Phase 1 — per-event tx: processed_at stamp, then bridge fanout.
     let stamped = false;
     try {
@@ -696,12 +773,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
         const changed = await tx
           .update(domainEvents)
           .set({ status: 'processed', processedAt: new Date(), error: null })
-          .where(
-            and(
-              eq(domainEvents.id, event.id),
-              eq(domainEvents.status, 'pending'),
-            ),
-          )
+          .where(this.freeRow(tx as DrizzleClient, event.id))
           .returning({ id: domainEvents.id });
         stamped = changed.length > 0;
         if (stamped && this.bridgeHook) {
@@ -710,20 +782,41 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
       });
     } catch (err) {
       // Infra-level failure inside the per-event tx — processed_at and
-      // bridge inserts both rolled back. Log and move on; the next drain
-      // cycle claims the row again.
-      this.logger.error(
-        `Per-event tx failed for event id=${event.id} type=${event.type}: ${failureReason(err)}`,
-      );
-      return;
+      // bridge inserts both rolled back.
+      return this.setAside(event, failureReason(err), failedBefore);
     }
-    // Another drain stamped it first: the event is that one's.
-    if (!stamped) return;
+    // Another drain stamped it first, or holds its row: the event is that one's.
+    if (!stamped) return 'taken';
 
     // Phase 2 — best-effort subscriber dispatch. processed_at is already
     // committed; subscribers must not gate forward progress.
     const failures = await this.dispatch(event);
     if (failures.length > 0) await this.recordFailures(event, failures);
+    return 'stamped';
+  }
+
+  /**
+   * Writes why the event's transaction failed on its row, so the reads of new events pass it over; a row that says so
+   * already is left as it is. Never throws.
+   */
+  private async setAside(event: DomainEvent, reason: string, written: boolean): Promise<'failed' | 'refused'> {
+    const failed = `Per-event tx failed for event id=${event.id} type=${event.type}: ${reason}`;
+    if (!written) {
+      try {
+        await this.db
+          .update(domainEvents)
+          .set({ error: storableText(reason, ERROR_MAX_LENGTH) })
+          .where(this.freeRow(this.db, event.id));
+      } catch (err) {
+        this.logger.error(
+          `${failed}. The database also refused to write that on the event (${failureReason(err)}), so the drain ` +
+            'waits for the next tick.',
+        );
+        return 'refused';
+      }
+    }
+    this.logger.error(failed);
+    return 'failed';
   }
 
   /** Writes why subscribers failed on the event's row. Never throws: the drain goes on. */

@@ -51,7 +51,7 @@ Decisions 1–7 from ADR-023. Read the ADR for rationale; this is the compact fo
 1. **Triggers are job-owned**, declared with `jobTriggers('<job key>', [...])` beside the job's `defineJob`. Events subsystem stays zero-knowledge about jobs. Do NOT declare triggers on the event YAML side.
 2. **Exactly once is the event's transaction + the UNIQUE key**, never a dedupe key or window: the delivery row and the run commit together or not at all.
 3. **`map:` and `when:` are typed TS callbacks**, not YAML path strings. They get typechecked against `PayloadOfType<T>`.
-4. **`bridge_delivery.status` is four-state** (`pending | delivered | skipped | failed`). A throw in `map` or a refused input rolls the event back; the drain retries the event. No sweeper.
+4. **`bridge_delivery.status` is four-state** (`pending | delivered | skipped | failed`). A `when` or `map` that throws, or a refused input, fails that trigger alone: its delivery is `failed` and the event goes ahead. Any other error rolls the event back and the drain retries it. No sweeper.
 5. **Build-time validation against `eventRegistry`** at `just gen-all`. Unknown event types hard-error.
 6. **`when:` predicates.** If provided and false, the drain records `status=skipped` (`predicate_false`) and starts nothing.
 7. **`IEventFlow` facade** with two verbs — `publish()` and `publishAndStart()`. All request-path publishing goes through the facade, not through `IEventBus` directly. Subscribers (Tier 1) remain declarative and bypass the facade.

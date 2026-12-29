@@ -540,6 +540,7 @@ describe('the redis backend knows `multiTenant`, however the module is configure
 
 import type { OnModuleInit } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { outboxSelect } from './_outbox-reads';
 
 describe('EventsModule.forRoot — the drain starts after every onModuleInit', () => {
   /** One pending event, a pg pool whose `LISTEN` the test can wake, and what happened in order. */
@@ -547,17 +548,12 @@ describe('EventsModule.forRoot — the drain starts after every onModuleInit', (
     const log: string[] = [];
     let pending = true;
     let notify: ((msg: { channel: string; payload: string }) => void) | undefined;
-    const select = {
-      from: () => select,
-      where: () => select,
-      orderBy: () => select,
-      limit: () => select,
-      for: async () => {
-        log.push('claim');
-        const row = { id: 'evt-1', type: 't', aggregateId: 'a', aggregateType: 'a', payload: {}, occurredAt: new Date(0) };
-        return pending ? [row] : [];
-      },
-    };
+    const select = outboxSelect(({ tier }) => {
+      if (tier !== 'domain') return [];
+      log.push('claim');
+      const row = { id: 'evt-1', type: 't', aggregateId: 'a', aggregateType: 'a', payload: {}, occurredAt: new Date(0) };
+      return pending ? [row] : [];
+    });
     const update = () => ({
       set: () => ({
         where: () => ({
@@ -578,9 +574,9 @@ describe('EventsModule.forRoot — the drain starts after every onModuleInit', (
     };
     const db = {
       $client: { connect: async () => client },
-      select: () => select,
+      select,
       update,
-      transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb({ select: () => select, update }),
+      transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb({ select, update }),
     };
     const wake = () => notify?.({ channel: 'codegen_events_wake', payload: '' });
     const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
