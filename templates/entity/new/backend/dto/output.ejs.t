@@ -10,6 +10,9 @@ import { exampleOf } from '<%= openApiImport %>';
 <% if (familyChild) { -%>
 import { <%= familyChild.baseOutputSchema %> } from '<%= familyChild.baseOutputImportPath %>';
 <% } -%>
+<% if (customFieldStore) { -%>
+import { customFieldsOutputSchema } from '<%= customFieldsBodyImport %>';
+<% } -%>
 
 <% if (familyChild) { -%>
 // RFC-0006 §5: the columns THIS table owns, alone. `<%= familyChild.baseClass %>OfKindSchema` nests it under the kind key.
@@ -34,6 +37,9 @@ export const <%= familyChild ? classNames.ownOutputSchema : classNames.outputSch
 <%_ } _%>
 <%_ if (outputBehaviors.softDelete) { _%>
   deletedAt: z.coerce.date().nullable(),
+<%_ } _%>
+<%_ if (customFieldStore) { _%>
+  fields: customFieldsOutputSchema,
 <%_ } _%>
 })
   // The response sample in the API docs (src/derived/examples/).

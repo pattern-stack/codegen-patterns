@@ -99,6 +99,11 @@ export const REPOSITORY_KINDS: Record<RepositoryKind, KindDescriptor> = {
   create_guard: { label: 'create guard', section: 'repository', order: 24 },
   version_operation: { label: 'version', section: 'repository', order: 25 },
   inherited: { label: 'inherited', section: 'repository', order: 26 },
+  fields_create: { label: 'create with custom fields', section: 'repository', order: 28 },
+  fields_update: { label: 'update with custom fields', section: 'repository', order: 29 },
+  fields_find_for_write: { label: 'locked read with custom fields', section: 'repository', order: 30 },
+  fields_describe: { label: 'custom fields there are', section: 'repository', order: 31 },
+  definition_update: { label: 'update a custom field', section: 'repository', order: 32 },
 };
 
 export const SERVICE_KINDS: Record<ServiceKind, KindDescriptor> = {
@@ -130,6 +135,7 @@ export const SERVICE_KINDS: Record<ServiceKind, KindDescriptor> = {
   upsert_through_base: { label: 'upsert through base', section: 'service', order: 25 },
   version_operation: { label: 'version', section: 'service', order: 26 },
   eav_ask: { label: 'EAV ask', section: 'service', order: 27 },
+  custom_fields: { label: 'custom fields there are', section: 'service', order: 28 },
   inherited: { label: 'inherited', section: 'service', order: 28 },
 };
 
@@ -141,6 +147,7 @@ export const USE_CASE_KINDS: Record<UseCaseKind, KindDescriptor> = {
   delete: { label: 'delete', section: 'useCases', order: 4 },
   find_by_id_with_fields: { label: 'find by id + fields', section: 'useCases', order: 5 },
   list_with_fields: { label: 'list + fields', section: 'useCases', order: 6 },
+  custom_fields: { label: 'custom fields there are', section: 'useCases', order: 9 },
   query: { label: 'query', section: 'useCases', order: 7 },
   search: { label: 'search', section: 'useCases', order: 8 },
 };

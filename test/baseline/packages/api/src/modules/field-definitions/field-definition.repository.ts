@@ -3,7 +3,7 @@ import { Injectable, Inject } from '@nestjs/common';
 
 import { eq, inArray } from 'drizzle-orm';
 import { DRIZZLE } from '@shared/constants/tokens';
-import type { DrizzleClient } from '@shared/types/drizzle';
+import type { DrizzleClient, DrizzleTx } from '@shared/types/drizzle';
 // REL-2 (#587): the generated relation graph. `Relations` binds the repository's
 // third type parameter; `IncludeOf`/`ResultOf` are what make a `with` include
 // typed. Generated code reaching a generated manifest — the runtime package never
@@ -11,6 +11,7 @@ import type { DrizzleClient } from '@shared/types/drizzle';
 import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/relations';
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
+import { explainTypeChange } from '@shared/base-classes/custom-fields';
 import { field_definitions, type FieldDefinition } from './field-definition.entity';
 // SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
 import type { FieldDefinitionShapes, FieldDefinitionResultOfRead } from './field-definition.shapes';
@@ -191,6 +192,11 @@ export class FieldDefinitionRepository extends BaseRepository<FieldDefinition, t
    */
   override async count(where?: RowFilter<typeof field_definitions>): Promise<number> {
     return super.count(where);
+  }
+
+  /** A field with values, or with options, keeps its type (`defines_custom_fields:`, FIELDS-2). */
+  override async update(id: string, patch: globalThis.Partial<FieldDefinition>, tx?: DrizzleTx): Promise<FieldDefinition | null> {
+    return explainTypeChange(patch, () => super.update(id, patch, tx));
   }
 
   // Inherited from BaseRepository:

@@ -14,13 +14,31 @@ import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { sortEntities } from './types';
 import { projectRows, ROWS_DIR, rowProps, shapeDates } from './emit-rows';
 import { WORKSPACE_MODULE } from './emit-workspace';
-import { flatChild, entityRoutes, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
+import { flatChild, entityRoutes, hasCustomFields, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
 
-/** The types `api/client.ts` exports. A row type of the same name is an entity's, which the root barrel lets win. */
-export const CLIENT_TYPES = ['DatePaths', 'InputOf', 'ListQuery', 'Page'] as const;
+/**
+ * The types `api/client.ts` exports, the last three only where an entity has custom fields. A row type of the same name is an
+ * entity's, which the root barrel lets win.
+ */
+export const CLIENT_TYPES = ['DatePaths', 'InputOf', 'ListQuery', 'Page', 'CustomFields', 'CustomFieldsInput', 'WithCustomFields'] as const;
 type ClientType = (typeof CLIENT_TYPES)[number];
+
+/** A tenant's own fields: which keys there are is in its database, so a type says only what kinds of value there can be. */
+const CUSTOM_FIELD_TYPES = `
+/**
+ * The custom fields of a record, by key. One with no value isn't there. A number is text, a moment too, an option is its key
+ * and several are a list of keys.
+ */
+export type CustomFields = globalThis.Record<string, string | boolean | string[] | undefined>;
+
+/** Custom fields in a write. One left out stays as it is, and \`null\` clears it. */
+export type CustomFieldsInput = globalThis.Record<string, string | number | boolean | string[] | null | undefined>;
+
+/** What a route answers for an entity that has custom fields. */
+export type WithCustomFields<TRow> = TRow & { fields: CustomFields };
+`;
 
 /**
  * `api/client.ts` — the base fetch transport. baseURL resolves to `API_BASE_URL`
@@ -101,7 +119,7 @@ export interface ListQuery {
 export type InputOf<TRow, TKey extends PropertyKey> = globalThis.Partial<globalThis.Pick<TRow, globalThis.Extract<keyof TRow, TKey>>> & {
 	[K in globalThis.Exclude<keyof TRow, TKey>]?: never;
 };
-
+${ctx.entities.some((e) => hasCustomFields(e, ctx)) ? CUSTOM_FIELD_TYPES : ''}
 /**
  * Serialize a {@link ListQuery} into a querystring (leading \`?\`), skipping
  * undefined/null values. Returns \`''\` for an empty/absent query so an
@@ -190,14 +208,20 @@ export function buildEntityApiFile(
 	// takes them too (no `kind`: the route is the kind). The row type `<Class>` is the table, which is neither.
 	// Else each call is typed by what its route answers with: a list the summary, `get` the detailed, a write the row.
 	const rows = projectRows(ctx) !== null;
-	const readType = (shape: 'Summary' | 'Detailed' | ''): string => (flat ? flat.withBaseType : `${className}${rows ? shape : ''}`);
+	// With custom fields each answer has `fields` besides. (An entity with a base, or with kinds, can't have them.)
+	const custom = hasCustomFields(entity, ctx);
+	const readType = (shape: 'Summary' | 'Detailed' | ''): string => {
+		if (flat) return flat.withBaseType;
+		const row = `${className}${rows ? shape : ''}`;
+		return custom ? `RuntimeWithCustomFields<${row}>` : row;
+	};
 	const listType = readType('Summary');
 	const getType = readType('Detailed');
 	const rowType = readType('');
 	const dates = shapeDates(entity, ctx);
 	const inputs = writeInputs(entity, ctx);
 	const named = rowProps(entity, ctx);
-	const unknown = [...(inputs?.create.keys ?? []), ...(inputs?.update.keys ?? [])].filter((k) => named !== null && !named.has(k));
+	const unknown = [...(inputs?.create.keys ?? []), ...(inputs?.update.keys ?? [])].filter((k) => named !== null && !named.has(k) && !(custom && k === 'fields'));
 	if (unknown.length > 0) {
 		throw new globalThis.Error(`[codegen] frontend: a write of '${name}' takes '${unknown.join("', '")}', which no row of it has.`);
 	}
@@ -213,12 +237,13 @@ export type ${flat.withBaseType} = globalThis.Omit<${flat.base.className}, '${fl
 export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.create.keys)};
 `
 		: '';
+	const inputRow = custom ? `${className} & { fields: RuntimeCustomFieldsInput }` : className;
 	const inputTypes =
 		flat || inputs === null
 			? ''
 			: [
-					...(routes.create ? [`\n/** A create's body: the columns a caller sets. */\nexport type ${inputs.create.type} = ${inputBody(className, inputs.create.keys)};\n`] : []),
-					...(routes.update ? [`\n/** An update's body: the fields that change. */\nexport type ${inputs.update.type} = ${inputBody(className, inputs.update.keys)};\n`] : []),
+					...(routes.create ? [`\n/** A create's body: the columns a caller sets. */\nexport type ${inputs.create.type} = ${inputBody(inputRow, inputs.create.keys)};\n`] : []),
+					...(routes.update ? [`\n/** An update's body: the fields that change. */\nexport type ${inputs.update.type} = ${inputBody(inputRow, inputs.update.keys)};\n`] : []),
 				].join('');
 	const baseImport = flat ? `import type { ${flat.base.className} } from '../${ROWS_DIR}/${flat.base.fileStem}';\n` : '';
 	// A mutation with no route (RFC-0006 §4.1 for a base whose every kind has a child; `generate: { writes: false }`)
@@ -304,8 +329,10 @@ export type ${flat.flatInputType} = ${inputBody(flat.withBaseType, inputs!.creat
 		...(constants ? [clientType('DatePaths')] : []),
 		...(list ? ['MAX_PAGE_SIZE'] : []),
 		...(flatTypes.includes('RuntimeInputOf<') || inputTypes.includes('RuntimeInputOf<') ? [clientType('InputOf')] : []),
+		...(inputTypes.includes('RuntimeCustomFieldsInput') ? [clientType('CustomFieldsInput')] : []),
 		clientType('ListQuery'),
 		clientType('Page'),
+		...(custom ? [clientType('WithCustomFields')] : []),
 		...(list || get || create || update || del ? ['request'] : []),
 		...(list ? ['toListQueryString'] : []),
 	];

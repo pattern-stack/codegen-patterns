@@ -171,11 +171,17 @@ export function flatChild(entity: EntityRegistryEntry, ctx: FrontendEmitContext)
 
 /**
  * A write's body on the client (HTTP-1): the type's name, and the props it takes, which are the ones the create and update
- * DTOs are made from (`entityInputColumns`). A child's create and update are one flat type.
+ * DTOs are made from (`entityInputColumns`), and `fields` where the entity has custom fields. A child's create and update are
+ * one flat type.
  */
 export interface WriteInputs {
 	create: { type: string; keys: string[] };
 	update: { type: string; keys: string[] };
+}
+
+/** Whether every REST answer of the entity has `fields`, and its create and update take them (FIELDS-2). */
+export function hasCustomFields(entity: EntityRegistryEntry, ctx: FrontendEmitContext): boolean {
+	return ctx.definitions?.get(entity.name)?.custom_fields !== undefined;
 }
 
 /** `null` for an entry with no YAML in the context (a registry-only test fixture). */
@@ -195,7 +201,7 @@ export function writeInputs(entity: EntityRegistryEntry, ctx: FrontendEmitContex
 		const body = { type: flat.flatInputType, keys: [...own(definitionOf(flat.base.name)).filter((k) => k !== flat.discriminatorProp), ...own(definition)] };
 		return { create: body, update: body };
 	}
-	const keys = own(definition);
+	const keys = [...own(definition), ...(hasCustomFields(entity, ctx) ? ['fields'] : [])];
 	// A row does not change kind, so a base's update takes none.
 	const kind = definition.discriminator ? camelCase(definition.discriminator) : null;
 	return {

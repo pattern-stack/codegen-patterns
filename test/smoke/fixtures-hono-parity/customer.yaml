@@ -1,0 +1,19 @@
+# Hono parity (FIELDS-2): core columns, and fields a workspace adds. A field may point at a warehouse, or at a
+# memo, which is one person's.
+entity:
+  name: customer
+  plural: customers
+  context: crm
+
+tenant_scoped: true
+
+fields:
+  tenant_id: { type: uuid, required: true }
+  name: { type: string, required: true }
+  status: { type: enum, choices: [open, won, lost], required: true, index: true }
+
+behaviors:
+  - timestamps
+
+custom_fields:
+  references: [warehouse, memo]

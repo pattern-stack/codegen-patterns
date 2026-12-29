@@ -3,7 +3,7 @@ import { Injectable, Inject } from '@nestjs/common';
 
 import { eq, inArray } from 'drizzle-orm';
 import { DRIZZLE } from '@shared/constants/tokens';
-import type { DrizzleClient } from '@shared/types/drizzle';
+import type { DrizzleClient, DrizzleTx } from '@shared/types/drizzle';
 // REL-2 (#587): the generated relation graph. `Relations` binds the repository's
 // third type parameter; `IncludeOf`/`ResultOf` are what make a `with` include
 // typed. Generated code reaching a generated manifest — the runtime package never
@@ -12,9 +12,17 @@ import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/
 import { CASCADES, SCOPES } from '../../generated/relations';
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
+import { CustomFieldStore, type CustomFieldDescription as RuntimeCustomFieldDescription, type CustomFieldInputs as RuntimeCustomFieldInputs, type FieldsRead as RuntimeFieldsRead, type ReadsCustomFields as RuntimeReadsCustomFields, type WithCustomFields as RuntimeWithCustomFields } from '@shared/base-classes/custom-fields';
+import { CustomerFieldTables } from './customer.field-values';
 import { customers, type Customer } from './customer.entity';
 // SHAPES-1: type-only, for the HTTP result types below (the shapes file imports this one's types back, types only).
 import type { CustomerShapes, CustomerResultOfRead } from './customer.shapes';
+
+/** What a write of a customer takes: columns of the row, and custom fields by key. One left out stays as it is; `null` clears it. */
+export type CustomerWrite = globalThis.Partial<Customer> & { fields?: RuntimeCustomFieldInputs };
+
+/** The row a write answers with: with every custom field that has a value. */
+export type CustomerWithFields = RuntimeWithCustomFields<Customer>;
 
 /**
  * The root column mask a customer read may take — `{ id?: boolean; … }`
@@ -97,6 +105,9 @@ export class CustomerRepository extends BaseRepository<Customer, typeof customer
   // FAM-1: other rows go when a row here does. Where one of them is a family child, `delete` takes its base row too.
   protected override readonly cascades = { from: 'customers', steps: CASCADES, tables: SCOPES };
 
+  /** The one that reads and writes the custom fields' two tables. */
+  private readonly fieldStore = new CustomFieldStore(CustomerFieldTables);
+
   constructor(@Inject(DRIZZLE) db: DrizzleClient<Relations>) {
     super(db);
     // Every read runs on db.query.customers — fail HERE, naming the cause,
@@ -128,15 +139,16 @@ export class CustomerRepository extends BaseRepository<Customer, typeof customer
   // one. The depth cap is an HTTP concern (`api.includes.max_depth`).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override async findById<C extends CustomerColumns | undefined = undefined>(
+  override async findById<C extends CustomerColumns | undefined = undefined, X extends RuntimeReadsCustomFields | undefined = undefined>(
     id: string,
-    opts?: ReadOptions<never, C>,
-  ): Promise<CustomerResult<CustomerNoInclude, C> | null> {
+    opts?: ReadOptions<never, C> & { extras?: X },
+  ): Promise<(CustomerResult<CustomerNoInclude, C> & RuntimeFieldsRead<X>) | null> {
     const row = await this.db.query.customers.findFirst({
       where: { RAW: this.rootFilter((t) => eq(t.id, id)) },
       columns: this.checkColumns<C>(opts?.columns),
+      extras: opts?.extras,
     });
-    return (row as CustomerResult<CustomerNoInclude, C> | undefined) ?? null;
+    return (row as (CustomerResult<CustomerNoInclude, C> & RuntimeFieldsRead<X>) | undefined) ?? null;
   }
 
   /**
@@ -147,10 +159,10 @@ export class CustomerRepository extends BaseRepository<Customer, typeof customer
    * is selected and stripped again. Not chunked: Postgres caps a statement at
    * 65 535 parameters.
    */
-  override async findByIds<C extends CustomerColumns | undefined = undefined>(
+  override async findByIds<C extends CustomerColumns | undefined = undefined, X extends RuntimeReadsCustomFields | undefined = undefined>(
     ids: readonly string[],
-    opts?: ReadOptions<never, C>,
-  ): Promise<Array<CustomerResult<CustomerNoInclude, C>>> {
+    opts?: ReadOptions<never, C> & { extras?: X },
+  ): Promise<Array<(CustomerResult<CustomerNoInclude, C> & RuntimeFieldsRead<X>)>> {
     const unique = this.uniqueIds(ids);
     if (unique.length === 0) {
       // No statement — but the same boundary check one would make (strict throws).
@@ -161,26 +173,28 @@ export class CustomerRepository extends BaseRepository<Customer, typeof customer
     const rows = await this.db.query.customers.findMany({
       where: { RAW: this.rootFilter((t) => inArray(t.id, unique)) },
       columns: mask.columns,
+      extras: opts?.extras,
     });
-    return this.inInputOrder(rows, unique, mask.stripId) as Array<CustomerResult<CustomerNoInclude, C>>;
+    return this.inInputOrder(rows, unique, mask.stripId) as Array<(CustomerResult<CustomerNoInclude, C> & RuntimeFieldsRead<X>)>;
   }
 
   /**
    * `where` is a ROW FILTER — `(t) => eq(t.name, x)` — never a pre-rendered SQL:
    * it is handed the aliased root. `sort` is column keys, rendered the same way.
    */
-  override async list<C extends CustomerColumns | undefined = undefined>(
-    query?: ListOptions<typeof customers> & ReadOptions<never, C>,
-  ): Promise<Array<CustomerResult<CustomerNoInclude, C>>> {
+  override async list<C extends CustomerColumns | undefined = undefined, X extends RuntimeReadsCustomFields | undefined = undefined>(
+    query?: ListOptions<typeof customers> & ReadOptions<never, C> & { extras?: X },
+  ): Promise<Array<(CustomerResult<CustomerNoInclude, C> & RuntimeFieldsRead<X>)>> {
     const sort = query?.sort;
     const rows = await this.db.query.customers.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
+      extras: query?.extras,
       orderBy: sort === undefined || sort.length === 0 ? undefined : (t) => this.orderByOn(t, sort) ?? [],
       limit: query?.limit,
       offset: query?.offset,
     });
-    return rows as Array<CustomerResult<CustomerNoInclude, C>>;
+    return rows as Array<(CustomerResult<CustomerNoInclude, C> & RuntimeFieldsRead<X>)>;
   }
 
   /**
@@ -191,6 +205,40 @@ export class CustomerRepository extends BaseRepository<Customer, typeof customer
    */
   override async count(where?: RowFilter<typeof customers>): Promise<number> {
     return super.count(where);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // Custom fields (`custom_fields:`, FIELDS-2)
+  //
+  // The row and its values, in one transaction. The fields are looked up in the
+  // row's own tenant and all checked before anything is written.
+  // ═══════════════════════════════════════════════════════════════════════
+  override async create(input: CustomerWrite, tx?: DrizzleTx): Promise<CustomerWithFields> {
+    return this.fieldStore.create<globalThis.Partial<Customer>, Customer>(this.db, tx, input, {
+      tenantOf: (row) => this.tenantOf(this.stampTenant(row) as Customer),
+      insert: (row, on) => super.create(row, on),
+    });
+  }
+
+  override async update(id: string, patch: CustomerWrite, tx?: DrizzleTx): Promise<CustomerWithFields | null> {
+    return this.fieldStore.update<globalThis.Partial<Customer>, Customer>(this.db, tx, patch, {
+      tenantOf: (row) => this.tenantOf(row),
+      lock: (row, on) => super.findForWrite(id, row, on),
+      update: (row, on) => super.update(id, row, on),
+    });
+  }
+
+  /** With its `fields` when the update sends some, to compare them, and when it asks for nothing, to answer with. */
+  override async findForWrite(id: string, patch: CustomerWrite, tx?: DrizzleTx): Promise<Customer | CustomerWithFields | null> {
+    return this.fieldStore.findForWrite<globalThis.Partial<Customer>, Customer>(this.db, tx, patch, {
+      tenantOf: (row) => this.tenantOf(row),
+      lock: (row, on) => super.findForWrite(id, row, on),
+    });
+  }
+
+  /** The fields the caller's tenant has now. Refused inside `withAllTenants()`: one key is another field in each tenant. */
+  async customFields(): Promise<RuntimeCustomFieldDescription[]> {
+    return this.fieldStore.describe(this.db, this.tenantOf(this.stampTenant({}) as Customer));
   }
 
   // Inherited from BaseRepository:

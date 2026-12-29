@@ -1,7 +1,8 @@
 /**
  * What a browser is given by target and by `identity:` (SYNC-3 step 6): the same tree on a Nest app and on a
  * pattern-stack app with Hono, the one function that names the workspace on a request, and an entity called `page`,
- * whose row type has the name of the api client's envelope. That the trees compile and work is the smokes'.
+ * whose row type has the name of the api client's envelope. The client of an entity with custom fields is compiled here, with
+ * calls of it (FIELDS-2). That the other trees compile and work is the smokes'.
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -14,6 +15,7 @@ import { WHOLE_SET_STEPS } from '../../../cli/shared/whole-set-steps';
 import { projectLayout } from '../../../cli/shared/project-layout';
 import { parseCodegenConfig } from '../../../config/project-config';
 import { FIXED_TYPES } from '../../../emitters/frontend/emit-index';
+import { writeExample } from '../../_custom-fields';
 
 const FIXTURES = resolve(import.meta.dir, '../../../../test/smoke/fixtures-frontend');
 const PAGE = resolve(import.meta.dir, '../../../../test/smoke/fixtures/page.yaml');
@@ -29,19 +31,21 @@ const listFiles = (dir: string): string[] =>
 
 /**
  * The tree the `frontend` step of the target's own list writes for the frontend smoke's YAML and a `page` entity, with a
- * provider, so that every module the root barrel can name is there. `read` sees the tree on disk before it goes.
+ * provider, so that every module the root barrel can name is there. `read` sees the tree on disk before it goes. The four
+ * entities of the custom-field example come with `customFields`.
  */
 function generate(
 	wiring: 'nest' | 'pattern-stack',
 	raw: Record<string, unknown>,
 	read: (outDir: string) => void = () => {},
-	withPage = true,
+	{ withPage = true, customFields = false }: { withPage?: boolean; customFields?: boolean } = {},
 ): Map<string, string> {
 	const cwd = mkdtempSync(join(tmpdir(), 'codegen-targets-'));
 	try {
 		cpSync(join(FIXTURES, 'entities'), join(cwd, 'entities'), { recursive: true });
 		cpSync(join(FIXTURES, 'junctions'), join(cwd, 'junctions'), { recursive: true });
 		if (withPage) cpSync(PAGE, join(cwd, 'entities', 'page.yaml'));
+		if (customFields) writeExample(cwd);
 		mkdirSync(join(cwd, 'definitions', 'providers'), { recursive: true });
 		cpSync(PROVIDER, join(cwd, 'definitions', 'providers', 'google.yaml'));
 		const config = parseCodegenConfig(raw, 'codegen.config.yaml');
@@ -111,8 +115,59 @@ describe('an entity named like a type the other barrels export', () => {
 	it('wins the name, because the root barrel’s list is the names the emitted tree really has', () => {
 		let found: string[] = [];
 		// Without the `page` entity, whose names are some of the ones looked for.
-		generate('pattern-stack', { ...ON, target: HONO }, (outDir) => (found = fixedNames(outDir)), false);
+		generate('pattern-stack', { ...ON, target: HONO }, (outDir) => (found = fixedNames(outDir)), { withPage: false, customFields: true });
 		expect(found).toEqual([...FIXED_TYPES].sort());
+	});
+});
+
+/** What `tsc` says of `usage`, a module beside the tree's own, under a consumer's strict options. The sign-in module is the app's. */
+function diagnostics(outDir: string, usage: string): string[] {
+	const file = join(outDir, 'usage.ts');
+	writeFileSync(file, usage);
+	const app = join(outDir, 'app.d.ts');
+	writeFileSync(app, "declare module '@/lib/collections/auth' { export const getAuthorizationHeader: () => string }\n");
+	const program = ts.createProgram([file, app], {
+		strict: true, noEmit: true, skipLibCheck: true, types: [], target: ts.ScriptTarget.ES2022, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
+		module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
+	});
+	return ts.getPreEmitDiagnostics(program).map((d) => `${d.file?.fileName.split('/').at(-1)}: TS${d.code} ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`);
+}
+
+/** Every `@ts-expect-error` is one `tsc` would report if nothing under it were wrong (TS2578). */
+const CUSTOM_FIELD_CALLS = `
+import { customerApi, warehouseApi } from './api/index';
+
+export async function calls(id: string) {
+	const saved = await customerApi.create({ name: 'Ann', fields: { tags: ['food'], budget: '12.50', visits: 3, vip: true } });
+	await customerApi.update(id, { fields: { budget: null } });
+	const listed = (await customerApi.list()).items[0]!;
+	const got = await customerApi.get(id);
+	const values: (string | boolean | string[] | undefined)[] = [saved.fields.tags, listed.fields.tags, got.fields.tags, (await customerApi.listAll())[0]!.fields.tags];
+	// @ts-expect-error a field may have no value
+	const tags: string | boolean | string[] = got.fields.tags;
+	// @ts-expect-error a number comes back as text
+	const visits: number = got.fields.visits as Exclude<typeof got.fields.visits, undefined>;
+	// @ts-expect-error a value is no object
+	customerApi.update(id, { fields: { budget: { amount: 12 } } });
+	// @ts-expect-error custom fields go inside \`fields\`
+	customerApi.create({ name: 'Ann', budget: '12.50' });
+	// @ts-expect-error a warehouse has none
+	warehouseApi.create({ name: 'North', fields: {} });
+	// @ts-expect-error and answers none
+	const none = (await warehouseApi.get(id)).fields;
+	return { values, tags, visits, none };
+}
+`;
+
+describe('an entity with custom fields', () => {
+	it('takes `fields` in a create and an update, and has them in every answer', () => {
+		let found = ['nothing ran'];
+		generate('pattern-stack', { ...ON, target: HONO }, (outDir) => (found = diagnostics(outDir, CUSTOM_FIELD_CALLS)), { customFields: true });
+		expect(found).toEqual([]);
+	});
+
+	it('is alone in that: a tree without one has none of the types', () => {
+		expect([...hono].filter(([, text]) => text.includes('CustomFields')).map(([path]) => path)).toEqual([]);
 	});
 });
 

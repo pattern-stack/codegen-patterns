@@ -43,6 +43,7 @@ export interface ShapesDefinitionInput extends ExposureInput {
 	> | null;
 	readonly roles?: Record<string, RoleDefinition> | null;
 	readonly inherits?: unknown;
+	readonly custom_fields?: unknown;
 }
 
 export interface ShapeHop {
@@ -63,6 +64,8 @@ export interface ShapeHop {
 export interface EntityShapes {
 	/** Column props, `id` first. */
 	readonly reference: { readonly columns: readonly string[]; readonly origin: string | null };
+	/** Whether each shape reads the custom fields (`custom_fields:`, FIELDS-2): `detailed` and `asPart` always, a declared `summary` when it lists `fields`. */
+	readonly customFields: { readonly whole: boolean; readonly summary: boolean };
 	/** `columns: null` reads every column. A declared summary carries the paging column (`ShapesInput.pagingColumn`). */
 	readonly summary: { readonly columns: readonly string[] | null; readonly hops: readonly ShapeHop[]; readonly origin: string | null };
 	readonly detailed: { readonly hops: readonly ShapeHop[] };
@@ -202,6 +205,10 @@ export function deriveEntityShapes(input: ShapesInput): EntityShapes {
 		return props;
 	};
 	const paging = input.pagingColumn === null ? [] : [input.pagingColumn];
+	// `fields` is no column (FIELDS-1 refuses one of that name): it asks for the custom fields.
+	const hasFields = definition.custom_fields !== undefined;
+	const summary = definition.shapes?.summary ?? null;
+	const summaryFields = hasFields && (summary === null || summary.includes('fields'));
 
 	return {
 		reference: {
@@ -209,10 +216,11 @@ export function deriveEntityShapes(input: ShapesInput): EntityShapes {
 			origin: definition.shapes?.reference ? `${name}.shapes.reference` : null,
 		},
 		summary: {
-			columns: definition.shapes?.summary ? columnsOf('summary', definition.shapes.summary, paging) : null,
+			columns: summary === null ? null : columnsOf('summary', hasFields ? summary.filter((n) => n !== 'fields') : summary, paging),
 			hops: references,
 			origin: definition.shapes?.summary ? `${name}.shapes.summary` : null,
 		},
+		customFields: { whole: hasFields, summary: summaryFields },
 		detailed: { hops: detailed },
 		answerColumns: input.answerColumns,
 		asPart: ownEdge === null ? null : { hops: detailed.filter((h) => h.key !== ownEdge) },

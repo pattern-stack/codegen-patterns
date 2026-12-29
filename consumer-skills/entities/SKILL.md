@@ -4,8 +4,8 @@ description: >-
   Load when authoring or changing an entity definition for a project that uses
   @pattern-stack/codegen — creating `entities/<name>.yaml`, choosing an entity
   family (Synced / Activity / Metadata / Knowledge / Base), adding fields,
-  behaviors, relationships, declarative `queries:`, or opting an entity into EAV
-  custom fields. Covers what each YAML block generates and the layer rules,
+  behaviors, relationships, declarative `queries:`, or giving an entity custom fields
+  (tags, and fields people add while the app runs). Covers what each YAML block generates and the layer rules,
   with what the generated code does today.
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 user-invocable: false
@@ -45,6 +45,7 @@ module — plus an entry in the `GENERATED_MODULES` and schema barrels.
 | The full YAML block reference — fields, types, behaviors, relationships, EAV flags (and when a value table has to be closed or have a tenant), `generate:`, `api:` (HTTP surface, include allowlist) | `yaml-reference.md` |
 | Choosing a family, the methods each family adds, and the `queries:` block shapes | `families-and-queries.md` |
 | Which rows a reference may point at: held to the tenant, `cross_tenant:`, `match:` on another column, what `on_delete:` does | `yaml-reference.md` → "A reference stays inside its tenant" |
+| Tags, and any field people add while the app runs (`custom_fields:`): setting it up, the values, what is refused | `custom-fields.md` |
 | Two entities many to many, or an entity linked to itself; moving a `relationship:` file | `links.md` |
 | One entity that IS a kind of another (`inherits:` / `discriminator:`), `choices_of:`, `match:`, `natural_key:` | `yaml-reference.md` → "`inherits:` + `discriminator:`" |
 | How rows reach the browser (`sync:`), what cannot be streamed, `electric.sql` | `yaml-reference.md` → "`sync:`" |

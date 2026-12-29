@@ -36,6 +36,7 @@ const DAY_WRITERS: Readonly<Record<EntityCommand['kind'], 'pageWithDays' | 'with
 	delete: null,
 	find_by_id_with_fields: 'withDays',
 	list_with_fields: 'withDays',
+	custom_fields: null,
 };
 
 /** The argument that writes a result's days, when the entity's rows can hold one. */

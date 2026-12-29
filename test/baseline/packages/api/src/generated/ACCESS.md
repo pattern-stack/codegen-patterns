@@ -147,6 +147,8 @@ The check is on the entity that is asked for. These come with it, through its ow
 | --- | --- | --- | --- |
 | contact.read | account | the account, as a reference |  |
 | contact.read | user | the user, as a reference |  |
+| customer.read | field_definition | the custom fields a customer may have, by key, type and label |  |
+| customer.read | field_option | their options |  |
 | deal.read | account | the account, as a reference |  |
 | deal.read | user | the owner, as a reference; the closer, as a reference |  |
 | email.read | communication | its base's columns |  |
@@ -184,7 +186,7 @@ The check is on the entity that is asked for. These come with it, through its ow
 | contact.create | Add one. | built-in action `create` | 2 generated operations |
 | contact.update | Change one. | built-in action `update` | 2 generated operations |
 | contact.delete | Remove one. | built-in action `delete` | 2 generated operations |
-| customer.read | See it. | built-in action `read` | 9 generated operations |
+| customer.read | See it. | built-in action `read` | 11 generated operations |
 | customer.create | Add one. | built-in action `create` | 2 generated operations |
 | customer.update | Change one. | built-in action `update` | 2 generated operations |
 | customer.delete | Remove one. | built-in action `delete` | 2 generated operations |

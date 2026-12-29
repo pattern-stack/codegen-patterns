@@ -201,8 +201,10 @@ test-post-publish:
 
 # Run scaffold integration tests (requires Docker). drizzle-kit reads @pattern-stack/jobs' built tables (JOBS-3), and the
 # pattern-stack app that boots reads @pattern-stack/wiring's build (DATABASE-1).
+# Then the store of custom field values on a Postgres of its own (FIELDS-2, testcontainers).
 test-integration: build-jobs build-wiring
     bun test/scaffold/run-integration.ts
+    bun test "{{justfile_directory()}}/test/integration/custom-field-store.integration.test.ts"
 
 # Run integration tests, skip codegen (already generated)
 test-integration-quick:

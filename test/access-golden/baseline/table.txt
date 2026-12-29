@@ -126,6 +126,9 @@ What a read also shows (the check is on the entity asked for)
   contact.read
     account: the account, as a reference
     user: the user, as a reference
+  customer.read
+    field_definition: the custom fields a customer may have, by key, type and label
+    field_option: their options
   deal.read
     account: the account, as a reference
     user: the owner, as a reference; the closer, as a reference

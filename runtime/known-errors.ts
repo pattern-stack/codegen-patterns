@@ -10,11 +10,12 @@ import { IncludeNotAllowedError } from './http/includes';
 import { createLogger } from './logger';
 import { nobodySignedIn, personRequired, workspaceRequired } from './requester';
 import { MissingTenantIdError as MissingEventTenantError } from './subsystems/events/events-errors';
+import { InvalidInputError, validationErrorBody } from './validation-error';
 
 const logger = createLogger('known-errors');
 
 /** Which known error it is: an application error by its status, the others by their wire code. */
-export type KnownErrorKey = IncludeNotAllowedError['code'] | ConstraintViolationCode | AppErrorStatus;
+export type KnownErrorKey = 'invalid_input' | IncludeNotAllowedError['code'] | ConstraintViolationCode | AppErrorStatus;
 
 export interface KnownErrorAnswer {
   readonly key: KnownErrorKey;
@@ -84,6 +85,9 @@ export function knownErrorAnswer(err: unknown): KnownErrorAnswer | null {
     return appErrorAnswer(
       new ConflictError("Rows outside your reach still hang on this one, so it can't be deleted.", { code: 'rows_out_of_reach' }),
     );
+  }
+  if (err instanceof InvalidInputError) {
+    return { key: 'invalid_input', status: err.status, body: validationErrorBody(err.issues), message: err.message, detail: err.message };
   }
   if (err instanceof AppError) return appErrorAnswer(err);
   const violation = constraintViolationOf(err);

@@ -218,6 +218,9 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// Imported by scoped-client.ts: a cut database connection is logged, not fatal.
 	{ runtime: 'base-classes/pool-errors.ts', target: 'base-classes/pool-errors.ts' },
 	{ runtime: 'base-classes/table-columns.ts', target: 'base-classes/table-columns.ts' },
+	// FIELDS-2: what a custom field's value is, and every statement on the two tables of an entity that has some.
+	{ runtime: 'base-classes/custom-field-values.ts', target: 'base-classes/custom-field-values.ts' },
+	{ runtime: 'base-classes/custom-fields.ts', target: 'base-classes/custom-fields.ts' },
 	// USER-1: what an encrypted column is; table-columns.ts asks it for a write's events.
 	{ runtime: 'base-classes/encrypted.ts', target: 'base-classes/encrypted.ts' },
 	// Joined-table inheritance (RFC-0006, #875) — `flattenBase` / `asKind` / `OrphanBaseError`, imported by a
@@ -334,6 +337,7 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// HONO-2: the groups' headings on the API document's page: Nest's `main.ts` and the Hono page both use it.
 	{ runtime: 'http/tag-group-headings.ts', target: 'http/tag-group-headings.ts' },
 	{ runtime: 'http/output.ts', target: 'http/output.ts' },
+	{ runtime: 'http/custom-fields.ts', target: 'http/custom-fields.ts' },
 	{ runtime: 'http/json-body.guard.ts', target: 'http/json-body.guard.ts', wirings: ['nest'] },
 	// The HTTP include allowlist resolver (REL-2 §5) — imported by EVERY generated
 	// controller, because the `?include=` parameter is validated on every read

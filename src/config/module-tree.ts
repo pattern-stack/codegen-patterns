@@ -64,6 +64,8 @@ export interface EntityModuleNaming {
 	commandsFile: string;
 	/** `<moduleDir>/<name>.custom-fields`, without extension: the value tables of `custom_fields:` (FIELDS-1). */
 	customFieldsFile: string;
+	/** `<moduleDir>/<name>.field-values`, without extension: what reads and writes those tables (FIELDS-2). */
+	fieldValuesFile: string;
 }
 
 /**
@@ -87,6 +89,7 @@ export function entityModuleNaming(entity: ModuleTreeEntity, modulesDir: string)
 		wiringFile: `${moduleDir}/${emittedStem(entity.name)}.wiring.ts`,
 		commandsFile: `${moduleDir}/${emittedStem(entity.name)}.commands.ts`,
 		customFieldsFile: `${moduleDir}/${emittedStem(entity.name)}.custom-fields`,
+		fieldValuesFile: `${moduleDir}/${emittedStem(entity.name)}.field-values`,
 	};
 }
 

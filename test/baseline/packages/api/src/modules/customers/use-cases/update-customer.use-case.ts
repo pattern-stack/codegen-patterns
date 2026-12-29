@@ -2,7 +2,7 @@
 import { Injectable } from '@nestjs/common';
 import { CustomerService } from '../customer.service';
 import type { UpdateCustomerDto } from '../dto/update-customer.dto';
-import type { Customer } from '../customer.entity';
+import type { CustomerWithFields } from '../customer.repository';
 
 @Injectable()
 export class UpdateCustomerUseCase {
@@ -11,7 +11,7 @@ export class UpdateCustomerUseCase {
   async execute(
     id: string,
     dto: UpdateCustomerDto,
-  ): Promise<Customer> {
+  ): Promise<CustomerWithFields> {
     return this.service.update(id, dto);
   }
 }

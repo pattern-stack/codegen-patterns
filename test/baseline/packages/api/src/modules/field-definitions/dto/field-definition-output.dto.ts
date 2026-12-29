@@ -7,7 +7,7 @@ export const FieldDefinitionOutputSchema = z.object({
   label: z.string(),
   entityType: z.enum(['customer']),
   key: z.string(),
-  type: z.enum(['text', 'number', 'boolean', 'date', 'moment', 'option', 'options', 'warehouse']),
+  type: z.enum(['text', 'number', 'boolean', 'date', 'moment', 'option', 'options', 'catalog_entry', 'warehouse']),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
   deletedAt: z.coerce.date().nullable(),

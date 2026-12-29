@@ -8,6 +8,10 @@ entity:
 tenant_scoped: true
 
 fields:
+  # Declared, so that it is NOT NULL: a workspace's own field may point at a project.
+  workspace_id:
+    type: uuid
+    required: true
   title:
     type: string
     required: true

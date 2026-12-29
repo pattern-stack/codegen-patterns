@@ -1,0 +1,263 @@
+# FIELDS-2: custom field values, written, read, searched and synced
+
+**Status:** step 1 built, steps 2 and 3 specified · **Builds on:** FIELDS-1 (the tables), ACCESS-2c-2 (services ask for permissions), LAYER-3b (a
+service's writes), HTTP-1 (a request's keys), SHAPES-1, CURSOR-1 (the runner), SYNC-4 (rows that follow other rows), CURSOR-2 (step 3 brings the part of it that a sync needs)
+
+FIELDS-1 made the tables: one row per value, in a column of its own type, held to its record, its field and its tenant by keys.
+Nothing uses them. This is the rest, in three steps, each a branch on the one below:
+
+1. **Write and read:** `fields` in a create, an update and every answer, on REST, tRPC and MCP, on Nest and Hono.
+2. **Filter and sort** by columns and custom fields in one request.
+3. **Sync and live feeds.**
+
+```
+POST /purchases   { "shop": "Corner Bakery", "fields": { "budget": "1200.50", "stage": "won", "tags": ["food", "travel"], "paid": "2027-03-12" } }
+GET  /purchases/search?shop=Corner%20Bakery&fields.tags=food&sort_by=fields.budget
+```
+
+## Step 1: write and read
+
+### What a value is
+
+One table, a row for each type (`runtime/base-classes/custom-field-values.ts`; a test holds it to `CUSTOM_FIELD_TYPES`):
+
+| `type` | Takes | In a query string | Answers | At most |
+|---|---|---|---|---|
+| `text` | text with no zero byte and no half of a surrogate pair | the same | the text | 10,000 characters |
+| `number` | a decimal as text, `"1200.50"`, or a JSON number | the text | text, as decimal columns are | 100 digits; a JSON number 15 that count |
+| `boolean` | `true`, `false` | `true`, `false` | the same | |
+| `date` | a day that exists, `2027-03-12` | the same | the same | years 0001 to 9999 |
+| `moment` | a moment with its offset, `2027-03-12T09:30:00Z`; in process a `Date` too | the same | the same instant in UTC, with milliseconds | the same years |
+| `option` | an option's key | the key | its key | |
+| `options` | a list of keys, each once | a key, or the parameter repeated | the keys, by `position`, then key | 100 |
+| an entity in `references:` | the id of one | the id | the id | |
+
+- **Empty is no row.** `null`, `""` and `[]` clear a field. An answer leaves a field with no value out: `fields` is `{}` for a record with
+  none. It is always there, so a reader needs no check.
+- **A decimal is digits, with a minus and a point at most:** no `1e5`, no space, no `1_000`. A JSON number with more than 15 significant digits,
+  or one JavaScript prints with an exponent, is refused: `JSON.parse` has rounded it before we see it. Its text is taken.
+- **At most 200 custom fields in one request:** each is a parameter of the look-up, and Postgres has a limit on those.
+- **The look-up asks only for what could be a key:** a text Postgres can't take, or a list longer than a field takes, names nothing, and is then refused by its type or as unknown.
+  Before that, a zero byte or 65,600 texts in one list ended in the driver's error (found by the attack on `b4c0f5b8f`).
+- In process, a field sent as `undefined` is left out, as a column is.
+- An option's `key` gets a `max_length` of 255, as a field's has 63: an index refuses a key of thousands of characters, and that was a 500.
+
+### The write
+
+`create` and `update` take `fields: { <key>: <value> }`. A key that isn't sent is left as it is.
+
+```ts
+await purchases.create({ shop: 'Corner Bakery', fields: { budget: '1200.50', tags: ['food'] } });
+await purchases.update(id, { fields: { budget: null } });       // clears one, leaves the rest
+```
+
+The record's own repository writes them. All statements on the two tables are in one runtime class, `CustomFieldStore`, which the
+generated repository builds from its two tables and the definitions' and options' tables. In the write's one transaction:
+
+1. **An update finds and locks its row first.** One that isn't there is a 404, whatever else is wrong with the request.
+2. **The keys are looked up,** with the options named and the rows referred to, on the same connection: live definitions of this entity **in the
+   record's own tenant**, not the caller's. So a create inside `withAllTenants()` is right too. Then every value is checked. All that is wrong
+   is told at once, and nothing has been written yet.
+3. **The row.** An update that sends only `fields` still sets `updated_at`, where there is one.
+4. **The values:** one upsert, one delete for what was cleared, and for `options` a delete of the choices gone and an insert of the new
+   ones. Each names the tenant, not the ids alone.
+5. **The answer's `fields`,** read back once. A create that sent none has none, and reads nothing.
+6. **The events,** last (`BaseService`).
+
+The row comes before its values so that two writers of one record wait for each other on it. The other way round they deadlock on
+the values (32 of 40, measured for the older storage).
+
+**What an update asks for, and what it does:**
+
+| Sent | Read | Written, recorded | Answers |
+|---|---|---|---|
+| nothing, or `fields: {}` | the row, its `fields` | nothing (HTTP-1) | the row with its `fields` |
+| columns only | the row's `fields` once | the row; its columns' events, none about `fields` | the same |
+| `fields` | its `fields` before and after | the row's `updated_at`, the values; an event for each that changed | the same |
+
+**What is refused:**
+
+| The request | Answer |
+|---|---|
+| a key nobody defined, or whose field was retired | 400, `fields.<key>`: there is no such custom field |
+| a value of the wrong type or too long, one option twice | 400, `fields.<key>`: what it takes. The value is not repeated |
+| an option that isn't there | 400, `fields.<key>`: names the option, and what to add to have it, so an agent can offer to make the tag |
+| a reference to a row that isn't there, that is another tenant's, that is deleted, or that the caller can't read (somebody's private one) | 400, `fields.<key>`: the same words for all four, or the answer would say that a hidden row exists. The look-up asks the target's whole scope, from the relations manifest (`SCOPES.<table>`). **A value the record has already passes,** so a form can send the whole record back after its row was deleted |
+| the field's type changed, or the option or the row was deleted, between step 2 and step 4; or Postgres ended the save because it and such a delete waited for each other | 409 `custom_field_changed`: send it again. It names no constraint, no table and no key of another field |
+
+The 400 is the body a wrong column value gets (`validationErrorBody`: `issues`, each with its `path`), so a form shows both the same way. A new
+error carries it, `InvalidInputError` (`runtime/validation-error.ts`), with its row in `known-errors.ts`, so both targets send it and a command refuses with
+`invalid-input`. Keys are looked up as own keys, so `constructor` is unknown like any other. (`__proto__` in a body is dropped by Zod before anything can
+refuse it; no field can have that key. In process it is refused.)
+
+A `belongs_to` answers a missing row with a 422 from its key. A custom field is looked up anyway, and two fields may share one column, so the
+key couldn't say which was wrong.
+
+**Events.** `purchase.created` holds `fields`. An update that sends `fields` records `purchase.field_changed` for each one that
+changed, as `fields.budget`, from and to, beside the columns'. They are compared key by key, never as one field called `fields`.
+
+**What takes no `fields`:** `upsertByNaturalKey` (`fields?: never` in its input, and in process it throws) and the batch upsert, which refuses a key
+that is no column. Dropping them in silence would lose them.
+
+### The read
+
+**One expression,** generated beside the two tables: a correlated subquery that builds the object, handed to Drizzle as `extras: { fields: … }`. It
+is Drizzle's own key, at the root and inside a `with`, so a page stays one statement and the type of the result follows. A number is
+cast to text inside it, so no digit is lost, and a moment is printed in UTC there, or the session's zone would show. The definition is joined
+live, so a retired field disappears from answers, and comes back with its values when it is restored.
+
+- **Every answer holds them:** `detailed`, `summary` and `asPart` ask for them, and a record reached by `?include=` is a whole one, so it does too; a
+  create and an update answer with them. There is no `/with-fields` route beside the ordinary one. A declared `shapes.summary` holds them when it lists `fields`.
+- `reference` never does. A plain in-process read (`findById(id)`) is the plain row, as for parts.
+
+**What it costs,** measured through the generated service on Postgres 16: 100,000 purchases of 5 tenants, ten fields each, two choices in one of them.
+
+| A page of | Without | With ten fields | Answer |
+|---|---|---|---|
+| 50 | 3.0 ms | 6.1 ms | 8 kB, then 16 kB |
+| 200 | 3.5 ms | 13.3 ms | 31 kB, then 65 kB |
+
+Two statements both ways: the page and its count.
+
+### Who may
+
+**What the record's own operation asks, and no other:** `purchase.create`, `.update`, `.read`; for a part, its owner's. Defining a field is
+`field_definition.create`, through the app's own entity. An option is a part of its field, so adding one, a new tag for instance, asks for
+`field_definition.update`.
+
+Whoever may read a record also sees its fields' names, labels and options without `field_definition.read`. `codegen project access` prints that under what a
+read also shows. A role that may create and not read can save `fields`, and can't list them.
+
+### What fields there are
+
+`purchase custom-fields`: a command, `GET /purchases/custom-fields`, the tRPC procedure `purchases.customFields`. It asks for
+`purchase.read`, so a form can be drawn by somebody who may not see the definitions' own routes. It answers with the tenant's live fields:
+
+```json
+[{ "id": "…", "key": "stage", "label": "Stage", "type": "option", "options": [{ "key": "won", "label": "Won" }] }]
+```
+
+**Inside `withAllTenants()` it is refused,** naming `withTenantScope`: one key is another field in each tenant.
+
+`id` is the definition's, which a new option names. `label` is there when the app's two entities have a text field of that name. MCP's `describe_entities` for one entity calls it and
+shows the same list under `custom_fields`. When it is refused (no `read`, no workspace named) the description comes without the list, and says why. `create_record`,
+`update_record` and `get_record` hold `fields` by themselves.
+
+### When a definition changes
+
+| | |
+|---|---|
+| **Its label, position, anything of the app's** | touches no value |
+| **Its key** | touches no value; callers use the new key from then on |
+| **Its type, or its entity** | 409 `still_referenced` while it has values: Postgres refuses it. Retired values count. Nothing is converted. The definition's repository turns the refusal into words (`explainTypeChange`): make a new field, and a tag's starts as `options`. Or convert with SQL of the app's own. **A choice with options is held by them too,** so it can't become a multiple choice, even with no value: a tag starts as `options` |
+| **It is retired** (a soft delete) | its key is unknown to writes and filters, and out of answers. Its values stay |
+| **It is restored** | they are back; 409 when a newer field has the key |
+| **An option in use is deleted** | 409 `still_referenced`. So the entity that holds the options may not have `soft_delete`: refused when it generates |
+| **A row a reference points at is deleted for good** | the values that point at it go too (FIELDS-1's key cascades), other people's records' too, and no event on those records says so. With a soft delete they stay |
+
+One race is left: a field retired while a value is being saved may keep that value, unseen. Holding it off would lock the definition
+on every write of every record.
+
+## Step 2: filter and sort
+
+**An entity with custom fields has a search,** `GET /purchases/search`, whether or not its YAML declares one; the YAML's `queries: - name:
+search` adds columns to it. Every live custom field is a filter. Their columns are indexed already (FIELDS-1), and every answer
+holds them, which are the two reasons a column has to be declared.
+
+| | REST | tRPC, MCP, a command |
+|---|---|---|
+| Filter | `fields.stage=won` | `fields: { stage: 'won' }` |
+| Several choices, all of them | `fields.tags=food&fields.tags=travel` | `fields: { tags: ['food', 'travel'] }` |
+| Sort, on the list too | `sort_by=fields.budget` | the same |
+
+- A filter is an exact match, as a column's is. An unknown key, a wrong value and an empty one are 400s, as in a write. A query string is text, so
+  each type says how it is read from one (the table above).
+- **One function folds the query's `fields.<key>` into `fields: { <key> }`** (`runtime/http/request.ts`), before the strict schema, on Nest and Hono. It refuses
+  `fields[stage]`, which Express would nest and Hono wouldn't. The API document lists `fields.{key}` in words: a tenant's keys aren't known to it.
+- **`sort_by=fields.<key>` is taken apart before a column's name is turned to camelCase,** so `fields.due_date` stays that key. `SortTerm` gets a second
+  form, a custom field with its value's column, and MCP's `find_records` lets it through.
+- **Inside `withAllTenants()` a filter and a sort by a custom field are refused,** as the list of fields is. Reading records there is not.
+- **Keys are looked up first,** then the page is one statement and its count another, as today. Each filter is an `EXISTS` on the value's own
+  column, written as its index is, with its tenant. Text compares its first 100 characters and then the whole.
+- **Records without the field come last, in both directions.** A column's empty values come first in `desc`, and MCP's text says both. An option sorts by its `position`. `options` can't be sorted by: a 400.
+- The record's id breaks ties, so pages don't overlap.
+
+Measured before it is called done: 100,000 records of 5 tenants, by tag, by tag and column, sorted by a number, with the plan of each.
+
+## Step 3: sync and live feeds
+
+### A sync
+
+- **The part of CURSOR-2 this needs comes with it:** the sink's `findByExternalId` is given the record and answers what else its upsert would change
+  (`otherChanges`). So every sink changes, custom fields or not.
+- The generated sink's `buildWrite` hands on `record.fields`, and its canonical type has them. `integrationUpsertOne` saves them in
+  the row's transaction through the same `CustomFieldStore`.
+- **A change to a custom field alone is seen,** each as `fields.<key>` in `otherChanges`. It is compared in the read already made, by type: `1200.5` is
+  `1200.50`, a moment is its instant, choices are a set.
+- **A sync owns the keys it carries.** What a person typed there is replaced; `null` clears. A key the record leaves out is left alone.
+- **A value that doesn't fit is left out, the record is saved, and the run says so:** `integration_run_items.left_out`, a new text column,
+  `budget: takes a number`. `findByExternalId` answers it as `leftOut`, beside `otherChanges`, and the runner writes it on a saved item and on an unchanged one. It
+  is no change, or the record would be written on every run. A reference that names no row is the same: it is looked up, so the key never ends the transaction.
+- **A reference is our id.** A provider has its own, so the author's `buildWrite` translates it.
+- A key nobody defined is skipped and not named: a provider sends hundreds.
+- The new column is a migration for every app that syncs.
+
+### Live feeds
+
+**A value is seen exactly when its record is,** as a part is: the rule is the record's own, through the key, with the tenant on the row; the permission is
+the record's `read`; the database file publishes the two tables. They have no routes and no `sync:` key of their own.
+
+- **A browser has six open requests a server over HTTP/1.1, and each feed holds one.** So the aim is one feed for a record's values and choices together, and the
+  fields with their options once for a workspace, not once for each entity.
+- The tables have no `id`. One function says a table's key columns, and the table and the browser both read it.
+- The row types are `src/derived/rows`'. A live row has no `custom_fields` column: the generated collection puts `fields` together from the values, the
+  choices and the definitions, so a screen reads `purchase.fields.budget` as it does over REST.
+- A retired field's values are still streamed, to people who may read the record, and the collection leaves them out as an answer does.
+- The browser's REST client has `fields` in its bodies and its answers since write and read: the gate that holds its types to the
+  DTOs' keys (`body-keys.test.ts`) asks for it. The type says what kinds of value there are, not which keys. What a hook hands out
+  is a row of its collection, whose type gets `fields` here, over REST and live alike.
+
+`@pattern-stack/codegen`'s frontend emitter has another owner: the shape of the one feed is agreed with them before it is built, and this section then says what was agreed.
+
+## Tests
+
+- **Postgres, two tenants, Nest and Hono:** every type written, read back, changed and cleared; each refusal, with nothing saved after it, also
+  when the caller catches it and commits; B's field, option, reference and record ids sent by A, over every way in; a pool of one connection; two
+  writers of one record with their keys in opposite orders; a type changed and an option deleted during a save.
+- **The parity gate** gets an entity with custom fields: every request above to both targets, the answers and the API document compared.
+- **tRPC's and MCP's own clients,** in the Hono smoke. Permissions: with the record's alone all of it works; without it nothing does.
+- **`no-unguarded-write`** knows the two tables: a write outside `CustomFieldStore` fails it.
+- Each rule broken once, and a test that names it fails.
+- **An update four ways** (nothing, `fields: {}`, a column, `fields`): the answer, `updated_at` and the events of each.
+- **Inside `withAllTenants()`:** a create in each tenant; the filter, the sort and `custom-fields` refused.
+- A part's `fields` in its owner's answer, an included record's, a session in another time zone; a JSON number of 20 digits; an option's key of 300
+  characters; two fields that point at one entity, one id wrong; `constructor` and `__proto__` as keys.
+- **Over a query string:** `fields.paid=true`, one tag, `fields[stage]=won` on both targets, a sort by `due_date`.
+- `describe_entities` without `read`. A sync whose reference names no row, and one whose value doesn't fit, twice.
+- Goldens: in steps 1 and 2 an entity without custom fields generates byte for byte what it did.
+
+## `eav:`, the older way
+
+It stays as it is, and can go. Nothing in FIELDS-1 or here reads it, and one entity can't have both. It is 82 files that aren't tests (49 in
+`src/`, 9 templates, 6 in `runtime/`, 18 of docs, skills and examples) and 89 test files, most with a few lines each. That is one step of its own,
+after these three. It deletes `src/schema/eav.ts`, `runtime/eav-helpers.ts`, two use cases, the `examples/eav` starter and the
+closed-value-table rules (EAV-1). An app that stored values needs FIELDS-1's move first.
+
+## Decisions, and what each costs to flip
+
+| Decision | Alternative | To flip |
+|---|---|---|
+| Every answer holds `fields`, a list's rows too | Only a read of one record, or a route of its own | One shape option |
+| A reference to a missing row is a 400 naming the field | A 422, as a `belongs_to` | One row of the refusals |
+| A field with no value is left out | `null` for every field defined | The read's join |
+| Every custom field can be filtered by | A key in the YAML that opens it | One condition |
+| An unknown option is a 400: a new tag is made first, at `POST /field_options` | A write makes it | A second permission in every save |
+| A type can't change while it has values | Convert them | A route and a rule for each pair |
+| A custom field's change is an event | None, as `eav:` has it | One read less |
+| A sync names what it left out on the item | Fail the record | One row |
+
+## Left
+
+- **Ranges** (`over 100`, `in March`) and "contains", for columns and custom fields together: a step of its own.
+- `upsertByNaturalKey` with `fields`. Custom fields under a version, in a family, on SQLite (FIELDS-1 refuses them).
+- One tenant's values on a record every tenant shares (FIELDS-1 refuses it).

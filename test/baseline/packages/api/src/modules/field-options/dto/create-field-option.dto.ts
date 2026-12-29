@@ -6,7 +6,7 @@ import { requestSchema } from '@shared/http/request';
 export const CreateFieldOptionSchema = requestSchema({
   fieldId: z.guid().meta({ description: 'The id of an existing field_definition (GET /field_definitions lists them). The example is a placeholder: replace it with a real id before sending.' }),
   label: z.string(),
-  key: z.string().min(1),
+  key: z.string().min(1).max(255),
   position: z.number().int(),
 })
   // What Swagger's "Try it out" prefills (src/derived/examples/).

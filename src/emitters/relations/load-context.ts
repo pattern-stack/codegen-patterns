@@ -111,7 +111,7 @@ export function loadRelationsEmitContext(
 	const junctionsDir = opts.junctionsDir ?? path.resolve(cwd, JUNCTIONS_DIRNAME);
 	const outDir = path.resolve(cwd, config?.paths?.generated ?? GENERATED_DIRNAME);
 
-	const { nonEntityDirs } = projectLayout(cwd, config);
+	const { nonEntityDirs, modules } = projectLayout(cwd, config);
 	const { registry, issues } = loadEntityRegistry(entitiesDir, {
 		tablePrefix: TablesConfigSchema.parse(config?.tables ?? {}).prefix,
 		nonEntityDirs,
@@ -126,6 +126,7 @@ export function loadRelationsEmitContext(
 			junctions: loadJunctionDefinitions(junctionsDir),
 			scopeFiltersImport: runtimeImport(mode, 'base-classes/scope-filters'),
 			versionsImport: runtimeImport(mode, 'base-classes/versions'),
+			modulesImport: path.relative(outDir, modules).split(path.sep).join('/'),
 			tenancyColumn: TenancyConfigSchema.parse(config?.tenancy ?? {}).column,
 		},
 		outDir,

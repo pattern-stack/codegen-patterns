@@ -542,7 +542,7 @@ describe('the include-allowlist gate follows the family and role edges', () => {
 		};
 		const out = compile([call, { ...CONTACT, relationships: undefined }]);
 		expect(out.find((e) => e.entity === 'call')?.routes[0]?.paths).toEqual([
-			{ path: 'caller', fragment: '{ caller: true }', depth: 1 },
+			{ path: 'caller', fragment: '{ caller: true }', customFields: [], depth: 1 },
 		]);
 	});
 });

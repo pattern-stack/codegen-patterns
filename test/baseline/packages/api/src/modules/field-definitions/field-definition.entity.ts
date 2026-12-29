@@ -20,7 +20,7 @@ export const field_definitions = pgTable(
     label: text('label').notNull(),
     entityType: text('entity_type', { enum: ['customer'] }).notNull(),
     key: varchar('key', { length: 63 }).notNull(),
-    type: text('type', { enum: ['text', 'number', 'boolean', 'date', 'moment', 'option', 'options', 'warehouse'] }).notNull(),
+    type: text('type', { enum: ['text', 'number', 'boolean', 'date', 'moment', 'option', 'options', 'catalog_entry', 'warehouse'] }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
@@ -33,7 +33,7 @@ export const field_definitions = pgTable(
     // defines_custom_fields: an entity with custom fields
     check('field_definitions_entity_type_check', sql`${tCols.entityType} in ('customer')`),
     // defines_custom_fields: a type, or what that entity may point at
-    check('field_definitions_type_check', sql`${tCols.type} in ('text', 'number', 'boolean', 'date', 'moment', 'option', 'options') or (${tCols.entityType} = 'customer' and ${tCols.type} in ('warehouse'))`),
+    check('field_definitions_type_check', sql`${tCols.type} in ('text', 'number', 'boolean', 'date', 'moment', 'option', 'options') or (${tCols.entityType} = 'customer' and ${tCols.type} in ('catalog_entry', 'warehouse'))`),
     // defines_custom_fields: a field's key is a name
     check('field_definitions_key_check', sql`${tCols.key} ~ '^[A-Za-z][A-Za-z0-9_]*$'`),
     // the target of a key in another table: (id, entity_type, type, tenant_id)

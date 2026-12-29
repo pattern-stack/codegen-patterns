@@ -450,3 +450,46 @@ export function customFieldRules(name: string, input: CustomFieldTablesInput): C
 		anyValues: {},
 	};
 }
+
+/** A table as the store of custom field values names it: its export, and its property for the tenant (`null` when it has none). */
+export interface CustomFieldStoreTable {
+	readonly entity: string;
+	readonly export: string;
+	readonly tenantProp: string | null;
+}
+
+/** What the runtime's store of an entity's custom field values is told (FIELDS-2): which tables, and which property holds what. */
+export interface CustomFieldStoreFacts {
+	readonly record: CustomFieldStoreTable;
+	/** The exports of the owner's own two tables. */
+	readonly values: string;
+	readonly choices: string;
+	/** The record's id on both of them. */
+	readonly recordIdProp: string;
+	readonly definitions: CustomFieldStoreTable;
+	readonly options: CustomFieldStoreTable;
+	/** Each entity a field may point at, with the property of its value column. */
+	readonly references: ReadonlyArray<CustomFieldStoreTable & { readonly prop: string }>;
+}
+
+/** `null` for an entity without `custom_fields:`. */
+export function customFieldStoreOf(owner: string, input: CustomFieldTablesInput): CustomFieldStoreFacts | null {
+	const context = contextOf(input);
+	const entry = context?.set.owners.find((o) => o.definition.entity.name === owner);
+	if (!context || !entry) return null;
+	const { set, endOf } = context;
+	const table = (name: string): CustomFieldStoreTable => {
+		const end = endOf(name);
+		return { entity: name, export: end.export, tenantProp: end.tenant === null ? null : camelCase(end.tenant) };
+	};
+	const names = customFieldTableNames(entry.definition.entity, input.tablePrefix);
+	return {
+		record: table(owner),
+		values: names.values.export,
+		choices: names.choices.export,
+		recordIdProp: camelCase(`${owner}_id`),
+		definitions: table(set.definitions.entity.name),
+		options: table(optionsEntityOf(set)),
+		references: entry.references.map((name) => ({ ...table(name), prop: camelCase(`${name}_value`) })),
+	};
+}

@@ -60,7 +60,7 @@ import {
 // `resolvePatternComposition`.
 import { discriminatorKindsOf, inheritanceBaseOf, inheritsOf, naturalKeyIndexOf, withChildrenChoices } from '../../../../src/schema/inheritance.js';
 import { withCustomFieldColumns } from '../../../../src/schema/custom-fields.js';
-import { customFieldRules, customFieldTablesOf } from '../../../../src/derived/tables/custom-fields.js';
+import { customFieldRules, customFieldStoreOf, customFieldTablesOf } from '../../../../src/derived/tables/custom-fields.js';
 import { EAV_VALUE_KEY, eavValueTableIssues } from '../../../../src/schema/eav.js';
 import { apiReadVocabulary, detectMethodCollisions, versionOperationVocabulary, writeVocabulary } from '../../../../src/patterns/compose.js';
 import { forwarderNames } from '../../../../src/patterns/pattern-definition.js';
@@ -138,6 +138,7 @@ import {
   relationKeyName,
   routePath,
   useCaseKey,
+  customFieldsConstName,
 } from '../../../../src/derived/api/names.js';
 import {
   createExample,
@@ -2806,8 +2807,28 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
           return `${importDir}/${emittedStem(target)}.entity`;
         });
 
+  // FIELDS-2: what reads and writes them, for the store in the runtime.
+  const customFieldFacts = customFieldStoreOf(entityName, { definitions: entitySet, tenancyColumn: projectTenancyColumn, tablePrefix: projectTablePrefix });
+  const customFieldStore =
+    customFieldFacts === null
+      ? null
+      : {
+          ...customFieldFacts,
+          tablesConst: `${entityNamePascal}FieldTables`,
+          extrasConst: customFieldsConstName(entityName),
+          imports: [
+            ...new Map(
+              [customFieldFacts.record, customFieldFacts.definitions, customFieldFacts.options, ...customFieldFacts.references].map((t) => {
+                const { importDir } = resolveTargetNaming(t.entity, { entityName, ownNaming, modulesDir, entityLookup });
+                return [t.export, { export: t.export, from: `${importDir}/${emittedStem(t.entity)}.entity` }];
+              }),
+            ).values(),
+          ],
+        };
+
   const outputPaths = {
     entity: `${ownNaming.entityFile}.ts`,
+    fieldValues: customFieldStore === null ? null : `${ownNaming.fieldValuesFile}.ts`,
     customFields: customFieldFile === null ? null : `${ownNaming.customFieldsFile}.ts`,
     repository: ownNaming.repositoryFile,
     service: `${moduleDir}/${emittedStem(entityName)}.service.ts`,
@@ -2824,6 +2845,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     findByIdWithFieldsUseCase: eavEnabled
       ? `${useCasesDir}/${emittedStem('find', entityName, 'by-id-with-fields')}.use-case.ts`
       : null,
+    customFieldsUseCase: customFieldStore === null ? null : `${useCasesDir}/${emittedStem('list', entityName, 'custom-fields')}.use-case.ts`,
     listWithFieldsUseCase: eavEnabled
       ? `${useCasesDir}/${emittedStem('list', entityNamePlural, 'with-fields')}.use-case.ts`
       : null,
@@ -2919,6 +2941,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     query: outputPaths.declarativeQueries,
     find_by_id_with_fields: outputPaths.findByIdWithFieldsUseCase,
     list_with_fields: outputPaths.listWithFieldsUseCase,
+    custom_fields: outputPaths.customFieldsUseCase,
   };
   const fromModuleDir = (file) => `./${file.slice(moduleDir.length + 1).replace(/\.ts$/, '')}`;
   // The composition (`emitComposition`) passes the service the junction services it fans out to from the class
@@ -3061,6 +3084,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     listUseCase: `List${entityNamePluralPascal}UseCase`,
     findByIdWithFieldsUseCase: `Find${entityNamePascal}ByIdWithFieldsUseCase`,
     listWithFieldsUseCase: `List${entityNamePluralPascal}WithFieldsUseCase`,
+    customFieldsUseCase: `List${entityNamePascal}CustomFieldsUseCase`,
     createUseCase: `Create${entityNamePascal}UseCase`,
     updateUseCase: `Update${entityNamePascal}UseCase`,
     deleteUseCase: `Delete${entityNamePascal}UseCase`,
@@ -3103,8 +3127,15 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     modulesDir,
     entityLookup: (name) => (entityLookup ? entityLookup(name) : null),
     outputSchema: dtoSchemaNames(entityName).outputSchema,
+    extrasConst: customFieldStore?.extrasConst ?? null,
     outputDto: classNames.outputDto,
   });
+  // What a write answers with, and the file that declares it: a family child's flat row, one with its custom fields, or the plain row.
+  const savedRow = family.child
+    ? { type: `${classNames.entity}Flat`, file: 'repository' }
+    : customFieldStore !== null
+      ? { type: `${classNames.entity}WithFields`, file: 'repository' }
+      : { type: classNames.entity, file: 'entity' };
   // PW-3b: the DTO schemas the entity registers with the OpenAPI registry, in registration order, one row each. The
   // Nest module's constructor and `<entity>.wiring.ts`'s register function both print this list; the create DTO is
   // left out when the derivation removed the base's create (`createDisabledBy`), the update DTO when rows are only added. None for an `api: false` entity: it
@@ -3216,6 +3247,11 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     discriminatorCamel !== null ? new Set([discriminatorCamel]) : new Set(),
   );
   const ownOutputExample = outputExample(outputDtoFields, belongsToFkFields, outputBehaviors);
+  if (customFieldStore !== null) {
+    // Which fields a tenant has isn't known here: an example that named one would be refused.
+    ownCreateExample.fields = {};
+    ownOutputExample.fields = { budget: '1200.50', tags: ['food'] };
+  }
   const fc = family.child;
   const spread = (obj) => (Object.keys(obj).length === 0 ? '' : `, ${exampleEntries(obj)}`);
   const dtoExamples = fc
@@ -3515,6 +3551,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
 
     // FIELDS-1: the whole text of the entity's value tables, or null.
     customFieldFile,
+    customFieldStore,
+    savedRow,
 
     // #403: bounded-context segment (null when untagged). Drives the
     // module-folder nesting reflected in outputPaths above.

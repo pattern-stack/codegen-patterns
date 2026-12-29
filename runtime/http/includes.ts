@@ -106,11 +106,12 @@ function widenRelation(current: unknown, asked: unknown): unknown {
   const { columns: _mask, ...rest } = current as Record<string, unknown>;
   if (asked === true) return Object.keys(rest).length === 0 ? true : rest;
   // The include's own columns, in place of the reference's: the related row as an answer holds it (HTTP-1).
-  const { columns, with: askedWith } = asked as { columns?: unknown; with?: Record<string, unknown> };
+  const { columns, extras, with: askedWith } = asked as { columns?: unknown; extras?: unknown; with?: Record<string, unknown> };
   const currentWith = (rest as { with?: Record<string, unknown> }).with ?? {};
   const merged: Record<string, unknown> = { ...currentWith };
   for (const [key, value] of Object.entries(askedWith ?? {})) merged[key] = widenRelation(currentWith[key], value);
-  return { ...rest, ...(columns === undefined ? {} : { columns }), ...(Object.keys(merged).length === 0 ? {} : { with: merged }) };
+  // `extras` is what the include reads beside the columns: the related row's custom fields (FIELDS-2).
+  return { ...rest, ...(columns === undefined ? {} : { columns }), ...(extras === undefined ? {} : { extras }), ...(Object.keys(merged).length === 0 ? {} : { with: merged }) };
 }
 
 /**

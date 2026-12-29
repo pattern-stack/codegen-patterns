@@ -261,12 +261,13 @@ async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<Tr
 	const seen = new Set<unknown>();
 	const database: AppDatabase = {
 		recorded: async (step, types) => {
-			const all = await query(dbUrl, 'SELECT id, type, aggregate_id, aggregate_type, payload, metadata FROM domain_events ORDER BY type, occurred_at');
+			const all = await query(dbUrl, 'SELECT id, type, aggregate_id, aggregate_type, payload, metadata FROM domain_events ORDER BY type, payload->>\'fieldName\', occurred_at');
 			const rows = all.filter((r) => !seen.has(r.id));
 			for (const r of rows) seen.add(r.id);
 			const got = rows.map((r) => String(r.type));
 			if (got.join() !== [...types].sort().join()) fail(`${side}: '${step}' expected [${types.join(', ')}], and the app recorded [${got.join(', ')}]`);
 			out.push({ step, answer: { status: rows.length, contentType: null, body: rows } });
+			return rows;
 		},
 		sql: async (statement) => void (await query(dbUrl, statement)),
 	};

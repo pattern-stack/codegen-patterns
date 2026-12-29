@@ -1,0 +1,161 @@
+<!-- managed by @pattern-stack/codegen — re-run `codegen skills install` to refresh. Edit the package source, not this vendored copy. -->
+
+# Custom fields
+
+Fields a tenant adds while the app runs: a tag, a stage, a budget. Every value is in a typed column with a key to its field, its
+option and its tenant. There is no JSON column.
+
+**Use one when people of the app decide what the field is.** A field every tenant has and your code reads by name is a column:
+put it under `fields:`.
+
+**A tag is a custom field of type `options`**, so it needs no table of tags and no link table. If a tag has data of its own (an owner, a
+description page), make it an entity and link it (`links.md`).
+
+## Set it up
+
+Three files, in a project whose tenant column is `workspace_id` (`tenancy: { column: workspace_id }` in `codegen.config.yaml`; identity sets
+it). With another one, declare that. `examples/custom-fields` in the package's repository is a whole project with them, on Hono.
+
+```yaml
+# purchase.yaml: what has custom fields
+entity: { name: purchase, plural: purchases }
+tenant_scoped: true
+custom_fields: true                      # or { references: [warehouse] }: entities a field may point at
+fields:
+  workspace_id: { type: uuid, required: true }
+  shop: { type: string, required: true }
+```
+
+```yaml
+# field_definition.yaml: the fields themselves. One in the project, for all entities with custom fields
+entity: { name: field_definition, plural: field_definitions }
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]     # soft_delete is required: it is how a field is retired
+defines_custom_fields: { options: field_option }
+fields:
+  workspace_id: { type: uuid, required: true }
+  label: { type: string, required: true }
+```
+
+```yaml
+# field_option.yaml: the options of a choice. No soft_delete here
+entity: { name: field_option, plural: field_options }
+tenant_scoped: true
+relationships:
+  field: { type: part_of, target: field_definition, foreign_key: field_id, inverse: options, match: [type] }
+fields:
+  workspace_id: { type: uuid, required: true }
+  label: { type: string, required: true }
+```
+
+Codegen adds `entity_type`, `key` and `type` to the first, `key` and `position` to the second. Don't declare them. Then
+`codegen entity new --all`, and a migration.
+
+## Define a field
+
+A field and its options are rows of those two entities, made through their own routes, tools or services.
+
+```
+POST /field_definitions  { "entityType": "purchase", "key": "budget", "label": "Budget", "type": "number" }
+POST /field_definitions  { "entityType": "purchase", "key": "tags", "label": "Tags", "type": "options" }
+POST /field_options      { "fieldId": "<the id of tags>", "key": "food", "label": "Food", "position": 1 }
+```
+
+## Values
+
+`fields` is in the body of a create and an update, and in every answer, a list's rows too. The same over tRPC and MCP.
+
+```
+POST  /purchases       { "shop": "Corner Bakery", "fields": { "budget": "1200.50", "tags": ["food"] } }
+PATCH /purchases/<id>  { "fields": { "budget": null } }      clears budget, leaves tags
+GET   /purchases/<id>  → { "shop": …, "fields": { "tags": ["food"] } }
+```
+
+| `type` | Send | Get back |
+|---|---|---|
+| `text` | text, 10,000 characters at most | the same |
+| `number` | `"1200.50"`, or a JSON number of 15 digits at most | text, `"1200.50"`: don't do sums on it as a float |
+| `boolean` | `true` or `false` | the same |
+| `date` | `"2027-03-12"` | the same |
+| `moment` | `"2027-03-12T09:30:00+02:00"`, always with its offset | in UTC, to the millisecond, `"2027-03-12T07:30:00.000Z"` |
+| `option` | the option's `key` | the same |
+| `options` | a list of keys, each once, 100 at most | the list, by `position` |
+| an entity in `references:` | the id of one the caller can read, not deleted | the same |
+
+- **A field with no value is not in the answer.** `fields` is always there, `{}` at least. Read `purchase.fields.budget`, and expect `undefined`.
+- **`null`, `""` and `[]` clear a field.** A key you leave out stays as it is.
+- **A list of options is replaced whole.** To add a tag, send the ones there are and the new one.
+- **An unknown option is refused by name; it is not made.** Make a new tag first, with `POST /field_options` and the field's `id` from `custom-fields`. Offer that
+  to the person, rather than make it unasked.
+- **A row deleted for good takes the references to it along,** and no event on the records that had them says so: only the row's own `deleted` does. Whoever
+  may delete the row does this to records they can't see too. With `soft_delete` on its entity the values stay.
+- At most 200 custom fields in one request. A record with more is saved in several.
+
+In code, through the entity's own service. Never write the two value tables yourself: the service checks each value and records the events.
+
+```ts
+const saved = await purchases.create({ shop: 'Corner Bakery', fields: { tags: ['food'] } });
+await purchases.update(saved.id, { fields: { budget: '12.00' } });
+const whole = await purchases.get(saved.id);                                    // whole.fields
+const row = await purchases.findById(saved.id, { extras: PurchaseFields });     // row.fields; without `extras` the plain row
+```
+
+`upsertByNaturalKey` takes no `fields`: save them with an update after it.
+
+## Which fields are there
+
+`GET /purchases/custom-fields`, tRPC `purchases.customFields`, and `customFields()` on the service. Draw a form from it. Over MCP
+`describe_entities` has them, for the entity you ask about.
+
+```json
+[{ "id": "…", "key": "tags", "label": "Tags", "type": "options", "options": [{ "key": "food", "label": "Food" }] }]
+```
+
+Inside `withAllTenants()` it throws: one key is another field in each tenant. Name one with `withTenantScope(tenantId, fn)`.
+
+## When it is refused
+
+- **400**, with `issues`: each has the path `fields.<key>` and what the field takes. All that is wrong comes at once, and nothing is saved. A
+  reference to a row that isn't there, or is another tenant's, is one of these.
+- **409 `custom_field_changed`**: somebody changed the field while you saved. Send it again.
+
+## Changing a field
+
+| | |
+|---|---|
+| Its label or position | any time |
+| Its key | any time. Whoever sends the old one gets a 400 |
+| Its type | only while no record has a value and it has no options: 409. So **start a tag field as `options`**, not `option` |
+| Retire it: delete the definition | it leaves every answer and takes no value. The values are kept, and are back when `FieldDefinitionRepository.restore(id)` brings it back: no route does. That fails while a newer field has its key |
+| Delete an option | only when no record has it: 409 |
+
+## Who may
+
+Reading and writing values asks for the record's own permission and no other: `purchase.read`, `.create`, `.update`. Whoever may read a purchase
+sees the names and options of its fields, the id of every row its references point at, readable or not, and with `?include=purchase` on another entity its `fields` too, as
+its columns. Defining a field is `field_definition.create`; adding an option, a new tag, is
+`field_definition.update`, since an option is a part of its field. **To let everybody in a household make tags, grant their role this,** in
+`codegen.config.yaml`. It lets them do everything the table above says to a field and its options, but not make a field or retire one: rename a tag for everybody, change a key, delete an
+option nobody uses:
+
+```yaml
+access:
+  grant_sets:
+    make_tags:
+      about: Add, rename and delete tags and other options, and change a field.
+      grants:
+        - { entity: field_definition, actions: [read, update] }
+  roles:
+    member: { about: Does the work., grants: [do_the_work, make_tags] }
+```
+
+## Events
+
+`purchase.created` holds `fields`. An update records `purchase.field_changed` for each one that changed, with `fieldName: "fields.budget"`.
+
+## Not yet
+
+- **No filter and no sort by a custom field,** and a sync doesn't save them. Live feeds don't have them, and the rows of the generated
+  browser hooks don't have them in their type: read them with `purchaseApi.get(id)` or `.list()`. Its `create`, `update` and hooks take `fields`.
+- Postgres only. Not together with `eav: true` on one entity, `insert_only`, a family (`inherits:`) or a version.
+- `eav:` is the older way, and stays as it is. Start anything new with `custom_fields:`.

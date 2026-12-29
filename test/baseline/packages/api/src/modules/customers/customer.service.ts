@@ -10,6 +10,8 @@ import type {
   CustomerColumns,
   CustomerNoInclude,
   CustomerResult,
+  CustomerWithFields,
+  CustomerWrite,
 } from './customer.repository';
 import type { CreateCustomerDto } from './dto/create-customer.dto';
 import type { DrizzleTx } from '@shared/types/drizzle';
@@ -17,6 +19,7 @@ import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as Runtim
 import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { customers, type Customer } from './customer.entity';
 import { CustomerShapes, type CustomerReadOptions, type CustomerResultOfRead } from './customer.shapes';
+import type { CustomFieldDescription as RuntimeCustomFieldDescription, FieldsRead as RuntimeFieldsRead, ReadsCustomFields as RuntimeReadsCustomFields } from '@shared/base-classes/custom-fields';
 
 @Injectable()
 export class CustomerService extends WithAnalytics(
@@ -26,6 +29,9 @@ export class CustomerService extends WithAnalytics(
   protected override readonly entityLabel = 'Customer';
   /** Over this app's own permissions: one it doesn't have is a compile error. */
   declare protected readonly access: RuntimeAccess<AppPermission>;
+
+  // `custom_fields:`: a write takes them under `fields`, and its events say which changed, one by one.
+  protected override readonly hasCustomFields = true;
 
   /** Injected by NestJS when EventsModule is registered. */
   @Optional() @Inject(EVENT_BUS)
@@ -55,27 +61,27 @@ export class CustomerService extends WithAnalytics(
   // calls, no navigator — the navigator is REL-3's (#588).
   // ═══════════════════════════════════════════════════════════════════════
 
-  override async findById<C extends CustomerColumns | undefined = undefined>(
+  override async findById<C extends CustomerColumns | undefined = undefined, X extends RuntimeReadsCustomFields | undefined = undefined>(
     id: string,
-    opts?: ReadOptions<never, C>,
-  ): Promise<CustomerResult<CustomerNoInclude, C> | null> {
+    opts?: ReadOptions<never, C> & { extras?: X },
+  ): Promise<(CustomerResult<CustomerNoInclude, C> & RuntimeFieldsRead<X>) | null> {
     this.access.require('customer.read');
-    return this.repository.findById<C>(id, opts);
+    return this.repository.findById<C, X>(id, opts);
   }
 
-  override async findByIds<C extends CustomerColumns | undefined = undefined>(
+  override async findByIds<C extends CustomerColumns | undefined = undefined, X extends RuntimeReadsCustomFields | undefined = undefined>(
     ids: readonly string[],
-    opts?: ReadOptions<never, C>,
-  ): Promise<Array<CustomerResult<CustomerNoInclude, C>>> {
+    opts?: ReadOptions<never, C> & { extras?: X },
+  ): Promise<Array<(CustomerResult<CustomerNoInclude, C> & RuntimeFieldsRead<X>)>> {
     this.access.require('customer.read');
-    return this.repository.findByIds<C>(ids, opts);
+    return this.repository.findByIds<C, X>(ids, opts);
   }
 
-  override async list<C extends CustomerColumns | undefined = undefined>(
-    listOptions?: ListOptions<typeof customers> & ReadOptions<never, C>,
-  ): Promise<Array<CustomerResult<CustomerNoInclude, C>>> {
+  override async list<C extends CustomerColumns | undefined = undefined, X extends RuntimeReadsCustomFields | undefined = undefined>(
+    listOptions?: ListOptions<typeof customers> & ReadOptions<never, C> & { extras?: X },
+  ): Promise<Array<(CustomerResult<CustomerNoInclude, C> & RuntimeFieldsRead<X>)>> {
     this.access.require('customer.read');
-    return this.repository.list<C>(listOptions);
+    return this.repository.list<C, X>(listOptions);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -87,12 +93,12 @@ export class CustomerService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  async create(input: CreateCustomerDto & globalThis.Partial<Customer>, tx?: DrizzleTx): Promise<Customer> {
+  async create(input: globalThis.Omit<CreateCustomerDto, 'fields'> & CustomerWrite, tx?: DrizzleTx): Promise<CustomerWithFields> {
     this.access.require('customer.create');
     return this.createRow(input, tx);
   }
 
-  async update(id: string, patch: globalThis.Partial<Customer>, tx?: DrizzleTx): Promise<Customer> {
+  async update(id: string, patch: CustomerWrite, tx?: DrizzleTx): Promise<CustomerWithFields> {
     this.access.require('customer.update');
     return this.updateRow(id, patch, tx);
   }
@@ -221,4 +227,10 @@ export class CustomerService extends WithAnalytics(
     return buildPage(pageRows, rowTotal, resolvedQuery);
   }
 
+
+  /** The custom fields this customer's tenant has now, each with its type and options (`custom_fields:`). Refused inside `withAllTenants()`. */
+  async customFields(): Promise<RuntimeCustomFieldDescription[]> {
+    this.access.require('customer.read');
+    return this.repository.customFields();
+  }
 }

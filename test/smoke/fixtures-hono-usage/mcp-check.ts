@@ -7,6 +7,7 @@ import { serve, type ServerType } from '@hono/node-server';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { composeApp } from './compose';
 import { createApp } from './generated/http';
+import { ROLE_GRANTS } from './generated/permissions';
 import { systemActor } from './shared/base-classes/tenant-context';
 
 const assert = (ok: unknown, what: string): void => {
@@ -14,6 +15,9 @@ const assert = (ok: unknown, what: string): void => {
 };
 const same = (actual: unknown, expected: unknown, what: string): void =>
   assert(JSON.stringify(actual) === JSON.stringify(expected), `${what}: got ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}`);
+
+/** Custom fields in the order of their keys: the order in an answer is no promise. */
+const byKey = (fields: unknown) => Object.fromEntries(Object.entries(fields as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)));
 
 type Row = Record<string, unknown> & { id: string };
 interface Answer {
@@ -41,13 +45,14 @@ interface Related {
 }
 interface Described {
   readonly fields: readonly { name: string }[];
+  readonly custom_fields?: unknown;
   readonly tools: Record<'find_records' | 'get_record', { returns?: readonly string[] | string; comes_with?: readonly Related[] }>;
 }
 
 /**
  * What `describe_entities` says a record has is what one has: for every entity, the keys of each real record from
  * `find_records` and `get_record` are its fields and the names in `comes_with`, and each related object's keys are its
- * fields there, and its id is a record of the entity it is said to be. Every entry must have been seen with a record in it, so
+ * fields there, and its id is a record of the entity it is said to be. A record has `fields` exactly where custom fields are described. Every entry must have been seen with a record in it, so
  * none passes on an empty list or a null.
  */
 async function relatedRecords(call: (name: string, args: Record<string, unknown>) => Promise<Answer>, exposed: readonly string[]): Promise<void> {
@@ -65,6 +70,8 @@ async function relatedRecords(call: (name: string, args: Record<string, unknown>
   const described = new Map<string, Described>();
   for (const entity of exposed) described.set(entity, (await call('describe_entities', { entity })) as unknown as Described);
   const names = (entity: string) => described.get(entity)!.fields.map((f) => f.name);
+  // `custom_fields_note`: a record has them inside `fields`.
+  const custom = (entity: string) => (described.get(entity)!.custom_fields === undefined ? [] : ['fields']);
 
   const declared = new Set<string>();
   const seen = new Set<string>();
@@ -97,8 +104,8 @@ async function relatedRecords(call: (name: string, args: Record<string, unknown>
     named(`${entity} found`, tools.find_records.comes_with ?? []);
     named(`${entity} got`, tools.get_record.comes_with ?? []);
     for (const found of records) {
-      check(`${entity} found`, found, returns, tools.find_records.comes_with ?? []);
-      check(`${entity} got`, (await call('get_record', { entity, id: found.id })).record, names(entity), tools.get_record.comes_with ?? []);
+      check(`${entity} found`, found, [...returns, ...custom(entity)], tools.find_records.comes_with ?? []);
+      check(`${entity} got`, (await call('get_record', { entity, id: found.id })).record, [...names(entity), ...custom(entity)], tools.get_record.comes_with ?? []);
     }
   }
   same([...declared].filter((at) => !seen.has(at)), [], 'every related record that is named was seen');
@@ -110,6 +117,9 @@ async function relatedRecords(call: (name: string, args: Record<string, unknown>
 }
 
 export async function mcpCheck(url: string): Promise<void> {
+  // A member who may write customers and not read them (FIELDS-2), so that one caller is refused the list of fields. Ada
+  // and Ben are owners, whose grants are their own.
+  delete (ROLE_GRANTS.member as Record<string, unknown>)['customer.read'];
   const app = composeApp({ databaseUrl: url });
   await app.start();
   const server = await new Promise<ServerType>((resolve) => {
@@ -172,7 +182,7 @@ export async function mcpCheck(url: string): Promise<void> {
     // What there is: an entity with REST alone, and identity's own (no way in), are nowhere, in the enum or the words.
     const asAda = await as(ada, north);
     const asBen = await as(ben, south);
-    const exposed = ['account', 'appendix', 'contact', 'document', 'draft', 'footnote', 'memo', 'note', 'page', 'project', 'section', 'widget'];
+    const exposed = ['account', 'appendix', 'contact', 'customer', 'document', 'draft', 'field_definition', 'field_option', 'footnote', 'memo', 'note', 'page', 'project', 'section', 'widget'];
     same((await asAda.call('describe_entities')).entities.map((e) => e.entity).sort(), exposed, 'the entities');
     for (const tool of tools.slice(0, 6)) {
       same([...((tool.inputSchema.properties?.['entity'] as { enum: string[] }).enum)].sort(), exposed, `${tool.name}'s entities`);
@@ -322,6 +332,71 @@ export async function mcpCheck(url: string): Promise<void> {
       () => assert(false, 'a client that is nobody should not connect'),
       () => undefined,
     );
+
+    // Custom fields (FIELDS-2): what there is to fill in, then filling it in.
+    const define = async (key: string, type: string) =>
+      (await asAda.call('create_record', { entity: 'field_definition', values: { entityType: 'customer', key, type, label: key.toUpperCase() } })).record.id;
+    const budget = await define('budget', 'number');
+    const stage = await define('stage', 'option');
+    for (const [key, position] of [['won', 1], ['lost', 2]] as const) {
+      await asAda.call('create_record', { entity: 'field_option', values: { fieldId: stage, key, position, label: key.toUpperCase() } });
+    }
+    const options = [{ key: 'won', label: 'WON' }, { key: 'lost', label: 'LOST' }];
+    interface WithFields {
+      readonly custom_fields?: unknown;
+      readonly custom_fields_note?: string;
+      readonly custom_fields_not_shown?: string;
+      readonly fields: readonly { name: string }[];
+      readonly tools: object;
+    }
+    const customerAs = async (client: typeof asAda) => (await client.call('describe_entities', { entity: 'customer' })) as unknown as WithFields;
+    const shown = await customerAs(asAda);
+    same(
+      shown.custom_fields,
+      [{ id: budget, key: 'budget', label: 'BUDGET', type: 'number' }, { id: stage, key: 'stage', label: 'STAGE', type: 'option', options }],
+      'the fields, with their types and options',
+    );
+    assert(shown.custom_fields_note?.includes('create_record') && shown.custom_fields_not_shown === undefined, `how to fill them in: ${JSON.stringify(shown)}`);
+    same((await customerAs(asBen)).custom_fields, [], "Ben's workspace has none");
+    assert(!('custom_fields' in (await asAda.call('describe_entities', { entity: 'account' }))), 'an entity without custom fields says nothing about them');
+
+    const customer = (await asAda.call('create_record', { entity: 'customer', values: { name: 'acme', fields: { budget: '10', stage: 'won' } } })).record;
+    same(byKey(customer['fields']), { budget: '10', stage: 'won' }, 'create_record with fields');
+    same((await asAda.call('update_record', { entity: 'customer', id: customer.id, values: { fields: { stage: null, budget: 11 } } })).record['fields'], { budget: '11' }, 'update_record with fields');
+    same((await asAda.call('get_record', { entity: 'customer', id: customer.id })).record, await rest(`/customers/${customer.id}`, ada, north), 'get_record, beside REST');
+    same((await asAda.call('find_records', { entity: 'customer' })).records.map((r) => r['fields']), [{ budget: '11' }], 'find_records holds them');
+    for (const [fields, paths] of [
+      [{ colour: 'red' }, ['fields.colour']],
+      [{ budget: 'much', stage: 'maybe' }, ['fields.budget', 'fields.stage']],
+    ] as const) {
+      for (const [name, args] of [
+        ['create_record', { entity: 'customer', values: { name: 'x', fields } }],
+        ['update_record', { entity: 'customer', id: customer.id, values: { fields } }],
+      ] as const) {
+        const { issues } = await asAda.refused('invalid-input', name, args);
+        same(issues.map((i) => i.path).sort(), paths, `what ${name} names`);
+      }
+    }
+    await asBen.refused('not-found', 'update_record', { entity: 'customer', id: customer.id, values: { fields: { budget: '1' } } });
+    await asBen.refused('invalid-input', 'create_record', { entity: 'customer', values: { name: 'x', fields: { budget: '1' } } });
+    same((await asAda.call('find_records', { entity: 'customer' })).records.map((r) => r['fields']), [{ budget: '11' }], 'nothing refused was written');
+
+    // Without a workspace, or without read, the entity is still described: the list is left out, and why is said.
+    const cleo = await person('cleo');
+    const added = await fetch(`${base}/memberships`, {
+      method: 'POST',
+      headers: { ...headersOf(ada, north), 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: cleo, role: 'member' }),
+    });
+    same(added.status, 201, 'Cleo is a member');
+    const member = await as(cleo, north);
+    for (const [who, client] of [['with no workspace', newcomer], ['a member without read', member]] as const) {
+      const said = await customerAs(client);
+      same(said.custom_fields, [], `${who}: no list`);
+      assert(typeof said.custom_fields_not_shown === 'string' && said.custom_fields_not_shown !== '', `${who}: why: ${JSON.stringify(said)}`);
+      assert(said.fields.length > 0 && said.tools !== undefined, `${who}: the entity is still described`);
+      assert(!JSON.stringify(said).includes('BUDGET'), `${who}: no field's label is in it`);
+    }
 
     await relatedRecords(asAda.call, exposed);
 

@@ -7,7 +7,7 @@ export const CreateFieldDefinitionSchema = requestSchema({
   label: z.string(),
   entityType: z.enum(['customer']),
   key: z.string().max(63),
-  type: z.enum(['text', 'number', 'boolean', 'date', 'moment', 'option', 'options', 'warehouse']),
+  type: z.enum(['text', 'number', 'boolean', 'date', 'moment', 'option', 'options', 'catalog_entry', 'warehouse']),
 })
   // What Swagger's "Try it out" prefills (src/derived/examples/).
   .meta({ example: { label: 'Example label', entityType: 'customer', key: 'budget', type: 'text' } });

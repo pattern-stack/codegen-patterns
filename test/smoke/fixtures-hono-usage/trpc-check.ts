@@ -17,6 +17,9 @@ const assert = (ok: unknown, what: string): void => {
 const same = (actual: unknown, expected: unknown, what: string): void =>
   assert(JSON.stringify(actual) === JSON.stringify(expected), `${what}: got ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}`);
 
+/** Custom fields in the order of their keys: the order in an answer is no promise. */
+const byKey = (fields: unknown) => Object.fromEntries(Object.entries(fields as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)));
+
 type Client = ReturnType<typeof createTRPCClient<AppRouter>>;
 
 /** What a client is promised, held by `tsc` (never called). */
@@ -37,6 +40,17 @@ export async function types(trpc: Client): Promise<void> {
   const accountId: string | undefined = contact.account?.id;
   await trpc.memberships.add.mutate({ userId: accountId ?? '', role: 'member' });
 
+  // Custom fields go in and come back by key, and the list of them is a read.
+  const customer = await trpc.customers.create.mutate({ name: 'a', fields: { budget: '1', tags: ['x'], vip: true, note: null } });
+  // A field with no value isn't there, and the type says so.
+  const held: Record<string, string | boolean | string[] | undefined> = customer.fields;
+  await trpc.customers.update.mutate({ id: customer.id, fields: { budget: 2 } });
+  const described: { key: string; type: string; options?: readonly { key: string }[] }[] = await trpc.customers.customFields.query();
+
+  // @ts-expect-error: a custom field's value is never an object.
+  await trpc.customers.create.mutate({ name: 'a', fields: { budget: { amount: 1 } } });
+  // @ts-expect-error: `fields` is an object, by key.
+  await trpc.customers.update.mutate({ id: customer.id, fields: ['budget'] });
   // @ts-expect-error: `title` is required.
   await trpc.drafts.create.mutate({ priority: 'low' });
   // @ts-expect-error: whose row it is comes from who is asking, never from the caller.
@@ -61,6 +75,78 @@ export async function types(trpc: Client): Promise<void> {
   await trpc.ledgers.list.query();
   // @ts-expect-error: identity's own entities have no way in.
   await trpc.users.list.query();
+}
+
+type Rest = (method: string, path: string, options?: { who?: string; workspace?: string; body?: unknown }) => Promise<{ status: number; body: unknown }>;
+type Refused = (code: string, call: Promise<unknown>, answered: ReturnType<Rest>, what: string) => Promise<void>;
+
+/** Custom fields (FIELDS-2): defined, written, read and refused over tRPC, beside REST. */
+async function customFields(
+  asAda: Client,
+  asBen: Client,
+  { ada, ben, north, south }: Record<'ada' | 'ben' | 'north' | 'south', string>,
+  rest: Rest,
+  refused: Refused,
+): Promise<void> {
+  const nothing = '00000000-0000-4000-8000-000000000000';
+  const define = async (key: string, type: 'number' | 'options' | 'project') =>
+    (await asAda.fieldDefinitions.create.mutate({ entityType: 'customer', key, type, label: key })).id;
+  await define('budget', 'number');
+  const tags = await define('tags', 'options');
+  await define('site', 'project');
+  for (const [key, position] of [['rent', 2], ['food', 1]] as const) await asAda.fieldOptions.create.mutate({ fieldId: tags, key, position, label: key.toUpperCase() });
+  const site = (await asAda.projects.create.mutate({ title: 'the site' })).id;
+  const theirSite = (await asBen.projects.create.mutate({ title: 'their site' })).id;
+
+  same(
+    await asAda.customers.customFields.query(),
+    (await rest('GET', '/customers/custom-fields', { who: ada, workspace: north })).body,
+    'the fields there are, beside REST',
+  );
+  same(
+    (await asAda.customers.customFields.query()).map((f) => [f.key, f.type, f.options?.map((o) => o.key)]),
+    [['budget', 'number', undefined], ['site', 'project', undefined], ['tags', 'options', ['food', 'rent']]],
+    'the fields there are',
+  );
+  same(await asBen.customers.customFields.query(), [], "Ben's workspace has none");
+
+  const kept = { budget: '1200.50', site, tags: ['food', 'rent'] };
+  const made = await asAda.customers.create.mutate({ name: 'acme', fields: { budget: '1200.50', site, tags: ['rent', 'food'] } });
+  same(byKey(made.fields), kept, 'create with fields');
+  same(byKey((await asAda.customers.find.query({ id: made.id })).fields), kept, 'find');
+  same((await asAda.customers.list.query()).items.map((c) => byKey(c.fields)), [kept], 'list');
+  same(await asAda.customers.find.query({ id: made.id }), (await rest('GET', `/customers/${made.id}`, { who: ada, workspace: north })).body, 'find, beside REST');
+  const changed = await asAda.customers.update.mutate({ id: made.id, fields: { budget: 7, tags: [] } });
+  same(byKey(changed.fields), { budget: '7', site }, 'update: one changed, one cleared, one left');
+  same((await asAda.customers.update.mutate({ id: made.id, fields: {} })).updatedAt, changed.updatedAt, 'an update with no field changes nothing');
+
+  type Fields = Parameters<Client['customers']['create']['mutate']>[0]['fields'];
+  /** A create and an update with these fields: a 400 naming these keys, with the body REST sends. */
+  const wrong = async (what: string, fields: Fields, keys: string[]): Promise<void> => {
+    await refused('BAD_REQUEST', asAda.customers.create.mutate({ name: 'x', fields }), rest('POST', '/customers', { who: ada, workspace: north, body: { name: 'x', fields } }), `a create with ${what}`);
+    await refused('BAD_REQUEST', asAda.customers.update.mutate({ id: made.id, fields }), rest('PATCH', `/customers/${made.id}`, { who: ada, workspace: north, body: { fields } }), `an update with ${what}`);
+    const error = await asAda.customers.update.mutate({ id: made.id, fields }).then(
+      () => null,
+      (err: TRPCClientError<AppRouter>) => err.data?.refusal?.body as { issues?: { path: string }[] } | undefined,
+    );
+    same(error?.issues?.map((i) => i.path).sort(), keys.map((key) => `fields.${key}`).sort(), `what ${what} names`);
+  };
+  await wrong('a key nobody defined', { colour: 'red' }, ['colour']);
+  await wrong('two wrong values', { budget: 'x', tags: ['nobodys'] }, ['budget', 'tags']);
+  await wrong("another workspace's row", { site: theirSite }, ['site']);
+  await wrong('a row that is not there', { site: nothing }, ['site']);
+  await refused(
+    'BAD_REQUEST',
+    asBen.customers.create.mutate({ name: 'x', fields: { budget: '1' } }),
+    rest('POST', '/customers', { who: ben, workspace: south, body: { name: 'x', fields: { budget: '1' } } }),
+    "Ben names Ada's key",
+  );
+  await refused('NOT_FOUND', asBen.customers.update.mutate({ id: made.id, fields: { budget: '1' } }), rest('PATCH', `/customers/${made.id}`, { who: ben, workspace: south, body: { fields: { budget: '1' } } }), "Ben writes Ada's record");
+  same(byKey((await asAda.customers.find.query({ id: made.id })).fields), { budget: '7', site }, 'nothing refused was written');
+  same((await asAda.customers.list.query()).items.length, 1, 'nothing refused was created');
+
+  await asAda.projects.delete.mutate({ id: site });
+  same((await asAda.customers.find.query({ id: made.id })).fields, { budget: '7' }, 'a row deleted for good takes the references to it along');
 }
 
 export async function trpcCheck(url: string): Promise<void> {
@@ -221,6 +307,8 @@ export async function trpcCheck(url: string): Promise<void> {
       'a note that is not there, moved to a deleted draft',
     );
     same([(await asAda.notes.find.query({ id: note.id })).draftId, (await asAda.drafts.find.query({ id: draft.id })).title], [draft.id, 'mine'], 'nothing refused was written');
+
+    await customFields(asAda, as(ben, south), { ada, ben, north, south }, rest, refused);
 
     // An entity hidden from tRPC has no procedure, whatever a client asks for; REST has it.
     const hidden = await fetch(`${base}/trpc/ledgers.list`, { headers: headersOf(ada) });

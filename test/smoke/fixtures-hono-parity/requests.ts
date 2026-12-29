@@ -14,6 +14,7 @@
  * the two apps' event rows are compared like any answer.
  */
 import type { Answer } from '../_parity-diff';
+import { customFields } from './custom-fields';
 
 /** Who sends a request: the API key it carries (`PEOPLE`), or null for nobody. Ann, unless a step says. */
 export type Who = keyof typeof PEOPLE | null;
@@ -45,7 +46,7 @@ export const keysFor = (people: readonly (keyof typeof PEOPLE)[]): string[] =>
 /** What the script can do to one app beside sending it a request. */
 export interface AppDatabase {
 	/** The types of the events recorded since the last call must be `types`, in any order; their rows join the transcript. */
-	recorded: (step: string, types: string[]) => Promise<void>;
+	recorded: (step: string, types: string[]) => Promise<Record<string, unknown>[]>;
 	/** A statement on the app's own database. */
 	sql: (statement: string) => Promise<void>;
 }
@@ -373,6 +374,8 @@ export async function requests(send: Send, { recorded, sql }: AppDatabase): Prom
 	]);
 	await send('find a price list: its versions are not in it', 'GET', `/price_lists/${list}`);
 	await send('find a price list with its live version', 'GET', `/price_lists/${list}?include=liveVersion.lines`);
+
+	await customFields(send, { recorded, sql });
 
 	await whoIsAsking(send, { recorded, sql });
 

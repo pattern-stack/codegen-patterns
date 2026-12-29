@@ -83,12 +83,16 @@ const _isWrite = (m) => _isBodyWrite(m) || m.kind === 'upsert_own' || m.kind ===
 const _versionOps = apiSurface.service.methods.filter((m) => m.kind === 'version_operation');
 const _has = (...kinds) => apiSurface.service.methods.some((m) => kinds.includes(m.kind));
 const _writes = apiSurface.service.methods.some(_isWrite);
-const _readGenerics = _typedInclude
+// FIELDS-2: a read may ask for the custom fields too, as the repository's does.
+const _cf = customFieldStore;
+const _withFields = (generics) => (_cf ? generics.replace(/>$/, ', X extends RuntimeReadsCustomFields | undefined = undefined>') : generics);
+const _readGenerics = _withFields(_typedInclude
   ? `<W extends ${E}Include${serviceAccess.readApart} = ${E}NoInclude, C extends ${E}Columns | undefined = undefined>`
-  : `<C extends ${E}Columns | undefined = undefined>`;
-const _readArgs = _typedInclude ? '<W, C>' : '<C>';
-const _readOpts = _typedInclude ? 'ReadOptions<W, C>' : 'ReadOptions<never, C>';
-const _readResult = _typedInclude ? `${E}Result<W, C>` : `${E}Result<${E}NoInclude, C>`;
+  : `<C extends ${E}Columns | undefined = undefined>`);
+const _readArgs = (_typedInclude ? '<W, C>' : '<C>').replace('>', _cf ? ', X>' : '>');
+const _readOpts = (_typedInclude ? 'ReadOptions<W, C>' : 'ReadOptions<never, C>') + (_cf ? ' & { extras?: X }' : '');
+const _plainResult = _typedInclude ? `${E}Result<W, C>` : `${E}Result<${E}NoInclude, C>`;
+const _readResult = _cf ? `(${_plainResult} & RuntimeFieldsRead<X>)` : _plainResult;
 _%>
 import type {
   <%= E %>Columns,
@@ -111,6 +115,10 @@ import type {
 <% } -%>
   <%= E %>NoInclude,
   <%= E %>Result,
+<% if (_cf && _writes) { -%>
+  <%= E %>WithFields,
+  <%= E %>Write,
+<% } -%>
 } from './<%= entityFileStem %>.repository';
 <% if (_has('create')) { -%>
 import type { <%= classNames.createDto %> } from './dto/create-<%= entityFileStem %>.dto';
@@ -130,6 +138,9 @@ import { <%= _child.baseTable %> } from '<%= _child.baseImportPath %>';
 import { flattenBase } from '<%= inheritanceImport %>';
 <% } else { -%>
 import { <%= shapes.shapesConst %>, type <%= classNames.entity %>ReadOptions, type <%= classNames.entity %>ResultOfRead } from './<%= entityFileStem %>.shapes';
+<% } -%>
+<% if (_cf) { -%>
+import type { CustomFieldDescription as RuntimeCustomFieldDescription, FieldsRead as RuntimeFieldsRead, ReadsCustomFields as RuntimeReadsCustomFields } from '<%= customFieldsImport %>';
 <% } -%>
 <% if (_searchApi) { -%>
 import { and, eq<% if (searchQuery.searchField) { %>, ilike<% } %>, type SQL } from 'drizzle-orm';
@@ -183,6 +194,11 @@ export class <%= classNames.service %> extends WithAnalytics(
 
   // Declared in the YAML, and made by no behavior: an event about a row holds them like any other field.
   protected override readonly declaredTimes = new globalThis.Set([<%- declaredTimes.map((prop) => `'${prop}'`).join(', ') %>]);
+<%_ } _%>
+<%_ if (_cf) { _%>
+
+  // `custom_fields:`: a write takes them under `fields`, and its events say which changed, one by one.
+  protected override readonly hasCustomFields = true;
 <%_ } _%>
 <%_ if (_child) { _%>
 
@@ -436,7 +452,7 @@ _%>
 <%_ } _%>
 <%_ } else if (_isBodyWrite(m)) { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
-<%_ const _row = _child ? `${E}Flat` : E; _%>
+<%_ const _row = savedRow.type; _%>
 <%_ if (!_isBodyWrite(_methods[i - 1])) { _%>
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -464,7 +480,7 @@ _%>
 <%_ if (m.kind === 'create') { _%>
 
   /** Takes every field a create request must have, and any other column of the row. */
-  async <%= m.name %>(<%= _p[0] %>: <%= classNames.createDto %> & <%- _child ? `${E}Create` : `globalThis.Partial<${E}>` %>, <%= _p[1] %>?: DrizzleTx): Promise<<%= _row %>> {
+  async <%= m.name %>(<%= _p[0] %>: <%- _cf ? `globalThis.Omit<${classNames.createDto}, 'fields'> & ${E}Write` : `${classNames.createDto} & ${_child ? `${E}Create` : `globalThis.Partial<${E}>`}` %>, <%= _p[1] %>?: DrizzleTx): Promise<<%= _row %>> {
 <%- _asks(m) -%>
     return this.createRow(<%= _p[0] %>, <%= _p[1] %>);
   }
@@ -473,7 +489,7 @@ _%>
 <%_ if (_p[3]) { _%>
   /** `savedBeside`: custom fields are saved with it, so it is an update even when `<%= _p[1] %>` names no column. */
 <%_ } _%>
-  async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: <%- _child ? `${E}Update` : `globalThis.Partial<${E}>` %>, <%= _p[2] %>?: DrizzleTx<% if (_p[3]) { %>, <%= _p[3] %>?: { savedBeside?: boolean }<% } %>): Promise<<%= _row %>> {
+  async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: <%- _child ? `${E}Update` : _cf ? `${E}Write` : `globalThis.Partial<${E}>` %>, <%= _p[2] %>?: DrizzleTx<% if (_p[3]) { %>, <%= _p[3] %>?: { savedBeside?: boolean }<% } %>): Promise<<%= _row %>> {
 <%- _asks(m) -%>
 <%_ if (_kindAsks(m)) { _%>
     await this.requireForKindOf(<%= _p[0] %>, <%- _kindAsks(m).text %>, <%= _p[2] %>);
@@ -514,7 +530,7 @@ _%>
   // RFC-0006 §4.2 — `natural_key: true`: one statement, `INSERT … ON CONFLICT … DO UPDATE`, and its events beside it.
 <%_ } _%>
   async <%= m.name %>(
-    <%= _p[0] %>: globalThis.Partial<<%= E %>>,
+    <%= _p[0] %>: globalThis.Partial<<%= E %>><% if (_cf) { %> & { fields?: never }<% } %>,
     <%= _p[1] %>?: DrizzleTx,
   ): Promise<{ row: <%= E %>; created: boolean }> {
 <%- _asks(m) -%>
@@ -1053,6 +1069,13 @@ _%>
     const rows = toEavRows(<%= _eid %>, <%= _type %>, <%= _uid %>, <%= _fields %>, defIdByKey);
     if (rows.length === 0) return;
     await this.repository.<%= m.delegatesTo.method %>(rows as Array<globalThis.Partial<<%= classNames.entity %>>>, <%= _tx %>);
+  }
+<%_ } else if (m.kind === 'custom_fields') { _%>
+
+  /** The custom fields this <%= entityName %>'s tenant has now, each with its type and options (`custom_fields:`). Refused inside `withAllTenants()`. */
+  async <%= m.name %>(): Promise<RuntimeCustomFieldDescription[]> {
+<%- _asks(m) -%>
+    return this.repository.<%= m.delegatesTo.method %>();
   }
 <%_ } else if (m.kind === 'eav_ask') { _%>
 

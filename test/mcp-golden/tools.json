@@ -2,7 +2,7 @@
   {
     "name": "describe_entities",
     "title": "Describe the data",
-    "description": "What this app holds. With no entity: every entity you can use, and the tools that work on each. With one: its fields, its filters, what a read can include, and what values takes to create or update it. Call it before you write, and whenever you are not sure of a name.",
+    "description": "What this app holds. With no entity: every entity you can use, and the tools that work on each. With one: its fields, its custom fields where people can add some, its filters, what a read can include, and what values takes to create or update it. Call it before you write, and whenever you are not sure of a name.",
     "inputSchema": {
       "type": "object",
       "properties": {

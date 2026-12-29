@@ -123,12 +123,19 @@ export interface EntityDefinitionInput {
 	/** `unique_indexes:` — `natural_key: true` on one entry names the `upsertByNaturalKey` conflict target (§4.2). */
 	unique_indexes?: readonly { natural_key?: boolean }[] | null;
 	eav?: boolean;
+	/** `custom_fields:` (FIELDS-1): fields its tenants add. */
+	custom_fields?: unknown;
+	/** `defines_custom_fields:` (FIELDS-1): its rows are those fields. */
+	defines_custom_fields?: unknown;
 	eav_value_table?: boolean;
 	/** The definition entity an `eav_value_table: true` entity's values belong to. */
 	eav_definition_table?: string | null;
 	/** `emits:` (EVT-7) — the event types the entity's writes publish. Absent / `[]`: none. */
 	emits?: readonly string[] | null;
 }
+
+/** The method that lists the custom fields there are, on the repository and the service (FIELDS-2). */
+const CUSTOM_FIELDS_METHOD = 'customFields';
 
 /**
  * The YAML declaration that turns the write side off — create / update / delete use cases, their routes and
@@ -561,6 +568,18 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 			{ name: FAMILY_METHOD.findForWrite, kind: 'find_for_write', emitted: true, params: [{ name: 'id' }, { name: 'patch' }, { name: 'tx' }], returns: 'one', readOptions: 'none', origin: inheritsOrigin },
 		);
 	}
+	if (definition.custom_fields !== undefined) {
+		const fieldsOrigin = fromYaml(['custom_fields']);
+		repository.push(
+			{ name: FAMILY_METHOD.create, kind: 'fields_create', emitted: true, params: [{ name: 'input' }, { name: 'tx' }], returns: 'one', readOptions: 'none', origin: fieldsOrigin },
+			{ name: FAMILY_METHOD.update, kind: 'fields_update', emitted: true, params: [{ name: 'id' }, { name: 'patch' }, { name: 'tx' }], returns: 'one', readOptions: 'none', origin: fieldsOrigin },
+			{ name: FAMILY_METHOD.findForWrite, kind: 'fields_find_for_write', emitted: true, params: [{ name: 'id' }, { name: 'patch' }, { name: 'tx' }], returns: 'one', readOptions: 'none', origin: fieldsOrigin },
+			{ name: CUSTOM_FIELDS_METHOD, kind: 'fields_describe', emitted: true, params: [], returns: 'many', readOptions: 'none', origin: fieldsOrigin },
+		);
+	}
+	if (definition.defines_custom_fields !== undefined && definition.custom_fields === undefined) {
+		repository.push({ name: FAMILY_METHOD.update, kind: 'definition_update', emitted: true, params: [{ name: 'id' }, { name: 'patch' }, { name: 'tx' }], returns: 'one', readOptions: 'none', origin: fromYaml(['defines_custom_fields']) });
+	}
 	if (writeFamily.kindGuardUpdate) {
 		repository.push({
 			name: FAMILY_METHOD.update,
@@ -892,6 +911,10 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 
 	const eav = definition.eav === true;
 	const eavValueTable = definition.eav_value_table === true;
+	const hasCustomFields = definition.custom_fields !== undefined;
+	if (hasCustomFields) {
+		service.push({ name: CUSTOM_FIELDS_METHOD, kind: 'custom_fields', emitted: true, params: [], returns: 'many', delegatesTo: repoRef(entityName, CUSTOM_FIELDS_METHOD), origin: fromYaml(['custom_fields']) });
+	}
 	if (eav) {
 		const origin = fromYaml(['eav']);
 		service.push(
@@ -1006,6 +1029,14 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 			},
 		);
 	}
+	if (hasCustomFields) {
+		useCases.push({
+			className: useCaseClassName('custom_fields', entityName, plural),
+			kind: 'custom_fields',
+			calls: serviceRef(entityName, CUSTOM_FIELDS_METHOD),
+			origin: fromYaml(['custom_fields']),
+		});
+	}
 	if (generateWrites) {
 		for (const kind of ['create', 'update', 'delete'] as const) {
 			if (kind === 'create' ? !generateCreate : !generateChanges) continue;
@@ -1077,6 +1108,12 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 					useCaseClassName('list_with_fields', entityName, plural),
 					eavOrigin,
 				),
+			);
+		}
+		if (hasCustomFields) {
+			// Before `:id`, which would take it for one.
+			routes.push(
+				crud('GET', 'custom-fields', 'getCustomFields', 'custom_fields', useCaseClassName('custom_fields', entityName, plural), fromYaml(['custom_fields'])),
 			);
 		}
 		routes.push(
@@ -1246,6 +1283,11 @@ const COMMAND_SHAPES: Readonly<
 	},
 	list_with_fields: {
 		summary: (_e, p) => `List ${p} with EAV fields`,
+		input: { id: false, include: false },
+		binding: { path: [], query: 'all', body: false },
+	},
+	custom_fields: {
+		summary: (e) => `List the custom fields a ${e} may have here`,
 		input: { id: false, include: false },
 		binding: { path: [], query: 'all', body: false },
 	},

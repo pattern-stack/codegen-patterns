@@ -74,31 +74,114 @@
 				}
 			},
 			{
-				"name": "exists",
-				"kind": "inherited",
-				"emitted": false,
-				"params": [],
-				"returns": "forwarded",
-				"readOptions": "none",
-				"origin": {
-					"from": "pattern",
-					"pattern": "Base"
-				}
-			},
-			{
 				"name": "create",
-				"kind": "inherited",
-				"emitted": false,
-				"params": [],
-				"returns": "forwarded",
+				"kind": "fields_create",
+				"emitted": true,
+				"params": [
+					{
+						"name": "input"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
 				"readOptions": "none",
 				"origin": {
-					"from": "pattern",
-					"pattern": "Base"
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "customer"
+						},
+						"path": [
+							"custom_fields"
+						]
+					}
 				}
 			},
 			{
 				"name": "update",
+				"kind": "fields_update",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "patch"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"readOptions": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "customer"
+						},
+						"path": [
+							"custom_fields"
+						]
+					}
+				}
+			},
+			{
+				"name": "findForWrite",
+				"kind": "fields_find_for_write",
+				"emitted": true,
+				"params": [
+					{
+						"name": "id"
+					},
+					{
+						"name": "patch"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"readOptions": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "customer"
+						},
+						"path": [
+							"custom_fields"
+						]
+					}
+				}
+			},
+			{
+				"name": "customFields",
+				"kind": "fields_describe",
+				"emitted": true,
+				"params": [],
+				"returns": "many",
+				"readOptions": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "customer"
+						},
+						"path": [
+							"custom_fields"
+						]
+					}
+				}
+			},
+			{
+				"name": "exists",
 				"kind": "inherited",
 				"emitted": false,
 				"params": [],
@@ -311,6 +394,30 @@
 				}
 			},
 			{
+				"name": "customFields",
+				"kind": "custom_fields",
+				"emitted": true,
+				"params": [],
+				"returns": "many",
+				"delegatesTo": {
+					"entity": "customer",
+					"layer": "repository",
+					"method": "customFields"
+				},
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "customer"
+						},
+						"path": [
+							"custom_fields"
+						]
+					}
+				}
+			},
+			{
 				"name": "count",
 				"kind": "inherited",
 				"action": "read",
@@ -360,6 +467,27 @@
 			},
 			"origin": {
 				"from": "base"
+			}
+		},
+		{
+			"className": "ListCustomerCustomFieldsUseCase",
+			"kind": "custom_fields",
+			"calls": {
+				"entity": "customer",
+				"layer": "service",
+				"method": "customFields"
+			},
+			"origin": {
+				"from": "yaml",
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "customer"
+					},
+					"path": [
+						"custom_fields"
+					]
+				}
 			}
 		},
 		{
@@ -455,6 +583,42 @@
 			},
 			"origin": {
 				"from": "base"
+			}
+		},
+		{
+			"name": "customer custom-fields",
+			"procedure": "customFields",
+			"summary": "List the custom fields a customer may have here",
+			"useCase": "ListCustomerCustomFieldsUseCase",
+			"kind": "custom_fields",
+			"useCaseKey": "customFields",
+			"effect": "read",
+			"input": {
+				"id": false,
+				"include": false
+			},
+			"http": {
+				"tag": "customers",
+				"verb": "GET",
+				"path": "/customers/custom-fields",
+				"binding": {
+					"path": [],
+					"query": "all",
+					"body": false
+				},
+				"success": 200
+			},
+			"origin": {
+				"from": "yaml",
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "customer"
+					},
+					"path": [
+						"custom_fields"
+					]
+				}
 			}
 		},
 		{
@@ -558,6 +722,26 @@
 				"useCase": "ListCustomersUseCase",
 				"origin": {
 					"from": "base"
+				}
+			},
+			{
+				"verb": "GET",
+				"path": "/customers/custom-fields",
+				"controller": "CustomerController",
+				"handler": "getCustomFields",
+				"operationId": "listCustomerCustomFields",
+				"useCase": "ListCustomerCustomFieldsUseCase",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "customer"
+						},
+						"path": [
+							"custom_fields"
+						]
+					}
 				}
 			},
 			{

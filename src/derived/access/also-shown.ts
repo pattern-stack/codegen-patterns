@@ -10,6 +10,7 @@
  */
 
 import { holdsKey, ownsTarget } from '../../schema/relationship-kinds.js';
+import { customFieldSetOf } from '../../schema/custom-fields.js';
 import { inheritsOf } from '../../schema/inheritance.js';
 import { deriveRoleRelationships } from '../../roles/derive.js';
 import { buildRelationGraph, junctionIdentity } from '../../emitters/relations/build-graph.js';
@@ -43,6 +44,7 @@ export function deriveAlsoShown({ relations, surface, catalog, table }: AlsoShow
 	};
 	const requirements = requirementsFor(relations.definitions.values());
 	const isEntity = (name: string | undefined): name is string => name !== undefined && relations.definitions.has(name);
+	const customFields = customFieldSetOf(relations.definitions.values());
 
 	for (const { name } of relations.entities) {
 		const definition = relations.definitions.get(name)!;
@@ -56,6 +58,11 @@ export function deriveAlsoShown({ relations, surface, catalog, table }: AlsoShow
 			show(name, r.target, `the ${key}${of}, as a reference`);
 		}
 		for (const kind of requirements.kindsAsked(name, 'read')) show(name, kind.name, `${name}'s own columns of each`);
+		// Its answers hold them by key, and `custom-fields` lists every one the workspace has (FIELDS-2).
+		if (definition.custom_fields !== undefined && customFields !== null) {
+			show(name, customFields.definitions.entity.name, `the custom fields${of || ` a ${name} may have`}, by key, type and label`);
+			if (isEntity(customFields.option?.entity.name)) show(name, customFields.option!.entity.name, 'their options');
+		}
 		const base = inheritsOf(definition)?.base;
 		if (isEntity(base)) show(name, base, "its base's columns");
 		// Its service takes the record's type and id, and asks nothing about the record (FIELDS-1 replaces it). The other way round there is

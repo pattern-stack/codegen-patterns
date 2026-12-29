@@ -17,6 +17,10 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
 	{ at: 'delete a contact › content-type', reason: EMPTY_ANSWER_TYPE },
 	{ at: 'delete an account › content-type', reason: EMPTY_ANSWER_TYPE },
 	{ at: 'delete the second account › content-type', reason: EMPTY_ANSWER_TYPE },
+	{ at: 'custom fields: retire a field › content-type', reason: EMPTY_ANSWER_TYPE },
+	{ at: 'custom fields: delete the memo the record names › content-type', reason: EMPTY_ANSWER_TYPE },
+	{ at: "custom fields: delete Bob's memo › content-type", reason: EMPTY_ANSWER_TYPE },
+	{ at: 'custom fields: an option nobody chose is deleted › content-type', reason: EMPTY_ANSWER_TYPE },
 	{
 		at: 'list: a path in another case › status',
 		reason: "Express's router (under Nest) matches a path in any case; Hono's matches it as written (404).",

@@ -56,7 +56,7 @@ export const ACTIONS = {
 		destructive: false,
 		onOwner: 'read',
 		gates: {
-			useCases: ['find_by_id', 'list', 'find_by_id_with_fields', 'list_with_fields', 'query', 'search'],
+			useCases: ['find_by_id', 'list', 'find_by_id_with_fields', 'list_with_fields', 'custom_fields', 'query', 'search'],
 			service: [
 				'read',
 				'get',
@@ -65,6 +65,7 @@ export const ACTIONS = {
 				'finder',
 				'junction_list',
 				'eav_read',
+				'custom_fields',
 				'with_base',
 				'list_flat',
 				'count_flat',

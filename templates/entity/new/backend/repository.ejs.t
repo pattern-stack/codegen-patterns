@@ -22,13 +22,18 @@ const E = classNames.entity;
 // `with` exists only where REL-2 §2.5 allows it; `columns` everywhere.
 // `with` first, `columns` second — everywhere, the order `<Entity>Result` takes,
 // so REL-2's `<Entity>Result<W>` keeps its meaning.
+// FIELDS-2: a read may ask for the custom fields too, and its result says whether it did.
+const _cf = customFieldStore;
+const _withFields = (generics) => (_cf ? generics.replace(/>$/, ', X extends RuntimeReadsCustomFields | undefined = undefined>') : generics);
 const _typedInclude = apiSurface.repository.typedInclude;
-const _readGenerics = _typedInclude
+const _readGenerics = _withFields(_typedInclude
   ? `<W extends ${E}Include = ${E}NoInclude, C extends ${E}Columns | undefined = undefined>`
-  : `<C extends ${E}Columns | undefined = undefined>`;
-const _readOpts = _typedInclude ? 'ReadOptions<W, C>' : 'ReadOptions<never, C>';
-const _readResult = _typedInclude ? `${E}Result<W, C>` : `${E}Result<${E}NoInclude, C>`;
-const _withLine = _typedInclude ? '\n      with: opts?.with,' : '';
+  : `<C extends ${E}Columns | undefined = undefined>`);
+const _readOpts = (_typedInclude ? 'ReadOptions<W, C>' : 'ReadOptions<never, C>') + (_cf ? ' & { extras?: X }' : '');
+const _plainResult = _typedInclude ? `${E}Result<W, C>` : `${E}Result<${E}NoInclude, C>`;
+const _readResult = _cf ? `(${_plainResult} & RuntimeFieldsRead<X>)` : _plainResult;
+const _alsoReads = (opts) => (_typedInclude ? `\n      with: ${opts}?.with,` : '') + (_cf ? `\n      extras: ${opts}?.extras,` : '');
+const _withLine = _alsoReads('opts');
 // RFC-0006 (#875) S3 — the read half of a joined-table family. Which reads exist is the derivation's call
 // (`with_base` / `all_kinds` / `kind_by_id` / `list_kind` / `count_kind` / `orphans` entries); the facts the bodies print (the base edge, the kind column and
 // its child keys) come from `familyChild` / `familyBase`.
@@ -38,7 +43,8 @@ const _isRead = (m) => m.kind === 'count' || m.kind === 'with_base' || m.kind ==
 // The write kinds (S4) close the same run: the `queries:` banner comes after the last of them.
 const _PAIR = ['pair_create', 'pair_update', 'pair_delete', 'pair_restore', 'find_for_write'];
 const _isPair = (m) => _PAIR.includes(m.kind);
-const _isWrite = (m) => _isPair(m) || m.kind === 'kind_guard' || m.kind === 'create_guard' || m.kind === 'upsert_own' || m.kind === 'upsert_through_base' || m.kind === 'version_operation';
+const _isFieldWrite = (m) => m.kind === 'fields_create' || m.kind === 'fields_update' || m.kind === 'fields_find_for_write' || m.kind === 'fields_describe' || m.kind === 'definition_update';
+const _isWrite = (m) => _isPair(m) || _isFieldWrite(m) || m.kind === 'kind_guard' || m.kind === 'create_guard' || m.kind === 'upsert_own' || m.kind === 'upsert_through_base' || m.kind === 'version_operation';
 const _child = _methods.some((m) => m.kind === 'with_base') ? familyChild : null;
 // HTTP-1: a row an include adds holds what that entity's own answer does, so its type says a column may be missing.
 const _included = apiSurface.http.includeRoutes.length > 0;
@@ -100,7 +106,7 @@ const _inhValues = [...new Set([
 const _inhTypes = [...(_child || _base ? ['Flattened'] : []), ...(_createGuard ? ['PairWrite'] : []), ...(_derived ? ['DerivedColumn'] : [])].sort();
 // VERSION-1 — the operations on a version (`version_operation` entries), forwarded to the runtime's `VersionOperations`.
 const _versionOps = _methods.filter((m) => m.kind === 'version_operation');
-const _needsTx = eavValueTable || hasIntegrationSurface || _child || _baseWrites || _createGuard || _upsert || _versionOps.length > 0;
+const _needsTx = eavValueTable || hasIntegrationSurface || _child || _baseWrites || _createGuard || _upsert || customFieldStore !== null || _methods.some((m) => m.kind === 'definition_update') || _versionOps.length > 0;
 // Parent tables a derived column is read from, not already imported by the entity / family blocks.
 const _tableAlready = new Set([entityNamePlural, ...(_child ? [_child.baseTable] : []), ...(_base ? _base.children.map((c) => c.plural) : [])]);
 const _parentImports = [...new Map(matchFills.flatMap((f) => f.sources).filter((x) => !_tableAlready.has(x.parentTable)).map((x) => [x.parentTable, x])).values()];
@@ -154,6 +160,13 @@ import { <%- [..._inhValues, ..._inhTypes.map((t) => `type ${t}`)].join(', ') %>
 <% } -%>
 <% if (_child || _versionOps.some((m) => m.returns === 'swap')) { -%>
 import type { <%= _child ? 'ChangeById' : 'VersionSwap' %> } from '<%= versionsImport %>';
+<% } -%>
+<% if (_methods.some((m) => m.kind === 'definition_update')) { -%>
+import { explainTypeChange } from '<%= customFieldsImport %>';
+<% } -%>
+<% if (_cf) { -%>
+import { CustomFieldStore, type CustomFieldDescription as RuntimeCustomFieldDescription, type CustomFieldInputs as RuntimeCustomFieldInputs, type FieldsRead as RuntimeFieldsRead, type ReadsCustomFields as RuntimeReadsCustomFields, type WithCustomFields as RuntimeWithCustomFields<% if (_upsert) { %>, refuseCustomFields<% } %> } from '<%= customFieldsImport %>';
+import { <%= _cf.tablesConst %> } from './<%= entityFileStem %>.field-values';
 <% } -%>
 <% if (eavEnabled) { -%>
 import { FieldValueService } from '<%= eavFieldValueImportDir %>/<%= eavFieldValueStem %>.service';
@@ -226,6 +239,14 @@ export interface <%= classNames.entity %>IntegrationProjection {
 }
 <%_ } _%>
 
+<%_ if (_cf) { _%>
+/** What a write of a <%= entityName %> takes: columns of the row, and custom fields by key. One left out stays as it is; `null` clears it. */
+export type <%= E %>Write = globalThis.Partial<<%= E %>> & { fields?: RuntimeCustomFieldInputs };
+
+/** The row a write answers with: with every custom field that has a value. */
+export type <%= E %>WithFields = RuntimeWithCustomFields<<%= E %>>;
+
+<%_ } _%>
 /**
  * The root column mask a <%= entityName %> read may take — `{ id?: boolean; … }`
  * (READ-1 §2.2). Inclusion (`true`s) or exclusion (`false`s); never empty.
@@ -556,6 +577,11 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
   };
 <%_ } _%>
 
+<%_ if (_cf) { _%>
+  /** The one that reads and writes the custom fields' two tables. */
+  private readonly fieldStore = new CustomFieldStore(<%= _cf.tablesConst %>);
+
+<%_ } _%>
 <%_ if (eavEnabled) { -%>
   constructor(
     <%= patternStackWiring ? '' : '@Inject(DRIZZLE) ' %>db: DrizzleClient<Relations>,
@@ -681,7 +707,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     const sort = <%= m.params[0].name %>?.sort;
     const rows = await this.db.query.<%= entityNamePlural %>.findMany({
       where: { RAW: this.rootFilter(<%= m.params[0].name %>?.where) },
-      columns: this.checkColumns<C>(<%= m.params[0].name %>?.columns),<%- _typedInclude ? `\n      with: ${m.params[0].name}?.with,` : '' %>
+      columns: this.checkColumns<C>(<%= m.params[0].name %>?.columns),<%- _alsoReads(m.params[0].name) %>
       orderBy: sort === undefined || sort.length === 0 ? undefined : (t) => this.orderByOn(t, sort) ?? [],
       limit: <%= m.params[0].name %>?.limit,
       offset: <%= m.params[0].name %>?.offset,
@@ -1030,6 +1056,54 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     });
   }
 
+<%_ } else if (m.kind === 'fields_create') { _%>
+<%_ const _p = m.params.map((x) => x.name); _%>
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // Custom fields (`custom_fields:`, FIELDS-2)
+  //
+  // The row and its values, in one transaction. The fields are looked up in the
+  // row's own tenant and all checked before anything is written.
+  // ═══════════════════════════════════════════════════════════════════════
+  override async <%= m.name %>(<%= _p[0] %>: <%= E %>Write, <%= _p[1] %>?: DrizzleTx): Promise<<%= E %>WithFields> {
+    return this.fieldStore.create<globalThis.Partial<<%= E %>>, <%= E %>>(this.db, <%= _p[1] %>, <%= _p[0] %>, {
+      tenantOf: (row) => this.tenantOf(this.stampTenant(row) as <%= E %>),
+      insert: (row, on) => super.<%= m.name %>(row, on),
+    });
+  }
+<%_ } else if (m.kind === 'fields_update') { _%>
+<%_ const _p = m.params.map((x) => x.name); _%>
+
+  override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: <%= E %>Write, <%= _p[2] %>?: DrizzleTx): Promise<<%= E %>WithFields | null> {
+    return this.fieldStore.update<globalThis.Partial<<%= E %>>, <%= E %>>(this.db, <%= _p[2] %>, <%= _p[1] %>, {
+      tenantOf: (row) => this.tenantOf(row),
+      lock: (row, on) => super.<%= _methods.find((x) => x.kind === 'fields_find_for_write').name %>(<%= _p[0] %>, row, on),
+      update: (row, on) => super.<%= m.name %>(<%= _p[0] %>, row, on),
+    });
+  }
+<%_ } else if (m.kind === 'fields_find_for_write') { _%>
+<%_ const _p = m.params.map((x) => x.name); _%>
+
+  /** With its `fields` when the update sends some, to compare them, and when it asks for nothing, to answer with. */
+  override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: <%= E %>Write, <%= _p[2] %>?: DrizzleTx): Promise<<%= E %> | <%= E %>WithFields | null> {
+    return this.fieldStore.findForWrite<globalThis.Partial<<%= E %>>, <%= E %>>(this.db, <%= _p[2] %>, <%= _p[1] %>, {
+      tenantOf: (row) => this.tenantOf(row),
+      lock: (row, on) => super.<%= m.name %>(<%= _p[0] %>, row, on),
+    });
+  }
+<%_ } else if (m.kind === 'definition_update') { _%>
+<%_ const _p = m.params.map((x) => x.name); _%>
+
+  /** A field with values, or with options, keeps its type (`defines_custom_fields:`, FIELDS-2). */
+  override async <%= m.name %>(<%= _p[0] %>: string, <%= _p[1] %>: globalThis.Partial<<%= E %>>, <%= _p[2] %>?: DrizzleTx): Promise<<%= E %> | null> {
+    return explainTypeChange(<%= _p[1] %>, () => super.<%= m.name %>(<%= _p[0] %>, <%= _p[1] %>, <%= _p[2] %>));
+  }
+<%_ } else if (m.kind === 'fields_describe') { _%>
+
+  /** The fields the caller's tenant has now. Refused inside `withAllTenants()`: one key is another field in each tenant. */
+  async <%= m.name %>(): Promise<RuntimeCustomFieldDescription[]> {
+    return this.fieldStore.describe(this.db, this.tenantOf(this.stampTenant({}) as <%= E %>));
+  }
 <%_ } else if (m.kind === 'kind_guard') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
 
@@ -1122,7 +1196,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <%_ } _%>
    */
   async <%= m.name %>(
-    <%= _p[0] %>: globalThis.Partial<<%= E %>>,
+    <%= _p[0] %>: globalThis.Partial<<%= E %>><% if (_cf) { %> & { fields?: never }<% } %>,
     <%= _p[1] %>?: DrizzleTx,
 <%_ if (_createGuard) { _%>
     <%= _p[2] %>?: PairWrite,
@@ -1130,6 +1204,9 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
   ): Promise<{ row: <%= E %>; created: boolean }> {
 <%_ if (_createGuard) { _%>
     assertBaseOnlyKind('<%= entityName %>', this.insertedKind(<%= _p[0] %>), <%= _C('CHILD_UPSERT_PATH') %>, <%= _p[2] %>);
+<%_ } _%>
+<%_ if (_cf) { _%>
+    refuseCustomFields(<%= _p[0] %>, '<%= m.name %>');
 <%_ } _%>
     return this.upsertRow(<%= _p[0] %>, <%- _key(naturalKey) %>, <%= _p[1] %>);
   }

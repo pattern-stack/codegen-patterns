@@ -75,6 +75,7 @@ export type RefusalReason = keyof typeof REFUSALS;
 
 /** Each known error's reason: one `known-errors.ts` or `errors.ts` adds doesn't compile until it's here. */
 const REASONS: Readonly<Record<KnownErrorKey, RefusalReason>> = {
+  invalid_input: 'invalid-input',
   include_not_allowed: 'include-not-allowed',
   unique_violation: 'unique-violation',
   foreign_key_violation: 'foreign-key-violation',

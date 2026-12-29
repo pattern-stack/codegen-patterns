@@ -66,7 +66,7 @@ const USAGE_FILE = path.join(import.meta.dirname, 'fixtures-hono-usage', 'http-c
 const PAGE_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'page-check.ts');
 const SCOPED_FIXTURE = path.join(import.meta.dirname, 'fixtures-hono-requester', 'project.yaml');
 const REQUESTER_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'requester-check.ts');
-const TRPC_FIXTURES = ['draft.yaml', 'note.yaml', 'ledger.yaml'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', f));
+const TRPC_FIXTURES = ['draft.yaml', 'note.yaml', 'ledger.yaml', 'customer.yaml', 'field_definition.yaml', 'field_option.yaml'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', f));
 const TRPC_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'trpc-check.ts');
 const MCP_FIXTURES = ['vault', 'receipt', 'widget', 'document', 'memo', 'letter', 'section', 'footnote', 'appendix'].map((f) => path.join(import.meta.dirname, 'fixtures-hono-requester', `${f}.yaml`));
 const MCP_CHECK = path.join(import.meta.dirname, 'fixtures-hono-usage', 'mcp-check.ts');

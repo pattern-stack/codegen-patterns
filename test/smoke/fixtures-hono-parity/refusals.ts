@@ -36,6 +36,8 @@ interface RoutesOf {
 	readonly update: object;
 	/** The query of its search route, when it has one. */
 	readonly search?: string;
+	/** It has custom fields, so a route that lists them. */
+	readonly customFields?: true;
 }
 
 const ACTION = { GET: 'read', POST: 'create', PATCH: 'update', DELETE: 'delete' } as const;
@@ -59,7 +61,33 @@ async function seed(create: (path: string, json: object) => Promise<string>): Pr
 	// A list has one draft at most, so the new version goes to a list without one.
 	const listWithNoDraft = await create('/price_lists', { name: 'Trade' });
 	const version = await create('/price_list_versions', { priceListId: list, currency: 'EUR' });
+	const warehouse = await create('/warehouses', { name: 'North' });
+	const definition = await create('/field_definitions', { entityType: 'customer', key: 'stage', type: 'option', label: 'Stage' });
+	await create('/field_definitions', { entityType: 'customer', key: 'note', type: 'text', label: 'Note' });
+	const option = await create('/field_options', { fieldId: definition, key: 'won', position: 1, label: 'Won' });
+	const customer = await create('/customers', { name: 'Initech', status: 'open', fields: { stage: 'won', note: 'x' } });
 	return {
+		warehouses: { entity: 'warehouse', id: warehouse, create: { name: 'South' }, update: { name: 'North 2' }, customFields: true },
+		field_definitions: {
+			entity: 'field_definition',
+			id: definition,
+			create: { entityType: 'customer', key: 'budget', type: 'number', label: 'Budget' },
+			update: { label: 'Stage 2' },
+		},
+		field_options: {
+			entity: 'field_definition',
+			part: true,
+			id: option,
+			create: { fieldId: definition, key: 'lost', position: 2, label: 'Lost' },
+			update: { label: 'Won 2' },
+		},
+		customers: {
+			entity: 'customer',
+			id: customer,
+			create: { name: 'Hooli', status: 'open', fields: { note: 'y' } },
+			update: { fields: { note: 'z', stage: null } },
+			customFields: true,
+		},
 		accounts: { entity: 'account', id: accountOfNobody, create: { name: 'Hooli', status: 'active' }, update: { name: 'Initrode 2' }, search: 'status=active' },
 		contacts: { entity: 'contact', id: contactInNoNote, create: { email: 'e@initech.test', accountId: account }, update: { email: 'f@initech.test' } },
 		notes: { entity: 'note', id: note, create: { body: 'write', contactId: contact }, update: { body: 'called' } },
@@ -100,6 +128,7 @@ function routesOf(rows: Record<string, RoutesOf>): Map<string, Route> {
 		...all.flatMap(([plural, row]): [string, Route][] => [
 			[`GET /${plural}`, route('GET', row, `/${plural}`)],
 			...(row.search === undefined ? [] : [[`GET /${plural}/search`, route('GET', row, `/${plural}/search?${row.search}`)] as [string, Route]]),
+			...(row.customFields === undefined ? [] : [[`GET /${plural}/custom-fields`, route('GET', row, `/${plural}/custom-fields`)] as [string, Route]]),
 			[`GET /${plural}/{id}`, route('GET', row, `/${plural}/${row.id}`)],
 			[`PATCH /${plural}/{id}`, route('PATCH', row, `/${plural}/${row.id}`, row.update)],
 			[`POST /${plural}`, route('POST', row, `/${plural}`, row.create)],
