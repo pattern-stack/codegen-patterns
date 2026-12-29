@@ -115,11 +115,13 @@ d('a parent named by its external id is found in the caller`s tenant (#702)', ()
     expect(purchase.backupSupplierId).toBeNull();
   });
 
-  test('I-4: a purchase with no tenant finds only a supplier with no tenant', async () => {
+  test('I-4: a row with no tenant finds only a parent with no tenant', async () => {
+    const synced = () =>
+      inTenant(null, () => suppliers().integrationUpsertOne({ externalId: 's-2', name: 'reseller', email: null, distributorExternalId: 's-1' }, CRM));
     await syncSupplier(TENANT_A, 's-1', 'A supplies');
-    await expect(syncPurchase(null, { supplierExternalId: 's-1' })).rejects.toThrow("unresolved parent 's-1'");
+    expect((await synced()).distributorId).toBeNull();
     const shared = await syncSupplier(null, 's-1', 'shared');
-    expect((await syncPurchase(null, { supplierExternalId: 's-1' })).supplierId).toBe(shared.id);
+    expect((await synced()).distributorId).toBe(shared.id);
   });
 });
 

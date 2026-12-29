@@ -5,7 +5,7 @@ entity:
   plural: coins
   pattern: Metadata
 
-tenant_scoped: true
+tenant_scoped: { nullable: true } # some rows belong to no tenant (KEY-1), which upsert.test.ts writes
 
 fields:
   code:

@@ -55,13 +55,16 @@ describe('the uniques a Metadata repository may upsert on', () => {
 			{ fields: ['scope', 'alias'], nulls_not_distinct: true },
 			{ fields: ['key', 'alias'], nulls_not_distinct: false },
 		];
-		expect(uniqueKeys(repository(setting({ tenant_scoped: true, unique_indexes })))).toEqual([
-			"{ conflictTarget: ['alias'], noTenantIndex: true },",
+		const keys = (tenant_scoped: unknown) => uniqueKeys(repository(setting({ tenant_scoped, unique_indexes })));
+		const rest = [
 			"{ conflictTarget: ['label'], emptyValuesEqual: true },",
 			"{ conflictTarget: ['scope', 'key'], emptyValuesEqual: true },",
 			"{ conflictTarget: ['scope', 'alias'], emptyValuesEqual: true },",
 			"{ conflictTarget: ['key', 'alias'] },",
-		]);
+		];
+		expect(keys({ nullable: true })).toEqual(["{ conflictTarget: ['alias'], noTenantIndex: true },", ...rest]);
+		// Where every row has a tenant (KEY-1, the default) there are no such rows, so no index of theirs.
+		expect(keys(true)).toEqual(["{ conflictTarget: ['alias'] },", ...rest]);
 	});
 
 	it('leave out a global one, which can find another tenant`s row, and one over an expression, which no column names (DDL-1)', () => {
@@ -71,7 +74,7 @@ describe('the uniques a Metadata repository may upsert on', () => {
 			{ fields: [{ expression: 'lower(alias)' }], name: 'settings_alias_lower' },
 			{ fields: ['scope', { expression: 'lower(alias)' }], tenant: false, name: 'settings_scope_alias_lower' },
 		];
-		expect(uniqueKeys(repository(setting({ tenant_scoped: true, unique_indexes })))).toEqual([
+		expect(uniqueKeys(repository(setting({ tenant_scoped: { nullable: true }, unique_indexes })))).toEqual([
 			"{ conflictTarget: ['alias'], noTenantIndex: true },",
 			"{ conflictTarget: ['label'], emptyValuesEqual: true },",
 			"{ conflictTarget: ['scope', 'key'], emptyValuesEqual: true },",

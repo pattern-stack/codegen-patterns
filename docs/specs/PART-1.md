@@ -83,7 +83,7 @@ validate`, Studio's write check). Each error names the part, the owner and the k
 | P5 | A part is `tenant_scoped` exactly when its owner is, on the same column. A family member's tenancy is its base's (R5), so a part of a child entity works. |
 | P6 | The owner declares no `has_many` / `has_one` onto the part over the same key. `inverse` already is that edge, so two would be two names for one edge. |
 | P7 | `inverse` collides with no relation key on the owner (declared, roles, inheritance edges, another part's `inverse`). `push` throws on a collision today; P7 says it earlier, in words. |
-| P8 | A tenant-scoped part and its owner declare the tenant column NOT NULL (`type: uuid, required: true`, or a non-null `belongs_to`). The tenant pin below is a composite key, and Postgres does not check a composite key with a NULL in it. One rule with inheritance's R10 (`tenantColumnNotNullIssue`, `src/schema/tenancy.ts`). A family child carries its base's column NOT NULL already. |
+| P8 | *(Gone, 2026-12-23, KEY-1.)* It asked for a NOT NULL tenant column on both sides. A part's key is an ordinary held reference now, and `validateReferences` refuses a part whose own rows may belong to no tenant. The owner's may: such an owner has no parts. |
 
 P4 is an agreement check, not a derivation (Doug, 2026-11-28). Deriving a part's context from its owner would need
 the owner's YAML at every naming site (`entityModuleNaming`, wiring, the barrels). ADR-048 says `part_of` implies the
@@ -96,15 +96,12 @@ place of the single-column `.references()`. The owner offers `unique(id, tenant_
 refuses a part under another tenant's owner (`test/scaffold/tests/parts.test.ts` P-3, SQLSTATE 23503), and the YAML
 agreement check (P5) says it before generation.
 
-It goes through `match:`'s machinery, not around it. `keyPairsOf(rel, tenantColumn)` (`src/schema/parts.ts`) is the
-`match:` pairs plus, for a `part_of` from a tenant-scoped part, `[tenant, tenant]`. Its readers are:
-
-- the part's composite FK (`processBelongsTo` → the constraints block);
-- `matchColumns`, which derives nothing for it because the tenant column already exists (the case `existing` was for);
-- `matchReferrers`, which gives the owner its `unique(id, tenant)` from the part's YAML.
+> **Revision 2026-12-23 (KEY-1).** This is no longer a part's own rule: every reference between two tenant-scoped entities is
+> held the same way, `keyPairsOf(rel, { own, target })` says so once, and `deriveEntityKeys` (`src/derived/constraints/keys.ts`) is
+> what the constraints block, the owner's `unique(id, tenant)` and the validator read. The key is named `<table>_<relationship>_fk`, with its columns when it has a `match:` too, or a `foreign_key:` other than `<relationship>_id`.
 
 The parsed model's `match` stays the YAML's. M1–M5 check what an author wrote; the implied pair is checked by P5 and
-P8. The part's tenant column is filled from the requester as on any tenant-scoped insert. There is no subquery fill.
+`validateReferences`. The part's tenant column is filled from the requester as on any tenant-scoped insert. There is no subquery fill.
 
 ## The graph (REL-1)
 
@@ -144,7 +141,7 @@ owners. The include allowlist (`api.includes`) can name the inverse path.
   "ownership first", after `inherits:` in "inheritance first". Studio never imports generator values, so the
   serialized relationship carries the table's facts (`holdsKey`, `owns`) and the adapter reads those, not a literal.
   The owner declares no inverse, so a `part_of` is one line on its own.
-- **Render counterparts.** A part's owner is a counterpart of the part (`inheritanceCounterpartNames`): a single-file
+- **Render counterparts.** A part's owner is a counterpart of the part (`inheritanceCounterparts`): a single-file
   `entity new` of the part re-renders the owner, whose include, edge and `unique(id, tenant)` come from the part.
 - **Soft delete.** The cascade is the database's, so it fires on a hard delete only (ADR-021). *Since PART-2*
   (`docs/specs/PART-2.md`), a soft-deleted owner hides its parts on every read (`ownerScope`), and the soft-delete
@@ -163,7 +160,7 @@ owners. The include allowlist (`api.includes`) can name the inverse path.
   and `parts.test.ts`: P-1 the owner reads its lines through the generated repository; P-2 another tenant's owner
   does not come back; P-3 the database refuses a part under another tenant's owner (23503, the pin); P-4 it refuses a
   part with no owner (23502); P-5 a hard delete of the owner deletes its parts.
-- **Unit:** `src/__tests__/parser/validate-parts.test.ts` (the kinds table, each schema refusal, P1–P8, `partsOf`,
+- **Unit:** `src/__tests__/parser/validate-parts.test.ts` (the kinds table, each schema refusal, P1–P7, `partsOf`,
   `keyPairsOf`); `build-graph.test.ts` (both edges, the shared origin, a colliding inverse refused); `family-reads.
   test.ts` (the include gate counts parts); Studio's `spine-order.test.ts` (the `part_of` tier in both orders).
 - Gates, after the last edit, under the shared lock: listed in the PR body.

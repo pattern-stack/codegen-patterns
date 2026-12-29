@@ -210,8 +210,8 @@ describe('what the four entities gain', () => {
 	});
 
 	test('rules only for the definitions and the option', () => {
-		expect(customFieldRules('customer', input())).toEqual({ uniques: [], checks: [] });
-		expect(customFieldRules('warehouse', input())).toEqual({ uniques: [], checks: [] });
+		expect(customFieldRules('customer', input())).toEqual({ uniques: [], checks: [], anyValues: {} });
+		expect(customFieldRules('warehouse', input())).toEqual({ uniques: [], checks: [], anyValues: {} });
 		expect(customFieldRules('field_definition', input()).checks.map((x) => x.fact.name)).toEqual([
 			'field_definitions_entity_type_check',
 			'field_definitions_type_check',
@@ -260,6 +260,27 @@ describe('what the four entities gain', () => {
 	test('an entity with custom fields, and a reference, offer (id, tenant)', () => {
 		expect(file('customer.entity.ts')).toContain("unique('customers_id_tenant_id_uniq').on(tCols.id, tCols.tenantId)");
 		expect(file('warehouse.entity.ts')).toContain("unique('warehouses_id_tenant_id_uniq').on(tCols.id, tCols.tenantId)");
+	});
+
+	test("an entity with custom fields that others refer to has one unique for all of their keys, whichever file comes first", () => {
+		const order = (d: Record<string, any>) =>
+			(d.order = {
+				entity: { name: 'order', plural: 'orders' },
+				tenant_scoped: true,
+				fields: { number: { type: 'integer', required: true } },
+				relationships: { customer: { type: 'belongs_to', target: 'customer', foreign_key: 'customer_id' } },
+			});
+		const defs = exampleDefinitions(order);
+		const printed = [defs, [...defs].reverse()].map(
+			(entities) => renderAllBackendFiles({ entities: entities as never, junctions: [] }, ['customer']).get('src/modules/customers/customer.entity.ts')!,
+		);
+		expect(printed[0]!.split('.on(tCols.id, tCols.tenantId)')).toHaveLength(2);
+		expect(printed[0]).toContain("unique('customers_id_tenant_id_uniq').on(tCols.id, tCols.tenantId)");
+		expect(printed[1]).toBe(printed[0]!);
+	});
+
+	test('an option whose field is not there keeps to the check on its type, so the key refuses it and names the field', () => {
+		expect(file('field-option.repository.ts')).toMatch(/key: 'type',\n.*\n    anyValue: 'option',\n    sources: \[\n      \{ fkKey: 'fieldId'/);
 	});
 
 	test('their comments are printed as written', () => {

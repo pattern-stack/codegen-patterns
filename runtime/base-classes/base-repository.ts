@@ -54,6 +54,7 @@ import {
 import {
   CrossTenantWriteError,
   MissingTenantIdError,
+  TenantRequiredError,
   getTenantId,
   tryGetRequester,
 } from './tenant-context';
@@ -136,6 +137,12 @@ export type BehaviorConfig = TenantAxis & {
   timestamps: boolean;
   softDelete: boolean;
   userTracking: boolean;
+  /**
+   * The tenant column can be NULL: some rows belong to no tenant (`tenant_scoped: { nullable: true }`, or a declared
+   * column that says so). Absent means every row has one, and a write with no tenant is refused by name
+   * ({@link TenantRequiredError}, #868) instead of failing on the column's NOT NULL.
+   */
+  tenantNullable?: true;
   /**
    * `inherits:` (RFC-0006 §2.3): a child's reads are in scope only while its
    * base row is — the base's scope, which the child does not declare. Absent for
@@ -1524,12 +1531,18 @@ export abstract class BaseRepository<
     const key = this.tenantColumn;
     const dbColumn = this.tenantColumnRef(owner).name;
     const explicit = input[key];
+    // Every way out of this method passes here: a table whose rows all belong to a tenant refuses "none" by name,
+    // whoever said it (the context or the payload).
+    const stamped = (tenant: unknown): Record<string, unknown> => {
+      if (tenant === null && !this.behaviors.tenantNullable) throw new TenantRequiredError(owner, dbColumn);
+      return tenant === explicit ? input : { ...input, [key]: tenant };
+    };
 
     // Cross-tenant tooling: no ambient tenant to agree with, so the caller must
     // name the owner — and may name any of them.
     if (tryGetRequester()?.tenantScope === 'all') {
       if (explicit === undefined) throw new MissingTenantIdError(owner);
-      return input;
+      return stamped(explicit);
     }
 
     // Resolved BEFORE the explicit check, so a boundary is still demanded when
@@ -1544,10 +1557,10 @@ export abstract class BaseRepository<
             `acting within ${describeTenant(tenantId)}`,
         );
       }
-      return input;
+      return stamped(explicit);
     }
 
-    return { ...input, [key]: tenantId };
+    return stamped(tenantId);
   }
 
   /**

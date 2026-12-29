@@ -23,9 +23,8 @@ writes the definitions. It is one issue, on the definition entity, however many 
 
 ```
 'lead' belongs to a tenant, and 'field_definition', which defines its custom fields, doesn't: every tenant reads and changes everybody's definitions.
-Open for writing: 'field_definition' (REST, tRPC, MCP, the commands table). Add 'tenant_scoped: true' to 'field_definition', with 'tenant_id' declared under
-'fields:' as 'required: true' (a migration that leaves a row without its tenant then stops). Give every row it has its tenant before the new code runs: one that
-several tenants use becomes a copy for each, with their values pointed at it. Or, if every tenant is meant to share one set, add 'generate: { writes: false }' to
+Open for writing: 'field_definition' (REST, tRPC, MCP, the commands table). Add 'tenant_scoped: true' to 'field_definition' and
+'field_value'. Give every row there its tenant before the new code runs: a definition that several tenants use becomes a copy for each, with their values pointed at it. Or, if every tenant is meant to share one set, add 'generate: { writes: false }' to
 'field_definition': then only the app's own code changes them, and every tenant still reads all of them.
 ```
 
@@ -76,13 +75,13 @@ neither does an app without tenants: there is no one shared set there, each row 
 **`on_delete: cascade` is not refused** because a tenant on the definitions wouldn't stop it, so neither way out would end the issue. What the message must not do is say that only the app's own code
 changes them, so there it says: `except that deleting a row of 'group' still deletes or changes the definitions that point at it ('on_delete')`. The guides say the same.
 
-`tenant_scoped` is asked for where it has to stand: on a family's base (R5), and on a row and its parts alike (P5). The tenant column as a required field is a rule there (R10,
-P8), and a recommendation for definitions that are neither: with it, Postgres refuses a migration that leaves a row empty, and without it that row is found by nobody.
+`tenant_scoped` is asked for where it has to stand: on a family's base (R5), and on a row and its parts alike (P5). The column is
+codegen's own and NOT NULL (KEY-1), so Postgres refuses a migration that leaves a row empty, and the message asks for no field beside the line.
 
-### Stopped a second time
+### Not stopped a second time
 
-With a tenant, the definitions make EAV-1 ask for one on every value table that names them. One that passes today and wouldn't then is named in the first
-message. One that is stopped already has its own issue in the same run.
+A value is in its definition's tenant, and its key holds the two together (KEY-1). So the message names every value table of theirs that has no tenant yet, closed or
+open, beside the definitions. What it says is written and validated again in `validate-custom-fields.test.ts`, each way out: none leads to another refusal.
 
 ### The value table has the same neighbours
 
@@ -92,7 +91,7 @@ The same walk answers there, and `docs/specs/EAV-1.md` says what is asked. A val
 
 ## The starter
 
-`examples/eav/field_definition.yaml` says `tenant_scoped: true`, with the required column beside it as a comment, because its name is the project's `tenancy.column`. Both forms were run on Postgres, on both targets:
+Both files of `examples/eav` say `tenant_scoped: true`; until KEY-1 only the definitions did. `starters-validate.test.ts` holds the starter to every rule. Both forms were run on Postgres, on both targets:
 
 - **In an app without tenants** the line has to go. With it, creating or listing definitions is a 400, "this needs a workspace", and saving a custom field throws. Without it, all of it
   works, and everybody changes and deletes everybody's definitions. That is meant: there is one set and no tenant to keep out. So the README says to delete it at the step where the file is copied.
@@ -127,7 +126,7 @@ Each condition was taken out once, and a test named it.
 ## What an app has to change
 
 In the changelog. The one that is easy to miss: a definition left without a tenant is found by none, so its field disappears from what every tenant reads, and saving it is skipped in
-silence. With the tenant column declared `required: true`, the migration that would leave it so stops.
+silence. The column is NOT NULL (KEY-1), so the migration that would leave it so stops.
 
 ## Out of scope
 

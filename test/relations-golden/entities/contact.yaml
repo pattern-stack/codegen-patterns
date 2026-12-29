@@ -31,6 +31,7 @@ relationships:
     type: belongs_to
     target: account
     foreign_key: account_id
+    cross_tenant: true # an unscoped source of a tenant-scoped target
   # Target entity declares `plural: persons`; `pluralize('person')` would give
   # "people". The emitted table identifier must be `persons` — resolved from the
   # TARGET's own YAML through the cross-entity registry, never derived here.

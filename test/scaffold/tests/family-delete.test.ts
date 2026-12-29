@@ -187,7 +187,7 @@ d('FAM-1 — a hard delete takes the base row of every family child it cascades 
 			              VALUES (${id(n)}, ${TENANT_A}, 'meeting', now(), 'src', ${`ext-${n}`})`);
 			await run(sql`INSERT INTO meetings (id, tenant_id, title, starts_at) VALUES (${id(n)}, ${TENANT_A}, 'm', now())`);
 		}
-		await run(sql`INSERT INTO meeting_transcripts (id, meeting_id) VALUES (${id(3)}, ${id(1)})`);
+		await run(sql`INSERT INTO meeting_transcripts (id, tenant_id, meeting_id) VALUES (${id(3)}, ${TENANT_A}, ${id(1)})`);
 		await run(sql`INSERT INTO communication_participant_roles (id, kind, role) VALUES (${id(4)}, 'meeting', 'host')`);
 		await run(sql`INSERT INTO communication_participants (id, communication_id, role_id, communication_kind, tenant_id)
 		              VALUES (${id(5)}, ${id(2)}, ${id(4)}, 'meeting', ${TENANT_A})`);
@@ -230,25 +230,13 @@ d('FAM-1 — a hard delete takes the base row of every family child it cascades 
 		await whole(['clip', 'text']);
 	});
 
-	test("FD-6 — a cascade that would take another tenant's base row is refused whole", async () => {
-		const s = await seed();
+	/** A film stock has no tenant, and a photo of each tenant belongs to it: the one way a cascade meets another tenant's row (KEY-1). */
+	async function sharedStock(s: Awaited<ReturnType<typeof seed>>) {
 		const theirs = await as(async () => {
 			const album = await albums.create({ title: 'Theirs' });
 			const roll = await rolls.create({ name: 'B', shelfId: (await shelves.create({ name: 'B' })).id });
 			return { album, roll };
 		}, TENANT_B);
-		// `belongs_to` pins no tenant: B's scan points at A's scanner.
-		await as(
-			() => scans.create({ caption: 'B scan', albumId: theirs.album.id, dpi: 1, scannerId: s.scanner.id }),
-			TENANT_B,
-		);
-		const before = await captions();
-		const refused = await errorOf(() => as(() => scanners.delete(s.scanner.id)));
-		expect(refused).toBeInstanceOf(CrossTenantWriteError);
-		expect(await captions()).toEqual(before);
-		expect(await stored('scan_items', 'dpi')).toEqual(['1', '300']);
-
-		// A row with no tenant that each tenant's photo belongs to: a delete from inside one tenant is refused too.
 		const stock = await as(() => stocks.create({ name: 'ISO 400' }));
 		for (const [tenant, album, roll] of [
 			[TENANT_A, s.album.id, s.roll.id],
@@ -259,33 +247,50 @@ d('FAM-1 — a hard delete takes the base row of every family child it cascades 
 				tenant,
 			);
 		}
+		return stock;
+	}
+
+	test("FD-6 — a cascade that would take another tenant's base row is refused whole", async () => {
+		const s = await seed();
+		const before = await captions();
+		const stock = await sharedStock(s);
+		const stocked = await captions();
 		expect(await errorOf(() => as(() => stocks.delete(stock.id)))).toBeInstanceOf(CrossTenantWriteError);
 		expect(await stored('film_stocks', 'name')).toEqual(['ISO 400']);
+		expect(await stored('photo_items', 'frame')).toEqual(['1', '2', '2']);
+		expect(await captions()).toEqual(stocked);
+
 		await as(() => withAllTenants(() => stocks.delete(stock.id)));
 		expect(await stored('film_stocks', 'name')).toEqual([]);
 		expect(await captions()).toEqual(before);
 		await whole(['clip', 'photo', 'scan', 'text']);
 	});
 
+	test("FD-6 — another tenant's scanner can't be named at all: the key is held to the tenant (KEY-1)", async () => {
+		const s = await seed();
+		const theirs = await as(() => albums.create({ title: 'Theirs' }), TENANT_B);
+		const scan = () => scans.create({ caption: 'B scan', albumId: theirs.id, dpi: 1, scannerId: s.scanner.id });
+		expect(await violationOf(() => as(scan, TENANT_B))).toBe('foreign_key_violation');
+		expect(await captions()).toEqual(['clip', 'photo', 'scan', 'text']);
+	});
+
 	test('FD-6 — a caller that catches the refusal in its own transaction and goes on has lost nothing', async () => {
 		const s = await seed();
-		const all = ['clip', 'photo', 'scan', 'text'];
-		await as(async () => {
-			const album = await albums.create({ title: 'Theirs' });
-			await scans.create({ caption: 'B scan', albumId: album.id, dpi: 1, scannerId: s.scanner.id });
-		}, TENANT_B);
+		const stock = await sharedStock(s);
+		const stocked = await captions();
 		await as(() =>
 			getTestDb().transaction(async (tx) => {
-				expect(await errorOf(() => scanners.delete(s.scanner.id, tx))).toBeInstanceOf(CrossTenantWriteError);
+				expect(await errorOf(() => stocks.delete(stock.id, tx))).toBeInstanceOf(CrossTenantWriteError);
 				await albums.update(s.album.id, { title: 'Went on' }, tx);
 			}),
 		);
 		// The caller's own write is kept, and so is every row the refused delete had already met.
 		expect(await stored('albums', 'title')).toEqual(['Theirs', 'Went on']);
-		expect(await stored('scanners', 'name')).toEqual(['Scanner']);
-		expect(await stored('scan_items', 'dpi')).toEqual(['1', '300']);
-		expect(await captions()).toEqual(['B scan', ...all]);
+		expect(await stored('film_stocks', 'name')).toEqual(['ISO 400']);
+		expect(await stored('photo_items', 'frame')).toEqual(['1', '2', '2']);
+		expect(await captions()).toEqual(stocked);
 
+		// Both of A's photos are on this roll.
 		await as(() => rolls.delete(s.roll.id));
 		await whole(['clip', 'scan', 'text']);
 	});

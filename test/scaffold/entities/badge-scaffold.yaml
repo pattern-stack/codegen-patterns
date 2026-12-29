@@ -1,0 +1,23 @@
+# KEY-1: a unique over a derived column. One badge per kind of asset, so a tenant that has a vehicle badge must not learn from the
+# answer what kind another tenant's asset is.
+entity:
+  name: badge
+  plural: badges
+
+tenant_scoped: true
+
+fields:
+  label:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  asset:
+    type: belongs_to
+    target: asset
+    foreign_key: asset_id
+    match: { asset_kind: kind }
+
+unique_indexes:
+  - fields: [asset_kind]

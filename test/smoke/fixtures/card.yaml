@@ -1,0 +1,19 @@
+# KEY-1: the other half of the cycle in `board.yaml`.
+entity:
+  name: card
+  plural: cards
+
+tenant_scoped: true
+
+fields:
+  title:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  board:
+    type: belongs_to
+    target: board
+    foreign_key: board_id
+    on_delete: cascade

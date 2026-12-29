@@ -48,8 +48,8 @@ import {
   familyReads,
   inheritanceFor,
   definitionOfLookup,
+  keyContextOf,
   matchColumns,
-  ownTenantColumnOf,
   resolveEnumField,
 } from '../../../_shared/inheritance.mjs';
 // The patterns barrel has the side effect of pre-registering the five
@@ -116,7 +116,6 @@ import { answerColumns, declaredTimes, hiddenColumns, inputColumns, outputColumn
 import { entityTableColumns } from '../../../../src/derived/tables/entity.js';
 import { eavValueNames, identityNames, NO_TENANT_SUFFIX, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
 import { DECIMAL_TEXT, INTEGER_LIMITS } from '../../../../src/schema/field-range.js';
-import { MATCH_CHECK_SUFFIX } from '../../../../runtime/db-constraint-errors.js';
 import { textChoicesColumn } from '../../../../src/targets/drizzle/postgres/columns.js';
 import { renderSqliteTable } from '../../../../src/targets/drizzle/sqlite/table.js';
 import { renderSqliteDdl } from '../../../../src/targets/sqlite/ddl.js';
@@ -161,7 +160,8 @@ import { fieldsWithUserColumn, userColumnOf } from '../../../../src/schema/user-
 import { parentKeyOf } from '../../../../src/derived/integration/parent-keys.js';
 import { asksForFeed } from '../../../../src/derived/sync/mode.js';
 import { holdsKey, onDeleteOf, ownsTarget } from '../../../../src/schema/relationship-kinds.js';
-import { keyPairsOf, partsOf } from '../../../../src/schema/parts.js';
+import { partsOf } from '../../../../src/schema/parts.js';
+import { deriveEntityKeys, familyKeys, keyName, neededColumnCheckName, tenantColumnIn, uniqueTargetName } from '../../../../src/derived/constraints/keys.js';
 import {
   versionFields,
   versionRelationshipOf,
@@ -570,8 +570,7 @@ function resolveTargetNaming(target, naming) {
  * `nullable:` on the relationship (or role) outranks the field declaration
  * (`foreignKeyColumnNullable`).
  */
-function processBelongsTo(relationships, naming, fields = {}, tenantColumn = null) {
-  if (!relationships) return [];
+function processBelongsTo(relationships, naming, fields, keys) {
 
   const result = [];
 
@@ -609,6 +608,8 @@ function processBelongsTo(relationships, naming, fields = {}, tenantColumn = nul
       isSelf: isSelfFk,
     });
 
+    const key = keys.find((k) => k.relationship === relName);
+
     result.push({
       // The YAML key — joins this entry to the derived method its origin names.
       name: relName,
@@ -629,11 +630,10 @@ function processBelongsTo(relationships, naming, fields = {}, tenantColumn = nul
       onDeleteYaml,
       // PART-2: a part's key. Its owner's soft delete hides it (`ownerScope`), so the soft-delete warning skips it.
       owns: ownsTarget(rel),
-      // `match:` (RFC-0006 §2.4): `[local, targetColumn]` pairs. A relationship
-      // that has one is ONE composite FK (emitted in the extra-config list), so
-      // its column carries no single-column `.references()`.
-      // `keyPairsOf` adds a tenant-scoped part's tenant pin (ADR-048 / PART-1) to the `match:` pairs.
-      match: keyPairsOf(rel, tenantColumn).length > 0 ? keyPairsOf(rel, tenantColumn) : null,
+      // The relationship's key (`deriveEntityKeys`). One with columns beside the reference is a composite FK in the
+      // extra-config list, so its column carries no `.references()`.
+      hasOwnReference: key.beside.length === 0,
+      keyColumns: [key.column, ...key.beside.map(([local]) => local)],
       relName,
     });
   }
@@ -2015,15 +2015,19 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // Process belongs_to relationships. Pass the raw fields map so a FK column
   // also declared as a field inherits its `required`/`nullable` (→ .notNull())
   // and `index: true` (→ a single-column index emitted below).
-  // The tenant column a part's key pins to its owner's (ADR-048 / PART-1): this entity's own, or its base's.
-  const ownTenantColumn = ownTenantColumnOf(definition, entityLookup, projectTenancyColumn);
-  const belongsTo = processBelongsTo(relationships, targetNaming, fields, ownTenantColumn);
+  const targetRow = targetPairRow(baseLocals.target);
+  // KEY-1: which columns each relationship's key carries beside the reference, derived once over the entity set.
+  const keyContext = keyContextOf(entityLookup, projectTenancyColumn, definition);
+  const entityKeys = deriveEntityKeys(definition, keyContext);
+  const ownTenantColumn = tenantColumnIn(definition, keyContext);
+  const compositeKeys = entityKeys.filter((k) => k.beside.length > 0);
+  const belongsTo = processBelongsTo(relationships, targetNaming, fields, entityKeys);
   // TGT-1: each single-column belongs_to FK's `.references(…)` suffix is the target's text, keyed by the FK column. A
-  // `match:` relationship has none: it is half of a composite FK (the constraints block). The template reads it
+  // composite key has none: it is one FK over several columns (the constraints block). The template reads it
   // through `belongsToReference`, which throws on a missing one — never a silently FK-less column.
   const belongsToReferenceByField = Object.fromEntries(
     belongsTo
-      .filter((rel) => !rel.match)
+      .filter((rel) => rel.hasOwnReference)
       .map((rel) => [
         rel.field,
         constraints.columnReference({
@@ -2276,16 +2280,16 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     }
   }
 
-  // `match:` — one derived local column per distinct local name, unless the
-  // table already has that column (`matchedColumns`, `src/derived/tables/entity.ts`).
-  const matched = matchColumns({
+  // `match:` — one derived local column per distinct local name the table doesn't have (`matchedColumns`,
+  // `src/derived/tables/entity.ts`).
+  const derivedColumns = matchColumns({
     definition,
     lookup: entityLookup,
     modulesDir,
     fromNaming: ownNaming,
     tenancyColumn: projectTenancyColumn,
   });
-  const matchDerivedColumns = matched.derived.map((d) => {
+  const matchDerivedColumns = derivedColumns.map((d) => {
     let chain;
     let drizzleType;
     let enumImport = null;
@@ -2345,18 +2349,31 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     { table: ruledTable, constraints },
   );
 
+  // FIELDS-1: what the entity that defines custom fields, and the one holding their options, must keep true.
+  const fieldRules = customFieldRules(entityName, { definitions: entitySet, tenancyColumn: projectTenancyColumn, tablePrefix: projectTablePrefix });
+
   // RFC-0006 §2.4 (S4): the columns this table DERIVES from a parent row, and the parents each is read from — in
   // relationship declaration order, the first that resolves wins. The generated repository fills them in the same
   // statement as the write (`fillDerivedColumns`). M2's discriminator exception derives nothing, so it has no entry.
   const matchFills = matchDerivedColumns.map((dc) => ({
     key: dc.prop,
     column: dc.column,
-    sources: matched.fks.flatMap((fk) => {
-      const pair = fk.pairs.find(([local]) => local === dc.column);
-      const rel = pair && belongsTo.find((r) => r.relName === fk.relName);
-      return rel
-        ? [{ fkKey: rel.camelField, parentTable: rel.relatedTable, parentImportPath: rel.importPath, parentProp: camelCase(pair[1]) }]
-        : [];
+    anyValue: fieldRules.anyValues[dc.column],
+    sources: compositeKeys.flatMap((key) => {
+      const pair = key.beside.find(([local]) => local === dc.column);
+      const rel = pair && belongsTo.find((r) => r.relName === key.relationship);
+      if (!rel) return [];
+      // KEY-1: the parent is looked up in the tenant its key carries, so another tenant's row reads as no row.
+      const tenantPair = key.beside.find(([local]) => local === ownTenantColumn);
+      return [
+        {
+          fkKey: rel.camelField,
+          parentTable: rel.relatedTable,
+          parentImportPath: rel.importPath,
+          parentProp: camelCase(pair[1]),
+          tenant: tenantPair ? { prop: camelCase(tenantPair[0]), parentProp: camelCase(tenantPair[1]) } : null,
+        },
+      ];
     }),
   }));
 
@@ -2409,7 +2426,6 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         .map(conflictKeyOf)
         .map((key) => ({ ...key, conflictTarget: key.conflictTarget.filter((prop) => prop !== tenancy?.prop) }));
 
-  const targetRow = targetPairRow(baseLocals.target);
   const declaredIndexes = deriveIndexes(definition.indexes ?? [], ruledTable, targetRow).map(({ fact, source }) =>
     indexRecord(constraints, fact, source),
   );
@@ -2422,9 +2438,6 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     key: { column: versionKey.field, prop: versionKey.camelField },
   });
   const tenantColumns = tenantScoped ? tenantIndexColumns(tenancy, { timestamps: hasTimestamps, softDelete: hasSoftDelete }, targetRow) : [];
-  // FIELDS-1: what the entity that defines custom fields, and the one holding their options, must keep true. Read here because
-  // the unique of an option's key serves its key to the field.
-  const fieldRules = customFieldRules(entityName, { definitions: entitySet, tenancyColumn: projectTenancyColumn, tablePrefix: projectTablePrefix });
   const referenceIndexExpressions = referencesToIndex(
     [
       ...belongsTo
@@ -2432,7 +2445,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         .map((rel) => ({
           column: rel.field,
           prop: rel.camelField,
-          keyColumns: [rel.field, ...(rel.match ?? []).map(([local]) => local)],
+          keyColumns: rel.keyColumns,
           index: rel.index,
           source: `belongs_to '${rel.field}' index`,
         })),
@@ -2499,7 +2512,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // RFC-0006 constraints (§2.1, §2.2, §2.4), appended after every other entry. Facts here; text from the target's
   // constraint renderer (TGT-1).
   const propOf = (column) => camelCase(column);
-  const fkExpr = (name, columns, targetExport, targetTable, targetColumns, onDelete) =>
+  const fkExpr = (name, columns, targetExport, targetTable, targetColumns, onDelete, clears = null) =>
     constraints.foreignKey(
       {
         name,
@@ -2510,6 +2523,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         targetProps: targetColumns.map(propOf),
         targetColumns,
         onDelete,
+        clears,
       },
       T,
     );
@@ -2529,61 +2543,52 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     return { expr, builder };
   };
   for (const u of inheritance.uniqueTargets) {
-    const name = `${entityTableName}_id_${u.columns.join('_')}_uniq`;
+    const name = uniqueTargetName(entityTableName, u.columns, targetRow.identifierMaxBytes);
     tableConstraints.push({
-      comment: `inherits / match: the target of a composite FK (id, ${u.columns.join(', ')})`,
+      comment: `the target of a key in another table: (id, ${u.columns.join(', ')})`,
       ...uniqueTargetEntry(name, u.columns),
       name,
       partial: false,
       columns: ['id', ...u.columns],
-      source: `inherits / match: unique(id, ${u.columns.join(', ')})`,
+      source: `the target of a key in another table: unique(id, ${u.columns.join(', ')})`,
     });
   }
-  // A composite key — one FK per relationship, in place of the column's single-column FK. Its pairs are
-  // `keyPairsOf`'s: a `match:`, and a tenant-scoped part's tenant pin (ADR-048 / PART-1), so a part with no `match:`
-  // still lands here. The `_match_fk` suffix is the name `match:` constraints already carry in deployed schemas, kept
-  // for the pin too so one relationship's composite key has one name whatever made it composite.
-  for (const fk of matched.fks) {
-    const rel = belongsTo.find((r) => r.relName === fk.relName);
-    const name = `${entityTableName}_${fk.relName}_match_fk`;
+  // A composite key — one FK per relationship, in place of the column's single-column FK: the reference, then the columns
+  // beside it (`deriveEntityKeys`).
+  for (const key of compositeKeys) {
+    const rel = belongsTo.find((r) => r.relName === key.relationship);
+    const name = keyName(entityTableName, key, targetRow.identifierMaxBytes);
+    const columns = [key.column, ...key.beside.map(([l]) => l)];
+    const targetColumns = ['id', ...key.beside.map(([, t]) => t)];
     tableConstraints.push({
-      comment: `composite key: (${[rel.field, ...fk.pairs.map(([l]) => l)].join(', ')}) → ${rel.relatedEntity}(id, ${fk.pairs.map(([, t]) => t).join(', ')})`,
-      expr: fkExpr(name, [rel.field, ...fk.pairs.map(([l]) => l)], rel.relatedTable, sqlTableOf(rel.relatedEntity), ['id', ...fk.pairs.map(([, t]) => t)], rel.onDelete),
+      comment: null,
+      expr: fkExpr(name, columns, rel.relatedTable, sqlTableOf(key.target), targetColumns, key.onDelete, key.clears),
       name,
       builder: 'foreignKey',
-      source: `composite key on relationship '${fk.relName}' (match:, or a part's tenant pin)`,
+      source: `the key of relationship '${key.relationship}'`,
     });
   }
-  // A derived column that is nullable (EVERY relationship matching it is nullable) would let a set FK skip its
-  // composite check: MATCH SIMPLE does not check a row with a NULL in any key column. So the FK and the derived
-  // column are checked together, per relationship: a SET FK needs its derived column (RFC-0006 §2.4). The
-  // reverse (a derived column with no FK) is harmless, and another nullable FK may be the one using it.
-  const nullableDerived = new Set(matched.derived.filter((d) => d.nullable).map((d) => d.column));
-  for (const fk of matched.fks) {
-    const rel = belongsTo.find((r) => r.relName === fk.relName);
-    const locals = fk.pairs.map(([l]) => l).filter((l) => nullableDerived.has(l));
-    if (locals.length === 0) continue;
-    // Named for the key column, so a write it refuses can name that field (`runtime/db-constraint-errors.ts`).
-    const name = `${entityTableName}_${rel.field}${MATCH_CHECK_SUFFIX}`;
-    // `<fk> IS NULL OR <derived> IS NOT NULL`, per derived column, parenthesised and ANDed when there are several.
-    const expression = locals.flatMap((l, i) => {
-      const clause = [
-        { column: rel.field, prop: camelCase(rel.field) },
+  // MATCH SIMPLE does not check a row with a NULL in any key column, so a column beside an optional reference that can be
+  // NULL would let a set reference skip its key: a set reference needs it (RFC-0006 §2.4). The reverse (such a column with
+  // no reference) is harmless, and another nullable reference may be the one using it.
+  for (const key of compositeKeys) {
+    for (const needed of key.needs) {
+      const name = neededColumnCheckName(entityTableName, key.column, needed, targetRow.identifierMaxBytes);
+      const expression = [
+        { column: key.column, prop: camelCase(key.column) },
         { text: ' IS NULL OR ' },
-        { column: l, prop: camelCase(l) },
+        { column: needed, prop: camelCase(needed) },
         { text: ' IS NOT NULL' },
       ];
-      const one = locals.length > 1 ? [{ text: '(' }, ...clause, { text: ')' }] : clause;
-      return i === 0 ? one : [{ text: ' AND ' }, ...one];
-    });
-    tableConstraints.push(
-      checkRecord(
-        constraints.check({ name, expression }, T),
-        name,
-        `match: on relationship '${fk.relName}' (nullable)`,
-        `match: a set ${rel.field} needs ${locals.join(', ')}, so it always reaches its composite FK (MATCH SIMPLE skips a NULL)`,
-      ),
-    );
+      tableConstraints.push(
+        checkRecord(
+          constraints.check({ name, expression }, T),
+          name,
+          `the key of relationship '${key.relationship}' (it is skipped when ${needed} is NULL)`,
+          `a set ${key.column} needs ${needed}: a key with a NULL in it is not checked`,
+        ),
+      );
+    }
   }
   // A child: tenant index, the two composite FKs to the base row, the kind CHECK.
   if (isChild) {
@@ -2601,23 +2606,17 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         ),
       );
     }
-    const kindFk = `${entityTableName}_${baseName}_${disc}_fk`;
-    tableConstraints.push({
-      comment: `inherits ${baseName}: this row sits only under a ${baseName} row whose ${disc} is ${inheritedChild.as}`,
-      expr: fkExpr(kindFk, ['id', disc], inheritedChild.baseTable, sqlTableOf(baseName), ['id', disc], 'cascade'),
-      name: kindFk,
-      builder: 'foreignKey',
-      source: 'inherits: kind FK',
-    });
-    if (inheritedChild.tenant) {
-      const t = inheritedChild.tenant;
-      const tenantFk = `${entityTableName}_${baseName}_tenant_fk`;
+    const familyNotes = {
+      kind: `this row sits only under a ${baseName} row whose ${disc} is ${inheritedChild.as}`,
+      tenant: `the tenant of this row is the tenant of its ${baseName} row`,
+    };
+    for (const key of familyKeys(definition, entityTableName, keyContext)) {
       tableConstraints.push({
-        comment: `inherits ${baseName}: the tenant of this row is the tenant of its ${baseName} row`,
-        expr: fkExpr(tenantFk, ['id', t.column], inheritedChild.baseTable, sqlTableOf(baseName), ['id', t.column], 'cascade'),
-        name: tenantFk,
+        comment: `inherits ${baseName}: ${familyNotes[key.holds]}`,
+        expr: fkExpr(key.name, key.columns, inheritedChild.baseTable, sqlTableOf(baseName), key.targetColumns, 'cascade'),
+        name: key.name,
         builder: 'foreignKey',
-          source: 'inherits: tenant FK',
+        source: `inherits: ${key.holds} FK`,
       });
     }
     const checkName = `${entityTableName}_${disc}_check`;
@@ -3498,6 +3497,9 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     tenantColumnEmitted,
     tenantColumnName: tenancy ? tenancy.column : null,
     tenantColumnProp: tenancy ? tenancy.prop : null,
+    // #868: whether the table can hold rows that belong to no tenant. The column's `.notNull()`, and the repository's
+    // `tenantNullable` (a family child's copy is always NOT NULL, R10).
+    tenantColumnNullable: tenancy ? tenancy.nullable : false,
     behaviorTenantColumn,
 
     // EAV (ADR-13)
@@ -3616,8 +3618,11 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     // (circular initializer). Annotating every callback is one rule with no
     // cycle detection; the annotation is type-only and does not change the
     // column's inferred type. `true` whenever this table has an FK column.
-    // A `match:` relationship is a composite `foreignKey(...)`, not a `.references()`.
-    hasFk: belongsTo.some((r) => !r.match) || fieldFeatures.hasFieldFk,
+    // A composite key is a `foreignKey(...)`, not a `.references()`.
+    hasFk: belongsTo.some((r) => r.hasOwnReference) || fieldFeatures.hasFieldFk,
+    // KEY-1: a composite key names its target's columns in the table callback, so on a cycle (a self-reference, two
+    // entities that refer to each other) that callback needs its return type written down for the same reason.
+    hasCompositeFk: tableConstraints.some((c) => c.builder === 'foreignKey'),
     enumFields,
     // The entity file imports its own enums from the leaf module and re-exports them (the schema barrel and
     // drizzle-kit read the entity file's exports).

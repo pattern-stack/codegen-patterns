@@ -19,7 +19,13 @@ describe('resolveChildTenancy', () => {
 			prop: 'tenantId',
 			tenantScoped: true,
 			base: 'communication',
+			emitted: false,
 		});
+	});
+
+	it("says when codegen adds the base's column, because its YAML doesn't declare it", () => {
+		const base = rawFixture('communication', (r) => delete r.fields.tenant_id);
+		expect(resolveChildTenancy('communication', base, 'tenant_id')).toMatchObject({ column: 'tenant_id', emitted: true });
 	});
 
 	it("uses the base's own column name, not the project's", () => {
@@ -43,13 +49,20 @@ describe('baseTenantColumnIssue (R10)', () => {
 	it('is null for a declared NOT NULL column', () => {
 		expect(baseTenantColumnIssue('communication', rawFixture('communication'), 'tenant_id')).toBeNull();
 	});
-	it('names the base when the column would be emitted nullable', () => {
+	it('is null for a base that lets tenant_scoped emit the column: it is NOT NULL (#868)', () => {
 		const base = rawFixture('communication', (r) => delete r.fields.tenant_id);
-		expect(baseTenantColumnIssue('communication', base, 'tenant_id')).toContain("'communication' is tenant_scoped");
+		expect(baseTenantColumnIssue('communication', base, 'tenant_id')).toBeNull();
 	});
-	it('names the base when the declared column is nullable', () => {
-		const base = rawFixture('communication', (r) => (r.fields.tenant_id = { type: 'uuid', nullable: true }));
-		expect(baseTenantColumnIssue('communication', base, 'tenant_id')).toContain("'communication' declares its tenant column");
+	it('names the base, the column and where to change it, when some of its rows may belong to no tenant', () => {
+		const emitted = rawFixture('communication', (r) => {
+			delete r.fields.tenant_id;
+			r.tenant_scoped = { nullable: true };
+		});
+		expect(baseTenantColumnIssue('communication', emitted, 'tenant_id')).toBe(
+			"the tenant column 'tenant_id' of 'communication' can be NULL. A child carries its base's tenant, so a family base needs it NOT NULL: remove 'nullable: true' from tenant_scoped.",
+		);
+		const declared = rawFixture('communication', (r) => (r.fields.tenant_id = { type: 'uuid', nullable: true }));
+		expect(baseTenantColumnIssue('communication', declared, 'tenant_id')).toContain("remove 'nullable: true' from the field 'tenant_id'");
 	});
 	it('is null for a base that is not tenant_scoped', () => {
 		expect(baseTenantColumnIssue('x', rawFixture('party'), 'tenant_id')).toBeNull();

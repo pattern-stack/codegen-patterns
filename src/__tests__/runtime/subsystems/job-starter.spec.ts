@@ -163,7 +163,7 @@ for (const [name, starterWith] of Object.entries(STARTERS)) {
             expect(refused).toBeInstanceOf(StartedByNobodyError);
             const { message } = refused as Error;
             expect(message).toContain("job 'toy.start' was started with nobody signed in");
-            expect(message).toContain(tenants ? 'start(…, { tenantId }), or start(…, { tenantId: null }) for rows that belong to none' : 'start(…, { tenantId: null })');
+            expect(message).toContain(tenants ? 'start(…, { tenantId }), or start(…, { tenantId: null }) for rows that belong to none (only an entity with \'tenant_scoped: { nullable: true }\' has any).' : 'start(…, { tenantId: null })');
             expect(submitted).toEqual([]);
           }
         });

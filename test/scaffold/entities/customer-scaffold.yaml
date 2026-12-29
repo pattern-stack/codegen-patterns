@@ -1,9 +1,15 @@
 # FIELDS-1: core columns, and custom fields beside them. A field a tenant adds may point at a warehouse.
+# KEY-1: a tenant-scoped entity others refer to, so its one `unique(id, tenant)` serves their keys and its own field tables'. It
+# has every kind of index that starts with the tenant (the tenant's own, a per-tenant unique, an `indexes:` entry), for
+# `tests/key-check-load.test.ts`.
 entity: { name: customer, plural: customers }
 tenant_scoped: true
 fields:
   tenant_id: { type: uuid, required: true }
-  name: { type: string, required: true }
-  status: { type: enum, choices: [open, won, lost], required: true, index: true }
+  name: { type: string, required: true, max_length: 255 }
+  code: { type: string, max_length: 32, unique: true }
+  status: { type: enum, choices: [open, won, lost], required: true, default: open, index: true }
 custom_fields:
   references: [warehouse]
+indexes:
+  - fields: [status]

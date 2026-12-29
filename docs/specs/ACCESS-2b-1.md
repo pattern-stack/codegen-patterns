@@ -103,7 +103,8 @@ on, as the integration skill's own poll job does, and there the word was read as
 
 ```
 job 'invoice.follow_up' was started with no tenant, and whoever is asking names none here. This app's rows belong to
-tenants, so say whose work it is: start(…, { tenantId }), or { tenantId: null } for rows that belong to none.
+tenants, so say whose work it is: start(…, { tenantId }), or { tenantId: null } for rows that belong to none
+(only an entity with 'tenant_scoped: { nullable: true }' has any).
 ```
 
 **A job started by nobody is refused unless the start names the tenant** (ruled by the project's lead, 23 December). A run
@@ -113,7 +114,7 @@ and nothing in the code said so. Naming the tenant is the code saying it:
 ```
 job 'invoice.follow_up' was started with nobody signed in. It runs as the app itself, with what the role 'system' may do,
 so a start that nobody signed in for has to say that it means to, by naming the tenant it works in: start(…, { tenantId }),
-or start(…, { tenantId: null }) for rows that belong to none.
+or start(…, { tenantId: null }) for rows that belong to none (only an entity with 'tenant_scoped: { nullable: true }' has any).
 ```
 
 - "Nobody" is `namesNobody`, the rule `require` answers 401 by: no requester, or one with no user and no role. An API key

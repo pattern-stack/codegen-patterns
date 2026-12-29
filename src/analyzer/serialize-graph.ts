@@ -66,6 +66,8 @@ export interface SerializedRelationship {
    */
   holdsKey: boolean;
   owns: boolean;
+  /** `cross_tenant: true` (KEY-1): the reference may point outside its row's tenant. Absent when it is held to it. */
+  crossTenant?: true;
 }
 
 export interface SerializedEdge {
@@ -111,6 +113,7 @@ function serializeRelationship(r: ParsedRelationship): SerializedRelationship {
     onDelete: r.onDelete,
     holdsKey: holdsKey(r),
     owns: ownsTarget(r),
+    ...(r.crossTenant ? { crossTenant: r.crossTenant } : {}),
   };
 }
 

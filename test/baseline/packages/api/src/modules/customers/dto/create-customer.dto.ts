@@ -4,7 +4,7 @@ import { requestSchema } from '@shared/http/request';
 
 // A body holds these keys and no other: one the server sets, or a misspelt one, is refused by name (HTTP-1).
 export const CreateCustomerSchema = requestSchema({
-  name: z.string(),
+  name: z.string().max(255),
   status: z.enum(['open', 'won', 'lost']),
 })
   // What Swagger's "Try it out" prefills (src/derived/examples/).

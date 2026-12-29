@@ -7,6 +7,7 @@ import {
   text,
   uuid,
   type AnyPgColumn,
+  type PgTableExtraConfigValue,
 } from 'drizzle-orm/pg-core';
 import { sql, type InferSelectModel } from 'drizzle-orm';
 import { email_threads } from '../email-threads/email-thread.entity';
@@ -22,7 +23,7 @@ export const emails = pgTable(
     threadId: uuid('thread_id').references((): AnyPgColumn => email_threads.id, { onDelete: 'restrict' }),
     subject: text('subject').notNull(),
   },
-  (tCols) => [
+  (tCols): PgTableExtraConfigValue[] => [
     // inherits: the tenant column comes from the base (communication), indexed like any tenant-scoped table
     index('emails_tenant_id_idx').on(tCols.tenantId),
     index('emails_thread_id_idx').on(tCols.threadId),

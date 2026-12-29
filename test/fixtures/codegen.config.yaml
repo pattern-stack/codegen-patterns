@@ -36,7 +36,10 @@ access:
         - { entity: field_definition, actions: [read] }
         - { entity: invoice, actions: [read] }
         - { entity: meeting_transcript, actions: [read] }
+        - { entity: member, actions: [read] }
+        - { entity: note, actions: [read] }
         - { entity: opportunity, actions: [read] }
+        - { entity: order, actions: [read] }
         - { entity: organization, actions: [read] }
         - { entity: person, actions: [read] }
         - { entity: price_list, actions: [read] }
@@ -53,9 +56,11 @@ access:
         - { entity: deal, actions: [create, update] }
         - { entity: opportunity, actions: [create, update] }
         - { entity: invoice, actions: [create, update] }
+        - { entity: order, actions: [create, update] }
         - { entity: communication, actions: [create, update, delete] }
         - { entity: email_thread, actions: [create, update, delete] }
         - { entity: meeting_transcript, actions: [create, update, delete] }
+        - { entity: note, actions: [create, update, delete] }
   roles:
     viewer:
       about: Signed in, with no role of their own. Reads, and changes nothing.
@@ -75,11 +80,13 @@ access:
         - { entity: price_list, actions: [create, update, delete] }
         - { entity: deal, actions: [delete] }
         - { entity: invoice, actions: [delete] }
+        - { entity: order, actions: [delete] }
         - { entity: opportunity, actions: [delete] }
         - { entity: catalog_entry, actions: [create, update, delete] }
         - { entity: deal_state, actions: [create, update, delete] }
         - { entity: field_definition, actions: [create, update, delete] }
         - { entity: organization, actions: [create, update, delete] }
+        - { entity: member, actions: [create, update, delete] }
         - { entity: user, actions: [create, update, delete] }
         - { entity: warehouse, actions: [create, update, delete] }
   # Tenants are made by a deploy step, never through the app.

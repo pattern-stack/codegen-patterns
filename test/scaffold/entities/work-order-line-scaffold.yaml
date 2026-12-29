@@ -1,5 +1,5 @@
 # PART-1 (ADR-048 §2): a part of its work order. No `nullable`, no `on_delete`: a part always has its owner and is
-# deleted with it. Its tenant is its owner's (P5), declared NOT NULL (P8), and pinned by the composite key.
+# deleted with it. Its tenant is its owner's (P5), and its key holds it there (KEY-1).
 entity:
   name: work_order_line
   plural: work_order_lines

@@ -6,6 +6,8 @@ entity:
   name: communication_note
   plural: communication_notes
 
+tenant_scoped: true
+
 fields:
   body:
     type: string

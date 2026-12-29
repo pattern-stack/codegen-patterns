@@ -18,7 +18,7 @@ export const parcels = pgTable(
     weight: integer('weight').notNull(),
   },
   (tCols) => [
-    // inherits / match: the target of a composite FK (id, kind)
+    // the target of a key in another table: (id, kind)
     unique('parcels_id_kind_uniq').on(tCols.id, tCols.kind),
   ],
 );

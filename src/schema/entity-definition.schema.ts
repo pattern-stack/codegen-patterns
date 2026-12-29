@@ -512,6 +512,9 @@ export const OnDeleteSchema = z.enum(["restrict", "cascade", "set_null", "no_act
 
 export type OnDelete = z.infer<typeof OnDeleteSchema>;
 
+/** A reference that may leave its tenant and goes with its target (KEY-1). */
+const CROSSING_CASCADE =
+  "with 'cross_tenant: true' one tenant's delete would take another tenant's rows with it, or a row every tenant reads: write 'on_delete: restrict', or 'set_null' with 'nullable: true'";
 // A relationship's name, and the `inverse:` that names one on the target, are printed as object keys (`relations.ts`, the
 // shapes), so each must be a plain identifier. camelCase is allowed: it loads today.
 const RELATIONSHIP_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -542,9 +545,24 @@ const RelationshipSchema = z
           .record(z.string().min(1), z.string().min(1))
           .refine((m) => Object.keys(m).length > 0, "'match' needs at least one column pair"),
       ])
-      .optional().describe("belongs_to only: composite FK. { <local column>: <target column> }, or a list of names as shorthand for same-name pairs (RFC-0006)"),
+      .optional().describe("The key also matches these columns: { <local column>: <target column> }, or a list of names as shorthand for same-name pairs. A local column the entity declares is held to the target's; one it doesn't is derived from it"),
+    // KEY-1: a reference between two tenant-scoped entities is held to the tenant. The way out.
+    cross_tenant: z
+      .literal(true, "'cross_tenant' is 'true' or left out: a reference stays inside its tenant unless it says otherwise")
+      .optional().describe("true: this reference may point outside its row's tenant (or, on an entity that is not tenant_scoped, into one). Default: the database refuses it"),
   })
   .strict()
+  .superRefine((data, ctx) => {
+    if (data.cross_tenant === undefined) return;
+    const kind = relationshipKind(data.type);
+    const message = !kind.holdsKey
+      ? `a '${data.type}' holds no key, so 'cross_tenant' says nothing here: write it on the belongs_to in '${data.target}'`
+      : kind.owns
+        ? "a part lives in its owner's tenant: remove 'cross_tenant', or use belongs_to if this is not a part"
+        : null;
+    if (message !== null) ctx.addIssue({ code: 'custom', message, path: ['cross_tenant'] });
+    else if (data.on_delete === 'cascade') ctx.addIssue({ code: 'custom', message: CROSSING_CASCADE, path: ['on_delete'] });
+  })
   .refine((data) => data.match === undefined || relationshipKind(data.type).holdsKey, {
     // M1 (single-file half)
     message:
@@ -648,10 +666,12 @@ const RoleSchema = z
     nullable: z.boolean().optional(),
     /** `one` only — FK cascade action; default `restrict` (ADR-021). */
     on_delete: OnDeleteSchema.optional(),
+    /** `one` only — the reference may point outside its row's tenant (KEY-1). */
+    cross_tenant: z.literal(true, "'cross_tenant' is 'true' or left out: a reference stays inside its tenant unless it says otherwise").optional(),
   })
   .strict();
 
-const ONE_ONLY_ROLE_KEYS = ["column", "nullable", "on_delete"] as const;
+const ONE_ONLY_ROLE_KEYS = ["column", "nullable", "on_delete", "cross_tenant"] as const;
 
 /**
  * `roles:` — keyed by role name (snake_case, the name a measure or a
@@ -716,6 +736,7 @@ const RolesSchema = z
         foreign_key: roleForeignKey(role, def.target, def.column),
         ...(def.nullable === undefined ? {} : { nullable: def.nullable }),
         ...(def.on_delete === undefined ? {} : { on_delete: def.on_delete }),
+        ...(def.cross_tenant === undefined ? {} : { cross_tenant: def.cross_tenant }),
       });
       if (!derived.success) {
         for (const issue of derived.error.issues) {
@@ -1697,7 +1718,7 @@ export const EntityDefinitionSchema = z
     //       another (#791). If the entity already declares that column — a
     //       field, or a `belongs_to` foreign key — the behavior ADOPTS it
     //       (keeping its type, FK and nullability; it leaves the create/update
-    //       DTOs). Otherwise it emits a nullable `uuid` column under that name.
+    //       DTOs). Otherwise it emits a NOT NULL `uuid` column under that name.
     //       Either way the column gets a `<table>_<column>_idx` index. One rule,
     //       `src/schema/tenancy.ts`.
     //   (b) sets `tenantScoped: true` and `tenantColumn` in the generated
@@ -1707,12 +1728,13 @@ export const EntityDefinitionSchema = z
     //       `unique_indexes:` entry and onto the `external_id_tracking` conflict
     //       target, so two tenants may hold the same natural key.
     //
-    // An emitted column is NULLABLE so flipping the flag on an existing table is
-    // an additive `ADD COLUMN`; the host tightens it to NOT NULL after
-    // backfilling. It carries no `.references()`: the tenants table is
-    // host-owned, and codegen emits a DB-level FK only for tables it generates
-    // (#636; a `references:` key is #792). An adopted column keeps its own
-    // declaration.
+    // An emitted column is NOT NULL (#868): every row belongs to a tenant, and a
+    // composite foreign key holds nothing when its tenant column is NULL. An
+    // entity with rows that belong to no tenant says `{ nullable: true }`. The
+    // column carries no `.references()`: the tenants table is host-owned, and
+    // codegen emits a DB-level FK only for tables it generates (#636; a
+    // `references:` key is #792). An adopted column keeps its own declaration,
+    // and a tenant field must say `required: true` or `nullable: true`.
     //
     // REL-2 (#587) is the flag's second reader: it tells the RELATION GRAPH that a
     // hop into this entity must carry the tenant predicate, on its tenant column.
@@ -1726,9 +1748,12 @@ export const EntityDefinitionSchema = z
           .object({
             column: z
               .string()
-              .regex(TENANT_COLUMN_PATTERN, 'tenant_scoped.column must be a snake_case column name'),
+              .regex(TENANT_COLUMN_PATTERN, 'tenant_scoped.column must be a snake_case column name')
+              .optional().describe("Scope on this column instead of the project's tenancy.column"),
+            nullable: z.literal(true).optional().describe("Some rows belong to no tenant, so the emitted column can be NULL. Default: NOT NULL"),
           })
-          .strict(),
+          .strict()
+          .refine((d) => d.column !== undefined || d.nullable !== undefined, "tenant_scoped: write 'true', '{ column: … }' or '{ nullable: true }'"),
       ])
       .optional()
       .default(false),

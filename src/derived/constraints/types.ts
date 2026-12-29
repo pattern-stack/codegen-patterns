@@ -108,6 +108,8 @@ export interface ForeignKeyFact {
 	/** The referenced columns' SQL names, in the same order. */
 	readonly targetColumns: readonly string[];
 	readonly onDelete: ReferentialAction;
+	/** What a `set null` empties, when that is the reference alone and not every column of the key; `null` otherwise. */
+	readonly clears: readonly string[] | null;
 }
 
 /** A CHECK over this table's columns: a boolean SQL expression, tokenized. */

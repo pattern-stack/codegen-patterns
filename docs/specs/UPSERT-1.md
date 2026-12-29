@@ -102,7 +102,7 @@ writes both.
 **7. `BaseRepository.upsertMany` is deleted.** `upsertMany` stays on `MetadataEntityRepository`, where it is an upsert, and always takes its key.
 
 **8. A value table may be `tenant_scoped`, and may not be `user_tracking`.** With 1 and 6 the refusal of a tenant has no reason left. Each tenant has its
-own value for a field, the rows with no tenant share one, and `findMergedByEntity` already reads in scope. `user_tracking` is refused instead: a custom
+own value for a field, the rows with no tenant share one (where the entity says `nullable: true`, KEY-1), and `findMergedByEntity` already reads in scope. `user_tracking` is refused instead: a custom
 field belongs to the row it describes, not to whoever saved it last. With it, the second user to save a field would get `OutOfScopeWriteError`, and with
 that lose the whole save. `user_id` stays a plain column that says who saved last. (USER-1 refuses the pair too, at generation. It is one rule now, with this reason.)
 

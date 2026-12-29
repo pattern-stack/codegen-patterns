@@ -8,11 +8,11 @@
  *   link_on_the_stamped_user   a link between a user's own row and a user, on the column its own `user_tracking` fills with
  *                              whoever makes it. It can't say whom the row is shared with. A shared row and that same key is a
  *                              bookmark, whose user is meant to be its maker: nothing to say.
- *   link_not_tenant_scoped     a link that isn't scoped as an end is. Its rows say which rows belong together, to whoever
- *   link_not_user_tracked      may list it.
+ *   link_not_user_tracked      a link that isn't one user's as an end is. Its rows say which rows belong together, to whoever
+ *                              may list it. (The same for a tenant is refused: `validate-references.ts`.)
  *
- * What it says to write has to pass the other rules. An owned link shares its owner's tenant (P5), so both say it; under a
- * version nothing is one user's by itself (`version_user_tracking`), so the version's owner says it.
+ * What it says to write has to pass the other rules: under a version nothing is one user's by itself
+ * (`version_user_tracking`), so the version's owner says it.
  *
  * It reads each end's scope, which needs a set that passed the other checks (an owner that is there): the callers run it last,
  * and only then. An end whose scope still can't be read (a tenant column that is no uuid, a pattern nothing registered) never
@@ -23,7 +23,6 @@ import type { AnalysisIssue, ParsedEntity, ParsedRelationship } from '../analyze
 import { whoseRows, type WhoseRows } from '../derived/links.js';
 import type { EntityDefinition } from '../schema/entity-definition.schema.js';
 import { linkEdgesOf } from '../schema/links.js';
-import { ownsTarget } from '../schema/relationship-kinds.js';
 import { USER_COLUMN, userColumnOf } from '../schema/user-column.js';
 import { versionTreesOf } from '../schema/versions.js';
 import { tenancyInput } from './validate-inheritance.js';
@@ -84,17 +83,6 @@ export function validateLinks(entities: readonly ParsedEntity[], options: Valida
 	};
 
 	const trees = versionTreesOf(entities.map(versionDefinitionOf));
-	/** The entities that share the tenant of `link`, itself first: what it is part of, and so on up. A child's base says it for the child. */
-	const sharingTenant = (link: ParsedEntity): string[] => {
-		const names: string[] = [];
-		for (let at: ParsedEntity | undefined = link; at !== undefined; ) {
-			const says: ParsedEntity = at.inherits ? (byName.get(at.inherits.base) ?? at) : at;
-			names.push(says.name);
-			const owner: ParsedRelationship | undefined = [...at.relationships.values(), ...says.relationships.values()].find((rel) => ownsTarget(rel));
-			at = owner === undefined ? undefined : byName.get(owner.target);
-		}
-		return names;
-	};
 
 	const warnings = entities.flatMap((link): AnalysisIssue[] => {
 		const ends = linkEdgesOf(link, tenancyColumn);
@@ -118,22 +106,6 @@ export function validateLinks(entities: readonly ParsedEntity[], options: Valida
 					'link_on_the_stamped_user',
 					`'${link.name}' links '${other.target}', a row of one user's own, to '${maker.target}' by '${maker.foreignKey}', which its ` +
 						`'user_tracking' fills with whoever makes the link: a request can't name another '${maker.target}'. ${waysOut(maker)}`,
-				),
-			);
-		}
-		const tenants = own.tenantColumn === null ? endsWhose((r) => r.tenantColumn !== null) : [];
-		if (tenants.length > 0) {
-			const column = rows.get(tenants[0]!)!.tenantColumn!;
-			const scoped = `'tenant_scoped: ${column === tenancyColumn ? 'true' : `{ column: ${column} }`}'`;
-			const sharing = sharingTenant(link);
-			issues.push(
-				warn(
-					'link_not_tenant_scoped',
-					`'${link.name}' links ${quoted(tenants.map((e) => e.target))}, whose rows are a tenant's, and its own rows are not: every tenant ` +
-						'that can list it sees which rows belong together. ' +
-						(sharing.length === 1
-							? `Write ${scoped} on '${link.name}'.`
-							: `A part shares its owner's tenant, so write ${scoped} on ${quoted(sharing)}, with '${column}: { type: uuid, required: true }' in the fields of each.`),
 				),
 			);
 		}

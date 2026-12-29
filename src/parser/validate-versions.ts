@@ -489,8 +489,9 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 
 	/**
 	 * Per entity of a tree, the columns whose value a copy changes: its keys to rows of the version, and the columns a
-	 * `match:` copies from one. A unique that names one lets the copied row in. `optional`: the column can be NULL, and
-	 * two NULLs may count as equal.
+	 * `match:` holds to one. A unique that names one lets the copied row in. `optional`: the column can be NULL, and
+	 * two NULLs may count as equal. A matched column the entity has says so itself (KEY-1); one it doesn't have is empty
+	 * whenever the reference is.
 	 */
 	function insideColumns(tree: VersionTreeFacts, members: ReadonlySet<string>): Map<string, Map<string, 'required' | 'optional'>> {
 		const out = new Map<string, Map<string, 'required' | 'optional'>>([[tree.version, new Map([['id', 'required']])]]);
@@ -502,7 +503,9 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 				const kind = canBeEmpty(e, r.foreignKey) ? 'optional' : 'required';
 				columns.set(r.foreignKey, kind);
 				for (const [local, target] of Object.entries(r.match ?? {})) {
-					if (out.get(r.target)?.has(target)) columns.set(local, kind);
+					if (!out.get(r.target)?.has(target)) continue;
+					const itsOwn = e.fields.has(local) || [...e.relationships.values()].some((o) => holdsKey(o) && o.foreignKey === local);
+					columns.set(local, itsOwn ? (canBeEmpty(e, local) ? 'optional' : 'required') : kind);
 				}
 			}
 			out.set(part.entity, columns);

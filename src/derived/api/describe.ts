@@ -16,8 +16,8 @@ import type { RelationsEmitContext } from '../../emitters/relations/types.js';
 import { descriptionOf } from '../../schema/description.js';
 import type { EntityDefinition } from '../../schema/entity-definition.schema.js';
 import type { WayIn } from '../../schema/expose.js';
-import { inheritsOf } from '../../schema/inheritance.js';
-import { keyPairsOf, partsOf } from '../../schema/parts.js';
+import { inheritsOf, matchPairsOf } from '../../schema/inheritance.js';
+import { partsOf } from '../../schema/parts.js';
 import { holdsKey, ownsTarget } from '../../schema/relationship-kinds.js';
 import { wayInRow } from '../../targets/ways-in.js';
 import { answerColumns, outputColumns } from '../tables/columns.js';
@@ -87,7 +87,7 @@ export function describeEntities(relations: RelationsEmitContext, exposed: (defi
 		const isDiscriminator = (entity: string | undefined, field: string | undefined) => entity !== undefined && definitions.get(entity)?.discriminator === field;
 		const [owner, field] = definition.fields?.[column]?.choices_of?.split('.') ?? [];
 		const copied = Object.values(relationshipsOf(definition)).find(
-			(rel) => holdsKey(rel) && keyPairsOf(rel, null).some(([local, target]) => local === column && isDiscriminator(rel.target, target)),
+			(rel) => holdsKey(rel) && matchPairsOf(rel).some(([local, target]) => local === column && isDiscriminator(rel.target, target)),
 		);
 		const base = definition.discriminator === column ? definition.entity.name : isDiscriminator(owner, field) ? owner : copied?.target;
 		return all.flatMap((d) => (base !== undefined && inheritsOf(d)?.base === base && !exposed(d) ? [inheritsOf(d)!.as] : []));

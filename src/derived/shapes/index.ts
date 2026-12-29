@@ -87,7 +87,7 @@ export interface ShapesInput {
 	 */
 	readonly referenceOptional: (
 		relationship: string,
-		rel: { readonly type?: string; readonly foreign_key?: string; readonly nullable?: boolean | null; readonly target: string },
+		rel: { readonly type?: string; readonly foreign_key?: string; readonly nullable?: boolean | null; readonly cross_tenant?: true | null; readonly target: string },
 	) => boolean;
 	/**
 	 * Every column the entity's table really has (`deriveTableColumns`: declared fields, key columns, behavior and
@@ -112,7 +112,7 @@ export interface ShapeEdge {
 	/** A part's edge back to its owner: what the owner nests leaves it out. */
 	readonly owner: boolean;
 	/** The key-holding relationship it is, or null for an owner's edge to its parts (the part's YAML declares that one). */
-	readonly relationship: { readonly name: string; readonly rel: { readonly type?: string; readonly foreign_key?: string; readonly nullable?: boolean | null; readonly target: string } } | null;
+	readonly relationship: { readonly name: string; readonly rel: { readonly type?: string; readonly foreign_key?: string; readonly nullable?: boolean | null; readonly cross_tenant?: true | null; readonly target: string } } | null;
 	readonly origin: string;
 }
 

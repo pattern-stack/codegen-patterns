@@ -1,0 +1,27 @@
+# KEY-1: a tenant-scoped tree. `parent` is held to the tenant and a delete empties it (set_null): the reference alone, never
+# the tenant beside it. `origin` says it may name another tenant's folder.
+entity:
+  name: folder
+  plural: folders
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  parent:
+    type: belongs_to
+    target: folder
+    foreign_key: parent_id
+    nullable: true
+    on_delete: set_null
+  origin:
+    type: belongs_to
+    target: folder
+    foreign_key: origin_id
+    nullable: true
+    cross_tenant: true

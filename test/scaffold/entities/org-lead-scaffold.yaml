@@ -14,8 +14,10 @@ tenant_scoped:
   column: organization_id
 
 fields:
+  # Its tests also sync rows that belong to no tenant.
   organization_id:
     type: uuid
+    nullable: true
 
   name:
     type: string

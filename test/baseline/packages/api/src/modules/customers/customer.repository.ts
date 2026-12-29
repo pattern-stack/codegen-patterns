@@ -9,6 +9,7 @@ import type { DrizzleClient } from '@shared/types/drizzle';
 // typed. Generated code reaching a generated manifest — the runtime package never
 // sees it (REL-1 §4).
 import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '../../generated/relations';
+import { CASCADES, SCOPES } from '../../generated/relations';
 import { BaseRepository } from '@shared/base-classes/base-repository';
 import type { BehaviorConfig, ListOptions, ReadOptions, RowFilter } from '@shared/base-classes/base-repository';
 import { customers, type Customer } from './customer.entity';
@@ -92,6 +93,9 @@ export class CustomerRepository extends BaseRepository<Customer, typeof customer
     tenantScoped: true,
     tenantColumn: 'tenantId',
   };
+
+  // FAM-1: other rows go when a row here does. Where one of them is a family child, `delete` takes its base row too.
+  protected override readonly cascades = { from: 'customers', steps: CASCADES, tables: SCOPES };
 
   constructor(@Inject(DRIZZLE) db: DrizzleClient<Relations>) {
     super(db);

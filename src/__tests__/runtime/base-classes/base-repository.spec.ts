@@ -14,6 +14,7 @@ import { NotFoundError } from '../../../../runtime/errors';
 import {
   CrossUserWriteError,
   CrossTenantWriteError,
+  TenantRequiredError,
   MissingTenantIdError,
   MissingUserIdError,
   withAllTenants,
@@ -925,8 +926,8 @@ describe('BaseRepository.stampTenant', () => {
     });
   });
 
-  it('ACCEPTS an explicit null inside the null partition', async () => {
-    const repo = new TenantTestRepo();
+  it('ACCEPTS an explicit null inside the null partition, where the table holds such rows', async () => {
+    const repo = new TenantTestRepo({ tenantNullable: true });
     await asTenant(null, async () => {
       expect(repo.stamp({ name: 'w', tenantId: null })).toEqual({
         name: 'w',
@@ -935,10 +936,46 @@ describe('BaseRepository.stampTenant', () => {
     });
   });
 
-  it('the ambient null partition stamps null', async () => {
-    const repo = new TenantTestRepo();
+  it('the ambient null partition stamps null, where the table holds such rows', async () => {
+    const repo = new TenantTestRepo({ tenantNullable: true });
     await asTenant(null, async () => {
       expect(repo.stamp({ name: 'w' })).toEqual({ name: 'w', tenantId: null });
+    });
+  });
+
+  describe('a table whose rows all belong to a tenant refuses a row with none, by name (#868)', () => {
+    const refused = 'TenantTestRepo: this write names no tenant, and tenant_id is required.';
+
+    it('from the context', async () => {
+      const repo = new TenantTestRepo();
+      await asTenant(null, async () => {
+        expect(() => repo.stamp({ name: 'w' })).toThrow(TenantRequiredError);
+        expect(() => repo.stamp({ name: 'w' })).toThrow(refused);
+      });
+    });
+
+    it('from an explicit null inside the null partition', async () => {
+      const repo = new TenantTestRepo();
+      await asTenant(null, async () => {
+        expect(() => repo.stamp({ name: 'w', tenantId: null })).toThrow(refused);
+      });
+    });
+
+    it('from an explicit null under withAllTenants, where the caller names the owner', async () => {
+      const repo = new TenantTestRepo();
+      await asTenant('t-a', () =>
+        withAllTenants(async () => {
+          expect(() => repo.stamp({ name: 'w', tenantId: null })).toThrow(refused);
+        }),
+      );
+    });
+
+    it('a real tenant still passes each way', async () => {
+      const repo = new TenantTestRepo();
+      await asTenant('t-a', async () => {
+        expect(repo.stamp({ name: 'w' })).toEqual({ name: 'w', tenantId: 't-a' });
+        expect(repo.stamp({ name: 'w', tenantId: 't-a' })).toEqual({ name: 'w', tenantId: 't-a' });
+      });
     });
   });
 

@@ -367,6 +367,30 @@ export const capMeetingContacts = pgTable(
   (t) => [primaryKey({ columns: [t.capMeetingId, t.capContactId] })],
 );
 
+// KEY-1: every kind of key a reference can have (`tests/tenant-keys.test.ts`).
+export * from '@gen/modules/members/member.entity';
+export * from '@gen/modules/memberships/membership.entity';
+export * from '@gen/modules/customers/customer.entity';
+export * from '@gen/modules/orders/order.entity';
+export * from '@gen/modules/notes/note.entity';
+export * from '@gen/modules/reminders/reminder.entity';
+export * from '@gen/modules/phone-calls/phone-call.entity';
+export * from '@gen/modules/trips/trip.entity';
+export * from '@gen/modules/folders/folder.entity';
+export * from '@gen/modules/papers/paper.entity';
+export * from '@gen/modules/paper-sections/paper-section.entity';
+export * from '@gen/modules/paper-quotes/paper-quote.entity';
+export * from '@gen/modules/paper-lines/paper-line.entity';
+export * from '@gen/modules/projects/project.entity';
+export * from '@gen/modules/project-members/project-member.entity';
+export * from '@gen/modules/project-boards/project-board.entity';
+export * from '@gen/modules/project-cards/project-card.entity';
+export * from '@gen/modules/badges/badge.entity';
+export * from '@gen/modules/stickers/sticker.entity';
+export * from '@gen/modules/clippings/clipping.entity';
+export * from '@gen/modules/wish-lists/wish-list.entity';
+export * from '@gen/modules/wishes/wish.entity';
+export * from '@gen/modules/errands/errand.entity';
 /** LINK-1: a many-role whose actor is tenant-scoped (`tenant_entities`), so its links are only the caller's. */
 export const capMeetingGuests = pgTable(
   'cap_meeting_guests',

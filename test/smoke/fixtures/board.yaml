@@ -1,0 +1,21 @@
+# KEY-1: half of a cycle. A board has a cover card and a card is on a board, both held to the tenant, so each table's callback
+# names the other table's columns. Without the callback's written return type both tables become `any`
+# (`key-usage/key-cycles.type-test.ts`).
+entity:
+  name: board
+  plural: boards
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+
+relationships:
+  cover:
+    type: belongs_to
+    target: card
+    foreign_key: cover_id
+    nullable: true

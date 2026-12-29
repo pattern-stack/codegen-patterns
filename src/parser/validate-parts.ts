@@ -11,8 +11,8 @@
  *   P5  a part is `tenant_scoped` exactly when its owner is, on the same column
  *   P6  the owner declares no `has_many` / `has_one` onto the part over the part's key: `inverse` already is that edge
  *   P7  `inverse` names no relation the owner already has
- *   P8  a tenant-scoped part and its owner declare the tenant column NOT NULL: the part's key carries it,
- *       `(owner_id, tenant) → owner(id, tenant)`, and a composite FK is not checked for a NULL (as R10 for a base)
+ *
+ * That a part's key can be held to its owner's tenant is every reference's rule (`validate-references.ts`).
  *
  * Pure: it never throws and returns issues; the CLI surfaces them. Every message names the part, the owner and the key.
  */
@@ -21,9 +21,8 @@ import type { AnalysisIssue, ParsedEntity, ParsedRelationship } from '../analyze
 import { camelCase } from '../config/file-naming.js';
 import { familyRelationKey } from '../schema/inheritance.js';
 import { holdsKey, ownsTarget } from '../schema/relationship-kinds.js';
-import { memberTenantColumn, tenantColumnNotNullIssue } from '../schema/tenancy.js';
+import { memberTenantColumn, tenantLine } from '../schema/tenancy.js';
 import { followedParts, ownerName } from './scope-steps.js';
-import { tenancyInput } from './validate-inheritance.js';
 
 export interface ValidatePartsOptions {
 	/** The project's `tenancy.column`, resolved by the caller through `TenancyConfigSchema` (the one owner of the default). */
@@ -133,25 +132,10 @@ export function validateParts(entities: ParsedEntity[], options: ValidatePartsOp
 			error(
 				part,
 				'part_of_tenancy',
-				`P5 — ${where}: a part shares its owner's tenant. '${owner.name}' is ${say(ownerTenant)}, '${part.name}' is ${say(partTenant)}.`,
+				`P5 — ${where}: a part shares its owner's tenant. '${owner.name}' is ${say(ownerTenant)}, '${part.name}' is ${say(partTenant)}.` +
+					(partTenant === null ? ` Write ${tenantLine(ownerTenant!, options.tenancyColumn)} on '${part.inherits?.base ?? part.name}'.` : ''),
 				rel.name,
 			);
-		}
-
-		// P8 — the tenant pin. A family child carries its base's tenant column NOT NULL already (R10), so only an entity
-		// that declares its own tenancy is checked.
-		if (ownerTenant !== null && ownerTenant === partTenant) {
-			const why = `'${part.name}' is a part of '${owner.name}', and its key pins its tenant to its owner's, so both need it NOT NULL (P8)`;
-			for (const e of [part, owner]) {
-				if (e.inherits) continue;
-				let issue: string | null;
-				try {
-					issue = tenantColumnNotNullIssue(e.name, tenancyInput(e), options.tenancyColumn, why);
-				} catch (err) {
-					issue = err instanceof Error ? err.message : String(err);
-				}
-				if (issue !== null) error(e, 'part_of_tenant_nullable', `P8 — ${issue}`, rel.name);
-			}
 		}
 
 		// P6

@@ -11,7 +11,8 @@ entity:
   plural: categories
   pattern: Base
 
-tenant_scoped: true
+# Its tests also write rows that belong to no tenant: one partition per constraint.
+tenant_scoped: { nullable: true }
 
 fields:
   parent_id:

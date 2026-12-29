@@ -1,7 +1,7 @@
 /**
- * What `validateLinks` finds reaches the author through both commands that read the set (PART-3): `entity validate`, and
- * `entity new`, which goes on after a warning. No entity that generated before is refused for what it links; an end whose
- * scope can't be read, which never generated, is a sentence and not a stack.
+ * What is said of a link reaches the author through both commands that read the set (PART-3): `entity validate`, and
+ * `entity new`, which goes on after a warning. An unscoped link onto a tenant's row stops both (KEY-1); an end whose scope
+ * can't be read, which never generated, is a sentence and not a stack.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -40,25 +40,40 @@ const codegen = (cwd: string, ...argv: string[]) => {
 	const r = spawnSync('bun', [CLI, ...argv], { cwd, encoding: 'utf8' });
 	return { code: r.status, out: `${r.stdout}${r.stderr}`, stdout: r.stdout };
 };
-const LINE = "Write 'tenant_scoped: true'";
 
 describe('an unscoped link to a tenant’s row', () => {
-	const root = project({ company_topic: link('company', 'topic') });
-	beforeAll(() => grantEverything(root));
+	const REFUSAL =
+		"'company_topic' links 'company', whose rows are a tenant's, and its own rows are not: every tenant that can list it sees which rows belong " +
+		"together. Write 'tenant_scoped: true' on 'company_topic'. If every tenant is meant to see that, write 'cross_tenant: true' on its relationship 'company' instead.";
+	const ONE = link('company', 'topic');
+	const flat = (out: string) => out.replace(/\s+/g, ' ');
+	const times = (out: string) => flat(out).split('every tenant that can list it').length - 1;
 
-	it('entity validate warns, and fails only when asked to be strict', () => {
-		const { code, out } = codegen(root, 'entity', 'validate');
-		expect(out).toContain(LINE);
-		expect(code).toBe(0);
-		expect(codegen(root, 'entity', 'validate', '--strict').code).toBe(1);
+	it('is refused once, in the same words, by entity validate, a dry run and entity new, which writes nothing', () => {
+		const root = project({ company_topic: ONE });
+		grantEverything(root);
+		for (const argv of [['entity', 'validate'], ['entity', 'new', '--all', '--dry-run'], ['entity', 'new', '--all', '--force']]) {
+			const { code, out } = codegen(root, ...argv);
+			expect([argv.join(' '), code]).toEqual([argv.join(' '), 1]);
+			expect(flat(out)).toContain(REFUSAL);
+			expect(times(out)).toBe(1);
+		}
+		expect(fs.existsSync(path.join(root, 'src'))).toBe(false);
 	});
-	it('entity new warns and generates, and its JSON says it too', () => {
-		const { code, out } = codegen(root, 'entity', 'new', '--all', '--force');
-		expect(out).toContain(LINE);
-		expect(code).toBe(0);
-		expect(fs.existsSync(path.join(root, 'src/modules/company-topics'))).toBe(true);
-		const json = JSON.parse(codegen(root, 'entity', 'new', '--all', '--dry-run', '--json').stdout);
-		expect(json.warnings).toContainEqual(expect.stringContaining(LINE));
+	it('either thing it says to write generates', () => {
+		const ways = {
+			'tenant_scoped: true': `tenant_scoped: true\n${ONE}`,
+			'cross_tenant: true': ONE.replace('foreign_key: company_id }', 'foreign_key: company_id, cross_tenant: true }'),
+		};
+		for (const [line, text] of Object.entries(ways)) {
+			expect(text).toContain(line);
+			const root = project({ company_topic: text });
+			grantEverything(root);
+			expect([line, codegen(root, 'entity', 'validate', '--strict').code]).toEqual([line, 0]);
+			const { code, out } = codegen(root, 'entity', 'new', '--all', '--force');
+			expect([line, code === 0 ? '' : out]).toEqual([line, '']);
+			expect(times(out)).toBe(0);
+		}
 	});
 });
 

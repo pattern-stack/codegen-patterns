@@ -12,6 +12,9 @@ import {
 <%_ if (sqliteTable.usesAnyColumn) { _%>
   type AnySQLiteColumn,
 <%_ } _%>
+<%_ if (sqliteTable.hasCompositeFk) { _%>
+  type SQLiteTableExtraConfigValue,
+<%_ } _%>
 } from 'drizzle-orm/sqlite-core';
 import { <%- sqliteTable.usesSql ? 'sql, ' : '' %>type InferSelectModel } from 'drizzle-orm';
 <%_ sqliteTableImports.forEach(imp => { _%>
@@ -26,7 +29,7 @@ export const <%= entityNamePlural %> = sqliteTable(
 <%_ }) _%>
   },
 <%_ if (sqliteTable.extra.length > 0) { _%>
-  (<%= tableCallbackParam %>) => [
+  (<%= tableCallbackParam %>)<%= sqliteTable.hasCompositeFk ? ': SQLiteTableExtraConfigValue[]' : '' %> => [
 <%_ sqliteTable.extra.forEach(c => { _%>
 <%_ if (c.comment) { _%>
     // <%- c.comment %>

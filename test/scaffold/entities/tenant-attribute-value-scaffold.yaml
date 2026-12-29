@@ -5,7 +5,7 @@ entity:
   plural: tenant_attribute_values
   pattern: Metadata
 
-tenant_scoped: true
+tenant_scoped: { nullable: true } # some rows belong to no tenant (KEY-1), which upsert.test.ts writes
 eav_value_table: true
 eav_definition_table: attribute_definition
 behaviors: [timestamps]

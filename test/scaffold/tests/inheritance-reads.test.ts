@@ -137,7 +137,7 @@ async function seedCommunications() {
 async function seedParts() {
   await insertComm(ids.meetingA, 'meeting');
   await insertMeeting(ids.meetingA);
-  await run(sql`INSERT INTO meeting_transcripts (id, meeting_id) VALUES (${ids.transcript}, ${ids.meetingA})`);
+  await run(sql`INSERT INTO meeting_transcripts (id, meeting_id, tenant_id) VALUES (${ids.transcript}, ${ids.meetingA}, ${TENANT_A})`);
   await run(sql`INSERT INTO communication_participant_roles (id, kind, role) VALUES (${ids.role}, 'meeting', 'host')`);
   await run(sql`INSERT INTO communication_participants (id, communication_id, role_id, communication_kind, tenant_id)
                 VALUES (${ids.participant}, ${ids.meetingA}, ${ids.role}, 'meeting', ${TENANT_A})`);
@@ -420,7 +420,7 @@ d('A9 — each generated family read is ONE statement (charter I4), measured on 
 
   test('a child list with an include is ONE statement, flat, with the include and no base key (S5, review I4)', async () => {
     await seedCommunications();
-    await run(sql`INSERT INTO meeting_transcripts (id, meeting_id) VALUES (${ids.transcript}, ${ids.meetingA})`);
+    await run(sql`INSERT INTO meeting_transcripts (id, meeting_id, tenant_id) VALUES (${ids.transcript}, ${ids.meetingA}, ${TENANT_A})`);
     const repo = newMeetingRepository(countingDb);
     let rows: any[] = [];
     const n = await statementsOf(() =>

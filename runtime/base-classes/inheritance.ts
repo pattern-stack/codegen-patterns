@@ -446,9 +446,9 @@ async function rowsUnder(
   if (bases.length === 0) return [];
 
   // Asked again now the base rows are held: a child moved elsewhere in between keeps its base row. The tenant is asked
-  // on the child, whose tenant column is its base's by a composite key. `part_of` pins it to the owner's as well, so only
-  // a `belongs_to` can reach another tenant's row: one onto that tenant's row, or onto a row that has no tenant. That is refused: leaving the row out
-  // would orphan it, and taking it would be a write across tenants nobody named. Here, before anything is deleted, so a
+  // on the child, whose tenant column is its base's by a composite key. Every key between two tenants is held to the tenant as
+  // well (KEY-1), and one that may cross can't cascade, so only a `belongs_to` onto a row that has no tenant can reach another
+  // tenant's row. That is refused: leaving the row out would orphan it, and taking it would be a write across tenants nobody named. Here, before anything is deleted, so a
   // caller that catches the error in its own transaction and goes on has lost nothing.
   const ours = tenantAxisPredicate(table, scope, owner);
   const rows = await tx
@@ -485,26 +485,79 @@ export interface ParentSource {
   readonly parentId: PgColumn;
   /** The parent's column the derived column copies. */
   readonly parentValue: PgColumn;
+  /**
+   * The tenant the foreign key carries beside the id (KEY-1): this table's key and column, and the parent's column. A parent
+   * in another tenant then reads as no parent. Absent when the key carries none: the target isn't tenant-scoped, or the
+   * reference may cross (`cross_tenant`).
+   */
+  readonly tenant?: { readonly key: string; readonly column: PgColumn; readonly parentColumn: PgColumn };
 }
 
 /** A column the database derives from its parents: `sources` in declaration order, the first that resolves wins. */
 export interface DerivedColumn {
   readonly key: string;
   readonly sources: readonly ParentSource[];
+  /** What a write whose parent isn't there stores, where a CHECK holds the column: a value it allows. Else {@link anyValueOf}'s. */
+  readonly anyValue?: string;
 }
+
+/**
+ * Any value of a column's type, as a SQL literal, by the column's Drizzle class (KEY-1). What a derived column gets when a
+ * write names a parent that doesn't exist: no parent has the pair, so the foreign key refuses the row, and this is never
+ * stored. Every type a `match:` can copy has a row; a test holds the table to the types the generator emits.
+ */
+const ANY_VALUE: Readonly<Record<string, (column: PgColumn) => string>> = {
+  PgUUID: () => `'00000000-0000-0000-0000-000000000000'`,
+  PgText: () => `''`,
+  PgVarchar: () => `''`,
+  PgInteger: () => `0`,
+  PgNumeric: () => `0`,
+  PgBoolean: () => `false`,
+  PgTimestamp: () => `'epoch'`,
+  PgDate: () => `'epoch'`,
+  PgJsonb: () => `'{}'`,
+  PgEnumColumn: (column) => `'${(column.enumValues ?? [])[0]!.replaceAll(`'`, `''`)}'`,
+};
+
+const textLiteral = (value: string): SQL => sql.raw(`'${value.replaceAll(`'`, `''`)}'`);
+
+/** The literal for a derived column of `source`'s type. */
+export function anyValueOf(column: PgColumn): SQL {
+  const literal = ANY_VALUE[column.columnType];
+  if (literal === undefined) {
+    throw new Error(`no value is known for a column of type ${column.columnType} (${column.name}). Known: ${Object.keys(ANY_VALUE).join(', ')}.`);
+  }
+  return sql.raw(literal(column));
+}
+
+/**
+ * The parent's name inside the subquery. Without one of its own, a table that refers to itself would compare the parent with
+ * the parent: `nodes.tenant_id = nodes.tenant_id`. No entity's table can start with an underscore.
+ */
+const PARENT = sql.identifier('_parent');
+const parentColumn = (column: PgColumn): SQL => sql`${PARENT}.${sql.identifier(column.name)}`;
 
 /**
  * Fill each derived column with a scalar subquery on its parent's primary key,
  * in the SAME statement as the write (RFC-0006 §2.4):
- * `(select kind from communications where id = $1)`. Several relationships
+ * `(select kind from communications where id = $1 and tenant_id = $2)`. Several relationships
  * matching one column are tried in declaration order (`coalesce`), so a column
  * shared by two nullable foreign keys is set when either is.
  *
  * `create` always derives (the value is never client input). `update`
  * re-derives only when the payload sets a foreign key the column follows — the
  * other keys are read from the row — and refuses a payload that names the column
- * itself without changing one (M4, {@link MatchColumnImmutableError}). A missing
- * parent derives NULL, which the column's NOT NULL (or the match CHECK) refuses.
+ * itself without changing one (M4, {@link MatchColumnImmutableError}).
+ *
+ * A write that names a parent that isn't there gets {@link anyValueOf} instead of NULL (KEY-1): the foreign key then refuses
+ * the row and names the reference, where a NULL would fail on a column the caller never sent. An upsert hands the key as
+ * `excluded.<column>` (UPSERT-1), so only the database sees whether it names a parent, and the value goes in a CASE: beside an
+ * empty reference no key is checked, and the value would be stored. The database asks a CHECK before the key too, so a column
+ * a generated CHECK holds brings a value of its own ({@link DerivedColumn.anyValue}).
+ *
+ * The parent is looked up in the row's own tenant when the key carries one. The database checks a unique and a CHECK before
+ * the foreign key, so a value copied from another tenant's row would be told apart by which of them refused. Looked up this
+ * way, another tenant's row and no row derive the same value, and get the same answer.
  */
 export function fillDerivedColumns(
   entity: string,
@@ -524,8 +577,24 @@ export function fillDerivedColumns(
     }
     const parts: SQL[] = column.sources.map((source) => {
       const id = set(source.fkKey) ? data[source.fkKey] : mode === 'update' ? source.fkColumn : null;
-      return sql`(select ${source.parentValue} from ${source.parentTable} where ${source.parentId} = ${id})`;
+      const { tenant } = source;
+      // The stamped tenant on a create; an update never moves a row to another, so the row's own.
+      const own = tenant === undefined ? undefined : mode === 'update' ? tenant.column : (data[tenant.key] ?? null);
+      const inTenant = tenant === undefined ? sql`` : sql` and ${parentColumn(tenant.parentColumn)} = ${own}`;
+      return sql`(select ${parentColumn(source.parentValue)} from ${source.parentTable} as ${PARENT} where ${parentColumn(source.parentId)} = ${id}${inTenant})`;
     });
+    for (const [i, source] of column.sources.entries()) {
+      const key = data[source.fkKey];
+      if (key === undefined || key === null) continue;
+      const any = column.anyValue === undefined ? anyValueOf(source.parentValue) : textLiteral(column.anyValue);
+      if (!is(key, SQL)) {
+        parts.push(any);
+        break;
+      }
+      // A CASE of literals alone is a text, which no COALESCE takes beside an enum. The lookup for an empty key finds no row,
+      // and it has the column's own type, wherever that type is declared.
+      parts.push(sql`case when ${key} is not null then ${any} else ${parts[i]} end`);
+    }
     out[column.key] = parts.length === 1 ? parts[0] : sql`coalesce(${sql.join(parts, sql`, `)})`;
   }
   return out;

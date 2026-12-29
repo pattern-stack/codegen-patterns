@@ -6,7 +6,8 @@ entity:
   plural: suppliers
   pattern: Integrated
 
-tenant_scoped: true
+# Its tests also write rows that belong to no tenant.
+tenant_scoped: { nullable: true }
 
 fields:
   name:
@@ -18,3 +19,12 @@ fields:
     required: false
     max_length: 255
     unique: true
+
+relationships:
+  # A supplier with no tenant may name another with none, which a held reference can't (KEY-1): this one may cross.
+  distributor:
+    type: belongs_to
+    target: supplier
+    foreign_key: distributor_id
+    nullable: true
+    cross_tenant: true

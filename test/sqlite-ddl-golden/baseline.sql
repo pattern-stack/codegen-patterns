@@ -89,6 +89,17 @@ CREATE TABLE IF NOT EXISTS "contacts" (
 CREATE UNIQUE INDEX IF NOT EXISTS "uq_contacts_provider_external_id" ON "contacts" ("provider", "external_id");
 CREATE INDEX IF NOT EXISTS "contacts_account_id_idx" ON "contacts" ("account_id");
 CREATE INDEX IF NOT EXISTS "contacts_user_id_idx" ON "contacts" ("user_id");
+CREATE TABLE IF NOT EXISTS "customers" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "tenant_id" TEXT NOT NULL,
+  "name" TEXT(255) NOT NULL,
+  "status" TEXT NOT NULL,
+  CONSTRAINT "customers_id_tenant_id_uniq" UNIQUE ("id", "tenant_id"),
+  CONSTRAINT "customers_name_len" CHECK (length("name") <= 255),
+  CONSTRAINT "customers_status_in" CHECK ("status" IN ('open', 'won', 'lost'))
+);
+CREATE INDEX IF NOT EXISTS "customers_status_idx" ON "customers" ("status");
+CREATE INDEX IF NOT EXISTS "customers_tenant_id_idx" ON "customers" ("tenant_id");
 CREATE TABLE IF NOT EXISTS "deal_states" (
   "id" TEXT PRIMARY KEY NOT NULL,
   "tenant_id" TEXT REFERENCES "tenants"("id"),
@@ -159,7 +170,7 @@ CREATE TABLE IF NOT EXISTS "invoices" (
   "issued_at" TEXT NOT NULL,
   "due_at" TEXT,
   "paid_at" TEXT,
-  "tenant_id" TEXT,
+  "tenant_id" TEXT NOT NULL,
   "created_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   "updated_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   "deleted_at" TEXT,
@@ -171,7 +182,6 @@ CREATE TABLE IF NOT EXISTS "invoices" (
   CONSTRAINT "invoices_status_in" CHECK ("status" IN ('open', 'paid'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "invoices_number_lower_uniq" ON "invoices" ("tenant_id", (lower("number")));
-CREATE UNIQUE INDEX IF NOT EXISTS "invoices_number_lower_uniq_no_tenant" ON "invoices" ((lower("number"))) WHERE "tenant_id" IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS "invoices_share_slug_uniq" ON "invoices" ("share_slug");
 CREATE INDEX IF NOT EXISTS "invoices_tenant_id_customer_id_issued_at_idx" ON "invoices" ("tenant_id", "customer_id", "issued_at" DESC);
 CREATE INDEX IF NOT EXISTS "invoices_customer_id_issued_at_idx" ON "invoices" ("customer_id", "issued_at");
@@ -186,6 +196,7 @@ CREATE TABLE IF NOT EXISTS "meetings" (
   "starts_at" TEXT NOT NULL,
   "ends_at" TEXT,
   "link" TEXT,
+  CONSTRAINT "meetings_id_tenant_id_uniq" UNIQUE ("id", "tenant_id"),
   CONSTRAINT "meetings_communication_kind_fk" FOREIGN KEY ("id", "kind") REFERENCES "communications"("id", "kind") ON DELETE CASCADE,
   CONSTRAINT "meetings_communication_tenant_fk" FOREIGN KEY ("id", "tenant_id") REFERENCES "communications"("id", "tenant_id") ON DELETE CASCADE,
   CONSTRAINT "meetings_kind_check" CHECK ("kind" = 'meeting')
@@ -193,10 +204,49 @@ CREATE TABLE IF NOT EXISTS "meetings" (
 CREATE INDEX IF NOT EXISTS "meetings_tenant_id_idx" ON "meetings" ("tenant_id");
 CREATE TABLE IF NOT EXISTS "meeting_transcripts" (
   "id" TEXT PRIMARY KEY NOT NULL,
-  "meeting_id" TEXT NOT NULL REFERENCES "meetings"("id") ON DELETE CASCADE,
-  "language" TEXT
+  "meeting_id" TEXT NOT NULL,
+  "language" TEXT,
+  "tenant_id" TEXT NOT NULL,
+  CONSTRAINT "meeting_transcripts_meeting_fk" FOREIGN KEY ("meeting_id", "tenant_id") REFERENCES "meetings"("id", "tenant_id") ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS "meeting_transcripts_meeting_id_idx" ON "meeting_transcripts" ("meeting_id");
+CREATE INDEX IF NOT EXISTS "meeting_transcripts_tenant_id_idx" ON "meeting_transcripts" ("tenant_id");
+CREATE TABLE IF NOT EXISTS "members" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "name" TEXT(255) NOT NULL,
+  "tenant_id" TEXT NOT NULL,
+  CONSTRAINT "members_id_tenant_id_uniq" UNIQUE ("id", "tenant_id"),
+  CONSTRAINT "members_name_len" CHECK (length("name") <= 255)
+);
+CREATE INDEX IF NOT EXISTS "members_tenant_id_idx" ON "members" ("tenant_id");
+CREATE TABLE IF NOT EXISTS "orders" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "customer_id" TEXT NOT NULL,
+  "status" TEXT NOT NULL,
+  "tenant_id" TEXT NOT NULL,
+  CONSTRAINT "orders_id_customer_id_tenant_id_uniq" UNIQUE ("id", "customer_id", "tenant_id"),
+  CONSTRAINT "orders_customer_fk" FOREIGN KEY ("customer_id", "tenant_id") REFERENCES "customers"("id", "tenant_id") ON DELETE RESTRICT,
+  CONSTRAINT "orders_status_in" CHECK ("status" IN ('open', 'shipped'))
+);
+CREATE INDEX IF NOT EXISTS "orders_customer_id_idx" ON "orders" ("customer_id");
+CREATE INDEX IF NOT EXISTS "orders_tenant_id_idx" ON "orders" ("tenant_id");
+CREATE TABLE IF NOT EXISTS "notes" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "author_id" TEXT NOT NULL,
+  "customer_id" TEXT NOT NULL,
+  "order_id" TEXT REFERENCES "orders"("id") ON DELETE SET NULL,
+  "source_id" TEXT REFERENCES "notes"("id") ON DELETE RESTRICT,
+  "body" TEXT NOT NULL,
+  "tenant_id" TEXT NOT NULL,
+  CONSTRAINT "notes_author_fk" FOREIGN KEY ("author_id", "tenant_id") REFERENCES "members"("id", "tenant_id") ON DELETE RESTRICT,
+  CONSTRAINT "notes_customer_fk" FOREIGN KEY ("customer_id", "tenant_id") REFERENCES "customers"("id", "tenant_id") ON DELETE CASCADE,
+  CONSTRAINT "notes_order_customer_id_tenant_id_fk" FOREIGN KEY ("order_id", "customer_id", "tenant_id") REFERENCES "orders"("id", "customer_id", "tenant_id") ON DELETE NO ACTION
+);
+CREATE INDEX IF NOT EXISTS "notes_author_id_idx" ON "notes" ("author_id");
+CREATE INDEX IF NOT EXISTS "notes_customer_id_idx" ON "notes" ("customer_id");
+CREATE INDEX IF NOT EXISTS "notes_order_id_idx" ON "notes" ("order_id");
+CREATE INDEX IF NOT EXISTS "notes_source_id_idx" ON "notes" ("source_id");
+CREATE INDEX IF NOT EXISTS "notes_tenant_id_idx" ON "notes" ("tenant_id");
 CREATE TABLE IF NOT EXISTS "organizations" (
   "id" TEXT PRIMARY KEY NOT NULL,
   "parent_id" TEXT REFERENCES "organizations"("id") ON DELETE RESTRICT,

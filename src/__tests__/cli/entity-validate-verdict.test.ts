@@ -291,6 +291,21 @@ const FAULTS: Record<string, Fault> = {
 		names: "'field_value'",
 		why: "whoever reaches it has every tenant's custom fields",
 	},
+	"a row every tenant reads that names one tenant's (KEY-1)": {
+		project: {
+			files: {
+				'entities/customer.yaml': entity('customer', 'customers', `tenant_scoped: true\n${TITLE}`),
+				'entities/product.yaml': entity('product', 'products', `${TITLE}relationships:\n  customer: { type: belongs_to, target: customer, foreign_key: customer_id }\n`),
+			},
+		},
+		names: "'product'",
+		why: "so a row every tenant reads would name one tenant's customer",
+	},
+	'a declared tenant that says neither required nor nullable (#868)': {
+		project: { files: { 'entities/note.yaml': entity('note', 'notes', 'tenant_scoped: true\nfields:\n  tenant_id: { type: uuid }\n') } },
+		names: "'note'",
+		why: "says neither 'required: true' nor 'nullable: true'",
+	},
 	'an insert_only entity that can hide a row': {
 		project: { files: { 'entities/note.yaml': entity('note', 'notes', `insert_only: true\nbehaviors: [soft_delete]\n${TITLE}`) } },
 		names: 'note.yaml',
@@ -510,6 +525,25 @@ describe('entity validate refuses what entity new refuses', () => {
 		expect(await codegen(dir, 'entity', 'new', '--all')).toMatchObject({ code: 0 });
 	}, 60_000);
 });
+
+test('a reference nothing holds to its tenant is a warning: every command says it, and only --strict fails on it', async () => {
+	const dir = make({
+		files: {
+			'entities/membership.yaml': entity('membership', 'memberships', 'fields:\n  tenant_id: { type: uuid, required: true }\n'),
+			'entities/note.yaml': entity('note', 'notes', `tenant_scoped: true\n${TITLE}relationships:\n  keeper: { type: belongs_to, target: membership, foreign_key: keeper_id }\n`),
+		},
+	});
+	const why = "so it could name another tenant's membership";
+	const [validate, strict, dry, json] = await Promise.all([
+		codegen(dir, 'entity', 'validate'),
+		codegen(dir, 'entity', 'validate', '--strict'),
+		codegen(dir, 'entity', 'new', '--all', '--dry-run'),
+		codegen(dir, 'entity', 'new', '--all', '--dry-run', '--json'),
+	]);
+	expect([validate, strict, dry, json].map((c) => c.code)).toEqual([0, 1, 0, 0]);
+	for (const { out } of [validate, strict, dry]) expect(out.split(why).length).toBe(2);
+	expect((JSON.parse(json.stdout) as { warnings: string[] }).warnings).toContainEqual(expect.stringContaining(why));
+}, 60_000);
 
 /** Every file and folder under a project, by its content. */
 function tree(dir: string): Record<string, string> {

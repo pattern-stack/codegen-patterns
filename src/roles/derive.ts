@@ -58,6 +58,8 @@ export interface RoleDefinition {
 	nullable?: boolean;
 	/** `one` only — FK cascade action. Default `restrict`. */
 	on_delete?: RoleOnDelete;
+	/** `one` only — the reference may point outside this row's tenant (KEY-1), as on a `belongs_to`. */
+	cross_tenant?: true;
 }
 
 /**
@@ -78,6 +80,7 @@ export interface DerivedRoleRelationship {
 	foreign_key: string;
 	on_delete: RoleOnDelete;
 	nullable?: boolean;
+	cross_tenant?: true;
 	role: string;
 }
 
@@ -122,6 +125,7 @@ export function deriveRoleRelationships(
 			foreign_key: roleForeignKey(role, def.target, def.column),
 			on_delete: def.on_delete ?? 'restrict',
 			...(def.nullable === undefined ? {} : { nullable: def.nullable }),
+			...(def.cross_tenant === undefined ? {} : { cross_tenant: def.cross_tenant }),
 			role,
 		};
 	}

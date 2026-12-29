@@ -14,6 +14,8 @@ import { validateInheritance } from './parser/validate-inheritance.js';
 import { validateIndexNames } from './parser/validate-index-names.js';
 import { validateLinks } from './parser/validate-links.js';
 import { validateParts } from './parser/validate-parts.js';
+import { validateReferences } from './parser/validate-references.js';
+import { validateTenancy } from './parser/validate-tenancy.js';
 import { validateVersions } from './parser/validate-versions.js';
 import { buildDomainGraph, checkConsistency, computeStatistics } from './analyzer';
 import { validatePatternComposition } from './patterns/validate-composition.js';
@@ -105,14 +107,23 @@ export async function analyzeDomain(
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
 		syncMode: opts.syncMode ?? projectSyncMode(null),
 	});
-	// ADR-048 / PART-1 — a part against its owner (P1–P8), over the whole set like inheritance.
+	// #791, #868 — each entity's tenant column, as generation resolves it.
+	const tenancyIssues = validateTenancy(entities, {
+		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
+	});
+	// ADR-048 / PART-1 — a part against its owner (P1–P7), over the whole set like inheritance.
 	const partIssues = validateParts(entities, {
+		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
+	});
+	// KEY-1 — whether each reference can be held to its row's tenant, and what stands beside it relied on.
+	const referenceIssues = validateReferences(entities, {
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
 	});
 	// EAV-1 — a custom-field value table left open, against the owners and the definitions it holds values of. Raw
 	// definitions: `ParsedEntity` carries none of the keys.
 	const customFieldIssues = validateCustomFields(loadEntitiesFromYaml(listEntityYamls(entitiesDir, opts.nonEntityDirs)).successes, {
 		tenancyColumn: TenancyConfigSchema.parse({ column: opts.tenancyColumn }).column,
+		tablePrefix: TablesConfigSchema.parse({ prefix: opts.tablePrefix }).prefix,
 	});
 	// DDL-1 — index names are the database's, not a table's, so two entities can't share one.
 	const indexNameIssues = validateIndexNames(entities, {
@@ -152,8 +163,10 @@ export async function analyzeDomain(
 		...orchestrationProjectIssues,
 		...semanticIssues,
 		...inheritanceIssues,
+		...tenancyIssues,
 		...partIssues,
 		...versionIssues,
+		...referenceIssues,
 		...customFieldIssues,
 		...indexNameIssues,
 		...rolesProjectIssues,

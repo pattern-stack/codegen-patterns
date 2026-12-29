@@ -225,7 +225,7 @@ export function buildRelationGraph(ctx: RelationsEmitContext): RelationGraph {
 					// A part's edge to its owner is never null (PART-2): `belongsToOptional` reads `owns`.
 					optional: belongsToOptional(
 						def,
-						{ type: rel.type, foreign_key: rel.foreign_key, nullable: rel.nullable },
+						{ type: rel.type, foreign_key: rel.foreign_key, nullable: rel.nullable, cross_tenant: rel.cross_tenant },
 						scopeOf(entity.name),
 						scopeOf(rel.target),
 					),

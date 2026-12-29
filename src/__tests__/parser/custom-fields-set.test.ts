@@ -80,7 +80,7 @@ function refusals(edit?: (docs: Record<string, any>) => void, tenancyColumn = 't
 	const definitions = exampleDefinitions(edit);
 	return validateCustomFields(
 		definitions.map((d) => ({ definition: withCustomFieldColumns(d, definitions) })),
-		{ tenancyColumn },
+		{ tenancyColumn, tablePrefix: '' },
 	).map((i) => i.message);
 }
 const shared = (doc: any) => {
@@ -138,13 +138,21 @@ describe('the refusals over the set', () => {
 
 	test.each(['customer', 'field_definition', 'warehouse'])('%s with a tenant column that can be empty, once', (name) => {
 		const found = refusals((d) => {
-			d[name].fields.tenant_id = { type: 'uuid' };
+			d[name].fields.tenant_id = { type: 'uuid', nullable: true };
 			d.order = { ...entity('order'), tenant_scoped: true, custom_fields: true };
 			d.order.fields.tenant_id = { type: 'uuid', required: true };
 		});
 		expect(found).toHaveLength(1);
-		expect(found[0]).toContain(`'${name}' declares its tenant column 'tenant_id' as nullable. The custom fields of '`);
-		expect(found[0]).toContain("' carry the tenant in their keys: declare 'tenant_id'");
+		expect(found[0]).toStartWith(`the tenant column 'tenant_id' of '${name}' can be NULL. The custom fields of '`);
+		expect(found[0]).toEndWith("' carry the tenant in their keys, so a row with none could have no value: remove 'nullable: true' from the field 'tenant_id'.");
+	});
+
+	test("the tenant column codegen adds is NOT NULL, so there is nothing to declare; one that says nullable is refused", () => {
+		const added = (tenant_scoped: unknown) => refusals((d) => (delete d.customer.fields.tenant_id, (d.customer.tenant_scoped = tenant_scoped)));
+		expect(added(true)).toEqual([]);
+		expect(added({ nullable: true })).toEqual([
+			"the tenant column 'tenant_id' of 'customer' can be NULL. The custom fields of 'customer' carry the tenant in their keys, so a row with none could have no value: remove 'nullable: true' from tenant_scoped.",
+		]);
 	});
 
 	test.each(['customer_field_value', 'customer_field_choice'])("an entity of the author's called %s", (name) => {

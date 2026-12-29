@@ -51,11 +51,13 @@ describe('a unique over an expression, and a global one', () => {
 	const lower = { fields: [{ expression: 'lower(number)' }], name: 'invoices_number_lower_uniq' };
 
 	it('an expression is per tenant, with a second index for the rows with no tenant', () => {
-		const l = invoice([lower]);
+		const l = invoice([lower], { tenant_scoped: { nullable: true } });
 		expect(printed(l, 'invoices_number_lower_uniq')).toBe("uniqueIndex('invoices_number_lower_uniq').on(tCols.tenantId, sql`(lower(${tCols.number}))`)");
 		expect(printed(l, 'invoices_number_lower_uniq_no_tenant')).toBe(
 			"uniqueIndex('invoices_number_lower_uniq_no_tenant').on(sql`(lower(${tCols.number}))`).where(sql`${tCols.tenantId} IS NULL`)",
 		);
+		// With a tenant for every row (KEY-1's default) the first is the whole rule.
+		expect(printed(invoice([lower]), 'invoices_number_lower_uniq_no_tenant')).toBeUndefined();
 	});
 
 	it('tenant: false is one index with no tenant column, named without it', () => {

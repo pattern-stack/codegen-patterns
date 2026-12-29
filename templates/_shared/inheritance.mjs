@@ -20,10 +20,9 @@
  */
 
 import { camelCase, emittedStem } from '../../src/config/file-naming.js';
-import { holdsKey } from '../../src/schema/relationship-kinds.js';
-import { keyPairsOf } from '../../src/schema/parts.js';
+import { keyPairsIn, keyRelationships } from '../../src/derived/constraints/keys.js';
 import { resolveTenancy } from '../../src/schema/tenancy.js';
-import { inheritedColumns, matchedColumns, ownTenantColumn } from '../../src/derived/tables/entity.js';
+import { inheritedColumns, matchedColumns } from '../../src/derived/tables/entity.js';
 import { customFieldKeyTargets } from '../../src/derived/tables/custom-fields.js';
 import { writesDisabledBy } from '../../src/derived/api/entity.js';
 import { dtoFileStem, dtoSchemaNames, entityClassName, enumTypeNames, FAMILY_METHOD, repositoryClassName, serviceClassName } from '../../src/derived/api/names.js';
@@ -122,17 +121,21 @@ export function definitionOfLookup(lookup) {
 }
 
 /**
- * An entity's resolved tenant column, from raw YAML: its own, or its base's for a child (`ownTenantColumn`, the one
- * rule). What a part's tenant pin (`keyPairsOf`) reads for the part's side.
+ * The entity set the key derivation reads (`src/derived/constraints/keys.ts`), from the project's lookup. `definition` is the
+ * entity being rendered, as its own template holds it. A lookup with no documents (locals built by hand in a unit test)
+ * knows no other entity.
  */
-export function ownTenantColumnOf(def, lookup, tenancyColumn) {
-  return ownTenantColumn({ definition: def, definitionOf: definitionOfLookup(lookup), tenancyColumn });
+export function keyContextOf(lookup, tenancyColumn, definition = null) {
+  return {
+    definition: (name) => (name === definition?.entity.name ? definition : lookup?.definition ? lookup.definition(name) : null),
+    tenancyColumn,
+  };
 }
 
 /**
  * Every key-holding relationship with composite-key pairs that points at `targetName`, across the whole entity set:
- * the referrers whose composite FKs need a unique on the target. The pairs are `keyPairsOf`'s — a `match:`, and a
- * tenant-scoped part's tenant pin (ADR-048 / PART-1). `[{ referrer, relName, rel, pairs }]`, in lookup order.
+ * the referrers whose composite FKs need a unique on the target. Which columns a key carries is the key derivation's
+ * (`keyPairsIn`). `[{ referrer, relName, rel, pairs }]`, in lookup order.
  */
 export function matchReferrers(lookup, targetName, tenancyColumn) {
   const out = [];
@@ -142,10 +145,11 @@ export function matchReferrers(lookup, targetName, tenancyColumn) {
         `a hand-built local set passes \`entityLookupFrom([])\`.`,
     );
   }
+  const context = keyContextOf(lookup, tenancyColumn);
   for (const def of lookup.definitions()) {
-    for (const [relName, rel] of Object.entries(def.relationships ?? {})) {
-      if (!holdsKey(rel ?? {}) || rel.target !== targetName) continue;
-      const pairs = keyPairsOf(rel, ownTenantColumnOf(def, lookup, tenancyColumn));
+    for (const [relName, rel] of keyRelationships(def)) {
+      if (rel.target !== targetName) continue;
+      const pairs = keyPairsIn(def, rel, context);
       if (pairs.length > 0) out.push({ referrer: def.entity.name, relName, rel, pairs });
     }
   }
@@ -245,29 +249,22 @@ export function inheritanceFor({
 }
 
 /**
- * The derived local columns and composite FKs of this entity's `match:` relationships (RFC-0006 §2.4). Which columns,
- * and which are NOT NULL, is the table derivation's (`matchedColumns`, `src/derived/tables/entity.ts`); this adds the
- * enum each one is typed with, as the template imports it.
+ * The columns this entity derives from a parent by a `match:` (RFC-0006 §2.4). Which they are, and which are NOT NULL, is the
+ * table derivation's (`matchedColumns`, `src/derived/tables/entity.ts`); this adds the enum each one is typed with, as the
+ * template imports it.
  *
- * @returns {{
- *   derived: Array<{ column: string, targetEntity: string, targetColumn: string, nullable: boolean,
- *                    kind: 'fk'|'field', field?: object, enumRef: object|null }>,
- *   fks: Array<{ relName: string, rel: object, pairs: Array<[string,string]> }>,
- * }}
+ * @returns {Array<{ column: string, targetEntity: string, targetColumn: string, nullable: boolean,
+ *                   kind: 'fk'|'field', field?: object, enumRef: object|null }>}
  */
 export function matchColumns({ definition, lookup, modulesDir, fromNaming, tenancyColumn }) {
-  const { derived, fks } = matchedColumns({ definition, definitionOf: definitionOfLookup(lookup), tenancyColumn });
-  return {
-    derived: derived.map((m) => ({
-      ...m,
-      // An enum column is typed with the pgEnum its target column is typed with.
-      enumRef:
-        m.kind === 'field'
-          ? resolveEnumField({ lookup, modulesDir, fromNaming, entityName: m.targetEntity, fieldName: m.targetColumn, field: m.field })
-          : null,
-    })),
-    fks,
-  };
+  return matchedColumns({ definition, definitionOf: definitionOfLookup(lookup), tenancyColumn }).map((m) => ({
+    ...m,
+    // An enum column is typed with the pgEnum its target column is typed with.
+    enumRef:
+      m.kind === 'field'
+        ? resolveEnumField({ lookup, modulesDir, fromNaming, entityName: m.targetEntity, fieldName: m.targetColumn, field: m.field })
+        : null,
+  }));
 }
 
 /**

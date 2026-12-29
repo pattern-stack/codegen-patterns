@@ -8,7 +8,8 @@ entity:
   plural: asset_tags
   pattern: Base
 
-tenant_scoped: true
+# Its tests also write rows that belong to no tenant.
+tenant_scoped: { nullable: true }
 
 fields:
   code:

@@ -85,6 +85,7 @@ entity:
 ```yaml
 tenant_scoped: true                        # scope on the project's tenant column (tenant_id by default)
 tenant_scoped: { column: organization_id } # scope on this column instead
+tenant_scoped: { nullable: true }          # some rows belong to no tenant
 ```
 
 `tenant_scoped` scopes the entity's repository on one column. Which column is decided in one place
@@ -96,7 +97,15 @@ tenant_scoped: { column: organization_id } # scope on this column instead
   nullability (`required: true` makes a field NOT NULL; a `belongs_to` FK is NOT NULL unless it says
   `nullable: true`); a `belongs_to` keeps its `.references()`. A `fields:` entry
   must be `type: uuid`: the ambient tenant is a uuid, so a string column is a generation error naming the entity.
-- **Otherwise** the tenant block emits a nullable `uuid` column with that name and no foreign key.
+- **Otherwise** the tenant block emits a NOT NULL `uuid` column with that name and no foreign key.
+- **Every row belongs to a tenant, unless the entity says otherwise.** For an entity with rows that belong to none (a
+  shared template beside each tenant's own), write `tenant_scoped: { nullable: true }`, or `nullable: true` on the column
+  if the entity declares it. A declared tenant field must say `required: true` or `nullable: true`; one that says neither is
+  an error.
+  - A write with no tenant (`withTenantScope(null, …)`, or a job that names none and so runs under `SYSTEM_TENANT`) into
+    an entity without it throws `TenantRequiredError`, naming the repository and the column. Run it inside
+    `withTenantScope(tenantId, fn)`.
+  - Rows with no tenant are read only by a requester with no tenant (`IS NULL`), never by a tenant.
 - Either way the column gets one `<table>_<column>_idx` index (an adopted column's own `index: true` folds into it),
   is the prefix of every `unique: true` / `unique_indexes:` constraint, is left off the create/update DTOs and the
   integration write surface (the repository stamps it), and is the column the hop scope in the relations manifest
@@ -105,9 +114,6 @@ tenant_scoped: { column: organization_id } # scope on this column instead
   `updated_at`, `deleted_at`, `user_id`, `provider`, `external_id`, `provider_metadata`, including the ones
   `pattern: Integrated` implies). The error names the entity, the column and what owns it.
 - **Not listed in `fields:` of a unique entry.** The tenant column is prefixed automatically; listing it is an error.
-- A NOT NULL adopted column (a `required: true` field, or a `belongs_to` FK without `nullable: true`) leaves the
-  NULL-tenant partition: a request with no tenant writes NULL into it
-  and Postgres rejects the insert.
 
 ## `fields:` — columns
 
@@ -320,9 +326,10 @@ relationships:
 - The include's type (`with: { account: true }`) is `optional` (`T | null`) when the
   FK is nullable, **or** when the hop can filter the target out: the target
   soft-deletes or is user-tracked (a deleted or another user's row reads `null`),
-  or the target is tenant-scoped and this entity is not (an unscoped row can point
-  into another tenant). When both sides are tenant-scoped, the tenant alone does
-  not widen it, because a NOT NULL FK onto another tenant's row is a data error.
+  or the reference says `cross_tenant: true` and the target is `tenant_scoped`
+  (another tenant's row reads `null`).
+  Between two tenant-scoped entities the tenant does not widen it: the database
+  holds the reference to the row's own tenant.
 - `has_many` / `has_one` are the inverse side (no column here). They add the
   edge to the relations manifest, so the repository's typed `with` and the
   shapes can read it: `accountRepo.findById(id, { with: { contacts: true } })`.
@@ -343,6 +350,79 @@ relationships:
   `context:`), never from pluralizing its name. A `belongs_to` (or field
   `foreign_key:`) whose target has no YAML in the entities directory is a
   generation error; a `has_many` onto one simply gets no edge.
+
+### A reference stays inside its tenant
+
+A reference between two `tenant_scoped` entities is **held to the tenant**, and you write nothing for it: its foreign key is
+`(author_id, tenant_id) → members(id, tenant_id)`, so Postgres refuses a row that points into another tenant, whoever writes
+it. A `belongs_to`, a `cardinality: one` role and a `part_of` follow this one rule. A tenant's row that points at a shared
+table (one that is not `tenant_scoped`) keeps a plain key. To the caller, another tenant's id and one that names no row get
+the same 422.
+
+```yaml
+tenant_scoped: true
+relationships:
+  author:   { type: belongs_to, target: member, foreign_key: author_id }
+  customer: { type: belongs_to, target: customer, foreign_key: customer_id, on_delete: cascade }
+  order:    { type: belongs_to, target: order, foreign_key: order_id, nullable: true, on_delete: set_null, match: [customer_id] }
+  source:   { type: belongs_to, target: note, foreign_key: source_id, nullable: true, cross_tenant: true }
+```
+
+- **`cross_tenant: true` is the only way out**, on a `belongs_to` or a to-one role, for two cases: a tenant's row that may
+  point outside its tenant, and a row of an entity that is not `tenant_scoped` that points into one. The second is refused
+  without it, because a row every tenant reads would name one tenant's row. Reads still filter by tenant, so such an
+  include can be `null`. Deleting the target can be refused with "still referenced from notes" by another tenant's row, which
+  the caller can neither see nor clear: give such a reference `nullable: true` and `on_delete: set_null`. `on_delete: cascade` is
+  refused beside it: one tenant's delete would take another tenant's rows, or a row every tenant reads.
+- **A target that has the tenant's column without being `tenant_scoped`** (a membership is one) is not held by itself, and
+  generation warns and names the line that holds it, a `match:` on the tenant column. If the reference is meant to cross, say
+  `cross_tenant: true`: the warning goes, and nothing else changes. Reads don't filter such a target by tenant, so an include
+  shows another tenant's row too.
+- **An entity some of whose rows belong to no tenant** (`tenant_scoped: { nullable: true }`) can't have a *required* held
+  reference, and a row of it with no tenant can't use an optional one: a foreign key with a NULL in it is not checked.
+- **A field's own `foreign_key: orders.id` is not held.** Between two tenants it is refused: declare the `belongs_to` over
+  the column. So is a `has_many` / `has_one` over a column no reference holds, on a shared entity too.
+- **The key is named `<table>_<relationship>_fk`,** and the target's table gains `unique(id, tenant_id)` for it. With a `match:` the
+  name says its columns too (`notes_order_customer_id_tenant_id_fk`), so adding or removing one later makes a new key. So does
+  another `foreign_key:`: a column that isn't `<relationship>_id` is in the name (`notes_order_placed_order_id_fk`).
+- **A junction (`pattern: Junction`) is not held** (`links.md`, "Not a junction"). A link written as an entity is, at both ends.
+
+### What happens when the parent is deleted
+
+`on_delete:` is `restrict` (the default: the delete is refused with a 409), `no_action`, `cascade` (this row goes too) or
+`set_null` (needs `nullable: true`).
+
+- **`set_null` empties the reference.** Every other column of its key must be required, or a delete could
+  leave the reference pointing at nothing; generation says which one isn't.
+  On a reference held to its tenant it doesn't work yet on Postgres: Drizzle can't print a key that empties the reference alone, so
+  Postgres empties the tenant too, which can't be empty, and refuses to delete such a parent (a 500, nothing is lost). This isn't
+  released before the change that cures it.
+- **Generation doesn't see one case: a delete that empties the *parent's* own tenant column** (the column is a `belongs_to` with
+  `set_null`). A row that points at that parent is held to the tenant it had, so the delete is refused with a 409 that names it,
+  unless this row's own tenant column cascades from the same delete.
+- **When two cascades meet, `restrict` can refuse the whole delete.** Deleting a project deletes its members and its boards;
+  a card on a board points at a member. If the members go first, a `restrict` (or `no_action`) reference from the card
+  refuses the project's delete, and which goes first depends on the order the keys were created in. Give such a reference
+  `set_null`, or `cascade` if it is required and the row means nothing without its parent.
+- **Its key is indexed, unasked** (`indexes:` below). With `index: false` on the field, each delete of a parent reads the
+  whole table.
+
+### Loading many rows
+
+The database checks every key when a row is written. On a new or just emptied table it has no statistics yet, and then it can look
+the parent up through an index that starts with the tenant and read the tenant's rows for each check: a load of 70,000 rows takes
+minutes instead of seconds. The generated code writes few rows at a time and hardly notices; a backfill, an import script or a large
+fixture does.
+
+- **Run `ANALYZE` on the tables the rows point at,** after the first few thousand rows and again at the end: `ANALYZE customers`. For
+  the children of an `inherits:` family that is the base's table too. It also helps the lookup that fills a derived `match:` column. It
+  takes a tenth of a second and needs the table's owner; for anyone else Postgres only warns and does nothing. Not after a handful
+  of rows: Postgres then settles on reading the whole small table, and keeps to it.
+- **Rows committed as they are loaded recover by themselves,** when autovacuum comes by: about a minute after they are written with
+  its default settings. A server with autovacuum off, or set to come less often, takes that much longer or never does.
+- **Inside one transaction nothing rescues the load:** autovacuum can't see the rows. Run `ANALYZE` yourself, in that transaction.
+- `SET plan_cache_mode = force_custom_plan` on the loading connection helps too, but not for a `match:` key whose column has an
+  index of its own.
 
 ### `part_of` — a part of its owner (ADR-048)
 
@@ -382,9 +462,8 @@ relationships:
   is not the part, no cycle (parts can have parts), the owner's `context:` (write the same value, or none on both),
   and the owner's tenancy: a part is `tenant_scoped` exactly when its owner is, on the same column. A cycle through a
   family is one too: a child's owner can't be a part of that child's base, nor a base a part of its own child.
-- **Pinned to its owner's tenant.** A tenant-scoped part's key is composite, `(order_id, tenant_id) → orders(id,
-  tenant_id)`, so Postgres itself refuses a part under another tenant's owner. Both sides declare the tenant column
-  NOT NULL (`type: uuid, required: true` under `fields:`), or a composite key would skip a NULL.
+- **Held to its owner's tenant,** as every reference is. A part's own rows can't belong to no tenant (`nullable: true` is
+  refused), and `cross_tenant:` is refused too: a part lives in its owner's tenant.
 - Not derived from `on_delete: cascade`: a task can cascade from its opportunity without being part of it. Use
   `belongs_to` for "refers to", `part_of` for "is part of".
 - Today a part is read back as a list on its owner, and it keeps its own module, service and routes.
@@ -595,7 +674,7 @@ fields:
 The field's values are another entity's enum, and its column uses that entity's Postgres type, so a composite FK on it
 type-checks. Use it on a lookup or a second base whose kinds follow the first's.
 
-### `match:` — a composite FK on a `belongs_to`
+### `match:` — a reference that must agree on more than its id
 
 ```yaml
 relationships:
@@ -606,13 +685,38 @@ relationships:
     match: { communication_kind: kind }   # local column: target column   ([kind] is shorthand for { kind: kind })
 ```
 
-The FK is `(communication_id, communication_kind) → communications(id, kind)`. The local column is **derived** (you do not
-declare it): it takes the target column's type and is filled by the insert from the referenced row, immutable while the FK is
-unchanged. The one exception is the entity's own `discriminator:` field when its enum is the target column's (`choices_of:`):
-then `match: { kind: kind }` is the whole rule "a part's kind equals its communication's kind". The target column is NOT NULL, and
-the target entity is given a `unique(id, <cols>)` for it. A `match:` whose every FK is nullable makes the derived column
-nullable, with a one-directional CHECK per relationship, `<fk> IS NULL OR <derived> IS NOT NULL`: a **set** FK always has its
-derived column (so its composite FK is always checked); the reverse is allowed, a derived column with no FK is harmless.
+The FK is `(communication_id, communication_kind) → communications(id, kind)`, and the target entity is given a
+`unique(id, <cols>)` for it. What the local column is decides who writes it:
+
+- **One the entity doesn't have is derived.** It takes the target column's type and is filled from the referenced row by the
+  write itself, never by the caller. It can't be set on its own. Its target column must be required.
+- **One the entity has is held.** A declared field (its own `discriminator:` included), another relationship's key, the key two
+  references share, or the tenant column. The caller writes it, it stays in the DTOs, and the database refuses a row where the
+  two differ. The two columns must have one type; for an enum that means `choices_of:`.
+
+  ```yaml
+  # a note about a customer names only that customer's orders
+  order: { type: belongs_to, target: order, foreign_key: order_id, nullable: true, match: [customer_id] }
+  # a membership holds its workspace without being tenant_scoped
+  reviewer: { type: belongs_to, target: membership, foreign_key: reviewer_id, match: { tenant_id: workspace_id } }
+  # a wish is on a list of the same user
+  list: { type: belongs_to, target: wish_list, foreign_key: list_id, match: [user_id] }
+  ```
+
+- **Another user's row in the same tenant can be referred to** unless you say otherwise: some apps want it, as a task on a
+  colleague's order. Between two `user_tracking` entities `match: [user_id]` forbids it, and that row then gets the same 422 as an
+  id that names nothing. Without it the write is stored, so whoever sends the id learns that the row exists.
+
+- **A column that can be NULL:** a set reference needs it (a CHECK, answered as "orderId needs customerId", 422), because a
+  foreign key with a NULL in it is not checked. A required reference can't have one beside it.
+- Naming the tenant onto a target that is `tenant_scoped` is refused: the key already holds it.
+- On a family child, `match:` on its base's column is not built: put the relationship on the base.
+
+**Use `match:` when the target's column can't change.** While any row matches it, derived or held, the database refuses to change
+that column on the target (23503, a 409 to the caller). With the note above, an order that a note names can't move to another
+customer. If the column can change, leave `match:` out, or do it in three steps: empty the reference (`orderId: null`), change the
+target, and name it again, with the row's own column if it holds one (`customerId` and `orderId` in one write). A sync that changes the target can't take those steps, so every run is refused until a person does.
+There is no `on_update:` key.
 
 ### `natural_key: true` — the upsert key
 
@@ -744,8 +848,9 @@ indexes:
   names looks here for rows that refer to it. That is a `belongs_to`, a `part_of`, a role, a junction's right end, and a
   field's `foreign_key:` to a table codegen generates. None is added when an index or a unique of the table already serves
   the key: one over every row (or `where: <key> IS NOT NULL`) that starts with it, or with the tenant column and then the
-  key, if the key carries the tenant, as a part's does. A `belongs_to`'s key doesn't, so your `indexes: [{ fields:
-  [customer_id] }]` on a tenant-scoped entity gets the key's own index beside it; with `tenant: false` it doesn't. Say
+  key, if the key carries the tenant, as every reference between two tenant-scoped entities does. One with
+  `cross_tenant: true`, or to an entity with no tenant, doesn't, so your `indexes: [{ fields: [source_id] }]` gets the key's
+  own index beside it; with `tenant: false` it doesn't. Say
   `index: false` on the field for none. A `gin` index is not counted. On SQLite a unique whose empty values are equal
   serves no key. Where the default name is over 63 bytes (Postgres), generating stops and says what to write; a
   junction's right end is `<table>_right_idx` instead, left out with a warning if that too is over. After a bulk import,
@@ -1116,8 +1221,8 @@ relationships:
 ```
 
 - Codegen adds `entity_type`, `key`, `type` to the definitions and `key`, `position` to the options: don't declare them.
-- Every tenant entity involved declares its tenant column, `required: true`. A shared entity can't have a tenant's definitions
-  or point at a tenant's entity.
+- No tenant entity involved may say `tenant_scoped: { nullable: true }`: a value carries its row's tenant in its keys. A shared
+  entity can't have a tenant's definitions or point at a tenant's entity.
 - The value tables are `<entity>_field_values` and `<entity>_field_choices` under `tables.prefix`, **whatever the entity's
   `table:` says**. They are in the schema barrel and nowhere else.
 - Types: `text`, `number`, `boolean`, `date`, `moment`, `option`, `options`, and the name of each entity in `references:`.
@@ -1171,8 +1276,8 @@ eav_definition_table: field_definition   # where keys → definition ids resolve
 `api: false` on this entity, or on `field_definition`, takes away their own routes only: custom fields are still read through the
 entity they belong to. To keep them out of a way in, leave that way out of the owner's `expose:`.
 
-**Close it, or give it a tenant, when its custom fields are somebody's.** A value's row doesn't say whose it is, so an open value
-table gives everybody's away: by its routes, tRPC, MCP, the commands table and its feed. `entity new` and `entity validate`
+**Close it, or give it a tenant, when its custom fields are somebody's.** A value's row doesn't say which user's it is, and only
+`tenant_scoped` says which tenant's, so an open value table gives everybody's away: by its routes, tRPC, MCP, the commands table and its feed. `entity new` and `entity validate`
 refuse one:
 
 | The entities with custom fields, or the definitions, belong to | Write on the value table |
@@ -1180,6 +1285,7 @@ refuse one:
 | nobody: every row is for everybody | nothing |
 | a tenant | `tenant_scoped: true`, or close it |
 | a user, with a tenant or without | close it. It can't say which user |
+| *the definitions have a tenant* | `tenant_scoped: true` as well, closed or open, when a `belongs_to` or `foreign_key:` names the definition: that key holds the tenant |
 
 They belong to one themselves, or through a base or a part's owner. The definitions count with no `eav: true` entity in the project
 too. Closed is both lines, because each leaves something open by itself:
@@ -1194,13 +1300,12 @@ On Nest `api: false` alone closes everything generated today. Write the second l
 Closing it ends what called the table itself. Reads go through the entity that has the fields; an app that wrote custom fields
 through `/field_values` needs a route of its own (above).
 
-Choose the tenant when tenants are meant to see their own value rows directly. An existing table needs the new column filled before
-the new code runs, each row from the entity it belongs to, or from its definition when that entity has no tenant: a row left empty
-is read by no tenant. The table's unique goes from three columns to four, so between the migration and the new code the old code
+Leave it open with a tenant when tenants are meant to see their own value rows directly. The new column is NOT NULL, so an existing table
+gets it without that first, then a value for each row, from the entity it belongs to, or from its definition when that entity has
+no tenant, and the rest of the migration after. All of it before the new code runs. The table's unique goes from three columns to four, so between the migration and the new code the old code
 can't save a custom field, and the entity's own write goes back with it: do the two together, or stop saving custom fields
-meanwhile. A script or a sync then has to run in a tenant: with nobody set a save is refused, and with the tenant set to
-`null` it isn't, and saves values that no tenant reads. Where custom fields are synced onto an entity every tenant shares, close the
-table instead.
+meanwhile. A script or a sync then has to run in a tenant: with nobody set, or with the tenant set to `null`, a save is refused.
+Where custom fields are synced onto an entity every tenant shares, let the definitions be shared too (below) and close the table instead.
 
 **Give the definitions a tenant, or close their writes, when they define a tenant's custom fields.** Left open, every tenant reads,
 changes and deletes everybody's. `entity new` and `entity validate` refuse it when an `eav: true` entity, or the value table, belongs to
@@ -1208,7 +1313,7 @@ a tenant, and when the custom fields are a user's and anything else in the app b
 
 | The definitions are | Write on the definition entity (`field_definition`) |
 |---|---|
-| each tenant's own | `tenant_scoped: true`, and the tenant column under `fields:` as `required: true` |
+| each tenant's own | `tenant_scoped: true`, on the value table too |
 | one set that every tenant shares, on purpose | `generate: { writes: false }`. Only the app's own code changes them, and **every tenant still reads all of them** |
 | each person's own | `behaviors: [user_tracking]` already does it |
 
@@ -1217,18 +1322,16 @@ a tenant, and when the custom fields are a user's and anything else in the app b
   deletes them. The message names each entity that lacks the line.
 - **`on_delete: cascade` on a `belongs_to` or a role of the definitions isn't refused, and still deletes them** when somebody deletes the row they
   point at; `set_null` empties the key. Write `on_delete: restrict`, or close that entity's writes, if that isn't meant.
-- `tenant_scoped` goes on the base of a family, and on a row and its parts alike, with the tenant column declared as a required field.
+- `tenant_scoped` goes on the base of a family, and on a row and its parts alike.
 - On an existing table, give every row its tenant before the new code runs. A definition several tenants use becomes one copy for each, with that
-  tenant's values pointed at its copy. The required column makes a migration that leaves a row without a tenant stop. Without it that row is found by no tenant: its field disappears from their reads, and saving it is
-  skipped in silence.
-- With a tenant on the definitions, an open value table that names them needs one too, or has to be closed (above).
+  tenant's values pointed at its copy. The column is NOT NULL, so a migration that leaves a row without a tenant stops.
 - In an app where nothing belongs to a tenant, a user's custom fields need nothing here: the definitions describe the fields, and everybody shares them.
 - Definitions with `user_tracking` that are a part of a row that isn't one person's: close that row's writes, because deleting it deletes them.
 
 When `eav_value_table: true`:
 - The table gets a unique over `(entity_type, entity_id, field_definition_id)`, one current value per owner and field.
   Declare the three columns, each NOT NULL, and not the unique: saying it again is an error. It holds no history.
-  With `tenant_scoped`, one per tenant, and the rows with no tenant share one.
+  With `tenant_scoped`, one per tenant; with `tenant_scoped: { nullable: true }` the rows with no tenant share one.
 - It may not be `user_tracking`: a field belongs to the row it describes, not to whoever saved it last. Keep the
   `user_id` field, which says who that was.
 - Repository gets `upsertCurrentValues(rows, tx)`, which conflicts on that unique.

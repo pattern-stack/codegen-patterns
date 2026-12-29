@@ -29,8 +29,17 @@ const CASES: readonly (readonly [string, Case])[] = [
 	[
 		"a belongs_to's own index",
 		{
+			child: 'notes',
+			index: 'notes_author_id_idx',
+			parent: `INSERT INTO members (id, tenant_id, name) VALUES ('${PARENT}', '${TENANT}', 'empty')`,
+			children: `INSERT INTO notes (tenant_id, body, customer_id, author_id) SELECT '${TENANT}', 'b', md5(g::text)::uuid, ${SOME} FROM generate_series(1, 5000) g`,
+		},
+	],
+	[
+		"a belongs_to, served by a unique behind the tenant",
+		{
 			child: 'album_items',
-			index: 'album_items_album_id_idx',
+			index: 'album_items_tenant_id_album_id_caption_uniq',
 			parent: `INSERT INTO albums (id, tenant_id, title) VALUES ('${PARENT}', '${TENANT}', 'empty')`,
 			children: `INSERT INTO album_items (tenant_id, kind, caption, album_id) SELECT '${TENANT}', 'text', 'c' || g, ${SOME} FROM generate_series(1, 5000) g`,
 		},

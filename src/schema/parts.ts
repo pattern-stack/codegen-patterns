@@ -57,23 +57,59 @@ export function partsOf(ownerName: string, definitions: Iterable<PartInput>): Ow
 	);
 }
 
+/** An entity as the tenant it shares is worked out: its family's base, and the rows it is part of. */
+export interface TenantKin {
+	readonly name: string;
+	readonly base: string | null;
+	readonly owners: readonly string[];
+}
+
 /**
- * The composite-key pairs a key-holding relationship's foreign key carries beyond `id`: its `match:` pairs (RFC-0006
- * §2.4), and for a `part_of` from a tenant-scoped part, the tenant column onto the owner's (ADR-048 §2, PART-1). The
- * pin makes the database refuse a part under another tenant's owner: the key is `(owner_id, tenant) → owner(id,
- * tenant)`, and the owner offers `unique(id, tenant)` for it. P5 (`validate-parts.ts`) holds both sides to one column.
+ * The entities that have to say `tenant_scoped` for `name` to have a tenant, sorted. A row and its parts share one (P5), so
+ * what it is part of says it and every part of that; a family keeps it on the base (R5), so a child is never among them.
+ */
+export function tenantSayersOf(name: string, set: Iterable<TenantKin>): string[] {
+	const all = [...set];
+	const sharing = new Set([name]);
+	for (let size = 0; size !== sharing.size; ) {
+		size = sharing.size;
+		for (const { name: at, base, owners } of all) {
+			const kin = [at, ...(base === null ? [] : [base]), ...owners];
+			if (kin.some((n) => sharing.has(n))) kin.forEach((n) => sharing.add(n));
+		}
+	}
+	return all.filter((e) => sharing.has(e.name) && e.base === null).map((e) => e.name).sort();
+}
+
+/** The tenant column at each end of a key: the entity's own (or its base's), `null` when that entity is not tenant-scoped. */
+export interface KeyTenants {
+	readonly own: string | null;
+	readonly target: string | null;
+}
+
+/**
+ * The composite-key pairs a key-holding relationship's foreign key carries beyond `id`, `[local, target's]`: its `match:`
+ * pairs (RFC-0006 §2.4), then the tenant, when both ends are tenant-scoped (KEY-1). With the tenant in it the database
+ * refuses a row that points into another tenant: the key is `(order_id, tenant) → orders(id, tenant)`, and the target offers
+ * `unique(id, tenant)` for it. One rule for every edge that holds a key: a reference, a to-one role, a part's owner.
  *
- * `tenantColumn` is the PART's resolved tenant column (its own, or its base's for a family child) — `null` when it is
- * not tenant-scoped. The ONE reader of "which columns does this key match": the part's composite FK, its derived
- * columns, and the owner's unique sets (`templates/_shared/inheritance.mjs`) all read it.
+ * - `cross_tenant: true` leaves the tenant out: that reference may point outside its tenant.
+ * - Two column names are one tenant: every scoped read compares both to the same requester.
+ * - A reference that IS the tenant column (`workspace_id` onto `workspace`) has no tenant beside it to hold.
+ *
+ * The ONE reader of "which columns does this key match". `src/derived/constraints/keys.ts` looks both ends up.
  */
 export function keyPairsOf(
-	rel: { readonly type: string; readonly match?: readonly string[] | Readonly<Record<string, string>> | null },
-	tenantColumn: string | null,
+	rel: {
+		readonly type: string;
+		readonly foreign_key?: string;
+		readonly match?: readonly string[] | Readonly<Record<string, string>> | null;
+		readonly cross_tenant?: true | null;
+	},
+	tenants: KeyTenants,
 ): Array<[string, string]> {
 	const pairs = matchPairsOf(rel);
-	if (ownsTarget(rel) && tenantColumn !== null && !pairs.some(([local]) => local === tenantColumn)) {
-		pairs.push([tenantColumn, tenantColumn]);
-	}
-	return pairs;
+	const { own, target } = tenants;
+	if (own === null || target === null || rel.cross_tenant === true || rel.foreign_key === own) return pairs;
+	return pairs.some(([local]) => local === own) ? pairs : [...pairs, [own, target]];
 }

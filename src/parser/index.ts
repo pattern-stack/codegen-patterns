@@ -33,6 +33,8 @@ export {
 export { validateParts, type ValidatePartsOptions } from './validate-parts';
 export { validateLinks, type ValidateLinksOptions } from './validate-links';
 export { validateVersions, type ValidateVersionsOptions } from './validate-versions';
+export { validateReferences, type ValidateReferencesOptions } from './validate-references';
+export { validateTenancy, type ValidateTenancyOptions } from './validate-tenancy';
 export { validateIndexNames, type ValidateIndexNamesOptions } from './validate-index-names';
 
 export {

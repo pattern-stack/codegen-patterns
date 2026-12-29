@@ -17,15 +17,16 @@
 import type { AnalysisIssue, ParsedEntity } from '../analyzer/types.js';
 import { defaultIndexName, type LookupIndex, lookupIndexOf, lookupOn, type Reference, referencesToIndex, servedByAnotherIndex, tenantIndexColumns } from '../derived/constraints/declared.js';
 import { DEFAULT_INDEX_METHOD, INDEX_METHODS } from '../derived/constraints/index-methods.js';
+import { deriveEntityKeys, keyColumnNullable, type KeyContext } from '../derived/constraints/keys.js';
 import { eavValueNames, identityNames, uniqueFactsOf, type UniqueNames, uniqueNames, type UniqueRule } from '../derived/constraints/uniques.js';
 import { deriveVersionConstraints } from '../derived/constraints/versions.js';
 import { customFieldKeyUniques } from '../derived/tables/custom-fields.js';
 import { getBehavior } from '../behaviors/index.js';
 import { resolvedBehaviorNames } from '../patterns/implied-behaviors.js';
 import { EAV_VALUE_KEY } from '../schema/eav.js';
-import { keyPairsOf } from '../schema/parts.js';
 import { holdsKey, isVersionOf } from '../schema/relationship-kinds.js';
 import { memberTenantColumn } from '../schema/tenancy.js';
+import { keyDefinition, keySetOf } from './validate-inheritance.js';
 import { userColumnOf } from '../schema/user-column.js';
 
 export interface ValidateIndexNamesOptions {
@@ -64,10 +65,12 @@ export function plainIndexesOf(entity: ParsedEntity, base: ParsedEntity | undefi
 		const columns = prefixed ? [tenantColumn, ...own] : own;
 		return { name: index.name ?? defaultIndexName(entity.table, columns.filter((c) => c !== null)), source: `indexes[${i}]`, lookup: { columns, where: index.where ?? null, method: index.using ?? DEFAULT_INDEX_METHOD } };
 	});
+	// The columns each key carries: the reference, its `match:`, and the tenant where both ends have one (KEY-1).
+	const carried = new Map(deriveEntityKeys(keyDefinition(entity), keySetOf(options.entities, options.tenancyColumn)).map((key) => [key.relationship, key.beside.map(([local]) => local)]));
 	const references: Reference[] = [
 		...[...keys.values()].filter((r) => !served.has(r.foreignKey)).map((r) => ({
 			column: r.foreignKey,
-			keyColumns: [r.foreignKey, ...keyPairsOf(r, tenantColumn).map(([local]) => local)],
+			keyColumns: [r.foreignKey, ...(carried.get(r.name) ?? [])],
 			source: `the key of '${r.name}'`,
 		})),
 		...[...fields.values()]
@@ -103,28 +106,23 @@ export function plainIndexesOf(entity: ParsedEntity, base: ParsedEntity | undefi
 
 const behaviorsOf = (entity: ParsedEntity) => resolvedBehaviorNames(entity.behaviors, { pattern: entity.pattern, patterns: entity.patterns });
 
-/** Whether a column of the entity's own table can be empty, whatever made it. */
-function columnNullable(entity: ParsedEntity, column: string): boolean {
+/**
+ * Whether a column of the entity's own table can be empty, whatever made it. A field, a key, the tenant column and a column a
+ * `match:` derives are the key derivation's to say (KEY-1: a tenant column nobody declares is NOT NULL); a behavior's is its own.
+ */
+function columnNullable(entity: ParsedEntity, column: string, set: KeyContext): boolean {
 	if (column === 'id') return false;
-	const relationships = [...entity.relationships.values()];
-	// A key's field carries the relationship's own `nullable:` already (the loader's precedence).
-	const field = entity.fields.get(column);
-	if (field) return field.nullable;
-	const key = relationships.find((r) => holdsKey(r) && r.foreignKey === column);
-	if (key) return key.nullable === true;
-	const matching = relationships.filter((r) => r.match !== undefined && column in r.match);
-	if (matching.length > 0) return matching.every((r) => r.nullable === true);
-	const behaviors = behaviorsOf(entity);
-	const made = behaviors.flatMap((b) => getBehavior(b)?.fields ?? []).find((f) => f.name === column);
-	return made?.nullable ?? true;
+	const made = behaviorsOf(entity).flatMap((b) => getBehavior(b)?.fields ?? []).find((f) => f.name === column);
+	if (made !== undefined && !entity.fields.has(column)) return made.nullable ?? true;
+	return keyColumnNullable(keyDefinition(entity), column, set);
 }
 
 /** The uniques an entity's table prints, one or two indexes each. `base` as in {@link plainIndexesOf}. */
 export function uniqueIndexesOf(entity: ParsedEntity, base: ParsedEntity | undefined, options: ValidateIndexNamesOptions): NamedIndex[] {
 	const tenantColumn = memberTenantColumn(entity.tenantScoped, base?.tenantScoped, options.tenancyColumn);
-	const column = (name: string) => ({ name, prop: name, nullable: columnNullable(entity, name) });
-	// A child's copy of its base's tenant column is NOT NULL; a column the behavior emits (no declaration) is nullable.
-	const tenant = tenantColumn === null ? null : { ...column(tenantColumn), ...(base ? { nullable: false } : {}) };
+	const set = keySetOf(base ? [entity, base] : [entity], options.tenancyColumn);
+	const column = (name: string) => ({ name, prop: name, nullable: columnNullable(entity, name, set) });
+	const tenant = tenantColumn === null ? null : column(tenantColumn);
 	const named = (source: string, rule: Omit<UniqueRule, 'names'>, names: UniqueNames): NamedIndex[] =>
 		uniqueFactsOf({ ...rule, names }).map((fact) => ({ name: fact.name, source, lookup: lookupIndexOf(fact, options.target) }));
 
@@ -199,14 +197,20 @@ export function validateIndexNames(entities: readonly ParsedEntity[], options: V
 
 	for (const entity of entities) {
 		const base = entity.inherits ? byName.get(entity.inherits.base) : undefined;
-		// An entity's custom values are two tables of their own, whose indexes serve nothing in this one.
-		const ofValues = (entity.customFields?.indexes ?? []).map((name) => ({ name, source: 'custom_fields' }));
-		for (const index of [
-			...plainIndexesOf(entity, base, { ...options, entities }),
-			...uniqueIndexesOf(entity, base, options),
-			...customFieldKeysOf(entity, base, { ...options, entities }),
-			...ofValues,
-		]) {
+		let named: Array<Omit<NamedIndex, 'lookup'>>;
+		try {
+			named = [
+				...plainIndexesOf(entity, base, { ...options, entities }),
+				...uniqueIndexesOf(entity, base, options),
+				...customFieldKeysOf(entity, base, { ...options, entities }),
+				// An entity's custom values are two tables of their own, whose indexes serve nothing in this one.
+				...(entity.customFields?.indexes ?? []).map((name) => ({ name, source: 'custom_fields' })),
+			];
+		} catch {
+			// Its tenant column can't be resolved: `validateTenancy` says why.
+			continue;
+		}
+		for (const index of named) {
 			const table = tables.get(index.name);
 			if (table) {
 				refuse(

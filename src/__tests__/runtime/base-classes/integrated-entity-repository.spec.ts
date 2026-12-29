@@ -773,10 +773,12 @@ describe('IntegratedEntityRepository.integrationUpsertOne — the parent lookup 
     self: { column: 'parentId', writeKey: 'parentExternalId', lookup: 'self', strict: true },
   } as const;
   type Behaviors = { timestamps: boolean; softDelete: boolean; userTracking: boolean } & (
-    | { tenantScoped: true; tenantColumn: string }
+    | { tenantScoped: true; tenantColumn: string; tenantNullable?: true }
     | { tenantScoped: false }
   );
   const SCOPED: Behaviors = { timestamps: false, softDelete: true, userTracking: true, tenantScoped: true, tenantColumn: 'tenantId' };
+  /** The same table, some of whose rows belong to no tenant (`tenant_scoped: { nullable: true }`). */
+  const SCOPED_NULLABLE: Behaviors = { ...SCOPED, tenantNullable: true };
   const PLAIN: Behaviors = { timestamps: false, softDelete: false, userTracking: false, tenantScoped: false };
 
   /** A purchases repository over the fake client; every statement returns one row. */
@@ -830,7 +832,7 @@ describe('IntegratedEntityRepository.integrationUpsertOne — the parent lookup 
     });
 
     it(`${lookup}: with no tenant, only a row with no tenant`, async () => {
-      const { sync, statements } = setup(SCOPED, { fkResolvers: [resolvers[lookup]] });
+      const { sync, statements } = setup(SCOPED_NULLABLE, { fkResolvers: [resolvers[lookup]] });
       await inTenant(null, () => sync({ [key]: 'x-1' }));
       expect(statements[0]!.text).toContain(`${table}."tenant_id" is null`);
     });
@@ -893,16 +895,16 @@ describe('IntegratedEntityRepository.integrationUpsertOne — the parent lookup 
       expect(conflict(statements[0]!.text)).toBe('("tenant_id","provider","external_id")');
     });
 
-    it('a row with no tenant: the index of its own, when the table has one', async () => {
-      const { sync, statements } = setup(SCOPED, { noTenantIndex: true });
+    it('a row with no tenant: the index of its own', async () => {
+      const { sync, statements } = setup(SCOPED_NULLABLE, { noTenantIndex: true });
       await inTenant(null, () => sync());
       expect(conflict(statements[0]!.text)).toBe('("provider","external_id") where ("purchases"."tenant_id" is null)');
     });
 
-    it('... and the tenant`s when it has none: a NOT NULL tenant column then refuses the row by name (23502)', async () => {
+    it('... and where every row needs a tenant, the write is refused by name before any statement (KEY-1)', async () => {
       const { sync, statements } = setup(SCOPED, {});
-      await inTenant(null, () => sync());
-      expect(conflict(statements[0]!.text)).toBe('("tenant_id","provider","external_id")');
+      await expect(inTenant(null, () => sync())).rejects.toThrow(/^PurchaseRepository: this write names no tenant/);
+      expect(statements).toHaveLength(0);
     });
 
     it('an entity that is not tenant-scoped: the identity', async () => {

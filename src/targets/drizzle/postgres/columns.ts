@@ -24,7 +24,7 @@ const DRIZZLE_TYPE_MAP: Readonly<Record<string, string>> = {
 };
 
 /** The `drizzle-orm/pg-core` import each builder needs. An `enum` column calls its `pgEnum` and needs none. */
-const DRIZZLE_IMPORT_MAP: Readonly<Record<string, string>> = {
+export const DRIZZLE_IMPORT_MAP: Readonly<Record<string, string>> = {
 	text: 'text',
 	integer: 'integer',
 	numeric: 'numeric',

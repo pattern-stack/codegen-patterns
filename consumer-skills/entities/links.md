@@ -84,23 +84,22 @@ reads it from her side. For a type with no direction ("knows"), read both and st
 - **`fields:` is required.** A link with nothing of its own writes `fields: {}`.
 - **Scope it as its ends are.** A link says which rows belong together, so whoever can list it learns about both ends.
   An owned link follows its owner: it is hidden while the owner is deleted or not the reader's to see, and it must be
-  `tenant_scoped` exactly when the owner is, with the tenant column written out as a required `uuid`. What its owner doesn't
-  give it, a link declares:
+  `tenant_scoped` exactly when the owner is. What its owner doesn't give it, a link declares:
   - `tenant_scoped: true` when either end is. That adds the tenant column; leave the column out of the natural key, where
     it is put first by itself.
   - `behaviors: [user_tracking]` when either end's rows are one user's: the link is then the user's who made it.
     **If the other end is a user, key it `with_user_id`** (relationship `with_user`), not `user_id`: `user_tracking` fills
     `user_id` with whoever makes the link, so a request couldn't say whom a memo is shared with.
 
-  The generator warns when a link doesn't (below).
+  The generator refuses a link that leaves out the first, and warns of the second (below).
 - **An end that is soft-deleted** hides an owned link when it is the owner. Any other link is still read, and that end reads
   back `null`.
 - **Versions.** A link that neither side owns can't be onto a version, or onto a row under one (`version_of`): it would neither
   freeze with it nor be copied into a new draft. If it is content of the version, make it `part_of` that row. If it is said from
   outside, such as who reviews a question, leave `natural_key` off the pair. A link that is part of something else, such as an
   answer that is part of a submission, goes with that, and may refer to such a row.
-- **Two tenants.** An owned link's key to its owner is pinned to the owner's tenant. Nothing yet holds any other end to the
-  link's tenant, so check that it is one the requester can read where you create the link.
+- **Two tenants.** The database holds both ends to the link's tenant, whoever writes it: an end in another tenant is a 422, as
+  an id that names no row is. There is nothing to check by hand.
 - **Indexes.** Both ends are indexed, unasked: an end the natural key starts with by the natural key's own index, any other
   by one on its key. So reading from either end needs no `indexes:`.
 - **Permissions.** An owned link has none of its own: reading it checks its owner's `read`, and any write its owner's
@@ -114,12 +113,25 @@ reads it from her side. For a type with no direction ("knows"), read both and st
 - **`generate: { writes: false }`** if nothing should create links over HTTP.
 - **Not a junction.** `pattern: Junction` (`junctions/*.yaml`) still exists and is going away. Use it only where you
   need what it alone gives today: `attach…` / `detach…` and list methods on both parents' services. It has no `id` and
-  no `context:`.
+  no `context:`. **It has no tenant column either, so the database takes one between two tenants' rows:** only its repository
+  refuses that, and SQL by hand doesn't go through it.
 
-## What the generator warns about
+## What the generator says of a link
 
-`entity validate` and `entity new` check a link against its two ends. What they find is a **warning. It stops nothing**,
-unless you run `entity validate --strict`, which fails on every warning. There are three, shown here as they are printed.
+`entity validate` and `entity new` check a link against its two ends. One thing they refuse, and two are a **warning. It stops
+nothing**, unless you run `entity validate --strict`, which fails on every warning. Here they are as they are printed.
+
+**Refused: a link that every tenant can read.**
+
+> 'company_topic' links 'company', whose rows are a tenant's, and its own rows are not: every tenant that can list it sees
+> which rows belong together. Write 'tenant_scoped: true' on 'company_topic'. If every tenant is meant to see that, write
+> 'cross_tenant: true' on its relationship 'company' instead.
+
+Write the first line. A link that is part of something shares its owner's tenant, so the message names the owner too. Rows you
+already have need their tenant before you push: fill it from that end, as "The table can stay" below does.
+
+With `cross_tenant: true` nothing holds that end to any tenant. A reader still gets `null` for an end that isn't theirs, but its
+id is in the link.
 
 **A link that can only name its maker.**
 
@@ -144,14 +156,6 @@ Ask whom the link is for:
 - **Its maker**, as with how far Ann has read her own mailbox. Key it by the other end alone, `fields: [mailbox_id]`: a
   mailbox is one user's already, so `user_id` in the key says nothing more.
 
-**A link that every tenant can read.**
-
-> 'company_topic' links 'company', whose rows are a tenant's, and its own rows are not: every tenant that can list it sees
-> which rows belong together. Write 'tenant_scoped: true' on 'company_topic'.
-
-Write that line. Rows you already have need their tenant first, or nobody reads them: fill it from that end, as "The table
-can stay" below does.
-
 **A link that every user can read.**
 
 > 'memo_topic' links 'memo', whose rows are each one user's, and its own rows are not: every user that can list it sees which
@@ -160,13 +164,13 @@ can stay" below does.
 Write that line, and fill `user_id` from that end where there are rows. When the other end is a user on `user_id`, the
 warning goes on with the two ways out above, because `user_tracking` is about to fill that column.
 
-Leave a warning as it is when you mean it: when any tenant or user may know which rows belong together.
+Leave a warning as it is when you mean it: when any user may know which rows belong together.
 
 **What counts as a link here** is an entity whose natural key holds exactly two references, and beside them only the tenant
 column, `date`s and fields with `choices:`. With a string or a number in its key (a `message` by its `external_id`, a `folder` by its
 `path`) it is a thing of its own, and gets no such warning. Neither does a link keyed by three references, or one whose unique
-isn't marked `natural_key: true`, or one with a `user_id` in its key that no `belongs_to` of its own is on: check its scope
-yourself.
+isn't marked `natural_key: true`, or one with a `user_id` in its key that no `belongs_to` of its own is on: check yourself
+whether it is one user's. A tenant's row it refers to is refused all the same, in the words for any reference.
 
 ## Moving a `relationship:` file
 
@@ -222,7 +226,7 @@ The finder on `person_id` needs no `queries:` entry: every `belongs_to` generate
 | `inverse:` / `bidirectional:` / `directed:` | nothing: they were checked and never used. The keys' names say the direction |
 | `temporal: true` (the default) | `valid_from`, `valid_to`; read `valid_to IS NULL` instead of the stored `is_current`, once every ended row has a `valid_to` (below). If a link can end on a day still to come, read `valid_to IS NULL OR valid_to > now()`. A finder on `is_current` needs the column: then declare it, `{ type: boolean, default: true }`, and don't drop it below |
 | `sourced: true` (the default) | `source`, an enum of `manual`, `system`, `import`, `integration`, `ai`, and `confidence`, a decimal from 0 to 1 |
-| `unique_on:` | the `fields:` of the natural key. With a string, a number or a moment among them, the entity is no link to the generator, and gets no warning about its scope: check that yourself |
+| `unique_on:` | the `fields:` of the natural key. With a string, a number or a moment among them, the entity is no link to the generator, and gets no warning about whose it is: check that yourself |
 | `queries:` | the same, but for one by a single end's key (`by: [person_id]`): the end's own finder has that name, so an `order:` on the entry is lost without a word. Where the order matters, call the repository's `list({ where: (t) => eq(t.personId, id), sort: [{ column: 'validFrom', direction: 'desc' }] })`, which takes a `limit` too. An entry by two columns keeps its order |
 | `on_delete_from:` / `on_delete_to:` | `part_of` for the side that owns it, else `on_delete:` on the `belongs_to`. Not `set_null`: a link's key can't be empty, so in the old kind such a delete failed |
 | a field with no `type:` | `type: string`, which is what it was |
@@ -286,7 +290,7 @@ Then push. With nothing left to drop, drizzle-kit has no renames to ask about. W
 
 | In the database | Before you push |
 |---|---|
-| The tenant column, when an end is scoped. A row where it is NULL is read by nobody | add it and fill it from that end |
+| The tenant column, `NOT NULL`, when an end is scoped | add it and fill it from that end |
 | `user_id`, `NOT NULL`, when an end is one user's | add it and fill it from that end. If the old table has a `user_id`, because the other end is a user, rename that one to `with_user_id` first |
 | `valid_from` becomes `NOT NULL` when it is in the natural key | fill its NULLs, or write `nulls_not_distinct: true` on the entry |
 | `is_current` goes, and `valid_to` alone says a link has ended | set `valid_to` on the ended rows without one, or with one still to come, and decide about the current rows that have one |
@@ -296,7 +300,7 @@ Then push. With nothing left to drop, drizzle-kit has no renames to ask about. W
 | A field with `min:` or `max:` gets a CHECK, which the old kind left out | fix rows outside it |
 | `unique: true` and `index: true` build their indexes, which the old kind left out | fix duplicates |
 | An owned link's owner key is indexed and `ON DELETE CASCADE` | decide that deleting the owner deletes its links |
-| An owned link's tenant column is `NOT NULL`, and so is its owner's, whose table gains a unique on `(id, tenant_id)` | fill the NULLs in both tables |
+| Each end's key holds the tenant too, onto a unique on `(id, tenant_id)` that the end's table gains | give a link between two tenants' rows up (the first query above), and fill the ends' empty tenants |
 | `confidence` is `numeric`, no longer `numeric(3,2)`, with a CHECK for its range | fix rows outside 0 to 1 |
 
 ### Its API changes

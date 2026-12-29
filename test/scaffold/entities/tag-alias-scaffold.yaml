@@ -5,7 +5,8 @@ entity:
   plural: tag_aliases
   pattern: Base
 
-tenant_scoped: true
+# Its tests also write rows that belong to no tenant.
+tenant_scoped: { nullable: true }
 
 fields:
   source:

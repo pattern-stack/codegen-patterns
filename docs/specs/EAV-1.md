@@ -36,9 +36,13 @@ It is one issue, on the value entity, because that is the file to change:
 
 ```
 'lead' belongs to a tenant, and 'field_value' doesn't: whoever reaches it has every tenant's custom fields. Its YAML leaves open:
-REST, tRPC, MCP, a feed, the commands table. Add 'tenant_scoped: true' to it, and fill the new column for the rows it has before the new code runs.
+REST, tRPC, MCP, a feed, the commands table. Add 'tenant_scoped: true' to 'field_value', and fill the new column for the rows there are before the new code runs.
 Or close it: add 'api: false' and 'generate: { commands: false }'. Whatever calls 'field_value' itself then stops working.
 ```
+
+**It says nothing when the tenant is all that is missing and the table's own key is refused for that** (KEY-1: a value with no tenant names a definition that has
+one; P5 for what it is a part of). One mistake is one message, and there closing the table wouldn't be enough. Which entities say `tenant_scoped` is
+`tenantSayersOf`'s answer, so a table that is a part of a row is asked for it on both.
 
 It names what the YAML leaves open (`exposure` and `waysInOf`), whether or not this project generates each, and only the line that is missing. It doesn't say how the
 values are written afterwards, because nothing generated takes them over the network (below).
@@ -90,11 +94,12 @@ without the value table's; a value saved with somebody else's user.
      - **Not the update use case** (ran in review): with only `fields` it updates the entity with an empty body, which throws on an entity without `timestamps`, and
        with events installed an id nobody has is a crash.
 3. **`tenant_scoped: true`** adds a column. **Fill it for the rows there are before the new code runs**, each from its owner's tenant, or from its definition's where the owner has
-   none. A row left empty is read by no tenant, and the next save adds a second beside it.
+   none. The column is NOT NULL (KEY-1): add it without that, fill it, then migrate the rest.
    - **The migration and the new code go together,** or the app stops saving custom fields meanwhile. The table's unique goes from three columns to four, and the old code's
      upsert names three, so Postgres refuses it (`42P10`) and the entity's own write goes back with it. Read from the generated code, not run.
-   - **What runs outside a request then needs a tenant** (ran in review). With nobody set, a save is refused, and so is the record it came with. With the tenant set to `null` it
-     isn't refused: it saves values that no tenant reads. It hurts most where custom fields are synced onto an entity every tenant shares. There, close the table instead.
+   - **What runs outside a request then needs a tenant** (ran in review). With nobody set, or with the tenant set to `null` (`TenantRequiredError`,
+     KEY-1), a save is refused, and so is the record it came with. It hurts most where custom fields are synced onto an entity every tenant shares. There, let the definitions
+     be shared (`writes: false`) and close the table instead: definitions with a tenant need one on the table as well (KEY-1).
 
 ## Decisions, and what each costs to flip
 

@@ -2278,6 +2278,290 @@
 				]
 			},
 			{
+				"name": "member.read",
+				"entity": "member",
+				"action": "read",
+				"builtIn": true,
+				"about": "See it.",
+				"origin": {
+					"from": "action",
+					"action": "read"
+				},
+				"gates": [
+					{
+						"entity": "member",
+						"layer": "service",
+						"name": "findById",
+						"kind": "read"
+					},
+					{
+						"entity": "member",
+						"layer": "service",
+						"name": "findByIds",
+						"kind": "read"
+					},
+					{
+						"entity": "member",
+						"layer": "service",
+						"name": "list",
+						"kind": "read"
+					},
+					{
+						"entity": "member",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "member",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "member",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "member",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
+					},
+					{
+						"entity": "member",
+						"layer": "use_case",
+						"name": "FindMemberByIdUseCase",
+						"kind": "find_by_id"
+					},
+					{
+						"entity": "member",
+						"layer": "use_case",
+						"name": "ListMembersUseCase",
+						"kind": "list"
+					}
+				]
+			},
+			{
+				"name": "member.create",
+				"entity": "member",
+				"action": "create",
+				"builtIn": true,
+				"about": "Add one.",
+				"origin": {
+					"from": "action",
+					"action": "create"
+				},
+				"gates": [
+					{
+						"entity": "member",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "member",
+						"layer": "use_case",
+						"name": "CreateMemberUseCase",
+						"kind": "create"
+					}
+				]
+			},
+			{
+				"name": "member.update",
+				"entity": "member",
+				"action": "update",
+				"builtIn": true,
+				"about": "Change one.",
+				"origin": {
+					"from": "action",
+					"action": "update"
+				},
+				"gates": [
+					{
+						"entity": "member",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "member",
+						"layer": "use_case",
+						"name": "UpdateMemberUseCase",
+						"kind": "update"
+					}
+				]
+			},
+			{
+				"name": "member.delete",
+				"entity": "member",
+				"action": "delete",
+				"builtIn": true,
+				"about": "Remove one.",
+				"origin": {
+					"from": "action",
+					"action": "delete"
+				},
+				"gates": [
+					{
+						"entity": "member",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
+					{
+						"entity": "member",
+						"layer": "use_case",
+						"name": "DeleteMemberUseCase",
+						"kind": "delete"
+					}
+				]
+			},
+			{
+				"name": "note.read",
+				"entity": "note",
+				"action": "read",
+				"builtIn": true,
+				"about": "See it.",
+				"origin": {
+					"from": "action",
+					"action": "read"
+				},
+				"gates": [
+					{
+						"entity": "note",
+						"layer": "service",
+						"name": "findById",
+						"kind": "read"
+					},
+					{
+						"entity": "note",
+						"layer": "service",
+						"name": "findByIds",
+						"kind": "read"
+					},
+					{
+						"entity": "note",
+						"layer": "service",
+						"name": "list",
+						"kind": "read"
+					},
+					{
+						"entity": "note",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "note",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "note",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "note",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
+					},
+					{
+						"entity": "note",
+						"layer": "use_case",
+						"name": "FindNoteByIdUseCase",
+						"kind": "find_by_id"
+					},
+					{
+						"entity": "note",
+						"layer": "use_case",
+						"name": "ListNotesUseCase",
+						"kind": "list"
+					}
+				]
+			},
+			{
+				"name": "note.create",
+				"entity": "note",
+				"action": "create",
+				"builtIn": true,
+				"about": "Add one.",
+				"origin": {
+					"from": "action",
+					"action": "create"
+				},
+				"gates": [
+					{
+						"entity": "note",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "note",
+						"layer": "use_case",
+						"name": "CreateNoteUseCase",
+						"kind": "create"
+					}
+				]
+			},
+			{
+				"name": "note.update",
+				"entity": "note",
+				"action": "update",
+				"builtIn": true,
+				"about": "Change one.",
+				"origin": {
+					"from": "action",
+					"action": "update"
+				},
+				"gates": [
+					{
+						"entity": "note",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "note",
+						"layer": "use_case",
+						"name": "UpdateNoteUseCase",
+						"kind": "update"
+					}
+				]
+			},
+			{
+				"name": "note.delete",
+				"entity": "note",
+				"action": "delete",
+				"builtIn": true,
+				"about": "Remove one.",
+				"origin": {
+					"from": "action",
+					"action": "delete"
+				},
+				"gates": [
+					{
+						"entity": "note",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
+					{
+						"entity": "note",
+						"layer": "use_case",
+						"name": "DeleteNoteUseCase",
+						"kind": "delete"
+					}
+				]
+			},
+			{
 				"name": "opportunity.read",
 				"entity": "opportunity",
 				"action": "read",
@@ -2505,6 +2789,148 @@
 						"entity": "opportunity",
 						"layer": "use_case",
 						"name": "DeleteOpportunityUseCase",
+						"kind": "delete"
+					}
+				]
+			},
+			{
+				"name": "order.read",
+				"entity": "order",
+				"action": "read",
+				"builtIn": true,
+				"about": "See it.",
+				"origin": {
+					"from": "action",
+					"action": "read"
+				},
+				"gates": [
+					{
+						"entity": "order",
+						"layer": "service",
+						"name": "findById",
+						"kind": "read"
+					},
+					{
+						"entity": "order",
+						"layer": "service",
+						"name": "findByIds",
+						"kind": "read"
+					},
+					{
+						"entity": "order",
+						"layer": "service",
+						"name": "list",
+						"kind": "read"
+					},
+					{
+						"entity": "order",
+						"layer": "service",
+						"name": "get",
+						"kind": "get"
+					},
+					{
+						"entity": "order",
+						"layer": "service",
+						"name": "page",
+						"kind": "page"
+					},
+					{
+						"entity": "order",
+						"layer": "service",
+						"name": "count",
+						"kind": "inherited"
+					},
+					{
+						"entity": "order",
+						"layer": "service",
+						"name": "exists",
+						"kind": "inherited"
+					},
+					{
+						"entity": "order",
+						"layer": "use_case",
+						"name": "FindOrderByIdUseCase",
+						"kind": "find_by_id"
+					},
+					{
+						"entity": "order",
+						"layer": "use_case",
+						"name": "ListOrdersUseCase",
+						"kind": "list"
+					}
+				]
+			},
+			{
+				"name": "order.create",
+				"entity": "order",
+				"action": "create",
+				"builtIn": true,
+				"about": "Add one.",
+				"origin": {
+					"from": "action",
+					"action": "create"
+				},
+				"gates": [
+					{
+						"entity": "order",
+						"layer": "service",
+						"name": "create",
+						"kind": "create"
+					},
+					{
+						"entity": "order",
+						"layer": "use_case",
+						"name": "CreateOrderUseCase",
+						"kind": "create"
+					}
+				]
+			},
+			{
+				"name": "order.update",
+				"entity": "order",
+				"action": "update",
+				"builtIn": true,
+				"about": "Change one.",
+				"origin": {
+					"from": "action",
+					"action": "update"
+				},
+				"gates": [
+					{
+						"entity": "order",
+						"layer": "service",
+						"name": "update",
+						"kind": "update"
+					},
+					{
+						"entity": "order",
+						"layer": "use_case",
+						"name": "UpdateOrderUseCase",
+						"kind": "update"
+					}
+				]
+			},
+			{
+				"name": "order.delete",
+				"entity": "order",
+				"action": "delete",
+				"builtIn": true,
+				"about": "Remove one.",
+				"origin": {
+					"from": "action",
+					"action": "delete"
+				},
+				"gates": [
+					{
+						"entity": "order",
+						"layer": "service",
+						"name": "delete",
+						"kind": "delete"
+					},
+					{
+						"entity": "order",
+						"layer": "use_case",
+						"name": "DeleteOrderUseCase",
 						"kind": "delete"
 					}
 				]
@@ -6597,6 +7023,336 @@
 				]
 			},
 			{
+				"entity": "member",
+				"layer": "service",
+				"name": "findById",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "member.read"
+					}
+				]
+			},
+			{
+				"entity": "member",
+				"layer": "service",
+				"name": "findByIds",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "member.read"
+					}
+				]
+			},
+			{
+				"entity": "member",
+				"layer": "service",
+				"name": "list",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "member.read"
+					}
+				]
+			},
+			{
+				"entity": "member",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "member.create"
+					}
+				]
+			},
+			{
+				"entity": "member",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "member.update"
+					}
+				]
+			},
+			{
+				"entity": "member",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "member.delete"
+					}
+				]
+			},
+			{
+				"entity": "member",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "member.read"
+					}
+				]
+			},
+			{
+				"entity": "member",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "member.read"
+					}
+				]
+			},
+			{
+				"entity": "member",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "member.read"
+					}
+				]
+			},
+			{
+				"entity": "member",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "member.read"
+					}
+				]
+			},
+			{
+				"entity": "member",
+				"layer": "use_case",
+				"name": "FindMemberByIdUseCase",
+				"kind": "find_by_id",
+				"requires": [
+					{
+						"permission": "member.read"
+					}
+				]
+			},
+			{
+				"entity": "member",
+				"layer": "use_case",
+				"name": "ListMembersUseCase",
+				"kind": "list",
+				"requires": [
+					{
+						"permission": "member.read"
+					}
+				]
+			},
+			{
+				"entity": "member",
+				"layer": "use_case",
+				"name": "CreateMemberUseCase",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "member.create"
+					}
+				]
+			},
+			{
+				"entity": "member",
+				"layer": "use_case",
+				"name": "UpdateMemberUseCase",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "member.update"
+					}
+				]
+			},
+			{
+				"entity": "member",
+				"layer": "use_case",
+				"name": "DeleteMemberUseCase",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "member.delete"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "service",
+				"name": "findById",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "note.read"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "service",
+				"name": "findByIds",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "note.read"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "service",
+				"name": "list",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "note.read"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "note.create"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "note.update"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "note.delete"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "note.read"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "note.read"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "note.read"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "note.read"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "use_case",
+				"name": "FindNoteByIdUseCase",
+				"kind": "find_by_id",
+				"requires": [
+					{
+						"permission": "note.read"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "use_case",
+				"name": "ListNotesUseCase",
+				"kind": "list",
+				"requires": [
+					{
+						"permission": "note.read"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "use_case",
+				"name": "CreateNoteUseCase",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "note.create"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "use_case",
+				"name": "UpdateNoteUseCase",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "note.update"
+					}
+				]
+			},
+			{
+				"entity": "note",
+				"layer": "use_case",
+				"name": "DeleteNoteUseCase",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "note.delete"
+					}
+				]
+			},
+			{
 				"entity": "opportunity",
 				"layer": "service",
 				"name": "findById",
@@ -6983,6 +7739,171 @@
 							"opportunity_line_item",
 							"opportunity"
 						]
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "service",
+				"name": "findById",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "order.read"
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "service",
+				"name": "findByIds",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "order.read"
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "service",
+				"name": "list",
+				"kind": "read",
+				"requires": [
+					{
+						"permission": "order.read"
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "service",
+				"name": "create",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "order.create"
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "service",
+				"name": "update",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "order.update"
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "service",
+				"name": "delete",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "order.delete"
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "service",
+				"name": "get",
+				"kind": "get",
+				"requires": [
+					{
+						"permission": "order.read"
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "service",
+				"name": "page",
+				"kind": "page",
+				"requires": [
+					{
+						"permission": "order.read"
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "service",
+				"name": "count",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "order.read"
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "service",
+				"name": "exists",
+				"kind": "inherited",
+				"requires": [
+					{
+						"permission": "order.read"
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "use_case",
+				"name": "FindOrderByIdUseCase",
+				"kind": "find_by_id",
+				"requires": [
+					{
+						"permission": "order.read"
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "use_case",
+				"name": "ListOrdersUseCase",
+				"kind": "list",
+				"requires": [
+					{
+						"permission": "order.read"
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "use_case",
+				"name": "CreateOrderUseCase",
+				"kind": "create",
+				"requires": [
+					{
+						"permission": "order.create"
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "use_case",
+				"name": "UpdateOrderUseCase",
+				"kind": "update",
+				"requires": [
+					{
+						"permission": "order.update"
+					}
+				]
+			},
+			{
+				"entity": "order",
+				"layer": "use_case",
+				"name": "DeleteOrderUseCase",
+				"kind": "delete",
+				"requires": [
+					{
+						"permission": "order.delete"
 					}
 				]
 			},
@@ -8932,6 +9853,26 @@
 				]
 			},
 			{
+				"name": "member",
+				"children": [],
+				"actions": [
+					"read",
+					"create",
+					"update",
+					"delete"
+				]
+			},
+			{
+				"name": "note",
+				"children": [],
+				"actions": [
+					"read",
+					"create",
+					"update",
+					"delete"
+				]
+			},
+			{
 				"name": "opportunity",
 				"children": [],
 				"actions": [
@@ -8960,6 +9901,16 @@
 				},
 				"children": [],
 				"actions": []
+			},
+			{
+				"name": "order",
+				"children": [],
+				"actions": [
+					"read",
+					"create",
+					"update",
+					"delete"
+				]
 			},
 			{
 				"name": "organization",
@@ -9106,7 +10057,10 @@
 					"invoice.read",
 					"meeting.read",
 					"meeting_transcript.read",
+					"member.read",
+					"note.read",
 					"opportunity.read",
+					"order.read",
 					"organization.read",
 					"person.read",
 					"price_list.read",
@@ -9161,9 +10115,17 @@
 					"meeting_transcript.create",
 					"meeting_transcript.update",
 					"meeting_transcript.delete",
+					"member.read",
+					"note.read",
+					"note.create",
+					"note.update",
+					"note.delete",
 					"opportunity.read",
 					"opportunity.create",
 					"opportunity.update",
+					"order.read",
+					"order.create",
+					"order.update",
 					"organization.read",
 					"person.read",
 					"person.create",
@@ -9234,10 +10196,22 @@
 					"meeting_transcript.create",
 					"meeting_transcript.update",
 					"meeting_transcript.delete",
+					"member.read",
+					"member.create",
+					"member.update",
+					"member.delete",
+					"note.read",
+					"note.create",
+					"note.update",
+					"note.delete",
 					"opportunity.read",
 					"opportunity.create",
 					"opportunity.update",
 					"opportunity.delete",
+					"order.read",
+					"order.create",
+					"order.update",
+					"order.delete",
 					"organization.read",
 					"organization.create",
 					"organization.update",
@@ -9576,7 +10550,73 @@
 			},
 			{
 				"role": "viewer",
+				"permission": "member.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "viewer",
+				"permission": "note.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "viewer",
 				"permission": "opportunity.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "viewer",
+				"permission": "order.read",
 				"levels": [
 					"tenant"
 				],
@@ -10650,6 +11690,124 @@
 			},
 			{
 				"role": "member",
+				"permission": "member.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "note.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "note.create",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "note.update",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "note.delete",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "member",
 				"permission": "opportunity.read",
 				"levels": [
 					"tenant"
@@ -10699,6 +11857,76 @@
 			{
 				"role": "member",
 				"permission": "opportunity.update",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "order.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "member ← viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "order.create",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "member",
+				"permission": "order.update",
 				"levels": [
 					"tenant"
 				],
@@ -12244,6 +13472,198 @@
 			},
 			{
 				"role": "admin",
+				"permission": "member.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "member.create",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "member.update",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "member.delete",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "note.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "note.create",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "note.update",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "note.delete",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "admin",
 				"permission": "opportunity.read",
 				"levels": [
 					"tenant"
@@ -12327,6 +13747,106 @@
 			{
 				"role": "admin",
 				"permission": "opportunity.delete",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							}
+						],
+						"label": "admin"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "order.read",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "role",
+								"name": "viewer"
+							},
+							{
+								"kind": "grant_set",
+								"name": "see_everything"
+							}
+						],
+						"label": "admin ← member ← viewer ← see_everything"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "order.create",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "order.update",
+				"levels": [
+					"tenant"
+				],
+				"via": [
+					{
+						"steps": [
+							{
+								"kind": "role",
+								"name": "admin"
+							},
+							{
+								"kind": "role",
+								"name": "member"
+							},
+							{
+								"kind": "grant_set",
+								"name": "work_the_pipeline"
+							}
+						],
+						"label": "admin ← member ← work_the_pipeline"
+					}
+				]
+			},
+			{
+				"role": "admin",
+				"permission": "order.delete",
 				"levels": [
 					"tenant"
 				],
@@ -13019,6 +14539,38 @@
 				"state": "granted"
 			},
 			{
+				"permission": "member.read",
+				"state": "granted"
+			},
+			{
+				"permission": "member.create",
+				"state": "granted"
+			},
+			{
+				"permission": "member.update",
+				"state": "granted"
+			},
+			{
+				"permission": "member.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "note.read",
+				"state": "granted"
+			},
+			{
+				"permission": "note.create",
+				"state": "granted"
+			},
+			{
+				"permission": "note.update",
+				"state": "granted"
+			},
+			{
+				"permission": "note.delete",
+				"state": "granted"
+			},
+			{
 				"permission": "opportunity.read",
 				"state": "granted"
 			},
@@ -13032,6 +14584,22 @@
 			},
 			{
 				"permission": "opportunity.delete",
+				"state": "granted"
+			},
+			{
+				"permission": "order.read",
+				"state": "granted"
+			},
+			{
+				"permission": "order.create",
+				"state": "granted"
+			},
+			{
+				"permission": "order.update",
+				"state": "granted"
+			},
+			{
+				"permission": "order.delete",
 				"state": "granted"
 			},
 			{
@@ -13232,6 +14800,30 @@
 			"beyond": []
 		},
 		{
+			"permission": "note.read",
+			"shows": [
+				{
+					"entity": "customer",
+					"ways": [
+						"the customer, as a reference"
+					]
+				},
+				{
+					"entity": "member",
+					"ways": [
+						"the author, as a reference"
+					]
+				},
+				{
+					"entity": "order",
+					"ways": [
+						"the order, as a reference"
+					]
+				}
+			],
+			"beyond": []
+		},
+		{
 			"permission": "opportunity.read",
 			"shows": [
 				{
@@ -13250,6 +14842,18 @@
 					"entity": "user",
 					"ways": [
 						"the owner, as a reference"
+					]
+				}
+			],
+			"beyond": []
+		},
+		{
+			"permission": "order.read",
+			"shows": [
+				{
+					"entity": "customer",
+					"ways": [
+						"the customer, as a reference"
 					]
 				}
 			],

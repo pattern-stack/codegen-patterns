@@ -7,6 +7,8 @@ entity:
   name: communication_note
   plural: communication_notes
 
+tenant_scoped: { column: tenant_id }
+
 fields:
   body:
     type: string

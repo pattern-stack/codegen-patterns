@@ -6,6 +6,9 @@
 services:
   postgres:
     image: postgres:16
+    # A throwaway test database: it is emptied before each test and thrown away after the run, so it doesn't wait for the
+    # disk. Never copy these settings to a database whose rows matter: a power cut would leave it broken.
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres

@@ -6,6 +6,7 @@ import {
   pgTable,
   text,
   uuid,
+  type PgTableExtraConfigValue,
 } from 'drizzle-orm/pg-core';
 import { sql, type InferSelectModel } from 'drizzle-orm';
 import { totes } from '../totes/tote.entity';
@@ -19,7 +20,7 @@ export const bins = pgTable(
     label: text('label').notNull(),
     sealed: boolean('sealed').default(true),
   },
-  (tCols) => [
+  (tCols): PgTableExtraConfigValue[] => [
     // inherits tote: this row sits only under a tote row whose kind is bin
     foreignKey({
       name: 'bins_tote_kind_fk',

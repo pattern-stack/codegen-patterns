@@ -104,14 +104,14 @@ try {
     setPrimary: [ID, ID],
   });
 
-  const made = await asActor({ holds: ['project.create', 'tag.create'], tenantId: null }, async () => ({
+  const made = await asActor({ holds: ['project.create', 'tag.create'], tenantId: TENANT }, async () => ({
     project: (await work.project.service.create({ title: 'linked' })).id,
     tag: (await work.tag.service.create({ label: 'red' })).id,
   }));
   const linked = async () => (await db.select().from(projectTags)).length;
   assert((await db.select().from(projects)).length > 0 && (await db.select().from(tags)).length > 0, 'both ends are there');
   for (const holds of [['project.update'], ['tag.update']] satisfies Permission[][]) {
-    await asActor({ holds, tenantId: null }, async () => {
+    await asActor({ holds, tenantId: TENANT }, async () => {
       await links.attach(made.project, made.tag);
       assert((await linked()) === 1, `${holds.join()} links them through the link's service`);
       await links.detach(made.project, made.tag);
@@ -124,7 +124,7 @@ try {
     });
   }
   const refusal = async (fn: () => Promise<unknown>) => {
-    const err = await asActor({ holds: ['project.read', 'tag.read'], tenantId: null }, () => fn().then(() => null, (e: unknown) => e));
+    const err = await asActor({ holds: ['project.read', 'tag.read'], tenantId: TENANT }, () => fn().then(() => null, (e: unknown) => e));
     assert(err instanceof ForbiddenError, `somebody who only reads both links nothing: ${String(err)}`);
     return err.message;
   };

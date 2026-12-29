@@ -8,8 +8,9 @@
 
 import { describe, expect, it } from 'bun:test';
 
-import { inheritanceCounterparts } from '../../parser/validate-inheritance';
+import { inheritanceCounterparts, validateInheritance } from '../../parser/validate-inheritance';
 import { validateParts } from '../../parser/validate-parts';
+import { validateReferences } from '../../parser/validate-references';
 import { validateVersions } from '../../parser/validate-versions';
 import { isVersionOf, ownsTarget, readWithOwner, RELATIONSHIP_KINDS, RELATIONSHIP_TYPES } from '../../schema/relationship-kinds';
 import { VERSION_COLUMNS, versionTreesOf, versionTreeWith } from '../../schema/versions';
@@ -183,7 +184,7 @@ describe('the tree under a version', () => {
 
 describe('rendering one entity renders what its tree makes stale', () => {
 	it('a version, or a part, brings everything under it: whether a repository refuses is printed in it', () => {
-		const counterparts = (name: string) => inheritanceCounterparts(set(), new Set([name]));
+		const counterparts = (name: string) => inheritanceCounterparts(set(), new Set([name]), 'tenant_id');
 		expect(counterparts('form_version')).toEqual(expect.arrayContaining(['form', 'question', 'section', 'rule', 'range_rule']));
 		expect(counterparts('question')).toEqual(expect.arrayContaining(['form_version', 'rule', 'range_rule']));
 		expect(counterparts('author')).toEqual([]);
@@ -661,6 +662,18 @@ describe('what is refused', () => {
 		};
 		expect(errors({ question: nullable }).join('\n')).toContain('the value would then be there twice');
 		expect(errors({ question: (raw) => { nullable(raw); raw.unique_indexes[0].nulls_not_distinct = false; } })).toEqual([]);
+	});
+
+	it('a reference held to its own version by a match: (KEY-1) is accepted, and leaves the key it matches on required', () => {
+		const held = set({
+			question: (raw) => {
+				raw.relationships.section = belongsTo('section', { on_delete: 'cascade', nullable: true, match: ['form_version_id'] });
+				raw.unique_indexes = [{ fields: ['form_version_id', 'code'], nulls_not_distinct: true }];
+			},
+		});
+		expect(validateVersions(held, { junctions: [] })).toEqual([]);
+		expect(validateReferences(held, { tenancyColumn: 'tenant_id' })).toEqual([]);
+		expect(validateInheritance(held, { tenancyColumn: 'tenant_id', syncMode: 'api' })).toEqual([]);
 	});
 
 	it('a unique across tenants, or over an expression, is asked the same: only a key into the version tells the copy apart', () => {

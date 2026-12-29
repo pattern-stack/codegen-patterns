@@ -81,19 +81,30 @@ describe('the tenant', () => {
 	const orders = [definition('order', { tenant_scoped: true })];
 	const unique = { unique_indexes: [{ fields: ['order_id', 'position'] }] };
 
-	// The same unique, over (tenant_id, order_id, position). Only a part's key names the tenant.
-	it("a part's key carries it, so a unique behind the tenant serves", () => {
-		expect(indexes(table(scoped({ relationships: { order: partOf('order') }, ...unique }), orders))).toEqual(['lines_tenant_id_idx']);
+	// A scoped table's unique is over (tenant_id, order_id, position); a held reference's key names the tenant.
+	const plain = { order: belongsTo('order', { cross_tenant: true }) };
+
+	it('a held reference gets one index, on the reference alone', () => {
+		const t = table(scoped({ relationships: toOrder }), orders);
+		expect(indexes(t)).toEqual(['lines_tenant_id_idx', 'lines_order_id_idx']);
+		expect(printed(t, 'lines_order_id_idx')).toBe("index('lines_order_id_idx').on(tCols.orderId)");
 	});
 
-	it("a belongs_to's key does not, so it gets its own index beside the same unique", () => {
-		expect(indexes(table(scoped({ relationships: toOrder, ...unique }), orders))).toEqual(['lines_tenant_id_idx', 'lines_order_id_idx']);
+	it('a held key carries it, so a unique behind the tenant serves', () => {
+		for (const relationships of [toOrder, { order: partOf('order') }]) {
+			expect(indexes(table(scoped({ relationships, ...unique }), orders))).toEqual(['lines_tenant_id_idx']);
+		}
 	});
 
-	it("an index the author wrote serves a plain key with tenant: false, and not with the tenant in front", () => {
-		const own = (entry: Raw) => indexes(table(scoped({ relationships: toOrder, indexes: [entry] }), orders));
-		expect(own({ fields: ['order_id'], tenant: false })).toEqual(['lines_tenant_id_idx', 'lines_order_id_idx']);
-		expect(own({ fields: ['order_id'] })).toEqual(['lines_tenant_id_idx', 'lines_order_id_idx', 'lines_tenant_id_order_id_idx']);
+	it('a cross_tenant key does not, so it gets its own index beside the same unique', () => {
+		expect(indexes(table(scoped({ relationships: plain, ...unique }), orders))).toEqual(['lines_tenant_id_idx', 'lines_order_id_idx']);
+	});
+
+	it("an index the author wrote with the tenant in front serves a held key, and not a plain one", () => {
+		const own = (relationships: Raw, entry: Raw) => indexes(table(scoped({ relationships, indexes: [entry] }), orders));
+		expect(own(toOrder, { fields: ['order_id'] })).toEqual(['lines_tenant_id_idx', 'lines_tenant_id_order_id_idx']);
+		expect(own(plain, { fields: ['order_id'] })).toEqual(['lines_tenant_id_idx', 'lines_order_id_idx', 'lines_tenant_id_order_id_idx']);
+		expect(own(plain, { fields: ['order_id'], tenant: false })).toEqual(['lines_tenant_id_idx', 'lines_order_id_idx']);
 	});
 
 	it("the tenant's own key has the tenant index and no second one", () => {

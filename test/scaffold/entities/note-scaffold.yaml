@@ -1,0 +1,43 @@
+# KEY-1: every kind of key a reference can have. `author` is held to the tenant; `customer` takes the note with it; `order` is
+# held to the note's customer too, and a delete empties it alone; `source` may name another tenant's note; `reviewer` is held to
+# the tenant though a membership isn't tenant_scoped.
+entity:
+  name: note
+  plural: notes
+
+tenant_scoped: true
+
+fields:
+  body:
+    type: string
+    required: true
+
+relationships:
+  author:
+    type: belongs_to
+    target: member
+    foreign_key: author_id
+  customer:
+    type: belongs_to
+    target: customer
+    foreign_key: customer_id
+    on_delete: cascade
+  order:
+    type: belongs_to
+    target: order
+    foreign_key: order_id
+    nullable: true
+    on_delete: set_null
+    match: [customer_id]
+  source:
+    type: belongs_to
+    target: note
+    foreign_key: source_id
+    nullable: true
+    cross_tenant: true
+  reviewer:
+    type: belongs_to
+    target: membership
+    foreign_key: reviewer_id
+    nullable: true
+    match: { tenant_id: workspace_id }

@@ -40,6 +40,8 @@ export interface ParsedField {
 	type: string;
 	required: boolean;
 	nullable: boolean;
+	/** The YAML says neither `required: true` nor `nullable:`, so `nullable` is the rule's default. A tenant column refuses that (#868). */
+	nullabilityUndeclared?: true;
 	unique: boolean;
 	index: boolean;
 	/** The YAML says `index: false`: a reference that asks for no index. */
@@ -115,6 +117,8 @@ export interface ParsedRelationship {
 	 * expanded to same-name pairs). Composite FK, RFC-0006 §2.4.
 	 */
 	match?: Record<string, string>;
+	/** `cross_tenant: true` (KEY-1): the reference may point outside its row's tenant, so its key does not carry the tenant. */
+	crossTenant?: true;
 	/**
 	 * The `on_delete:` the edge acts on (ADR-021): the YAML's, else its type's
 	 * default (`onDeleteOf`, `relationship-kinds.ts`: `restrict`, or `cascade`

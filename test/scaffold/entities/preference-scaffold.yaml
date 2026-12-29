@@ -6,7 +6,7 @@ entity:
   plural: preferences
   pattern: Metadata
 
-tenant_scoped: true
+tenant_scoped: { nullable: true } # some rows belong to no tenant (KEY-1), which upsert.test.ts writes
 behaviors: [timestamps, user_tracking]
 
 fields:

@@ -91,8 +91,10 @@ export type FieldOptionApiSummary = FieldOptionApiShape<
 const FIELD_OPTION_DERIVED: readonly DerivedColumn[] = [
   {
     key: 'type',
+    // A CHECK holds this column: what it allows where the parent isn't there, so the foreign key refuses the row.
+    anyValue: 'option',
     sources: [
-      { fkKey: 'fieldId', fkColumn: field_options.fieldId, parentTable: field_definitions, parentId: field_definitions.id, parentValue: field_definitions.type },
+      { fkKey: 'fieldId', fkColumn: field_options.fieldId, parentTable: field_definitions, parentId: field_definitions.id, parentValue: field_definitions.type, tenant: { key: 'tenantId', column: field_options.tenantId, parentColumn: field_definitions.tenantId } },
     ],
   },
 ];
@@ -216,8 +218,8 @@ export class FieldOptionRepository extends BaseRepository<FieldOption, typeof fi
   // Derived `match:` columns (RFC-0006 §2.4)
   //
   // `type` is a copy of a column of a parent row, never client input: every insert and update
-  // fills it with a scalar subquery on the parent's primary key, in the same statement. A missing parent
-  // derives NULL, which the column's NOT NULL (or the match CHECK) refuses (SQLSTATE 23502).
+  // fills it with a scalar subquery on the parent, in the same statement. A parent that is not there, or is another
+  // tenant's, is refused by the foreign key (SQLSTATE 23503), and the two get one answer.
   // ═══════════════════════════════════════════════════════════════════════
 
   protected override deriveColumns(

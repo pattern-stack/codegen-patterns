@@ -1,0 +1,12 @@
+# KEY-1: a tenant-scoped entity others refer to. Its table offers the `unique(id, tenant_id)` their keys point at.
+entity:
+  name: member
+  plural: members
+
+tenant_scoped: true
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255

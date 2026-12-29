@@ -212,7 +212,7 @@ d('A6 — the pair write', () => {
 /** A meeting, a transcript, a participant, then a transcript part under it (the soft-delete family). */
 async function seedPartFamily() {
   const meeting = await asA(() => meetingRepo().create(meetingInput()));
-  await db().execute(sql`INSERT INTO meeting_transcripts (id, meeting_id) VALUES (${ids.transcript}, ${meeting.id})`);
+  await db().execute(sql`INSERT INTO meeting_transcripts (id, meeting_id, tenant_id) VALUES (${ids.transcript}, ${meeting.id}, ${TENANT_A})`);
   await db().execute(sql`INSERT INTO communication_participant_roles (id, kind, role)
                          VALUES (${ids.meetingRole}, 'meeting', 'host')`);
   const participant = await asA(() =>
@@ -400,13 +400,13 @@ d('A5 — the derived `match:` column is filled by the insert', () => {
     expect(untouched.communicationKind).toBe('meeting');
   });
 
-  test('a missing parent fails the insert: NOT NULL on the derived column when no parent resolves, the FK when one does', async () => {
+  test('a missing parent fails the insert on its foreign key, whether or not another parent gives the column a value', async () => {
     await db().execute(sql`INSERT INTO communication_participant_roles (id, kind, role) VALUES (${ids.meetingRole}, 'meeting', 'host')`);
     const repo = new CommunicationParticipantRepository(db());
     // The communication is missing but the role resolves: the column derives, and the communication FK refuses it.
     expect(await sqlState(() => asA(() => repo.create({ communicationId: ids.missing, roleId: ids.meetingRole })))).toBe('23503');
-    // Neither resolves: the derived column is NULL.
-    expect(await sqlState(() => asA(() => repo.create({ communicationId: ids.missing, roleId: ids.missing })))).toBe('23502');
+    // Neither resolves: the derived column gets a value no parent has beside that id, so the key still refuses it (KEY-1).
+    expect(await sqlState(() => asA(() => repo.create({ communicationId: ids.missing, roleId: ids.missing })))).toBe('23503');
     expect(await count('communication_participants')).toBe(0);
   });
 

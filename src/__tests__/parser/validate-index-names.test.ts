@@ -44,16 +44,20 @@ describe('index names over the whole set', () => {
 	});
 
 	it('reads the second index a unique needs for the rows with no tenant, and an identity', () => {
-		const scoped = entity('invoice', {
-			tenant_scoped: true,
-			unique_indexes: [{ fields: ['code'], where: 'due_at IS NOT NULL', name: 'live_code' }],
-			behaviors: ['external_id_tracking'],
-		});
+		const invoice = (tenant_scoped: RawYaml['tenant_scoped']) =>
+			entity('invoice', {
+				tenant_scoped,
+				unique_indexes: [{ fields: ['code'], where: 'due_at IS NOT NULL', name: 'live_code' }],
+				behaviors: ['external_id_tracking'],
+			});
+		const scoped = invoice({ nullable: true });
 		const named = (name: string) => entity('receipt', { indexes: [{ fields: ['code'], name }] });
 		for (const name of ['live_code', 'live_code_no_tenant', 'uq_invoices_tenant_provider_external_id', 'uq_invoices_provider_external_id']) {
 			expect(messages(scoped, named(name))).toHaveLength(1);
 		}
 		expect(messages(scoped, named('live_code_no_tenants'))).toEqual([]);
+		// With a tenant for every row (KEY-1's default) there is no second index, so its name is free.
+		for (const name of ['live_code_no_tenant', 'uq_invoices_provider_external_id']) expect(messages(invoice(true), named(name))).toEqual([]);
 	});
 
 	it("reads a custom-field value table's key, which the generator names (UPSERT-1)", () => {
@@ -141,7 +145,7 @@ const HAND_MADE: [string, DefinitionSet, DefinitionSet['entities'][number]?][] =
 	['an index over the rows that have the key', keyed({ indexes: [onKey('invoice_id IS NOT NULL')] })],
 	[
 		'the tenant column with a foreign_key',
-		lineSet({ tenant_scoped: true, fields: { code: { type: 'string' }, tenant_id: { type: 'uuid', foreign_key: 'tenants.id' } } }, [entity('tenant')]),
+		lineSet({ tenant_scoped: true, fields: { code: { type: 'string' }, tenant_id: { type: 'uuid', required: true, foreign_key: 'tenants.id' } } }, [entity('tenant')]),
 	],
 ];
 
@@ -183,7 +187,7 @@ describe('the names it checks are the ones the tables print', () => {
 			checkedOn[name] = checkedColumns(plainIndexesOf(entity, base, options));
 			printedOn[name] = printedColumns(locals.tableConstraints, DEFAULT_TARGET_PAIR);
 			printed[name] = locals.tableConstraints
-				.filter((c) => ['index', 'unique', 'uniqueIndex'].includes(c.builder) && !c.source.startsWith('inherits / match'))
+				.filter((c) => ['index', 'unique', 'uniqueIndex'].includes(c.builder) && !c.source.startsWith('the target of a key in another table'))
 				.map((c) => c.name)
 				.sort();
 		}

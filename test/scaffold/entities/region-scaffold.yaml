@@ -14,7 +14,8 @@ entity:
   plural: regions
   pattern: Base
 
-tenant_scoped: true
+# scoped-client.test.ts stores a region that belongs to no tenant.
+tenant_scoped: { nullable: true }
 
 fields:
   name:
@@ -22,7 +23,7 @@ fields:
     required: true
     max_length: 255
 
-  # Neither `tenant_id` nor `user_id` is declared: `tenant_scoped: true` and the `user_tracking` behavior add them.
+  # Neither `tenant_id` nor `user_id` is declared: `tenant_scoped:` and the `user_tracking` behavior add them.
 
   parent_region_id:
     type: uuid
@@ -40,6 +41,7 @@ relationships:
     type: belongs_to
     target: region
     foreign_key: parent_region_id
+    cross_tenant: true # relation-scope.test.ts points a row across tenants to prove a read still leaves it out
   sites:
     type: has_many
     target: site

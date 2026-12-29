@@ -12,10 +12,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { cascadeSteps, takenWith } from '../../derived/cascades/index';
+import { transformToEntity } from '../../parser/load-entities';
 import { validateCustomFields } from '../../parser/validate-custom-fields';
+import { validateInheritance } from '../../parser/validate-inheritance';
+import { validateParts } from '../../parser/validate-parts';
+import { validateReferences } from '../../parser/validate-references';
+import { validateTenancy } from '../../parser/validate-tenancy';
+import { validateVersions } from '../../parser/validate-versions';
 import { RELATIONSHIP_KINDS } from '../../schema/relationship-kinds';
 import { loadEntityFromYaml } from '../../utils/yaml-loader';
 import { safeValidateEntityDefinition } from '../../schema/entity-definition.schema';
+import { waysOut, written, type WayOut } from '../_follow-message';
 
 type Raw = Record<string, unknown>;
 
@@ -56,15 +63,15 @@ const refersTo = (raw: Raw, target: string, over: Raw = {}): Raw => ({
 const baseOf = (name: string, kind: string | string[], over: Raw = {}): Raw =>
 	entity(name, { discriminator: 'kind', fields: { kind: { type: 'enum', choices: [kind].flat(), required: true } }, ...over });
 
-/** The issues of a set, each at its entity and file. */
-function allIssuesOf(...set: Raw[]) {
-	const sources = set.map((raw) => {
+const sourcesOf = (set: Raw[]) =>
+	set.map((raw) => {
 		const parsed = safeValidateEntityDefinition(raw);
 		if (!parsed.success) throw new Error(JSON.stringify(parsed.error.issues));
 		return { definition: parsed.data, filePath: `${parsed.data.entity.name}.yaml` };
 	});
-	return validateCustomFields(sources, { tenancyColumn: 'tenant_id' });
-}
+const PROJECT = { tenancyColumn: 'tenant_id', tablePrefix: '' };
+/** The issues of a set, each at its entity and file. */
+const allIssuesOf = (...set: Raw[]) => validateCustomFields(sourcesOf(set), PROJECT);
 /** What each rule says of a set: about the value entity (EAV-1), about the definitions (EAV-2). */
 const issuesOf = (...set: Raw[]) => allIssuesOf(...set).filter((i) => i.type === 'custom_fields_open_value_entity');
 const definitionIssuesOf = (...set: Raw[]) => allIssuesOf(...set).filter((i) => i.type === 'custom_fields_open_definition_entity');
@@ -189,7 +196,7 @@ describe('a closed value table, reached through the entities beside it', () => {
 	it('passes with a tenant on all of them, and offers that for a tenant’s and never for a user’s', () => {
 		const set = (whose: Raw, over: Raw) => [lead(whose), definitions(TENANT), partOf(values({ ...CLOSED, ...over }), 'batch'), entity('batch', over)];
 		expect(issuesOf(...set(TENANT, TENANT))).toEqual([]);
-		expect(issuesOf(...set(TENANT, {}))[0]!.message).toEndWith("Or add 'tenant_scoped: true' to 'batch' and 'field_value', with 'tenant_id' declared under 'fields:' as 'required: true' (a migration that leaves a row without its tenant then stops).");
+		expect(issuesOf(...set(TENANT, {}))[0]!.message).toEndWith("Or add 'tenant_scoped: true' to 'batch' and 'field_value'.");
 		// Somebody else of the tenant deletes the batch.
 		expect(issuesOf(...set(USER, TENANT))).toHaveLength(1);
 		expect(issuesOf(...set(USER, TENANT))[0]!.message).not.toContain('tenant_scoped');
@@ -205,7 +212,7 @@ describe('what it says', () => {
 		expect(said(lead(TENANT), definitions(), values())).toBe(
 			"'lead' belongs to a tenant, and 'field_value' doesn't: whoever reaches it has every tenant's custom fields. " +
 				'Its YAML leaves open: REST, tRPC, MCP, a feed, the commands table. ' +
-				"Add 'tenant_scoped: true' to it, and fill the new column for the rows it has before the new code runs. " +
+				"Add 'tenant_scoped: true' to 'field_value', and fill the new column for the rows there are before the new code runs. " +
 				"Or close it: add 'api: false' and 'generate: { commands: false }'. Whatever calls 'field_value' itself then stops working.",
 		);
 	});
@@ -513,9 +520,8 @@ describe('what it says of the definitions', () => {
 		expect(said(lead(TENANT), values(CLOSED), definitions())).toBe(
 			"'lead' belongs to a tenant, and 'field_definition', which defines its custom fields, doesn't: every tenant reads and changes everybody's definitions. " +
 				"Open for writing: 'field_definition' (REST, tRPC, MCP, the commands table). " +
-				"Add 'tenant_scoped: true' to 'field_definition', with 'tenant_id' declared under 'fields:' as 'required: true' " +
-				'(a migration that leaves a row without its tenant then stops). Give every row it has its tenant before the new code runs: ' +
-				'one that several tenants use becomes a copy for each, with their values pointed at it. ' +
+				"Add 'tenant_scoped: true' to 'field_definition' and 'field_value'. Give every row there its tenant before the new code runs: " +
+				'a definition that several tenants use becomes a copy for each, with their values pointed at it. ' +
 				"Or, if every tenant is meant to share one set, add 'generate: { writes: false }' to 'field_definition': " +
 				"then only the app's own code changes them, and every tenant still reads all of them.",
 		);
@@ -526,14 +532,14 @@ describe('what it says of the definitions', () => {
 		expect(said(...set, definitions())).toStartWith(
 			"'lead' belongs to a user, and 'field_definition', which defines its custom fields, to nobody. This app has tenants ('contact' belongs to one): " +
 				"the people of each read and change everybody's definitions. Open for writing: 'field_definition' (REST, tRPC, MCP, the commands table). " +
-				"Add 'tenant_scoped: true' to 'field_definition', with",
+				"Add 'tenant_scoped: true' to 'field_definition' and 'field_value'. Give",
 		);
 		for (const over of [TENANT, NO_WRITES]) expect(allIssuesOf(...set, definitions(over))).toEqual([]);
 	});
 
 	it('names what they are a part of, and says that a delete there is what reaches them', () => {
 		expect(said(lead(TENANT), values(CLOSED), entity('form'), partOf(definitions(NO_WRITES), 'form'))).toContain(
-			"Open, and deleting a row there deletes its definitions: 'form' (REST, tRPC, MCP, the commands table). Add 'tenant_scoped: true' to 'field_definition' and 'form',",
+			"Open, and deleting a row there deletes its definitions: 'form' (REST, tRPC, MCP, the commands table). Add 'tenant_scoped: true' to 'field_definition', 'field_value' and 'form'.",
 		);
 	});
 
@@ -566,25 +572,93 @@ describe('what it says of the definitions', () => {
 		expect(said(...kind, definitions({ inherits: 'setting', ...NO_WRITES }))).toContain("add 'generate: { writes: false }' to 'setting'");
 	});
 
-	it('puts the tenant where a family and a row with its parts keep it, and says that the column can’t be empty there', () => {
+	it('puts the tenant where a family and a row with its parts keep it', () => {
 		const inFamily = said(lead(TENANT), values(CLOSED), baseOf('setting', 'field_definition'), definitions({ inherits: 'setting' }));
-		const REQUIRED = "with 'tenant_id' declared under 'fields:' as 'required: true'";
-		expect(inFamily).toContain(`Add 'tenant_scoped: true' to 'setting', ${REQUIRED}`);
+		expect(inFamily).toContain("Add 'tenant_scoped: true' to 'field_value' and 'setting'.");
 		const withParts = said(lead(TENANT), values(CLOSED), entity('form'), partOf(definitions(), 'form'), partOf(entity('field_option'), 'field_definition'));
-		expect(withParts).toContain(`Add 'tenant_scoped: true' to 'field_definition', 'field_option' and 'form', ${REQUIRED}`);
+		expect(withParts).toContain("Add 'tenant_scoped: true' to 'field_definition', 'field_option', 'field_value' and 'form'.");
 	});
 
-	it('says which open value table is refused next, once the definitions have a tenant', () => {
-		// `field_value` has a tenant. `attribute_value` holds nobody's until then.
-		const set = (other: Raw) => [lead(TENANT), values(TENANT), values(other, 'attribute_value')];
-		const next = "Then 'attribute_value' is stopped too, until it is 'tenant_scoped: true' as well, or closed ('api: false' and 'generate: { commands: false }').";
-		expect(allIssuesOf(...set({}), definitions())).toHaveLength(1);
-		expect(said(...set({}), definitions())).toContain(next);
-		expect(allIssuesOf(...set({}), definitions(TENANT)).map((i) => i.entity)).toEqual(['attribute_value']);
-		for (const quiet of [CLOSED, TENANT]) expect(said(...set(quiet), definitions())).not.toContain('is stopped too');
-		// One that is stopped now has its own issue in the same run.
-		expect(allIssuesOf(lead(TENANT), values(), definitions()).map((i) => i.entity)).toEqual(['field_value', 'field_definition']);
-		expect(said(lead(TENANT), values(), definitions())).not.toContain('is stopped too');
+	it('names each value table that has no tenant yet: a value is in its definition’s', () => {
+		expect(said(lead(TENANT), values(TENANT), values({}, 'attribute_value'), definitions())).toContain("Add 'tenant_scoped: true' to 'attribute_value' and 'field_definition'. Give");
+		expect(said(lead(TENANT), values(TENANT), definitions())).toContain("Add 'tenant_scoped: true' to 'field_definition'. Give");
+	});
+});
+
+describe('what a message says to write is written, and every rule that reads a tenant passes', () => {
+	const RULES = { tenancyColumn: 'tenant_id' };
+	const PREFIX = 'app_';
+	/** The issues of all of them, as `entity validate` runs them, for a project whose tables have a prefix. */
+	const refused = (set: Raw[]): string[] => {
+		const entities = sourcesOf(set).map(({ definition, filePath }) => transformToEntity({ success: true, definition, filePath }, PREFIX));
+		return [
+			...validateInheritance(entities, { ...RULES, syncMode: 'api' }),
+			...validateTenancy(entities, RULES),
+			...validateParts(entities, RULES),
+			...validateVersions(entities, { junctions: [], ...RULES }),
+			...validateReferences(entities, RULES),
+			...validateCustomFields(sourcesOf(set), { ...RULES, tablePrefix: PREFIX }),
+		].map((i) => i.message);
+	};
+	/** A value table that holds its definition by a key, as the starter's does. */
+	const holding = (over: Raw = {}, name = 'field_value') => refersTo(values(over, name), 'field_definition');
+	/** …and by a field's own `foreign_key:`, which names the SQL table. */
+	const byField = (table: string, over: Raw = {}): Raw => {
+		const raw = values(over);
+		return { ...raw, fields: { ...(raw.fields as Raw), field_definition_id: { type: 'uuid', required: true, foreign_key: `${table}.id` } } };
+	};
+	const inBatch = (over: Raw = {}): Raw => {
+		const raw = holding(over);
+		return { ...raw, relationships: { ...(raw.relationships as Raw), ...(partOf(values(), 'batch').relationships as Raw) } };
+	};
+	const setting = baseOf('setting', 'field_definition');
+
+	const cases: Record<string, { set: Raw[]; messages: number }> = {
+		'the definitions have no tenant': { set: [lead(TENANT), holding(CLOSED), definitions()], messages: 1 },
+		'…and a second value table is open': { set: [lead(TENANT), holding(CLOSED), values({}, 'attribute_value'), definitions()], messages: 1 },
+		'…and are a kind of a base': { set: [lead(TENANT), values(CLOSED), setting, definitions({ inherits: 'setting' })], messages: 1 },
+		'…and are a part, with parts': {
+			set: [lead(TENANT), holding(CLOSED), entity('form'), partOf(definitions(), 'form'), partOf(entity('field_option'), 'field_definition')],
+			messages: 1,
+		},
+		'…of a user’s custom fields': { set: [lead(USER), entity('contact', TENANT), holding(CLOSED), definitions()], messages: 1 },
+		'the value table has no tenant': { set: [lead(TENANT), holding(CLOSED), definitions(TENANT)], messages: 1 },
+		'…and is open': { set: [lead(TENANT), holding(), definitions(TENANT)], messages: 1 },
+		'…and is open, for a tenant’s definitions alone': { set: [holding(), definitions(TENANT)], messages: 1 },
+		'…and names them by a field': { set: [lead(TENANT), byField('app_field_definitions'), definitions(TENANT)], messages: 1 },
+		'…and holds no key': { set: [lead(TENANT), values(), definitions(TENANT)], messages: 1 },
+		'…and is a part of a row that has none': { set: [lead(TENANT), inBatch(), entity('batch', CLOSED), definitions(TENANT)], messages: 1 },
+		'…and is a part of a row that has one': { set: [lead(TENANT), inBatch(), entity('batch', { ...TENANT, ...CLOSED }), definitions(TENANT)], messages: 1 },
+		'…and holds no key, a part of a row that has none': { set: [lead(TENANT), partOf(values(), 'batch'), entity('batch', NO_WRITES), definitions(TENANT)], messages: 1 },
+		'a user’s, open, in a table with a tenant': { set: [lead({ ...TENANT, ...USER }), holding(TENANT), definitions(TENANT)], messages: 1 },
+		// Two mistakes: a tenant wouldn't say which user's, and closing the table wouldn't hold the key.
+		'a user’s, open, in a table with none': { set: [lead({ ...TENANT, ...USER }), holding(), definitions(TENANT)], messages: 2 },
+		// Two files, each with its own way out.
+		'both are open, and neither has a tenant': { set: [lead(TENANT), holding(), definitions()], messages: 2 },
+	};
+	for (const [name, { set, messages }] of Object.entries(cases)) {
+		it(name, () => {
+			const said = refused(set);
+			expect(said).toHaveLength(messages);
+			// Every choice of one way out of each message.
+			const choices = said.map(waysOut).reduce<WayOut[][]>((all, ways) => all.flatMap((chosen) => ways.map((way) => [...chosen, way])), [[]]);
+			for (const chosen of choices) {
+				const names = new Set(set.map((raw) => (raw.entity as { name: string }).name));
+				expect(chosen.flatMap((way) => Object.keys(way)).filter((n) => !names.has(n))).toEqual([]);
+				expect(refused(set.map((raw) => chosen.reduce((at, way) => written(at, way), raw)))).toEqual([]);
+			}
+		});
+	}
+
+	it('the value table’s own rule is silent only where another refuses the table', () => {
+		const rule = (set: Raw[]) => validateCustomFields(sourcesOf(set), { ...RULES, tablePrefix: PREFIX }).map((i) => i.type);
+		const OPEN = ['custom_fields_open_value_entity'];
+		// The field names a table nobody has, so no other rule knows what it points at.
+		expect(rule([lead(TENANT), byField('field_definitions'), definitions(TENANT)])).toEqual(OPEN);
+		// It says it may leave the tenant, so its key is refused by nobody.
+		expect(rule([lead(TENANT), refersTo(values(), 'field_definition', { cross_tenant: true }), definitions(TENANT)])).toEqual(OPEN);
+		// What it points at is shared.
+		expect(rule([lead(TENANT), holding(), definitions(NO_WRITES)])).toEqual(OPEN);
 	});
 });
 
@@ -629,18 +703,18 @@ describe('the starter (`examples/eav`)', () => {
 
 	it('ships closed: an app whose custom fields are a user’s generates with it as it is', () => {
 		expect(starter()).toHaveLength(2);
-		expect(validateCustomFields([...starter(), owner], { tenancyColumn: 'tenant_id' })).toEqual([]);
+		expect(validateCustomFields([...starter(), owner], PROJECT)).toEqual([]);
 	});
 
 	it('…and with either line taken out, it does not', () => {
 		for (const line of [/^api: false\n/m, /^generate:\n  commands: false\n/m]) {
 			const without = starter((f, text) => (f === 'field_value.yaml' ? text.replace(line, '') : text));
-			expect(validateCustomFields([...without, owner], { tenancyColumn: 'tenant_id' })).toHaveLength(1);
+			expect(validateCustomFields([...without, owner], PROJECT)).toHaveLength(1);
 		}
 	});
 
 	it('…and with the definitions’ tenant taken out, it does not either', () => {
 		const without = starter((f, text) => (f === 'field_definition.yaml' ? text.replace(/^tenant_scoped: true\n/m, '') : text));
-		expect(validateCustomFields([...without, owner], { tenancyColumn: 'tenant_id' }).map((i) => i.entity)).toEqual(['field_definition']);
+		expect(validateCustomFields([...without, owner], PROJECT).map((i) => i.entity)).toEqual(['field_definition']);
 	});
 });

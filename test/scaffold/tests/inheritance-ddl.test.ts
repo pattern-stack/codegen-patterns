@@ -166,7 +166,7 @@ d('child of a base: meetings under communications (A4)', () => {
 async function meetingChain() {
   await insertComm(ids.meetingComm, 'meeting');
   await insertMeeting(ids.meetingComm);
-  await run(sql`INSERT INTO meeting_transcripts (id, meeting_id) VALUES (${ids.transcript}, ${ids.meetingComm})`);
+  await run(sql`INSERT INTO meeting_transcripts (id, meeting_id, tenant_id) VALUES (${ids.transcript}, ${ids.meetingComm}, ${TENANT_A})`);
   await run(sql`INSERT INTO communication_participant_roles (id, kind, role) VALUES (${ids.meetingRole}, 'meeting', 'host')`);
   await run(sql`INSERT INTO communication_participants (id, communication_id, role_id, communication_kind, tenant_id)
                 VALUES (${ids.participant}, ${ids.meetingComm}, ${ids.meetingRole}, 'meeting', ${TENANT_A})`);
@@ -189,7 +189,7 @@ d('match: on the discriminator -- a part of kind meeting sits only under a meeti
     await insertComm(ids.emailComm, 'email');
     const err = await violation(() => insertPart(ids.emailComm, 'meeting'));
     expect(err?.code).toBe('23503');
-    expect(err?.constraint).toBe('communication_parts_communication_match_fk');
+    expect(err?.constraint).toBe('communication_parts_communication_kind_tenant_id_fk');
     expect(await count('communication_parts', ids.part)).toBe(0);
   });
 
@@ -220,7 +220,7 @@ d('match: on a role lookup -- a participant role is one of the communication kin
               VALUES (${ids.participant}, ${ids.meetingComm}, ${ids.emailRole}, 'meeting', ${TENANT_A})`),
     );
     expect(err?.code).toBe('23503');
-    expect(err?.constraint).toBe('communication_participants_role_match_fk');
+    expect(err?.constraint).toBe('communication_participants_role_communication_kind_kind_fk');
   });
 
   test("a participant whose derived kind is not its communication's fails with 23503 on the communication match FK", async () => {
@@ -231,7 +231,7 @@ d('match: on a role lookup -- a participant role is one of the communication kin
               VALUES (${ids.participant}, ${ids.meetingComm}, ${ids.emailRole}, 'email', ${TENANT_A})`),
     );
     expect(err?.code).toBe('23503');
-    expect(err?.constraint).toBe('communication_participants_communication_match_fk');
+    expect(err?.constraint).toBe('communication_participants_communication_992f24cd_fk');
   });
 
   test('the derived column is NOT NULL: a participant that names no kind fails with 23502', async () => {
@@ -251,8 +251,8 @@ d('match: with nullable FKs sharing a derived column -- a SET FK always has its 
   // communication_kind would never be checked against the communication at all. The emitted CHECK closes that.
   // The reverse is allowed: a column set by one nullable FK while the other is NULL.
   const insertNote = (comm: string | null, role: string | null, kind: string | null) =>
-    run(sql`INSERT INTO communication_notes (communication_id, role_id, communication_kind, body)
-            VALUES (${comm}, ${role}, ${kind}, 'n')`);
+    run(sql`INSERT INTO communication_notes (communication_id, role_id, communication_kind, body, tenant_id)
+            VALUES (${comm}, ${role}, ${kind}, 'n', ${TENANT_A})`);
   const insertRole = (id: string, kind: string) =>
     run(sql`INSERT INTO communication_participant_roles (id, kind, role) VALUES (${id}, ${kind}, 'r')`);
 
@@ -284,27 +284,27 @@ d('match: with nullable FKs sharing a derived column -- a SET FK always has its 
     await insertComm(ids.meetingComm, 'meeting');
     const err = await violation(() => insertNote(ids.meetingComm, null, null));
     expect(err?.code).toBe('23514');
-    expect(err?.constraint).toBe('communication_notes_communication_id_match_check');
+    expect(err?.constraint).toBe('communication_notes_communication_id_needs_35fe1ace_match_check');
   });
 
   test('a set role with a NULL derived column fails its own CHECK (23514)', async () => {
     await insertRole(ids.meetingRole, 'meeting');
     const err = await violation(() => insertNote(null, ids.meetingRole, null));
     expect(err?.code).toBe('23514');
-    expect(err?.constraint).toBe('communication_notes_role_id_match_check');
+    expect(err?.constraint).toBe('communication_notes_role_id_needs_35fe1ace_match_check');
   });
 
   test('a set FK with the wrong kind still fails the composite FK (23503)', async () => {
     await insertComm(ids.meetingComm, 'meeting');
     const err = await violation(() => insertNote(ids.meetingComm, null, 'email'));
     expect(err?.code).toBe('23503');
-    expect(err?.constraint).toBe('communication_notes_communication_match_fk');
+    expect(err?.constraint).toBe('communication_notes_communication_992f24cd_fk');
   });
 
   test('a role of another kind than the shared column fails the role composite FK (23503)', async () => {
     await insertRole(ids.emailRole, 'email');
     const err = await violation(() => insertNote(null, ids.emailRole, 'meeting'));
     expect(err?.code).toBe('23503');
-    expect(err?.constraint).toBe('communication_notes_role_match_fk');
+    expect(err?.constraint).toBe('communication_notes_role_communication_kind_kind_fk');
   });
 });

@@ -8,4 +8,5 @@ fields:
   reference: { type: string, required: true, max_length: 255 }
 
 relationships:
-  price_list_version: { type: belongs_to, target: price_list_version, foreign_key: price_list_version_id }
+  # Every tenant reads a quote, so it has to say that it names one tenant's version (KEY-1). Its key stays the plain one.
+  price_list_version: { type: belongs_to, target: price_list_version, foreign_key: price_list_version_id, cross_tenant: true }

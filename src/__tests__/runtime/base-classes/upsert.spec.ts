@@ -228,8 +228,11 @@ describe('conflictSet: what an upsert may set', () => {
 	it('derives a `match:` column again from the key the row names, and from the row`s own column where it names none', () => {
 		const { repo } = setup({ derived: true });
 		expect(repo.set({ code: 'a', otherParentId: 'p' }).parentKind).toBe(
-			'coalesce((select "parents"."kind" from "parents" where "parents"."id" = "things"."parent_id"), ' +
-				'(select "parents"."kind" from "parents" where "parents"."id" = excluded."other_parent_id"))',
+			'coalesce((select "_parent"."kind" from "parents" as "_parent" where "_parent"."id" = "things"."parent_id"), ' +
+				'(select "_parent"."kind" from "parents" as "_parent" where "_parent"."id" = excluded."other_parent_id"), ' +
+				// A parent that isn't there: the key refuses the row. An empty reference has no key to refuse it, so it derives nothing.
+				`case when excluded."other_parent_id" is not null then '' else ` +
+				'(select "_parent"."kind" from "parents" as "_parent" where "_parent"."id" = excluded."other_parent_id") end)',
 		);
 		expect(Object.keys(repo.set({ code: 'a', value: 'v' }))).toEqual(['value']);
 	});
@@ -258,7 +261,7 @@ describe('upsertRows: one statement per set of columns, in input order', () => {
 	});
 
 	it('a row with no tenant goes to the index of its own, where the key says there is one', async () => {
-		const over = { tenantScoped: true, tenantColumn: 'tenantId' } as const;
+		const over = { tenantScoped: true, tenantColumn: 'tenantId', tenantNullable: true } as const;
 		for (const [index, target] of [[{ noTenantIndex: true }, ['alias']], [{ emptyValuesEqual: true }, ['tenant_id', 'alias']]] as const) {
 			const { repo, statements } = setup(over);
 			await withRequester({ userId: 'u', organizationId: null, tenantId: null }, () =>
@@ -304,7 +307,7 @@ describe('upsertRows: a batch lands whole or not at all', () => {
 	});
 
 	it('… and so do rows with no tenant, where the scope asks for none: a global unique can have found another tenant`s row (T1)', async () => {
-		const over = { tenantScoped: true, tenantColumn: 'tenantId' } as const;
+		const over = { tenantScoped: true, tenantColumn: 'tenantId', tenantNullable: true } as const;
 		const batch = async (rows: Row[]) => {
 			const { repo, statements } = setup(over);
 			await withRequester({ userId: 'u', organizationId: null, tenantId: 't' }, () =>
@@ -424,7 +427,7 @@ describe('upsertRows: refusals', () => {
 	});
 
 	it('an empty value in the key is refused before any statement, naming the column and the ways out', async () => {
-		const scoped = { tenantScoped: true, tenantColumn: 'tenantId' } as const;
+		const scoped = { tenantScoped: true, tenantColumn: 'tenantId', tenantNullable: true } as const;
 		const inTenant = (tenantId: string | null) => (fn: () => Promise<unknown>) => withRequester({ userId: 'u', organizationId: null, tenantId }, fn);
 		const key = { conflictTarget: ['code', 'alias'] };
 		const cases: Array<[string | null, (fn: () => Promise<unknown>) => Promise<unknown>, ConflictKey, Row, object?]> = [

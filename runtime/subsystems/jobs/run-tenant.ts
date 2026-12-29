@@ -21,7 +21,8 @@ export class MissingRunTenantError extends MissingTenantIdError {
     super(`job '${jobKey}'`);
     this.message =
       `job '${jobKey}' was started with no tenant, and whoever is asking names none here. This app's rows belong to tenants, so ` +
-      'say whose work it is: start(…, { tenantId }), or { tenantId: null } for rows that belong to none.';
+      'say whose work it is: start(…, { tenantId }), or { tenantId: null } for rows that belong to none ' +
+      "(only an entity with 'tenant_scoped: { nullable: true }' has any).";
   }
 }
 

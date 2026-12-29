@@ -25,10 +25,13 @@ const REFUSED = {
 	'a taken unique value': {
 		error: refusedBy('23505', `Key (tenant_id, provider, title)=(${TENANT}, acme, Roof) already exists.`),
 		names: ['tenantId', 'provider', 'title'],
+		silent: [],
 	},
 	'a reference that names no row': {
 		error: refusedBy('23503', `Key (project_id, tenant_id, provider)=(Roof, ${TENANT}, acme) is not present in table "projects".`),
-		names: ['projectId', 'tenantId', 'provider'],
+		// A key of several columns is answered about its reference: the caller sent that one, and not the tenant.
+		names: ['projectId'],
+		silent: ['tenantId', 'provider'],
 	},
 };
 let refused: Error;
@@ -81,13 +84,13 @@ const WAYS: Record<string, () => Promise<string>> = {
 
 for (const [way, ask] of Object.entries(WAYS)) {
 	describe(way, () => {
-		for (const [what, { error, names }] of Object.entries(REFUSED)) {
+		for (const [what, { error, names, silent }] of Object.entries(REFUSED)) {
 			it(`${what}: the answer names the fields, and holds no value of theirs`, async () => {
 				refused = error;
 				const said = await ask();
 				expect(said).toContain(names.join(','));
 				expect(said).toContain(names.join(', '));
-				for (const value of [TENANT, 'acme', 'Roof']) expect(said).not.toContain(value);
+				for (const value of [TENANT, 'acme', 'Roof', ...silent]) expect(said).not.toContain(value);
 			});
 		}
 	});

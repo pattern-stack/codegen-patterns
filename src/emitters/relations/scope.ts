@@ -268,8 +268,8 @@ export function entityScope(
  *
  * The tenant axis counts only when the SOURCE is not tenant-scoped. A
  * tenant-scoped source row and its target are read under the same tenant, so
- * a NOT NULL FK onto another tenant's row is a data error, not a case for the
- * type to carry (#787 designs the constraint that makes it impossible), and
+ * a NOT NULL FK onto another tenant's row is not a case for the type to carry:
+ * the key between them holds the tenant too (KEY-1), so the database refuses it, and
  * widening every tenant-scoped to-one would push a null check onto every
  * reader of valid data. An unscoped source (a global table) reads every
  * tenant's rows, so the hop drops each one whose target is outside the
@@ -299,16 +299,20 @@ export function hopCanDropTarget(
  * NULL — not optional (#613, #850). A NOT NULL FK is still optional when the
  * hop's scope can filter its target out (`hopCanDropTarget`) — REL-2's hop
  * `where` makes the include `null` at runtime, and the type must say so
- * (#850).
+ * (#850). A `cross_tenant` reference (KEY-1) may name another tenant's row, which
+ * that same `where` leaves out, when the target is tenant-scoped. A target that
+ * holds a tenant without being so (a membership) has no such `where`: it is read
+ * whole, whoever's it is.
  */
 export function belongsToOptional(
 	def: Pick<EntityDefinition, 'fields'>,
-	rel: { readonly type?: string | null; readonly foreign_key: string; readonly nullable?: boolean | null },
+	rel: { readonly type?: string | null; readonly foreign_key: string; readonly nullable?: boolean | null; readonly cross_tenant?: true | null },
 	sourceScope: ScopeConfigLiteral | null,
 	targetScope: ScopeConfigLiteral | null,
 ): boolean {
 	if (ownsTarget(rel)) return false;
 	return (
+		(rel.cross_tenant === true && targetScope?.tenantScoped === true) ||
 		foreignKeyColumnNullable(rel.nullable ?? undefined, def.fields[rel.foreign_key]) ||
 		hopCanDropTarget(sourceScope, targetScope)
 	);

@@ -100,7 +100,7 @@ describe('the family generates (S2: the DDL)', () => {
 		const base = read(root, 'communications/communication.entity.ts');
 		expect(base).toContain("unique('communications_id_kind_uniq').on(tCols.id, tCols.kind)");
 		// one callback parameter name for every table, camelCase so no plural can equal it (#813)
-		expect(meeting).toContain('(tCols) => [');
+		expect(meeting).toContain('(tCols): PgTableExtraConfigValue[] => [');
 		expect(base).toContain('(tCols) => [');
 		expect(base).toContain("unique('communications_id_tenant_id_uniq').on(tCols.id, tCols.tenantId)");
 		// the enum is declared in a leaf module (imports only pg-core) and re-exported, so the barrel / drizzle-kit see it
@@ -122,10 +122,10 @@ describe('the family generates (S2: the DDL)', () => {
 		expect(run(root, ['entity', 'new', '--all', '--force']).status).toBe(0);
 		const participant = read(root, 'communication-participants/communication-participant.entity.ts');
 		expect(participant.match(/communicationKind: communicationKindEnum\('communication_kind'\)\.notNull\(\),/g)).toHaveLength(1);
-		expect(participant).toContain("name: 'communication_participants_communication_match_fk'");
-		expect(participant).toContain('columns: [tCols.communicationId, tCols.communicationKind],');
-		expect(participant).toContain('foreignColumns: [communications.id, communications.kind],');
-		expect(participant).toContain("name: 'communication_participants_role_match_fk'");
+		expect(participant).toContain("name: 'communication_participants_communication_992f24cd_fk'");
+		expect(participant).toContain('columns: [tCols.communicationId, tCols.communicationKind, tCols.tenantId],');
+		expect(participant).toContain('foreignColumns: [communications.id, communications.kind, communications.tenantId],');
+		expect(participant).toContain("name: 'communication_participants_role_communication_kind_kind_fk'");
 		expect(participant).toContain('foreignColumns: [communication_participant_roles.id, communication_participant_roles.kind],');
 		expect(participant).toContain("}).onDelete('restrict')");
 		// the single-column FK is gone, and so is its now-unused import
@@ -222,9 +222,9 @@ describe('the family generates (S2: the DDL)', () => {
 			expect(run(root, ['entity', 'new', '--all', '--force']).status).toBe(0);
 			const note = read(root, 'communication-notes/communication-note.entity.ts');
 			expect(note).toContain("communicationKind: communicationKindEnum('communication_kind'),");
-			expect(note).toContain("check('communication_notes_communication_id_match_check'");
+			expect(note).toContain("check('communication_notes_communication_id_needs_35fe1ace_match_check'");
 			expect(note).toContain('${tCols.communicationId} IS NULL OR ${tCols.communicationKind} IS NOT NULL');
-			expect(note).toContain("check('communication_notes_role_id_match_check'");
+			expect(note).toContain("check('communication_notes_role_id_needs_35fe1ace_match_check'");
 			expect(note).toContain('${tCols.roleId} IS NULL OR ${tCols.communicationKind} IS NOT NULL');
 		});
 	});
@@ -243,6 +243,7 @@ describe('the family generates (S2: the DDL)', () => {
 				'    target: communication',
 				'    foreign_key: communication_id',
 				'    match: { comm_tenant_id: tenant_id }',
+				'    cross_tenant: true',
 				'',
 			].join('\n');
 		});
@@ -310,7 +311,7 @@ describe('the family generates (S2: the DDL)', () => {
 		expect(run(root, ['entity', 'new', '--all', '--force']).status).toBe(0);
 		const part = read(root, 'communication-parts/communication-part.entity.ts');
 		expect(part).toContain("kind: communicationKindEnum('kind').notNull()");
-		expect(part).toContain('columns: [tCols.communicationId, tCols.kind],');
+		expect(part).toContain('columns: [tCols.communicationId, tCols.kind, tCols.tenantId],');
 		expect(part).not.toContain('communicationKind:');
 		expect(part).toContain("unique('communication_parts_id_kind_uniq').on(tCols.id, tCols.kind)");
 	});
@@ -323,6 +324,25 @@ describe('the family generates (S2: the DDL)', () => {
 		fs.writeFileSync(baseFile, `${fresh}// stale\n`); // with its banner: without one it is the owner's, and --force keeps it (GIT-1)
 		expect(run(root, ['entity', 'new', 'entities/meeting.yaml', '--force']).status).toBe(0);
 		expect(fs.readFileSync(baseFile, 'utf8')).toBe(fresh);
+	});
+
+	it('a reference held to the tenant gives the same bytes in any order, one entity at a time or all at once', () => {
+		const entity = (name: string, more = '') =>
+			`entity: { name: ${name}, plural: ${name}s }\ntenant_scoped: true\nfields: { title: { type: string, required: true } }\n${more}`;
+		const files = {
+			'customer.yaml': entity('customer'),
+			'order.yaml': entity('order', 'relationships:\n  customer: { type: belongs_to, target: customer, foreign_key: customer_id }\n'),
+		};
+		const tables = (...runs: string[][]) => {
+			const root = project('key-order', files);
+			for (const args of runs) expect(run(root, ['entity', 'new', ...args, '--force']).status).toBe(0);
+			return ['customers/customer.entity.ts', 'orders/order.entity.ts'].map((f) => read(root, f));
+		};
+		const all = tables(['--all']);
+		expect(all[0]).toContain("unique('customers_id_tenant_id_uniq').on(tCols.id, tCols.tenantId)");
+		expect(all[1]).toContain('foreignColumns: [customers.id, customers.tenantId],');
+		expect(tables(['entities/customer.yaml'], ['entities/order.yaml'])).toEqual(all);
+		expect(tables(['entities/order.yaml'])).toEqual(all);
 	});
 
 	it('entity new <referrer>.yaml re-renders its match: target', () => {

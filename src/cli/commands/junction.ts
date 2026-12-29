@@ -267,7 +267,7 @@ export class JunctionNewCommand extends Command {
 		}
 		const parentNamesToRender = parents.validated.map((p) => p.name);
 		printEmitsWarnings(parents.emitsWarnings);
-		const warnings = [...parents.linkWarnings.map((w) => w.message), ...scopedClientWarnings(ctx)];
+		const warnings = [...parents.modelWarnings, ...scopedClientWarnings(ctx)];
 		for (const warning of warnings) printWarning(warning);
 		if (parents.plan === null || parents.plan.target === 'storage') throw new Error('junction new: no plan to report');
 		const steps = rowFor('target.wiring', JUNCTION_STEPS, targetWiring(configOrDefaults(ctx.config).target));

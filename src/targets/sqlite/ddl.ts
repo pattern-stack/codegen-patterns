@@ -27,6 +27,7 @@ import { sqliteNow } from '../drizzle/sqlite/columns.js';
 import { NULL_SENTINEL } from '../drizzle/sqlite/constraints.js';
 import { unknownConstraint } from '../constraints.js';
 import { sqliteRangeCheck, sqliteStorageChecks } from './checks.js';
+import { sqliteConstraints } from './keys.js';
 
 /** One table as `buildBackendLocals` holds it (`tableFacts`). */
 export interface SqliteTableFacts {
@@ -109,7 +110,7 @@ export function renderSqliteDdl(tables: readonly SqliteTableFacts[]): string {
 		const refs = new Map<string, string>();
 		const tableConstraints: string[] = [];
 		const indexes: string[] = [];
-		for (const c of table.constraints) {
+		for (const c of sqliteConstraints(table.constraints)) {
 			switch (c.kind) {
 				case 'reference': {
 					const action = c.fact.onDelete === undefined ? '' : ` ON DELETE ${c.fact.onDelete.toUpperCase()}`;

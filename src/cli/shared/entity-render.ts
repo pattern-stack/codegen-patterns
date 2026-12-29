@@ -33,6 +33,8 @@ import { inheritanceCounterparts, validateInheritance } from '../../parser/valid
 import { validateIndexNames } from '../../parser/validate-index-names.js';
 import { validateLinks } from '../../parser/validate-links.js';
 import { validateParts } from '../../parser/validate-parts.js';
+import { validateReferences } from '../../parser/validate-references.js';
+import { validateTenancy } from '../../parser/validate-tenancy.js';
 import { validateVersions } from '../../parser/validate-versions.js';
 import { TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
 import { projectSyncMode } from '../../derived/sync/index.js';
@@ -85,10 +87,10 @@ export interface EntityPreflight {
 	invalid: RunRejection[];
 	/** Run-level rejections: the run stops before hygen whatever `--continue-on-error` says. */
 	runRejections: RunRejection[];
+	/** What the entities say of each other that generation goes past: a reference nothing holds to its tenant (KEY-1), a link whose scope is not its ends' (PART-3). */
+	modelWarnings: string[];
 	emitsErrors: AnalysisIssue[];
 	emitsWarnings: AnalysisIssue[];
-	/** Links whose scope is not their ends' (PART-3): warnings, for the command to print. */
-	linkWarnings: AnalysisIssue[];
 	/** What the whole-set steps read, loaded once here. */
 	input: WholeSetInput;
 	/** What each whole-set step would do: a dry run's report. Null when the run was refused. */
@@ -169,6 +171,44 @@ export function definitionSetRejections(
 }
 
 /**
+ * What the entities' YAMLs say wrong of each other, over the whole set. The barrels, the relations manifest and the database's
+ * keys read the WHOLE directory, so one of these in ANY entity is a run-level rejection (the #666 posture), not one target's.
+ */
+export function modelRejections(
+	ctx: Context,
+	entities: ParsedEntity[],
+	junctions: ReturnType<typeof loadJunctionSet>['junctions'],
+): { rejections: RunRejection[]; warnings: string[] } {
+	const { entities: entitiesDir, nonEntityDirs } = projectLayout(ctx.cwd, ctx.config);
+	const tenancyColumn = TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column;
+	const issues: readonly AnalysisIssue[] = [
+		// RFC-0006 (#875): joined-table inheritance, R1–R10 and M1–M5.
+		...validateInheritance(entities, { tenancyColumn, syncMode: projectSyncMode(ctx.config) }),
+		// #791, #868: every hop filters on the tenant column, so one that can't be resolved stops the run.
+		...validateTenancy(entities, { tenancyColumn }),
+		// ADR-048 / PART-1: a part's owner edge, P1–P7.
+		...validateParts(entities, { tenancyColumn }),
+		// VERSION-1: a version against its owner and everything under it. Its tree is in every repository under it.
+		...validateVersions(entities, { junctions, tenancyColumn }),
+		// KEY-1: whether a reference can be held to its row's tenant. The unique it needs is on the target's table.
+		...validateReferences(entities, { tenancyColumn }),
+		// EAV-1: a custom-field value table left open gives away what the owners' and the definitions' YAMLs say is somebody's.
+		...validateCustomFields(loadEntitiesFromYaml(listEntityYamls(entitiesDir, nonEntityDirs)).successes, {
+			tenancyColumn,
+			tablePrefix: TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix,
+		}),
+		// DDL-1: index names are the database's, not a table's, so two entities anywhere in the set can't share one.
+		...validateIndexNames(entities, { tenancyColumn, target: targetPairRow(configOrDefaults(ctx.config).target) }),
+	];
+	const isWarning = (issue: AnalysisIssue) => issue.severity === 'warning';
+	return {
+		// The words `entity validate`'s own analysis says them in, so that neither is said twice (CLI-2 §2).
+		rejections: issues.filter((issue) => !isWarning(issue)).map((issue) => ({ file: issue.path ?? entitiesDir, message: issue.message })),
+		warnings: issues.filter(isWarning).map((issue) => issue.message),
+	};
+}
+
+/**
  * Every check there is on what `entity new` would generate for `targets` (absolute YAML paths), in three groups:
  *
  * 1. the YAML set and what it stands on: the rules below, each over the whole project;
@@ -224,8 +264,9 @@ export async function preflightEntityTargets(
 	// `emits:` and `roles:` checks below read it: a counterpart those checks reject must stop the run before
 	// hygen writes the child, not crash hygen on the base after the child is written. `allEntitiesForEmits`
 	// holds only entities that already parsed, so a counterpart is valid by construction.
+	const tenancyColumn = TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column;
 	const alreadyValidated = new Set(validated.map((v) => v.name));
-	for (const name of inheritanceCounterparts(allEntitiesForEmits, alreadyValidated)) {
+	for (const name of inheritanceCounterparts(allEntitiesForEmits, alreadyValidated, tenancyColumn)) {
 		const counterpart = allEntitiesForEmits.find((e) => e.name === name);
 		if (counterpart === undefined) continue;
 		validated.push({ file: counterpart.sourcePath, name });
@@ -339,47 +380,9 @@ export async function preflightEntityTargets(
 		),
 	);
 
-	// RFC-0006 (#875): joined-table inheritance. A family is an input to the
-	// barrels (`schema.ts`, `modules.ts`) and the relations manifest, which read
-	// the WHOLE directory — so a cross-entity violation (R1–R10, M1–M5) in ANY
-	// entity is a run-level rejection (the #666 posture), not one target's.
-	for (const issue of validateInheritance(allEntitiesForEmits, {
-		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
-		syncMode: projectSyncMode(ctx.config),
-	})) {
-		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: issue.message });
-	}
-	// ADR-048 / PART-1: a part's owner edge is in the relations manifest, which reads the whole directory, so a part
-	// violation (P1–P8) in any entity is a run-level rejection too.
-	for (const issue of validateParts(allEntitiesForEmits, {
-		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
-	})) {
-		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: issue.message });
-	}
-	// VERSION-1: a version's tree is in the relations manifest and in every repository under it, so a violation in any
-	// entity is a run-level rejection too.
-	for (const issue of validateVersions(allEntitiesForEmits, {
-		junctions: junctionSet.junctions,
-		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
-	})) {
-		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: issue.message });
-	}
-	// EAV-1: a custom-field value table left open gives away what the owners' and the definitions' YAMLs say is somebody's.
-	const { successes: definitionsForEmits } = loadEntitiesFromYaml(
-		listEntityYamls(entitiesDirForEmits, projectLayout(ctx.cwd, ctx.config).nonEntityDirs),
-	);
-	for (const issue of validateCustomFields(definitionsForEmits, {
-		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
-	})) {
-		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: issue.message });
-	}
-	// DDL-1: index names are the database's, not a table's, so two entities anywhere in the set can't share one.
-	for (const issue of validateIndexNames(allEntitiesForEmits, {
-		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
-		target: targetPairRow(configOrDefaults(ctx.config).target),
-	})) {
-		runRejections.push({ file: issue.path ?? entitiesDirForEmits, message: issue.message });
-	}
+	const model = modelRejections(ctx, allEntitiesForEmits, junctionSet.junctions);
+	runRejections.push(...model.rejections);
+	const modelWarnings = [...model.warnings];
 
 	// TABLE-0: one SQL table, one owning definition — entities and junctions
 	// share the database's namespace. `table:` / prefixes let two
@@ -407,11 +410,10 @@ export async function preflightEntityTargets(
 	}
 
 	// PART-3: a link against its two ends, whose scopes it reads, so this needs a set that passed every check above.
-	const linkWarnings: AnalysisIssue[] = [];
 	if (runRejections.length === 0) {
 		const issues = validateLinks(allEntitiesForEmits, { tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column });
 		runRejections.push(...issueRejections(issues));
-		linkWarnings.push(...issues.filter((issue) => issue.severity === 'warning'));
+		modelWarnings.push(...issues.filter((issue) => issue.severity === 'warning').map((issue) => issue.message));
 	}
 	// SYNC-1: an entity that syncs and cannot have a feed (`user_tracking`, `api: false`, a database Electric cannot
 	// follow) would leave a browser collection that never loads, so the run stops before anything is written. Its feed
@@ -460,7 +462,7 @@ export async function preflightEntityTargets(
 		changed = false;
 		for (let i = validated.length - 1; i >= 0; i--) {
 			const v = validated[i]!;
-			const blockers = inheritanceCounterparts(allEntitiesForEmits, new Set([v.name])).filter((c) => rejectedNames.has(c));
+			const blockers = inheritanceCounterparts(allEntitiesForEmits, new Set([v.name]), tenancyColumn).filter((c) => rejectedNames.has(c));
 			if (blockers.length === 0) continue;
 			const named = blockers.map((b) => `'${b}'`).join(', ');
 			invalid.push({
@@ -503,7 +505,7 @@ export async function preflightEntityTargets(
 		}),
 	);
 
-	return { validated, invalid, runRejections, emitsErrors, emitsWarnings, linkWarnings, input, plan: runRejections.length === 0 ? plan : null };
+	return { validated, invalid, runRejections, modelWarnings, emitsErrors, emitsWarnings, input, plan: runRejections.length === 0 ? plan : null };
 }
 
 /**

@@ -1,0 +1,33 @@
+# KEY-1: one key shared by two references. A line's section and its quote are of the line's own paper; deleting either empties
+# its reference and leaves the paper alone.
+entity:
+  name: paper_line
+  plural: paper_lines
+
+tenant_scoped: true
+
+fields:
+  text:
+    type: string
+    required: true
+
+relationships:
+  paper:
+    type: belongs_to
+    target: paper
+    foreign_key: paper_id
+    on_delete: cascade
+  section:
+    type: belongs_to
+    target: paper_section
+    foreign_key: section_id
+    nullable: true
+    on_delete: set_null
+    match: [paper_id]
+  quote:
+    type: belongs_to
+    target: paper_quote
+    foreign_key: quote_id
+    nullable: true
+    on_delete: set_null
+    match: [paper_id]

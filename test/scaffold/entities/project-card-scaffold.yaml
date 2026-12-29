@@ -1,0 +1,30 @@
+# KEY-1: two cascades meet here. A card goes with its board, and points at people who go with the same project: `assignee` is
+# emptied, `reporter` is required, so it takes the card with it.
+entity:
+  name: project_card
+  plural: project_cards
+
+tenant_scoped: true
+
+fields:
+  title:
+    type: string
+    required: true
+
+relationships:
+  board:
+    type: belongs_to
+    target: project_board
+    foreign_key: board_id
+    on_delete: cascade
+  assignee:
+    type: belongs_to
+    target: project_member
+    foreign_key: assignee_id
+    nullable: true
+    on_delete: set_null
+  reporter:
+    type: belongs_to
+    target: project_member
+    foreign_key: reporter_id
+    on_delete: cascade

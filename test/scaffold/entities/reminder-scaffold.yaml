@@ -1,0 +1,25 @@
+# KEY-1: a column beside an optional reference that can be empty: a set `order` needs its customer. Some reminders belong to no
+# tenant, and those can't name an order at all.
+entity:
+  name: reminder
+  plural: reminders
+
+tenant_scoped: { nullable: true }
+
+fields:
+  body:
+    type: string
+    required: true
+
+relationships:
+  customer:
+    type: belongs_to
+    target: customer
+    foreign_key: customer_id
+    nullable: true
+  order:
+    type: belongs_to
+    target: order
+    foreign_key: order_id
+    nullable: true
+    match: [customer_id]

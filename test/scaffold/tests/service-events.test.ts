@@ -3,7 +3,8 @@
  * connection, and the locks they take deadlock with nothing.
  *
  * One table of writes (`WRITES`): every kind of generated write that records an event. Each runs under the same three
- * tests; the rivals and the edge cases follow. Rows are read back with raw SQL.
+ * tests; the rivals and the edge cases follow. Rows are read back with raw SQL. Among them are a reference held to its tenant
+ * and a column derived from a parent (KEY-1): what a refused one leaves, and the lock an update takes against a row that refers to it.
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
  */
@@ -16,6 +17,12 @@ const TENANT = '11111111-1111-4111-8111-111111111111';
 const USER = '33333333-3333-4333-8333-333333333333';
 const ROLE = 'c0000000-0000-4000-8000-000000000001';
 const TRANSCRIPT = 'b0000000-0000-4000-8000-000000000001';
+const OTHER_TENANT = '22222222-2222-4222-8222-222222222222';
+/** Two runners and two assets of this tenant, and one of each of another's. */
+const RUNNERS = ['d0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000002'] as const;
+const [VEHICLE, TOOL] = ['e0000000-0000-4000-8000-000000000001', 'e0000000-0000-4000-8000-000000000002'] as const;
+const [THEIR_RUNNER, THEIR_ASSET] = ['d0000000-0000-4000-8000-000000000009', 'e0000000-0000-4000-8000-000000000009'] as const;
+const NOBODYS = '99999999-9999-4999-8999-999999999999';
 
 let setup: any;
 let sql: any;
@@ -46,6 +53,8 @@ const GENERATED = [
   ['memos', 'memo'],
   ['attachments', 'attachment'],
   ['scans', 'scan'],
+  ['errands', 'errand'],
+  ['orders', 'order'],
 ] as const;
 
 beforeAll(async () => {
@@ -89,10 +98,10 @@ function clientOf(options: Record<string, unknown>) {
   return drizzle({ client: pool, relations });
 }
 
-/** What the writes of this file ask for: a line of a work order is the order's, a scan its memo's. */
+/** What the writes of this file ask for: a line of a work order is the work order's, a scan its memo's. */
 const HOLDS = [
-  ...['account', 'contact', 'communication', 'meeting', 'transcript_communication_part'].flatMap((e) => [`${e}.create`, `${e}.update`, `${e}.delete`]),
-  ...['work_order.update', 'memo.update', 'opportunity.update'],
+  ...['account', 'contact', 'communication', 'meeting', 'transcript_communication_part', 'errand'].flatMap((e) => [`${e}.create`, `${e}.update`, `${e}.delete`]),
+  ...['work_order.update', 'memo.update', 'opportunity.update', 'order.update'],
 ];
 
 /** The generated services over one client, each recording on `bus` (none: no events). */
@@ -126,6 +135,8 @@ function servicesOn(client: any, bus: any = new DrizzleEventBus(client, testAcce
     ),
     communication: on(new G.CommunicationService(communication)),
     meeting: on(new G.MeetingService(new G.MeetingRepository(client, communication), new G.MeetingTranscriptRepository(client))),
+    errand: on(new G.ErrandService(new G.ErrandRepository(client))),
+    order: on(new G.OrderService(new G.OrderRepository(client))),
     transcriptPart: on(new G.TranscriptCommunicationPartService(new G.TranscriptCommunicationPartRepository(client, part))),
   };
 }
@@ -176,6 +187,17 @@ const scanAndMemo = async (q: Services): Promise<Seed> => {
   const [from, to] = [await memos.create({ body: 'one' }), await memos.create({ body: 'two' })];
   return { id: ((await q.scan.create({ ref: 'r-1', title: 'S', url: 'https://example.test/s.png', memoId: from.id } as any)) as any).id, other: to.id };
 };
+const runnersAndAssets = async (): Promise<Seed> => {
+  await rows(`INSERT INTO members (id, name, tenant_id) VALUES ('${RUNNERS[0]}', 'm', '${TENANT}'), ('${RUNNERS[1]}', 'n', '${TENANT}'), ('${THEIR_RUNNER}', 'o', '${OTHER_TENANT}')`);
+  await rows(`INSERT INTO assets (id, name, kind, tenant_id) VALUES ('${VEHICLE}', 'van', 'vehicle', '${TENANT}'), ('${TOOL}', 'saw', 'tool', '${TENANT}'), ('${THEIR_ASSET}', 'jet', 'tool', '${OTHER_TENANT}')`);
+  return { id: '' };
+};
+const errand = (over = {}) => ({ code: 'e-1', runnerId: RUNNERS[0], assetId: VEHICLE, ...over });
+const oneErrand = async (q: Services): Promise<Seed> => {
+  await runnersAndAssets();
+  return { id: ((await q.errand.create(errand())) as any).id };
+};
+const MOVED = { runnerId: RUNNERS[1], assetId: TOOL };
 const lockRow = (table: string) => (seed: Seed) => `SELECT 1 FROM ${table} WHERE id = '${seed.id}' FOR UPDATE`;
 const lockLink = (seed: Seed) => `SELECT 1 FROM opportunity_contacts WHERE opportunity_id = '${seed.id}' FOR UPDATE`;
 
@@ -290,6 +312,25 @@ const WRITES: Record<string, Write> = {
       'scan.updated',
     ],
   },
+  // A reference held to the tenant, and one whose column beside it the write derives (KEY-1).
+  'a create with a held reference and a derived column': {
+    tables: ['errands'],
+    seed: runnersAndAssets,
+    run: (s) => s.errand.create(errand()),
+    events: ['errand.created'],
+  },
+  'an update that moves both': {
+    tables: ['errands'],
+    seed: oneErrand,
+    run: (s, { id }) => (s.errand as any).update(id, MOVED),
+    events: ['errand.field_changed:assetId', 'errand.field_changed:assetKind', 'errand.field_changed:runnerId', 'errand.updated'],
+  },
+  'an upsert that moves both': {
+    tables: ['errands'],
+    seed: oneErrand,
+    run: (s) => (s.errand as any).upsertByNaturalKey(errand(MOVED)),
+    events: ['errand.updated'],
+  },
   "a junction's attach": {
     tables: ['opportunity_contacts'],
     seed: link,
@@ -381,6 +422,43 @@ d('a write and its events', () => {
       expect(failed.map(codeOf).map((m) => m.replace(/^\w+ \S+ not found$/, 'not found'))).toEqual(Array(atOnce.missed).fill('not found'));
       expect(await recorded()).toEqual(atOnce.events);
     });
+  }
+});
+
+d('a held reference and a derived column, through a service with events (KEY-1)', () => {
+  /** Each write of an errand, `on` being what differs from the one that is there. */
+  const ERRAND_WRITES: Record<string, (s: Services, id: string, on: object) => Promise<unknown>> = {
+    create: (s, _id, on) => s.errand.create(errand({ code: 'e-2', ...on })),
+    update: (s, id, on) => (s.errand as any).update(id, on),
+    'an upsert that finds the row': (s, _id, on) => (s.errand as any).upsertByNaturalKey(errand(on)),
+    'an upsert that adds one': (s, _id, on) => (s.errand as any).upsertByNaturalKey(errand({ code: 'e-2', ...on })),
+  };
+
+  for (const [name, write] of Object.entries(ERRAND_WRITES)) {
+    test(`${name}: the row has its asset's kind, and so has the event`, async () => {
+      const { id } = await as(() => oneErrand(servicesOn(db(), null)));
+      const { row = undefined, ...written }: any = await as(() => write(servicesOn(db()), id, { assetId: TOOL }));
+      const stored = row ?? written;
+      expect(await rows(`SELECT asset_kind FROM errands WHERE id = '${stored.id}'`)).toEqual([{ asset_kind: 'tool' }]);
+      const snapshots = await rows(`SELECT aggregate_id, payload #>> '{snapshot,assetKind}' AS kind FROM domain_events WHERE type IN ('errand.created', 'errand.updated')`);
+      expect(snapshots).toEqual([{ aggregate_id: stored.id, kind: 'tool' }]);
+    });
+
+    for (const [field, theirs] of [['runnerId', THEIR_RUNNER], ['assetId', THEIR_ASSET]] as const) {
+      test(`${name}: ${field} of another tenant is refused as an id that names nothing is, and leaves neither row nor event`, async () => {
+        const { id } = await as(() => oneErrand(servicesOn(db(), null)));
+        const before = await contents(['errands']);
+        const refusal = async (parent: string) => {
+          const violation = constraintViolationOf(await as(() => write(servicesOn(db()), id, { [field]: parent })).then(() => null, (e: unknown) => e));
+          return violation && JSON.parse(JSON.stringify(violation).replaceAll(parent, '<id>'));
+        };
+        const refused = await refusal(theirs);
+        expect(refused).toMatchObject({ status: 422, code: 'foreign_key_violation', fields: [field] });
+        expect(await refusal(NOBODYS)).toEqual(refused);
+        expect(await contents(['errands'])).toEqual(before);
+        expect(await recorded()).toEqual([]);
+      });
+    }
   }
 });
 
@@ -606,6 +684,48 @@ d('locks', () => {
     expect(await rows('SELECT 1 AS one FROM communication_participants')).toHaveLength(1);
   });
 
+  /**
+   * A note names an order by `(order_id, customer_id, tenant_id)`, so those are the order's key columns (KEY-1). An update that
+   * names one of them, changed or not, reads its row with the strongest lock when there are events, and a note that refers to the
+   * order waits for its commit. With no events only a changed one does: the lock is then the `UPDATE`'s own.
+   */
+  const [CUSTOMER, OTHER_CUSTOMER, ORDER] = ['f0000000-0000-4000-8000-000000000001', 'f0000000-0000-4000-8000-000000000002', 'f0000000-0000-4000-8000-000000000003'];
+  for (const [name, patch, events, expected] of [
+    ['moves the order to another customer, with events', { customerId: OTHER_CUSTOMER }, true, { waited: true, note: '23503' }],
+    ['names the customer it has, with events', { customerId: CUSTOMER, name: 'x' }, true, { waited: true, note: 'done' }],
+    ['names the tenant it has, with events', { tenantId: TENANT, name: 'x' }, true, { waited: true, note: 'done' }],
+    ['names no column of the key, with events', { name: 'x' }, true, { waited: false, note: 'done' }],
+    ['moves the order to another customer, without events', { customerId: OTHER_CUSTOMER }, false, { waited: true, note: '23503' }],
+    ['names the customer it has, without events', { customerId: CUSTOMER, name: 'x' }, false, { waited: false, note: 'done' }],
+  ] as const) {
+    test(`a new note about an order, while an update of the order is open that ${name}: ${expected.waited ? 'it waits' : 'it goes in'}`, async () => {
+      await runnersAndAssets();
+      await rows(`INSERT INTO customers (id, name, tenant_id) VALUES ('${CUSTOMER}', 'c', '${TENANT}'), ('${OTHER_CUSTOMER}', 'd', '${TENANT}')`);
+      await rows(`INSERT INTO orders (id, name, customer_id, tenant_id) VALUES ('${ORDER}', 'o', '${CUSTOMER}', '${TENANT}')`);
+      let note: Promise<string>;
+      let ended = false;
+      let waited = false;
+      await as(() =>
+        db().transaction(async (tx: any) => {
+          await (servicesOn(db(), events ? undefined : null).order as any).update(ORDER, patch, tx);
+          note = rows(
+            `INSERT INTO notes (id, body, author_id, customer_id, order_id, tenant_id) VALUES (gen_random_uuid(), 'b', '${RUNNERS[0]}', '${CUSTOMER}', '${ORDER}', '${TENANT}')`,
+          ).then(() => 'done', codeOf).finally(() => (ended = true));
+          for (let i = 0; i < 200 && !ended && !waited; i++) {
+            const [{ count }] = await rows(
+              `SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'INSERT INTO notes %'`,
+            );
+            waited = count > 0;
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          // Still inside the update's transaction: a note that only went in after it would look like one that didn't wait.
+          if (!waited && !ended) throw new Error('the note neither waited for a lock nor ended while the update was open');
+        }),
+      );
+      expect({ waited, note: await note! }).toEqual(expected);
+    });
+  }
+
   for (const [name, write, outcome] of [
     ['update', (id: string) => servicesOn(db()).meeting.update(id, { title: 'mine' }), 'done'],
     ['delete', (id: string) => servicesOn(db()).meeting.delete(id), 'done'],
@@ -627,7 +747,7 @@ d('locks', () => {
   async function deletedMeanwhile(write: (id: string) => Promise<unknown>) {
     const quiet = servicesOn(db(), null);
     const m: any = await as(() => quiet.meeting.create(meeting()));
-    await rows(`INSERT INTO meeting_transcripts (id, meeting_id) VALUES ('${TRANSCRIPT}', '${m.id}')`);
+    await rows(`INSERT INTO meeting_transcripts (id, tenant_id, meeting_id) VALUES ('${TRANSCRIPT}', '${TENANT}', '${m.id}')`);
     await rows(`INSERT INTO communication_participant_roles (id, kind, role) VALUES ('${ROLE}', 'meeting', 'host')`);
     const participant: any = await as(() => new G.CommunicationParticipantRepository(db()).create({ communicationId: m.id, roleId: ROLE }));
     const { id }: any = await as(() =>
