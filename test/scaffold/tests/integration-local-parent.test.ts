@@ -153,7 +153,7 @@ d('a local key the change moves or clears', () => {
     expect(cleared.roomId).toBeNull();
 
     const stored = await repo.findByExternalIdProjected('light.lamp', 'home_assistant');
-    expect(new DeepEqualDiffer().diff(stored, canonical)).toBe('noop');
+    expect(new DeepEqualDiffer().diff(stored, canonical, { externalId: 'not_compared', name: 'value', householdId: 'uuid', roomId: 'uuid' })).toBe('noop');
   });
 
   test('a write that says nothing about the room leaves it alone', async () => {

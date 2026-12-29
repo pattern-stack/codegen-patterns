@@ -1,11 +1,7 @@
 # Reconcile case — RFC-0005 §3. Composite: a poll arm (channel refresh, cursor
-# advances) + a reconcile arm (message, windowed, cursor withheld). The `differ`
-# knob (renamed from the brief's `dedupe.unignore`) un-ignores `deletedAt` so
-# tombstones register as changes.
+# advances) + a reconcile arm (message, windowed, cursor withheld).
 type: reconcile_poll
 pool: integration
-differ:
-  unignore: [deletedAt]
 triggers:
   - schedule: { every: 1h, align: true }
 arms:

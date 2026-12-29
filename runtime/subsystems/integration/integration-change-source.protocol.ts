@@ -7,7 +7,7 @@
  *
  * Three detection modes (poll / cdc / webhook) converge on this single port
  * per ADR-0002 (the upstream consumer). Per-mode differences live in the
- * `Change.source` / `dedupKey` / `providerChangedFields` metadata fields,
+ * `Change.source` / `dedupKey` metadata fields,
  * not in separate ports.
  *
  * Cursor is passed by-value as the second argument (#226-2 / ADR-033). The
@@ -42,10 +42,6 @@ export type ChangeSource = 'poll' | 'cdc' | 'webhook';
  * for polling. Orchestrator uses it for idempotent re-delivery when present,
  * falls back to fingerprint-comparison otherwise.
  *
- * `providerChangedFields` — CDC-only. Lets the differ skip deep-equals when
- * the provider already told us which fields moved; falls back to computed
- * diff when absent.
- *
  * `cursor` — opaque at this seam. Each strategy types it internally (poll:
  * `{ systemModstamp }`, CDC: `{ replayId }`, webhook: `{ ts }`) and the
  * orchestrator persists whatever the strategy last yielded.
@@ -57,7 +53,6 @@ export interface Change<T> {
   readonly cursor: unknown;
   readonly source: ChangeSource;
   readonly dedupKey?: string;
-  readonly providerChangedFields?: string[];
 }
 
 // ============================================================================

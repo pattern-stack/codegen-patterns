@@ -20,7 +20,7 @@ execute(input)
   │    try:                                       ← run a second time when the error isn't the record's own
   │      if change.operation !== 'deleted':
   │        existing = sink.findByExternalId(…)
-  │        diff = differ.diff(existing, change.record, change.providerChangedFields)
+  │        diff = differ.diff(existing, change.record, sink.compares)
   │        if diff === 'noop' and the sink has no reprojectsOnNoop:
   │          recordItem({operation:'noop', status:'success'}); done
   │      recorder.transaction(tx):
@@ -147,8 +147,8 @@ the change; per-field before/after would be redundant.
 `differ.diff(existing, incoming, ...) === 'noop'` short-circuits
 before the sink write (unless the sink has `reprojectsOnNoop`). The item is recorded with
 `operation='noop', status='success'` and no sink call. This is the
-common case on cursor-over-poll runs where the differ-ignore list
-covers every upstream-updated field (e.g. SFDC bumps `SystemModstamp`
+common case on cursor-over-poll runs where no compared column holds
+what the provider updated (e.g. SFDC bumps `SystemModstamp`
 but no canonical column changed).
 
 ## `cursors.put` failure handling

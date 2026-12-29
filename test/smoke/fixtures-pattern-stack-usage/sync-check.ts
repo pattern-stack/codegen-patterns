@@ -27,7 +27,7 @@ const WORKSPACE = '00000000-0000-4000-8000-0000000000e1';
 /** An external id and the aggregate its event names. No other check of this smoke writes a reminder for them: one that is there is unchanged, and sends no event. */
 const RECORDS = { 'kill-1': '00000000-0000-4000-8000-0000000000f1', 'kill-2': '00000000-0000-4000-8000-0000000000f2' } as const;
 type ExternalId = keyof typeof RECORDS;
-/** `name` is what the differ compares: it leaves the external id out. */
+/** `name` is what the differ compares (the sink's `compares`): the external id is the record's identity. */
 type Row = { externalId: ExternalId; name: string };
 
 const assert = (ok: unknown, what: string): void => {
@@ -52,6 +52,7 @@ function assemble(url: string, onEvent: (externalId: ExternalId) => Promise<void
     },
   };
   const sink: IIntegrationSink<Row> = {
+    compares: { externalId: 'not_compared', name: 'value' },
     findByExternalId: async (_userId, externalId) => {
       const found = await db.select().from(reminders).where(eq(reminders.body, `from ${externalId}`));
       return found.length > 0 ? { externalId: externalId as ExternalId, name: externalId } : null;

@@ -61,14 +61,15 @@ import { isPassing, type FailureFrom } from '../../passing-error';
 import type { DrizzleTx } from '../../types/drizzle';
 import type { IChangeSource, Change } from './integration-change-source.protocol';
 import type { ICursorStore } from './integration-cursor-store.protocol';
-import type { IFieldDiffer, FieldDiff } from './integration-field-diff.protocol';
+import type { IFieldDiffer, FieldDiff, DiffResult } from './integration-field-diff.protocol';
+import { COMPARISONS } from './deep-equal.differ';
 import type { IIntegrationSink } from './integration-sink.protocol';
 import type { IIntegrationRunRecorder } from './integration-run-recorder.protocol';
 import type {
   IIntegrationChangeEmitter,
   IntegrationChangeAction,
 } from './integration-change-emitter.protocol';
-import { assertTenantId } from './integration-errors';
+import { SinkComparesError, UncomparedFieldError, assertTenantId } from './integration-errors';
 import { RunCursor, type RunPosition } from './run-cursor';
 import { crashLine } from '../../database-steps';
 
@@ -189,6 +190,16 @@ interface RowWrite {
  */
 const SINK_WRITES = { upsertByExternalId: 3, softDeleteByExternalId: 2 } as const;
 
+/** Refused before a run exists: found at a record, it would fail that one and every one after it. */
+function assertCompares<T>(sink: IIntegrationSink<T>): void {
+  const name = sink.constructor.name;
+  const compares: unknown = sink.compares;
+  if (typeof compares !== 'object' || compares === null) throw new SinkComparesError(name);
+  for (const [key, word] of Object.entries(compares)) {
+    if (!Object.hasOwn(COMPARISONS, String(word))) throw new SinkComparesError(name, key, word);
+  }
+}
+
 // ============================================================================
 // IntegrationRunner
 // ============================================================================
@@ -238,6 +249,7 @@ export class IntegrationRunner<T> {
     this.cursors = parts.cursors;
     this.differ = parts.differ;
     this.sink = parts.sink;
+    assertCompares(this.sink);
     this.recorder = parts.recorder;
     this.multiTenant = parts.multiTenant ?? false;
     this.emitter = parts.emitter ?? null;
@@ -245,6 +257,18 @@ export class IntegrationRunner<T> {
       upsertByExternalId: this.readTakesTx('upsertByExternalId'),
       softDeleteByExternalId: this.readTakesTx('softDeleteByExternalId'),
     };
+  }
+
+  /** The differ's answer. A key `compares` doesn't name stops the run, and only here is the sink known. */
+  private diffOf(existing: T | null, change: Change<T>): DiffResult {
+    try {
+      return this.differ.diff(existing, change.record, this.sink.compares);
+    } catch (err) {
+      if (!(err instanceof UncomparedFieldError)) throw err;
+      const named = new UncomparedFieldError(err.field, this.sink.constructor.name);
+      this.logger.error(`integration run stops at externalId=${change.externalId}: ${named.message}`);
+      throw named;
+    }
   }
 
   private readTakesTx(method: keyof typeof SINK_WRITES): boolean {
@@ -492,11 +516,7 @@ export class IntegrationRunner<T> {
       input.userId,
       change.externalId,
     );
-    const diff = this.differ.diff(
-      existing,
-      change.record,
-      change.providerChangedFields,
-    );
+    const diff = this.diffOf(existing, change);
 
     // Sinks that declare `reprojectsOnNoop` reproject side data the differ can't see (e.g. EAV field_values), so they
     // are called anyway. The canonical state is unchanged: the audit `operation` stays `'noop'` and no event is sent.

@@ -21,19 +21,12 @@ import {
   ExecuteIntegrationUseCase,
   INTEGRATION_CHANGE_SOURCE,
   INTEGRATION_SINK,
-  INTEGRATION_FIELD_DIFFER,
-  DeepEqualDiffer,
 } from '@shared/subsystems/integration';
 
 @Module({
   providers: [
     { provide: INTEGRATION_CHANGE_SOURCE, useClass: SalesforceOpportunityChangeSource },
     { provide: INTEGRATION_SINK,          useClass: OpportunityIntegrationSink },
-    // Override the differ per-entity when you need a different ignore list:
-    {
-      provide: INTEGRATION_FIELD_DIFFER,
-      useValue: new DeepEqualDiffer({ ignore: ['integration_version', 'internal_notes'] }),
-    },
     ExecuteIntegrationUseCase,
   ],
   exports: [ExecuteIntegrationUseCase],
@@ -151,6 +144,7 @@ import type { DrizzleClient } from '@shared/types/drizzle';
 
 @Injectable()
 export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpportunity> {
+  readonly compares: Compares<CanonicalOpportunity> = { /* one key for each member of CanonicalOpportunity */ };
   constructor(
     @Inject(DRIZZLE) private readonly db: DrizzleClient,
     private readonly opportunities: OpportunityService,

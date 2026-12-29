@@ -2,9 +2,7 @@
  * Integration subsystem — field-diff protocol (port)
  *
  * `IFieldDiffer<T>` is the pluggable differ seam. The default implementation
- * (`DeepEqualDiffer`, ships in SYNC-5) walks every field except an ignore
- * list; CDC-aware differs can skip comparison for fields the provider didn't
- * flag as changed.
+ * (`DeepEqualDiffer`) compares what the sink says it writes (`Compares`).
  *
  * `FieldDiffSchema` is the structural enforcement of the `changed_fields`
  * column per ADR-0003 — enforced at write time by the recorder service so
@@ -53,21 +51,31 @@ export type DiffResult = FieldDiff | 'noop';
 // ============================================================================
 
 /**
- * Pluggable differ. Default ships in SYNC-5 as `DeepEqualDiffer<T>` —
- * deep-equal over every field except an ignore list (`updated_at` and other
- * row metadata). CDC-aware differs restrict comparison to
- * `providerChangedFields` when supplied.
+ * How one key of the synced record is compared: a row of `COMPARISONS` (`deep-equal.differ.ts`).
+ * `not_compared`: the column isn't written from the record.
  */
+export type Comparison =
+  | 'value'
+  | 'text'
+  | 'boolean'
+  | 'moment'
+  | 'decimal'
+  | 'json'
+  | 'uuid'
+  | 'parent_id'
+  | 'if_empty'
+  | 'not_compared';
+
+/** A comparison for every key of the record `T`, also one that isn't compared. */
+export type Compares<T> = { readonly [K in keyof Required<T>]: Comparison };
+
+/** Pluggable differ. The default is `DeepEqualDiffer<T>`. */
 export interface IFieldDiffer<T> {
   /**
    * @param existing — current local state, or `null` when the record is new
    * @param incoming — the canonical record coming from the adapter
-   * @param providerChangedFields — optional hint from CDC-capable sources;
-   *   when present, differ may restrict the comparison to these fields
+   * @param compares — the sink's comparison for each key of the record
+   * @returns for a new record a map, possibly empty, never `'noop'`
    */
-  diff(
-    existing: T | null,
-    incoming: T,
-    providerChangedFields?: string[],
-  ): DiffResult;
+  diff(existing: T | null, incoming: T, compares: Compares<T>): DiffResult;
 }

@@ -1,389 +1,278 @@
 /**
- * Unit tests for DeepEqualDiffer (SYNC-5).
+ * Unit tests for DeepEqualDiffer (SYNC-5, SYNC-DIFF-1).
  *
- * Exercises the five design calls documented in `deep-equal.differ.ts`:
- *   1. Ignore list for row metadata
- *   2. providerChangedFields (CDC) hint
- *   3. Date → toISOString normalization
- *   4. Decimal-string vs number normalization
- *   5. null-existing → created-shape diff
- *
- * Plus cleared-field (key on existing, null on incoming) coverage and
- * nested object equality.
- *
- * #488 Test 2b — diff-soundness (behavioral, reviewer-required):
- *   Asserts the contract the sink emitter's bare-passthrough null-preservation
- *   rule protects. A null-yielding adapter record and a null-preserving find()
- *   view (produced by bare passthrough) must diff to 'noop' — if the generator
- *   emitted `?? ''` instead, `isEqual(null, '')` → false → spurious upsert that
- *   never converges. Cites deep-equal.differ.ts:187-208 / :220.
+ * What is compared is what the sink names in `compares`; each word is a row of `COMPARISONS`. The same rules through the
+ * generated sink, on Postgres, are in `test/scaffold/tests/sync-compare.test.ts`.
  */
 import { describe, it, expect } from 'bun:test';
-import { DeepEqualDiffer } from '../../../../runtime/subsystems/integration/deep-equal.differ';
+import { COMPARISONS, DeepEqualDiffer } from '../../../../runtime/subsystems/integration/deep-equal.differ';
+import { UncomparedFieldError } from '../../../../runtime/subsystems/integration/integration-errors';
+import type { Comparison, Compares, DiffResult } from '../../../../runtime/subsystems/integration/integration-field-diff.protocol';
 
 type Rec = Record<string, unknown>;
 
+/** `diff` with every key of the record compared as `value`, unless `named` says otherwise. */
+function diff(existing: Rec | null, incoming: Rec, named: Compares<Rec> = {}): DiffResult {
+  const all = Object.fromEntries(Object.keys(incoming).map((key) => [key, 'value' as const]));
+  return new DeepEqualDiffer<Rec>().diff(existing, incoming, { ...all, ...named });
+}
+
+/** Whether `column` of a row that holds `here` changes when the record says `incoming`. */
+const changes = (comparison: Comparison, here: unknown, incoming: unknown): boolean =>
+  diff({ column: here }, { column: incoming }, { column: comparison }) !== 'noop';
+
 describe('DeepEqualDiffer', () => {
-  describe('null existing → created-shape diff', () => {
-    it('emits {from: null, to: <value>} for every non-null field', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff(null, { amount: 100, stageName: 'Prospecting' });
-      expect(result).toEqual({
+  describe('a record with no row here', () => {
+    it('emits {from: null, to: <value>} for every compared value', () => {
+      expect(diff(null, { amount: 100, stageName: 'Prospecting' })).toEqual({
         amount: { from: null, to: 100 },
         stageName: { from: null, to: 'Prospecting' },
       });
     });
 
-    it('skips null/undefined fields on a created record', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff(null, { amount: 100, closedAt: null, stageName: undefined });
-      expect(result).toEqual({ amount: { from: null, to: 100 } });
-    });
-
-    it('returns noop when the incoming record has no non-null user fields', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff(null, { id: 'x', createdAt: new Date() });
-      expect(result).toBe('noop');
-    });
-  });
-
-  // DATE-1: a day column is the text the vendor sends, so there is nothing to normalise.
-  describe('a day', () => {
-    it('repeated by the vendor is not a change; another day is', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      expect(d.diff({ closeDate: '2027-03-12' }, { closeDate: '2027-03-12' })).toBe('noop');
-      expect(d.diff({ closeDate: '2027-03-12' }, { closeDate: '2027-03-13' })).toEqual({
-        closeDate: { from: '2027-03-12', to: '2027-03-13' },
-      });
-    });
-  });
-
-  describe('ignore list', () => {
-    it('ignores default row-metadata fields', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const now = new Date();
-      const later = new Date(now.getTime() + 10_000);
-      const result = d.diff(
-        { id: 'a', createdAt: now, updatedAt: now, deletedAt: null, amount: 100 },
-        { id: 'a', createdAt: now, updatedAt: later, deletedAt: null, amount: 100 },
-      );
-      expect(result).toBe('noop');
-    });
-
-    it('ignores providerMetadata, type, lastModifiedAt, fields', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff(
-        {
-          type: 'opp',
-          lastModifiedAt: '2026-01-01',
-          providerMetadata: { x: 1 },
-          fields: { customA: 'v1' },
-          amount: 100,
-        },
-        {
-          type: 'opportunity',
-          lastModifiedAt: '2026-04-20',
-          providerMetadata: { x: 2 },
-          fields: { customA: 'v2' },
-          amount: 100,
-        },
-      );
-      expect(result).toBe('noop');
-    });
-
-    it('augments the ignore list via options.ignore', () => {
-      const d = new DeepEqualDiffer<Rec>({ ignore: ['integration_version'] });
-      const result = d.diff(
-        { amount: 100, integration_version: 1 },
-        { amount: 100, integration_version: 2 },
-      );
-      expect(result).toBe('noop');
-    });
-
-    it('still diffs non-ignored fields alongside ignored ones', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff(
-        { id: 'a', amount: 100 },
-        { id: 'a', amount: 120 },
-      );
-      expect(result).toEqual({ amount: { from: 100, to: 120 } });
-    });
-  });
-
-  // DIFFER-UNIGNORE (0.17.1) — the inverse knob: REMOVE a default-ignored field
-  // so it registers as a domain change. Regression coverage for the swe-brain
-  // ADR-0009 Amendment B §B4 drain: a `message` entity with `softDelete: false`
-  // carries the retraction tombstone on `deletedAt`; without un-ignoring it the
-  // delete diffs to 'noop', the upsert is skipped, and `deleted_at` never lands.
-  describe('unignore knob', () => {
-    it('by DEFAULT, a deletedAt-only change diffs to noop (the bug)', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff(
-        { id: 'a', amount: 100, deletedAt: null },
-        { id: 'a', amount: 100, deletedAt: '2026-06-04T00:00:00.000Z' },
-      );
-      expect(result).toBe('noop');
-    });
-
-    it('un-ignored deletedAt produces a field diff (the tombstone lands)', () => {
-      const d = new DeepEqualDiffer<Rec>({ unignore: ['deletedAt'] });
-      const result = d.diff(
-        { id: 'a', amount: 100, deletedAt: null },
-        { id: 'a', amount: 100, deletedAt: '2026-06-04T00:00:00.000Z' },
-      );
-      expect(result).toEqual({
-        deletedAt: { from: null, to: '2026-06-04T00:00:00.000Z' },
-      });
-    });
-
-    it('un-ignored deletedAt is created-shape on null existing', () => {
-      // The orchestrator turns a non-noop diff into 'created'/'updated' — here
-      // the un-ignored tombstone field is part of the created shape.
-      const d = new DeepEqualDiffer<Rec>({ unignore: ['deletedAt'] });
-      const result = d.diff(null, {
-        id: 'a',
-        amount: 100,
-        deletedAt: '2026-06-04T00:00:00.000Z',
-      });
-      expect(result).toEqual({
+    it('skips null and undefined, and what is not compared', () => {
+      expect(diff(null, { id: 'x', amount: 100, closedAt: null, stageName: undefined }, { id: 'not_compared' })).toEqual({
         amount: { from: null, to: 100 },
-        deletedAt: { from: null, to: '2026-06-04T00:00:00.000Z' },
       });
     });
 
-    it('un-ignoring a field NOT in the ignore set is a harmless no-op', () => {
-      const d = new DeepEqualDiffer<Rec>({ unignore: ['amount'] });
-      const result = d.diff({ amount: 100 }, { amount: 120 });
-      expect(result).toEqual({ amount: { from: 100, to: 120 } });
+    it('is a change even with nothing to say: an empty map, never noop', () => {
+      expect(diff(null, { id: 'x', amount: null }, { id: 'not_compared' })).toEqual({});
+      expect(diff(null, {})).toEqual({});
+    });
+  });
+
+  describe('what is compared', () => {
+    it('has no list of names: type, fields, lastModifiedAt, deletedAt and providerMetadata are compared like any other', () => {
+      for (const name of ['type', 'fields', 'lastModifiedAt', 'deletedAt', 'providerMetadata']) {
+        expect(diff({ [name]: 'a' }, { [name]: 'b' })).toEqual({ [name]: { from: 'a', to: 'b' } });
+      }
     });
 
-    it('unignore wins over a field also listed in ignore', () => {
-      const d = new DeepEqualDiffer<Rec>({
-        ignore: ['deletedAt'],
-        unignore: ['deletedAt'],
-      });
-      const result = d.diff(
-        { deletedAt: null },
-        { deletedAt: '2026-06-04T00:00:00.000Z' },
+    it('leaves out what the sink names not_compared', () => {
+      expect(diff({ updatedAt: 'a', amount: 1 }, { updatedAt: 'b', amount: 1 }, { updatedAt: 'not_compared' })).toBe('noop');
+    });
+
+    it('does not compare a key the record leaves out; null is a value', () => {
+      expect(diff({ stageName: 'Prospecting', amount: 1 }, { amount: 1 })).toBe('noop');
+      expect(diff({ stageName: 'Prospecting' }, { stageName: undefined })).toBe('noop');
+      expect(diff({ stageName: 'Prospecting' }, { stageName: null })).toEqual({ stageName: { from: 'Prospecting', to: null } });
+    });
+
+    it('stops at a key of the record that compares does not name, also an empty one and on a new record', () => {
+      const differ = new DeepEqualDiffer<Rec>();
+      for (const existing of [null, {}]) {
+        expect(() => differ.diff(existing, { fullName: undefined }, {})).toThrow(UncomparedFieldError);
+      }
+      expect(() => differ.diff(null, { fullName: 'Ada' }, {})).toThrow("`fullName` is on the record and not in the sink's `compares`");
+      expect(new UncomparedFieldError('fullName').nonRetryable).toBe(true);
+    });
+
+    it('refuses a comparison the table has no row for', () => {
+      expect(() => changes('decimals' as Comparison, 1, 2)).toThrow(/comparison 'decimals' has no row/);
+      expect(Object.keys(COMPARISONS).sort()).toEqual(
+        ['boolean', 'decimal', 'if_empty', 'json', 'moment', 'not_compared', 'parent_id', 'text', 'uuid', 'value'],
       );
-      expect(result).toEqual({
-        deletedAt: { from: null, to: '2026-06-04T00:00:00.000Z' },
-      });
+    });
+  });
+
+  describe('value', () => {
+    it('takes a Date and its ISO text, and a number and its text, as the same', () => {
+      const ts = '2026-04-21T13:00:00.000Z';
+      expect(changes('value', new Date(ts), new Date(ts))).toBe(false);
+      expect(changes('value', new Date(ts), ts)).toBe(false);
+      expect(changes('value', new Date(ts), new Date('2026-04-22T13:00:00.000Z'))).toBe(true);
+      expect(changes('value', '100', 100)).toBe(false);
+      expect(changes('value', 100, '100')).toBe(false);
+      expect(changes('value', 'hello', 100)).toBe(true);
     });
 
-    it('un-ignoring deletedAt does NOT leak to a separate default differ', () => {
-      // Per-instance isolation — DEFAULT_IGNORE_FIELDS is never mutated.
-      const unignored = new DeepEqualDiffer<Rec>({ unignore: ['deletedAt'] });
-      const plain = new DeepEqualDiffer<Rec>();
-      const args: [Rec, Rec] = [
-        { deletedAt: null },
-        { deletedAt: '2026-06-04T00:00:00.000Z' },
+    it('takes a text that ends in half a character as it is stored, with U+FFFD in its place', () => {
+      const cut = 'title \uD83D';
+      expect(changes('value', 'title \uFFFD', cut)).toBe(false);
+      expect(changes('value', ['title \uFFFD'], [cut])).toBe(false);
+      expect(changes('value', 'title ', cut)).toBe(true);
+      expect(changes('value', 'title \uFFFD', 'title \uD83D\uDE00')).toBe(true);
+    });
+
+    it('compares a day as its text', () => {
+      expect(changes('value', '2027-03-12', '2027-03-12')).toBe(false);
+      expect(changes('value', '2027-03-12', '2027-03-13')).toBe(true);
+    });
+
+    it('compares a list by its content', () => {
+      expect(changes('value', ['a', 'b'], ['a', 'b'])).toBe(false);
+      expect(changes('value', ['a', 'b'], ['b', 'a'])).toBe(true);
+    });
+
+    // The sink's find view passes a column through bare, so an empty one stays null (#488).
+    it("tells null from '', 0 and false", () => {
+      expect(changes('value', null, null)).toBe(false);
+      expect(changes('value', '', null)).toBe(true);
+      expect(changes('value', '', 0)).toBe(true);
+      expect(changes('value', 0, null)).toBe(true);
+      expect(changes('value', false, null)).toBe(true);
+    });
+  });
+
+  describe('text', () => {
+    it('compares what the column holds: a number is its text, and nothing is read as a number', () => {
+      expect(changes('text', '2139', 2139)).toBe(false);
+      expect(changes('text', '1e+21', 1e21)).toBe(false);
+      for (const [here, incoming] of [['02139', 2139], ['010', 10], ['1e3', 1000], [' 5', 5], ['10', '010'], ['', 0]]) {
+        expect([here, incoming, changes('text', here, incoming)]).toEqual([here, incoming, true]);
+      }
+      expect(changes('text', null, null)).toBe(false);
+      expect(changes('text', '', null)).toBe(true);
+      expect(changes('text', 'title \uFFFD', 'title \uD83D')).toBe(false);
+    });
+
+    it('compares a list element by element, in its order', () => {
+      expect(changes('text', ['a', '2'], ['a', 2])).toBe(false);
+      expect(changes('text', [null], [undefined])).toBe(false);
+      expect(changes('text', ['02'], [2])).toBe(true);
+      expect(changes('text', ['a', 'b'], ['b', 'a'])).toBe(true);
+      expect(changes('text', ['a'], ['a', 'b'])).toBe(true);
+      expect(changes('text', null, [])).toBe(true);
+    });
+  });
+
+  describe('boolean', () => {
+    it('takes what Postgres takes for true and false as the same', () => {
+      for (const incoming of [true, 'true', 't', '1', 1]) expect([incoming, changes('boolean', true, incoming)]).toEqual([incoming, false]);
+      for (const incoming of [false, 'false', 'f', '0', 0]) expect([incoming, changes('boolean', false, incoming)]).toEqual([incoming, false]);
+    });
+
+    it('tells true, false and null apart, and another word is a change', () => {
+      expect(changes('boolean', true, 'false')).toBe(true);
+      expect(changes('boolean', false, 1)).toBe(true);
+      expect(changes('boolean', false, null)).toBe(true);
+      expect(changes('boolean', null, 0)).toBe(true);
+      expect(changes('boolean', null, null)).toBe(false);
+      expect(changes('boolean', true, 'yes')).toBe(true);
+      expect(changes('boolean', false, '')).toBe(true);
+    });
+  });
+
+  describe('moment', () => {
+    const here = new Date('2027-01-01T10:00:00.123Z');
+
+    it('takes the same instant to the millisecond as the same, however it is written', () => {
+      const same = [
+        new Date(here),
+        '2027-01-01T10:00:00.123Z',
+        '2027-01-01T10:00:00.123456Z',
+        '2027-01-01T12:00:00.123+02:00',
+        '2027-01-01T12:00:00.123+0200',
+        '2027-01-01T05:00:00.123-05',
+        '2027-01-01 10:00:00.123+00',
+        '2027-01-01T10:00:00.123',
       ];
-      expect(unignored.diff(...args)).not.toBe('noop');
-      expect(plain.diff(...args)).toBe('noop');
+      for (const incoming of same) expect([incoming, changes('moment', here, incoming)]).toEqual([incoming, false]);
+      expect(changes('moment', new Date('2027-01-01T10:00:00.000Z'), '2027-01-01T10:00:00Z')).toBe(false);
+      expect(changes('moment', new Date('2027-01-01T00:00:00.000Z'), '2027-01-01')).toBe(false);
+      expect(changes('moment', null, null)).toBe(false);
+    });
+
+    it('takes another instant, null and a text that is no moment as a change', () => {
+      for (const incoming of ['2027-01-01T10:00:00.124Z', '2027-01-01T10:00:00.123+02:00', null, '', 'soon', 1798797600123, new Date('nope')]) {
+        expect([incoming, changes('moment', here, incoming)]).toEqual([incoming, true]);
+      }
+      expect(changes('moment', null, here)).toBe(true);
+      expect(changes('moment', 'soon', 'soon')).toBe(true);
     });
   });
 
-  describe('providerChangedFields hint (CDC)', () => {
-    it('restricts comparison to the hinted field set', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      // Both `amount` and `stageName` differ, but only `amount` is hinted.
-      const result = d.diff(
-        { amount: 100, stageName: 'Prospecting' },
-        { amount: 120, stageName: 'Closed Won' },
-        ['amount'],
-      );
-      expect(result).toEqual({ amount: { from: 100, to: 120 } });
-    });
+  describe('parent_id', () => {
+    const id = '0b8a6f0e-1111-4222-8333-abcdefabcdef';
 
-    it('ignore list wins over hint', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff(
-        { updatedAt: new Date('2026-01-01'), amount: 100 },
-        { updatedAt: new Date('2026-04-20'), amount: 100 },
-        ['updatedAt'],
-      );
-      expect(result).toBe('noop');
-    });
-
-    it('empty hint array falls back to full-field diff', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff(
-        { amount: 100, stageName: 'Prospecting' },
-        { amount: 120, stageName: 'Closed Won' },
-        [],
-      );
-      expect(result).toEqual({
-        amount: { from: 100, to: 120 },
-        stageName: { from: 'Prospecting', to: 'Closed Won' },
-      });
+    it("takes '' as null, and an id in upper case as the same", () => {
+      expect(changes('parent_id', null, '')).toBe(false);
+      expect(changes('parent_id', id, id.toUpperCase())).toBe(false);
+      expect(changes('parent_id', id, '')).toBe(true);
+      expect(changes('parent_id', null, id)).toBe(true);
+      expect(changes('uuid', null, '')).toBe(true);
+      expect(diff(null, { roomId: '' }, { roomId: 'parent_id' })).toEqual({});
     });
   });
 
-  describe('Date normalization', () => {
-    it('treats Date === equivalent-ISO-string Date as equal', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const ts = '2026-04-21T13:00:00.000Z';
-      const result = d.diff(
-        { closedAt: new Date(ts) },
-        { closedAt: new Date(ts) },
-      );
-      expect(result).toBe('noop');
+  describe('decimal', () => {
+    it('takes the same amount written another way as the same', () => {
+      const same: [unknown, unknown][] = [
+        ['10.00', '10'],
+        ['10.00', 10],
+        ['10', 10],
+        ['0.0000001000', 1e-7],
+        ['0.0000001000', '1e-7'],
+        ['0.0000001000', '1E-7'],
+        ['0.50', '.5'],
+        ['5', '5.'],
+        ['12.5', '+12.50'],
+        ['1200', '1.2e3'],
+        ['1000000000000000000000', 1e21],
+        ['-0.00', 0],
+        ['0', '-0'],
+        ['007', '7'],
+        ['NaN', 'NaN'],
+      ];
+      for (const [here, incoming] of same) {
+        expect([here, incoming, changes('decimal', here, incoming)]).toEqual([here, incoming, false]);
+      }
     });
 
-    it('treats Date === same ISO string as equal (mixed shapes)', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const ts = '2026-04-21T13:00:00.000Z';
-      const result = d.diff(
-        { closedAt: new Date(ts) },
-        { closedAt: ts },
-      );
-      expect(result).toBe('noop');
+    it('takes two large amounts that Number would take for one as two', () => {
+      expect(changes('decimal', '9007199254740993', '9007199254740992')).toBe(true);
+      expect(changes('decimal', '0.10000000000000000001', '0.1')).toBe(true);
+      expect(changes('decimal', '-1', '1')).toBe(true);
     });
 
-    it('flags genuinely different timestamps', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff(
-        { closedAt: new Date('2026-04-20T13:00:00.000Z') },
-        { closedAt: new Date('2026-04-21T13:00:00.000Z') },
-      );
-      expect(result).toEqual({
-        closedAt: {
-          from: new Date('2026-04-20T13:00:00.000Z'),
-          to: new Date('2026-04-21T13:00:00.000Z'),
-        },
-      });
-    });
-  });
-
-  describe('decimal-string vs number normalization', () => {
-    it('treats "100" === 100 as equal (Postgres numeric → string)', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff({ amount: '100' }, { amount: 100 });
-      expect(result).toBe('noop');
+    it('leaves an exponent past what the column holds as the text it is', () => {
+      expect(changes('decimal', '1e200001', '10e200000')).toBe(true);
     });
 
-    it('treats 100 === "100" as equal (symmetric)', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff({ amount: 100 }, { amount: '100' });
-      expect(result).toBe('noop');
-    });
-
-    it('does not coerce non-numeric strings', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff({ label: 'hello' }, { label: 100 });
-      expect(result).toEqual({ label: { from: 'hello', to: 100 } });
-    });
-
-    it('distinguishes zero from empty string', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff({ amount: '' }, { amount: 0 });
-      // '' does not pass isFinite(Number('')) === 0 guard — we explicitly
-      // reject empty strings so they don't silently equal 0.
-      expect(result).toEqual({ amount: { from: '', to: 0 } });
-    });
-
-    it('handles decimal precision: "100.00" === 100', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff({ amount: '100.00' }, { amount: 100 });
-      expect(result).toBe('noop');
+    it('tells null from zero and from empty text', () => {
+      expect(changes('decimal', null, 0)).toBe(true);
+      expect(changes('decimal', '0', null)).toBe(true);
+      expect(changes('decimal', '', 0)).toBe(true);
+      expect(changes('decimal', null, null)).toBe(false);
     });
   });
 
-  describe('cleared-field detection', () => {
-    it('detects a field transitioning to null', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff(
-        { stageName: 'Prospecting' },
-        { stageName: null },
-      );
-      expect(result).toEqual({
-        stageName: { from: 'Prospecting', to: null },
-      });
+  describe('json', () => {
+    it('compares what the column keeps: keys in any order, an undefined member gone, a Date as its text', () => {
+      expect(changes('json', { x: 1, y: [1, { z: 'a' }] }, { y: [1, { z: 'a' }], x: 1 })).toBe(false);
+      expect(changes('json', { x: 1 }, { x: 1, y: undefined })).toBe(false);
+      expect(changes('json', { at: '2026-04-21T13:00:00.000Z' }, { at: new Date('2026-04-21T13:00:00.000Z') })).toBe(false);
+      expect(changes('json', null, null)).toBe(false);
+    });
+
+    it('is strict: a number and its text differ, and so do an array and an object', () => {
+      expect(changes('json', { x: '10' }, { x: 10 })).toBe(true);
+      expect(changes('json', '10', 10)).toBe(true);
+      expect(changes('json', [1], { 0: 1 })).toBe(true);
+      expect(changes('json', { x: null }, {})).toBe(true);
+      expect(changes('json', { x: 1 }, { x: 1, y: null })).toBe(true);
+      // A member of its own, not the one every object inherits under the same name.
+      expect(changes('json', JSON.parse('{"__proto__":{}}'), { x: 1 })).toBe(true);
     });
   });
 
-  describe('nested object equality', () => {
-    it('treats deep-equal nested objects as equal', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff(
-        { addr: { street: '1 Main', city: 'NYC' } },
-        { addr: { street: '1 Main', city: 'NYC' } },
-      );
-      expect(result).toBe('noop');
-    });
-
-    it('flags deep-inequal nested objects', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const result = d.diff(
-        { addr: { street: '1 Main', city: 'NYC' } },
-        { addr: { street: '2 Main', city: 'NYC' } },
-      );
-      expect(result).toEqual({
-        addr: {
-          from: { street: '1 Main', city: 'NYC' },
-          to: { street: '2 Main', city: 'NYC' },
-        },
-      });
+  describe('uuid', () => {
+    it('takes an id in upper case as the same', () => {
+      const id = '0b8a6f0e-1111-4222-8333-abcdefabcdef';
+      expect(changes('uuid', id, id.toUpperCase())).toBe(false);
+      expect(changes('uuid', id, id.replace('0', '1'))).toBe(true);
+      expect(changes('uuid', id, null)).toBe(true);
+      expect(changes('uuid', null, null)).toBe(false);
     });
   });
 
-  describe('returns noop when all comparisons equal', () => {
-    it('round-trip through an unchanged record', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      const rec = { amount: 100, stageName: 'Prospecting' };
-      const result = d.diff(rec, { ...rec });
-      expect(result).toBe('noop');
-    });
-  });
-
-  // ============================================================================
-  // #488 Test 2b — diff-soundness: null-preserving find() output yields noop
-  //
-  // The sink emitter emits BARE passthrough (`text: row.text,` with no `?? ''`)
-  // so that null is preserved exactly. This test asserts the contract that bare
-  // passthrough protects — independent of the emitted string:
-  //   (a) null-preserving find() view diffs equal against a null-yielding adapter
-  //       record → 'noop' (the cycle converges; no spurious upsert).
-  //   (b) `'' !== null` under the differ — proving that a blanket `?? ''` coercion
-  //       WOULD have broken convergence (the exact bug the generator avoids).
-  // Citations: deep-equal.differ.ts:187-208, :34-35 ("preserves zero-vs-null
-  // distinction"), :220 (empty-string guard).
-  // ============================================================================
-
-  describe('#488 Test 2b — diff-soundness: null-preserving passthrough', () => {
-    it('(a) null adapter value + null find() output → noop (bare passthrough converges)', () => {
-      // Simulates: adapter yields { text: null }, find() returns { text: null }
-      // (bare passthrough preserves null). The differ must see equal → noop.
-      const d = new DeepEqualDiffer<Rec>();
-      const adapterRecord = { text: null, externalId: 'x' };
-      const findOutput = { text: null, externalId: 'x' };  // bare passthrough
-      const result = d.diff(findOutput, adapterRecord);
-      expect(result).toBe('noop');
-    });
-
-    it("(b) '' !== null under the differ — proving ?? '' coercion breaks convergence", () => {
-      // Simulates what a blanket `text: row.text ?? ''` coercion WOULD emit:
-      // find() returns { text: '' } but adapter yields { text: null }.
-      // The differ does NOT equate '' and null → false → spurious upsert.
-      // This is the exact diff-divergence bug the bare-passthrough rule prevents.
-      const d = new DeepEqualDiffer<Rec>();
-      const coercedFindOutput = { text: '' };
-      const adapterRecord = { text: null };
-      const result = d.diff(coercedFindOutput, adapterRecord);
-      // Must NOT be noop — isEqual(null, '') is false (deep-equal.differ.ts:187-208, :220)
-      expect(result).not.toBe('noop');
-    });
-
-    it('(c) 0 !== null and false !== null (same class — boolean/number coercions also break convergence)', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      expect(d.diff({ count: 0 }, { count: null })).not.toBe('noop');
-      expect(d.diff({ active: false }, { active: null })).not.toBe('noop');
-    });
-
-    it('(d) non-null scalar passthrough: string value preserved exactly → noop', () => {
-      const d = new DeepEqualDiffer<Rec>();
-      expect(d.diff({ text: 'hello' }, { text: 'hello' })).toBe('noop');
+  describe('if_empty (the owner)', () => {
+    it('is a change only where the row has none', () => {
+      expect(changes('if_empty', 'owner-1', 'owner-2')).toBe(false);
+      expect(changes('if_empty', 'owner-1', null)).toBe(false);
+      expect(changes('if_empty', null, 'owner-2')).toBe(true);
+      expect(changes('if_empty', null, null)).toBe(false);
     });
   });
 });

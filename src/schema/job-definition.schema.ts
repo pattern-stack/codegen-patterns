@@ -24,9 +24,6 @@ const DetectionConfigSchema = RuntimeDetectionConfigSchema.describe(
  *     never redefined.
  *
  * Codegen-side resolutions of the brief's §3 (recorded in RFC-0005):
- *   - The differ knob is named `differ.unignore` — NOT `dedupe.unignore` — so it
- *     does not collide with `dedupe` (the job's dedupe window, `{ windowMs }`).
- *     `differ.unignore` maps to `integration.differ.unignore`.
  *   - No `lane` field: the execution lane is `pool` (a `@pattern-stack/jobs`
  *     limiter, JOBS-3).
  *   - JOBS-3 dropped ADR-022's `scope`, `concurrency`, `timeoutMs`, `replayFrom`
@@ -110,7 +107,6 @@ export type JobRetryPolicy = z.infer<typeof RetryPolicySchema>;
 /**
  * `dedupe` — the job's dedupe WINDOW (`@pattern-stack/jobs` `dedupeWindowMs`, JOBS-3): a start within it after a
  * run on the same dedupe key ended returns that run. The key is the start's (`JobStarter.start({ dedupeKey })`).
- * Distinct from `differ.unignore` (below).
  */
 const DedupePolicySchema = z
 	.object({
@@ -137,25 +133,6 @@ const JobLimitsSchema = z
  * no spend or calls of their own; an hour bounds a run that hangs. */
 export const DEFAULT_JOB_LIMITS = { maxItems: 1000, maxUsd: 10, maxCalls: 1000, maxDurationMs: 3_600_000 } as const;
 
-
-/**
- * Per-job differ override (ADR-0018 D2). Adds field names back into the
- * DeepEqualDiffer's comparison set for this job, on top of the global
- * `integration.differ.unignore`. The classic case is `deletedAt` so tombstones
- * register as a change. Per-job differ WIRING is deferred (D2); the schema
- * freezes the authoring surface so swe-brain can express it today.
- */
-const DifferOverrideSchema = z
-	.object({
-		// Deliberately `.min(1)`: the runtime `DeepEqualDifferOptions.unignore` accepts
-		// `[]` (a harmless no-op), but an empty `differ` block in YAML is meaningless
-		// and almost certainly an authoring mistake — reject it rather than silently
-		// accept a pointless block. (Schema is intentionally stricter than the runtime.)
-		unignore: z.array(z.string().min(1)).min(1),
-	})
-	.strict();
-
-export type JobDifferOverride = z.infer<typeof DifferOverrideSchema>;
 
 // ============================================================================
 // Triggers — what fires the job (ADR-0018). A list of two arm shapes; 0/1/N.
@@ -275,7 +252,6 @@ const JobDefinitionSchemaCore = z
 		// `triggers` is the 8th meta field, reshaped to the declarative surface.
 		triggers: z.array(TriggerSchema).default([]),
 		// ── job-definition additions ───────────────────────────────────────────
-		differ: DifferOverrideSchema.optional(),
 		arms: z.array(ArmSchema).min(1, "a job must declare at least one arm"),
 		description: z.string().optional(),
 	})

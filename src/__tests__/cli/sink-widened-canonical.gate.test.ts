@@ -62,6 +62,15 @@ const MESSAGE_SINK_INPUT = {
   localFkWrites: [],
   repoImportSpecifier: './message.stub.repository',
   hasTimestamps: true,
+  compares: [
+    { camelName: 'id', comparison: 'not_compared' as const },
+    { camelName: 'externalId', comparison: 'not_compared' as const },
+    { camelName: 'body', comparison: 'value' as const },
+    { camelName: 'reactions', comparison: 'not_compared' as const },
+    { camelName: 'conversationExternalId', comparison: 'not_compared' as const },
+    { camelName: 'createdAt', comparison: 'not_compared' as const },
+    { camelName: 'updatedAt', comparison: 'not_compared' as const },
+  ],
   deleteMode: 'noop' as const,
 };
 
@@ -102,7 +111,10 @@ export class MessageRepository {
 // We stub it out with a tsconfig paths alias pointing to a local file.
 const STUB_SINK_PROTOCOL_TS = `
 export type DrizzleTx = { readonly transaction: unknown };
+export type Comparison = 'value' | 'decimal' | 'json' | 'uuid' | 'if_empty' | 'not_compared';
+export type Compares<T> = { readonly [K in keyof Required<T>]: Comparison };
 export interface IIntegrationSink<TCanonical> {
+  readonly compares: Compares<TCanonical>;
   findByExternalId(userId: string, externalId: string): Promise<TCanonical | null>;
   upsertByExternalId(userId: string, record: TCanonical, provider: string, tx?: DrizzleTx): Promise<{ id: string; saved: TCanonical }>;
   softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
@@ -116,10 +128,12 @@ import {
   MessageSinkBase,
   defaultMessageToCanonicalView,
   defaultMessageBuildWrite,
+  defaultMessageCompares,
 } from './message.sink.generated';
 import type { MessageIntegrationProjection, MessageIntegrationWrite } from './message.stub.repository';
 
 export class MessageSinkDefault extends MessageSinkBase {
+  readonly compares = defaultMessageCompares;
   protected toCanonicalView(row: MessageIntegrationProjection): MessageIntegrationProjection {
     return defaultMessageToCanonicalView(row);
   }
@@ -135,6 +149,7 @@ export class MessageSinkDefault extends MessageSinkBase {
 const WIDENED_SAMPLE_TS = `
 import { MessageSinkBase } from './message.sink.generated';
 import type { MessageIntegrationProjection, MessageIntegrationWrite } from './message.stub.repository';
+import type { Compares } from './sink.protocol.stub';
 
 // WideMessage drops conversationExternalId (not in write, not needed by author).
 // The unconstrained generic bound (<TCanonical = ...>, no 'extends') makes this legal.
@@ -149,6 +164,14 @@ interface WideMessage {
 
 // §3b: ZERO casts on scalars; one author-owned 'as' on the json seam only.
 export class MessageSinkWidened extends MessageSinkBase<WideMessage> {
+  readonly compares: Compares<WideMessage> = {
+    id: 'not_compared',
+    externalId: 'not_compared',
+    body: 'value',
+    reactions: 'json',
+    createdAt: 'not_compared',
+    updatedAt: 'not_compared',
+  };
   protected toCanonicalView(row: MessageIntegrationProjection): WideMessage {
     return {
       id: row.id,
@@ -166,6 +189,38 @@ export class MessageSinkWidened extends MessageSinkBase<WideMessage> {
       externalId: record.externalId,
       body: record.body,
     };
+  }
+}
+`;
+
+// SYNC-DIFF-1: what must not compile. Each `@ts-expect-error` that finds no error is itself an error (TS2578).
+const UNCOMPARED_SAMPLE_TS = `
+import { MessageSinkBase, defaultMessageCompares } from './message.sink.generated';
+import type { MessageIntegrationProjection, MessageIntegrationWrite } from './message.stub.repository';
+import type { Compares } from './sink.protocol.stub';
+
+// A widened record with the default line: \`fullName\` has no comparison.
+export abstract class DefaultLine extends MessageSinkBase<{ fullName: string }> {
+  // @ts-expect-error -- fullName is missing
+  readonly compares = defaultMessageCompares;
+}
+
+// Its own \`compares\`, or the generated keys and one more.
+export abstract class Own extends MessageSinkBase<{ fullName: string }> {
+  readonly compares: Compares<{ fullName: string }> = { fullName: 'value' };
+}
+export abstract class Added extends MessageSinkBase<MessageIntegrationProjection & { nickname: string }> {
+  readonly compares: Compares<MessageIntegrationProjection & { nickname: string }> = { ...defaultMessageCompares, nickname: 'value' };
+}
+
+// A subclass without the line.
+// @ts-expect-error -- the abstract member \`compares\` is not implemented
+export class WithoutLine extends MessageSinkBase {
+  protected toCanonicalView(row: MessageIntegrationProjection): MessageIntegrationProjection {
+    return row;
+  }
+  protected buildWrite(record: MessageIntegrationProjection): MessageIntegrationWrite {
+    return record;
   }
 }
 `;
@@ -229,10 +284,11 @@ describe('§3b widened-canonical compile gate — emitted base accepts widened +
   writeFileSync(join(tmpDir, 'sink.protocol.stub.ts'), STUB_SINK_PROTOCOL_TS);
   writeFileSync(join(tmpDir, 'message.sink.widened.default.ts'), WIDENED_SAMPLE_DEFAULT_TS);
   writeFileSync(join(tmpDir, 'message.sink.widened.ts'), WIDENED_SAMPLE_TS);
+  writeFileSync(join(tmpDir, 'message.sink.uncompared.ts'), UNCOMPARED_SAMPLE_TS);
 
   const { code: exitCode, output } = runTsc(tmpDir);
 
-  it('tsc --noEmit exits 0 (no errors) for the widened + default subclasses against the emitted base', () => {
+  it('tsc --noEmit exits 0 for the widened + default subclasses, and refuses a record key with no comparison', () => {
     if (exitCode !== 0) {
       // Surface the full tsc output in the test output.
       console.error('§3b tsc full output (exit', exitCode, '):\n', output);

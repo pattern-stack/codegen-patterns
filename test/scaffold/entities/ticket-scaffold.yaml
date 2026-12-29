@@ -1,4 +1,6 @@
 # SYNC-TX-1: an entity a sync writes, with a change event, for tests/sync-record.test.ts.
+# SYNC-DIFF-1: a column of each field type, `type` and `last_modified_at`, an owner, a parent that is not synced and a
+# column a sync leaves alone, for tests/sync-compare.test.ts.
 entity:
   name: ticket
   plural: tickets
@@ -7,13 +9,25 @@ entity:
 behaviors:
   - timestamps
   - soft_delete
+  - user_tracking
 fields:
-  title:
-    type: string
-    required: true
-  amount:
-    type: decimal
-    nullable: true
+  user_id: { type: uuid, nullable: true }
+  title: { type: string, nullable: true }
+  amount: { type: decimal, nullable: true }
+  type: { type: string, nullable: true }
+  last_modified_at: { type: datetime, nullable: true }
+  seats: { type: integer, nullable: true }
+  urgent: { type: boolean, nullable: true }
+  reference: { type: uuid, nullable: true }
+  due_on: { type: date, nullable: true }
+  extra: { type: json, nullable: true }
+  tags: { type: string_array, nullable: true }
+  priority: { type: enum, choices: [low, high], nullable: true }
+  about: { type: entity_ref, allowed_types: [ticket, room], nullable: true }
+  note: { type: string, nullable: true }
+
+relationships:
+  room: { type: belongs_to, target: room, foreign_key: room_id, nullable: true }
 integration:
   providers:
     helpdesk:
@@ -21,3 +35,4 @@ integration:
       direction: inbound
   sink:
     emit_changes: true
+    exclude_fields: [note]

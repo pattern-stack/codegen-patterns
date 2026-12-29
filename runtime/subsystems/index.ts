@@ -132,7 +132,7 @@ export {
   INTEGRATION_CHANGE_SOURCE,
   INTEGRATION_SINK,
 } from './integration';
-export type { IIntegrationSink, DrizzleTx } from './integration';
+export type { IIntegrationSink, DrizzleTx, Compares, Comparison } from './integration';
 export { assertDays } from './integration';
 
 // Integration — EMIT-CHANGES seam. The generated per-entity change-emitter

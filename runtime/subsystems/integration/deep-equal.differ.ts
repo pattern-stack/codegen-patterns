@@ -1,188 +1,74 @@
 /**
- * DeepEqualDiffer — default `IFieldDiffer<T>` for the integration subsystem (SYNC-5).
+ * DeepEqualDiffer — default `IFieldDiffer<T>` for the integration subsystem (SYNC-5, SYNC-DIFF-1).
  *
- * Walks every field of `incoming` against `existing`, emitting a structured
- * per-field diff (`{ from, to }`) for every field whose value changed.
- * Returns `'noop'` when the record is unchanged.
+ * What is compared is what is written. The sink says it (`IIntegrationSink.compares`): every key of the record is named
+ * there, each with a row of {@link COMPARISONS}, the one place that says when two values of a column are the same. No
+ * list of names decides what is left out.
  *
- * Design decisions (extracted from the upstream consumer + HS-9 findings):
- *
- * 1. **Ignore list** — row metadata that sinks/services stamp unconditionally
- *    so upstream cannot reasonably disagree:
- *      `id`, `createdAt`, `updatedAt`, `deletedAt`, `type`,
- *      `lastModifiedAt`, `fields`, `providerMetadata`
- *    (`fields` is the EAV bag — it's diffed by the sink's EAV dual-write
- *    path, not at the canonical-record layer.) Consumers augment the list via
- *    `options.ignore` and — when a default is domain data for their entity —
- *    REMOVE a default via `options.unignore` (e.g. an entity whose
- *    `deletedAt` is a vendor-observed retraction tombstone, not row metadata;
- *    see `DeepEqualDifferOptions.unignore`).
- *
- * 2. **`providerChangedFields` hint (CDC)** — when present, restricts the
- *    comparison to the hinted field set. The hint is advisory; fields in
- *    the ignore list are still filtered out even when hinted. Provider
- *    hints are field-NAME-level; they don't override the ignore rules.
- *
- * 3. **Date → ISO string** — `Date` instances are normalized to
- *    `toISOString()` before comparison. Sinks return `Date` from the DB
- *    driver; adapters typically deliver strings. Direct `===` would
- *    always say "changed."
- *
- * 4. **Decimal-string vs number** — Postgres `numeric` columns return as
- *    strings through Drizzle; adapters deliver numbers. When one side is a
- *    number and the other is a numeric string that parses to the same
- *    number, they're equal. The normalizer does NOT coerce non-numeric
- *    strings, and it preserves zero-vs-null distinction.
- *
- * 5. **null-existing path** — `diff(null, incoming)` produces a full
- *    created-shape diff (`{from: null, to: <value>}` for every non-ignored
- *    field). Orchestrator sees this and records `operation: 'created'`.
+ * - A key the record leaves out (`undefined`) is not compared. `null` is a value.
+ * - A key the record has and `compares` doesn't name stops the run (`UncomparedFieldError`), so nothing is left out in
+ *   silence.
+ * - A record with no row here (`existing === null`) is always a change: the answer is a map, empty when every value is.
  */
+import { storableText } from '../../failure-reason';
+import { rowFor } from '../../keyed-row';
+import { UncomparedFieldError } from './integration-errors';
 import type {
+  Comparison,
+  Compares,
   DiffResult,
   FieldDiff,
   IFieldDiffer,
 } from './integration-field-diff.protocol';
 
-/**
- * Default ignore list. Keep in integration with consumer canonical-record shapes —
- * adding a row-metadata field here means no integration will ever mark it changed.
- *
- * Includes the columns contributed by the `external_id_tracking` behavior
- * (`external_id`/`externalId`, `provider`, `provider_metadata`/`providerMetadata`).
- * These are integration-tracking metadata, not domain attributes: they ride on the
- * canonical record but must never register as a field change (the external id
- * is the record's identity, not a mutable value). Listed in both snake_case
- * and camelCase so the differ ignores them regardless of the consumer's
- * canonical projection casing.
- */
-const DEFAULT_IGNORE_FIELDS: ReadonlySet<string> = new Set([
-  'id',
-  'createdAt',
-  'updatedAt',
-  'deletedAt',
-  'type',
-  'lastModifiedAt',
-  'fields',
-  'external_id',
-  'externalId',
-  'provider',
-  'provider_metadata',
-  'providerMetadata',
-]);
+/** Whether what is here and what the record says are the same value of one column. */
+type SameValue = (here: unknown, incoming: unknown) => boolean;
 
-export interface DeepEqualDifferOptions {
-  /**
-   * Extra field names to ignore in addition to the defaults. Consumers can
-   * pass `['integration_version']` etc. to augment the base list; values here are
-   * merged (not replaced) with `DEFAULT_IGNORE_FIELDS`.
-   */
-  readonly ignore?: readonly string[];
-
-  /**
-   * Field names to REMOVE from the default ignore list — the inverse of
-   * `ignore`. Use this to declare that a normally-metadata column is in fact
-   * DOMAIN DATA for this entity and must register as a field change.
-   *
-   * The canonical case (swe-brain ADR-0008 §1, the gap this knob closes):
-   * `deletedAt` is in `DEFAULT_IGNORE_FIELDS` because most sinks stamp it as
-   * row metadata sinks own unconditionally. But an entity with
-   * `softDelete: false` and a domain-owned `deleted_at` carries the
-   * vendor-observed retraction tombstone ON the canonical record (a Slack
-   * `message_deleted` → `deletedAt`). Without un-ignoring it, the tombstone
-   * overlay diffs to `'noop'`, the upsert is skipped, and `deleted_at` never
-   * lands. `unignore: ['deletedAt']` makes the differ treat it as domain data.
-   *
-   * Applied AFTER `ignore` is merged, so `unignore` wins on a field listed in
-   * both. Subtracting a field not in the (merged) ignore set is a harmless
-   * no-op. Does not touch `DEFAULT_IGNORE_FIELDS` for any other instance.
-   */
-  readonly unignore?: readonly string[];
-}
+/** One row per comparison a sink names. `null`: the column isn't written from the record, so it is never compared. */
+export const COMPARISONS: Readonly<Record<Comparison, SameValue | null>> = {
+  value: sameValue,
+  text: sameText,
+  boolean: sameBoolean,
+  moment: sameMoment,
+  decimal: sameAmount,
+  json: sameJson,
+  uuid: sameId,
+  parent_id: sameParentId,
+  // A sync never moves a row to another owner, so only a row without one can change.
+  if_empty: (here, incoming) => (here !== null && here !== undefined) || incoming === null,
+  not_compared: null,
+};
 
 export class DeepEqualDiffer<T extends object>
   implements IFieldDiffer<T>
 {
-  private readonly ignore: ReadonlySet<string>;
-
-  constructor(opts: DeepEqualDifferOptions = {}) {
-    const merged = new Set<string>(DEFAULT_IGNORE_FIELDS);
-    if (opts.ignore) {
-      for (const field of opts.ignore) merged.add(field);
-    }
-    // `unignore` is subtracted last so it wins over a field that also appears
-    // in `ignore` or the defaults — "this column is domain data here."
-    if (opts.unignore) {
-      for (const field of opts.unignore) merged.delete(field);
-    }
-    this.ignore = merged;
-  }
-
-  diff(
-    existing: T | null,
-    incoming: T,
-    providerChangedFields?: string[],
-  ): DiffResult {
-    // Created-shape: every non-ignored field becomes `{from: null, to}`.
-    if (existing === null) {
-      const out: FieldDiff = {};
-      for (const key of Object.keys(incoming)) {
-        if (this.ignore.has(key)) continue;
-        const value = (incoming as Record<string, unknown>)[key];
-        // Skip fields that are themselves null/undefined — a created record
-        // doesn't need to declare "this field is null now" for every
-        // untouched column.
-        if (value === null || value === undefined) continue;
-        out[key] = { from: null, to: value };
-      }
-      return Object.keys(out).length === 0 ? 'noop' : out;
-    }
-
-    // Field set to compare. `providerChangedFields` narrows to a hint set;
-    // ignored fields are filtered out regardless of hint.
-    const candidates = new Set<string>();
-    if (providerChangedFields && providerChangedFields.length > 0) {
-      for (const key of providerChangedFields) {
-        if (!this.ignore.has(key)) candidates.add(key);
-      }
-    } else {
-      for (const key of Object.keys(incoming)) {
-        if (!this.ignore.has(key)) candidates.add(key);
-      }
-      // Also include keys that exist on existing but not on incoming —
-      // e.g. a field that was cleared. This would otherwise be missed when
-      // incoming carries an undefined column we drop from the iteration.
-      for (const key of Object.keys(existing)) {
-        if (this.ignore.has(key)) continue;
-        if (!(key in (incoming as Record<string, unknown>))) continue;
-        candidates.add(key);
-      }
-    }
+  diff(existing: T | null, incoming: T, compares: Compares<T>): DiffResult {
+    const named = compares as Readonly<Record<string, Comparison>>;
+    const record = incoming as Record<string, unknown>;
+    const unnamed = Object.keys(record).find((key) => !Object.hasOwn(named, key));
+    if (unnamed !== undefined) throw new UncomparedFieldError(unnamed);
 
     const out: FieldDiff = {};
-    for (const key of candidates) {
-      const before = (existing as Record<string, unknown>)[key];
-      const after = (incoming as Record<string, unknown>)[key];
-      if (!isEqual(before, after)) {
-        out[key] = { from: before ?? null, to: after ?? null };
+    for (const [key, after] of Object.entries(record)) {
+      const same = rowFor('comparison', COMPARISONS, named[key]!);
+      if (same === null || after === undefined) continue;
+      if (existing === null) {
+        // A new record doesn't say "this field is null now" for each column it leaves empty.
+        if (!same(null, after)) out[key] = { from: null, to: after };
+        continue;
       }
+      const before = (existing as Record<string, unknown>)[key];
+      if (!same(before, after)) out[key] = { from: before ?? null, to: after };
     }
 
-    return Object.keys(out).length === 0 ? 'noop' : out;
+    return existing !== null && Object.keys(out).length === 0 ? 'noop' : out;
   }
 }
 
 // ─── equality helpers ───────────────────────────────────────────────────────
 
-/**
- * Field-level equality with the canonical-integration normalizations:
- *   - Date → toISOString (adapters deliver strings)
- *   - numeric-string vs number → numeric equality when both parse
- *   - deep equality for plain objects/arrays (single-level is enough for
- *     canonical records; nested records travel as jsonb columns where the
- *     sink already owns the comparison)
- */
-function isEqual(a: unknown, b: unknown): boolean {
+/** `value`: a `Date` as its ISO text, a number and its text as equal, a text as it is stored, lists in their order. */
+function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
 
   const na = normalize(a);
@@ -205,8 +91,10 @@ function isEqual(a: unknown, b: unknown): boolean {
   return numericEqual;
 }
 
+/** A text as its column stores it: half a character goes in as U+FFFD, so it reads back as that. */
 function normalize(value: unknown): unknown {
   if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'string') return storableText(value, value.length);
   return value;
 }
 
@@ -231,7 +119,124 @@ function deepEqualObject(
   if (aKeys.length !== bKeys.length) return false;
   for (const key of aKeys) {
     if (!(key in b)) return false;
-    if (!isEqual(a[key], b[key])) return false;
+    if (!sameValue(a[key], b[key])) return false;
   }
   return true;
+}
+
+/** `text`: the text the column holds, so `'02139'` and `2139` differ. A list, each element so. */
+function sameText(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((element, at) => sameText(element, b[at]));
+  }
+  return asText(a) === asText(b);
+}
+
+/** A number is written as its text. Nothing else is turned into one. */
+function asText(value: unknown): unknown {
+  if (typeof value === 'number' || typeof value === 'bigint') return String(value);
+  return normalize(value ?? null);
+}
+
+/** What Postgres takes for a boolean, of what providers send. */
+const BOOLEANS: ReadonlyMap<unknown, boolean> = new Map<unknown, boolean>([
+  ['true', true],
+  ['t', true],
+  ['1', true],
+  [1, true],
+  ['false', false],
+  ['f', false],
+  ['0', false],
+  [0, false],
+]);
+
+/** `boolean`: the same truth value. */
+function sameBoolean(a: unknown, b: unknown): boolean {
+  return asBoolean(a) === asBoolean(b);
+}
+
+function asBoolean(value: unknown): unknown {
+  return BOOLEANS.get(value) ?? value ?? null;
+}
+
+/** `moment`: the same instant, to the millisecond. What is no moment is a change, so the write says what is wrong. */
+function sameMoment(a: unknown, b: unknown): boolean {
+  if ((a ?? null) === null || (b ?? null) === null) return (a ?? null) === (b ?? null);
+  return instantOf(a) === instantOf(b);
+}
+
+/** A date, a time and an offset, as ISO 8601 writes them; the time and the offset may be left out. */
+const ISO_MOMENT = /^(\d{4}-\d\d-\d\d)(?:[Tt ](\d\d:\d\d(?::\d\d(?:\.\d+)?)?)(?:([Zz])|([+-]\d\d)(?::?(\d\d))?)?)?$/;
+
+/**
+ * Epoch milliseconds, or `NaN`, which equals no instant. A text with no offset is UTC, as a column with no time zone is
+ * read.
+ */
+function instantOf(value: unknown): number {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value !== 'string') return Number.NaN;
+  const [, day, time = '00:00', , hours, minutes = '00'] = ISO_MOMENT.exec(value) ?? [];
+  if (day === undefined) return Date.parse(value);
+  return Date.parse(`${day}T${time}${hours === undefined ? 'Z' : `${hours}:${minutes}`}`);
+}
+
+/** `decimal`: the same amount, both written out as digits. Never through `Number`, which takes two large ones for one. */
+function sameAmount(a: unknown, b: unknown): boolean {
+  return asDigits(a) === asDigits(b);
+}
+
+const DECIMAL = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/;
+/** Past what Postgres `numeric` holds; a longer exponent is left as the text it is. */
+const MAX_EXPONENT = 200_000;
+
+/** `1e-7` is `0.0000001`, `.5` is `0.5`, `10.00` is `10`, `-0.00` is `0`. What isn't a number stays as it is. */
+function asDigits(value: unknown): unknown {
+  if (typeof value !== 'string' && typeof value !== 'number') return value ?? null;
+  const text = String(value).trim();
+  const [, sign = '', whole = '', fraction = '', power = '0'] = DECIMAL.exec(text) ?? [];
+  const digits = whole + fraction;
+  const exponent = Number(power);
+  if (digits === '' || Math.abs(exponent) > MAX_EXPONENT) return text;
+  const point = whole.length + exponent;
+  const padded = '0'.repeat(Math.max(0, -point)) + digits + '0'.repeat(Math.max(0, point - digits.length));
+  const at = Math.max(0, point);
+  const before = padded.slice(0, at).replace(/^0+/, '') || '0';
+  const after = padded.slice(at).replace(/0+$/, '');
+  const amount = after === '' ? before : `${before}.${after}`;
+  return sign === '-' && amount !== '0' ? `-${amount}` : amount;
+}
+
+/** `json`: the same content once both went through JSON, as the column keeps it. Keys in any order; `"10"` isn't `10`. */
+function sameJson(a: unknown, b: unknown): boolean {
+  return sameContent(throughJson(a), throughJson(b));
+}
+
+function throughJson(value: unknown): unknown {
+  const text = JSON.stringify(value ?? null);
+  return text === undefined ? null : JSON.parse(text);
+}
+
+function sameContent(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every(
+    (key) => Object.hasOwn(b, key) && sameContent((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+  );
+}
+
+/** `uuid`: the same id. Postgres gives it back in lower case. */
+function sameId(a: unknown, b: unknown): boolean {
+  return lowerCased(a) === lowerCased(b);
+}
+
+/** `parent_id`: the local id of a parent. `''` is no id: the repository writes null for it. */
+function sameParentId(a: unknown, b: unknown): boolean {
+  return sameId(a === '' ? null : a, b === '' ? null : b);
+}
+
+function lowerCased(value: unknown): unknown {
+  return typeof value === 'string' ? value.toLowerCase() : (value ?? null);
 }

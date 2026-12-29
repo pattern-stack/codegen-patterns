@@ -426,6 +426,7 @@ async function integrationCheck(app: App): Promise<void> {
   };
   const saved = new Map<string, Row>();
   const sink: IIntegrationSink<Row> = {
+    compares: { externalId: 'not_compared', name: 'value' },
     findByExternalId: async (_userId, externalId) => saved.get(externalId) ?? null,
     upsertByExternalId: async (_userId, record) => {
       await reminders.create.execute({ body: `from ${record.externalId}` });

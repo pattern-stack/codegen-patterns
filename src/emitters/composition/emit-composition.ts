@@ -320,8 +320,6 @@ export const EVENTS_SYSTEM_FILE = 'events-system.ts';
 export interface CompositionIntegrationInput {
 	backend: 'drizzle' | 'memory';
 	multiTenant: boolean;
-	/** The default differ's `ignore` / `unignore` (DIFFER-UNIGNORE); absent ⇒ the default ignore list. */
-	differ?: { ignore?: string[]; unignore?: string[] };
 	/** The Nest-free integration entry (`subsystemCoreImport(mode, 'integration')`). */
 	coreImport: string;
 	/** A runtime file's import specifier in this project (`runtimeImport(mode, relpath)`), for the backend's files. */
@@ -1555,7 +1553,6 @@ const INTEGRATION_BACKENDS: Readonly<
 /** `<generated>/integration-system.ts` (S-3), printed from the selected backend's row. */
 function integrationSystemContent(integration: CompositionIntegrationInput, banner: string): string {
 	const row = INTEGRATION_BACKENDS[integration.backend];
-	const differ = integration.differ && (integration.differ.ignore || integration.differ.unignore) ? JSON.stringify(integration.differ) : '';
 	const byPath = new Set(row.byPath.map((b) => b.name));
 	const fromCore = ['DeepEqualDiffer', ...[row.cursorClass, row.recorderClass].filter((c) => !byPath.has(c)), 'type IntegrationSubstrate'];
 	const uses = ['access', ...(row.usesDatabase ? [DATABASE_SYSTEM] : [])];
@@ -1580,7 +1577,7 @@ export const integrationSystem = defineSystem({
     access,
     cursors: new ${row.cursorClass}(${args}),
     recorder: new ${row.recorderClass}(${args}),
-    differ: new DeepEqualDiffer<object>(${differ}),
+    differ: new DeepEqualDiffer<object>(),
     multiTenant: ${integration.multiTenant},
   }),
 });

@@ -27,7 +27,6 @@ interface Change<T> {
   cursor: unknown;                     // typed internally; opaque at the seam
   source: 'poll' | 'cdc' | 'webhook';  // provenance for run-log audit
   dedupKey?: string;                   // CDC replay_id / webhook event_id when available
-  providerChangedFields?: string[];    // CDC-only hint; skips deep-equal when set
 }
 ```
 
@@ -45,11 +44,6 @@ internally:
 
 The orchestrator persists `change.cursor` as the iterator advances; it
 does not interpret the shape.
-
-**`providerChangedFields` is advisory.** When set (CDC providers that
-tell you which columns changed), the differ can skip deep-equal over
-untouched fields. Still filters through the ignore list — provider
-hints don't override the ignore rules.
 
 **Do not add mode-specific methods to `IChangeSource`.** The narrow
 port is deliberate; the compromise analysis behind it is in epic #60.
@@ -184,6 +178,7 @@ mapping stays inside.
 
 ```ts
 interface IIntegrationSink<TCanonical> {
+  readonly compares: Compares<TCanonical>;
   findByExternalId(userId: string, externalId: string): Promise<TCanonical | null>;
   upsertByExternalId(userId: string, record: TCanonical, provider: string, tx?: DrizzleTx): Promise<{ id: string; saved: TCanonical }>;
   softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
@@ -242,71 +237,33 @@ lifecycle — call sites outside it invert the control flow.
 
 ## `IFieldDiffer<T>` — the diff seam
 
-Pluggable differ; default ships as `DeepEqualDiffer<T>`.
+Pluggable differ; default ships as `DeepEqualDiffer<T>`, with no options.
 
 ```ts
 interface IFieldDiffer<T> {
-  diff(existing: T | null, incoming: T, providerChangedFields?: string[]): DiffResult;
+  diff(existing: T | null, incoming: T, compares: Compares<T>): DiffResult;
 }
+
+type Compares<T> = { readonly [K in keyof Required<T>]: Comparison };
+type Comparison = 'value' | 'decimal' | 'json' | 'uuid' | 'if_empty' | 'not_compared';
 
 type DiffResult = FieldDiff | 'noop';
 type FieldDiff = { [fieldName: string]: { from: unknown; to: unknown } };
 ```
 
-**Default `DeepEqualDiffer` ignore list** (row metadata sinks /
-services stamp):
-`id`, `createdAt`, `updatedAt`, `deletedAt`, `type`, `lastModifiedAt`,
-`fields`, `providerMetadata`. `fields` is the EAV bag — it's diffed by
-the sink's EAV dual-write path, not at the canonical-record layer.
+`compares` comes from the sink (`IIntegrationSink.compares`, required). Each word is a row of `COMPARISONS` in
+`deep-equal.differ.ts`; `not_compared` is never compared, `if_empty` changes only a column with no value.
 
-**Normalizations applied during comparison (NOT in diff output):**
+- A key the record leaves out (`undefined`) is not compared; `null` is a value.
+- A key on the record that `compares` doesn't name throws `UncomparedFieldError` (`nonRetryable`): the run stops before
+  the record.
+- `existing === null` answers a map, possibly empty, never `'noop'`.
+- `value` compares a `Date` as its ISO text, a number and its text as equal, a text as it is stored
+  (`storableText`), lists by content.
+- The diff output keeps the raw values.
 
-- `Date → toISOString()` — adapters deliver strings, sinks return
-  `Date` from the DB driver. Normalize for comparison so they match.
-- Decimal-string ↔ number — Postgres `numeric` returns as a string
-  through Drizzle; adapters deliver numbers. When one side is numeric
-  and the other is a finite-parseable string, they compare equal.
-  Empty-string guard prevents silent 0-equality.
-
-**Diff output preserves raw values.** When a field genuinely differs,
-`{ from: Date, to: Date }` holds the raw Dates (not normalized ISO
-strings). `JSON.stringify` round-trips through jsonb normalize on
-persist; the audit stays faithful to the input.
-
-**Augmenting the ignore list per entity:**
-
-```ts
-{ provide: INTEGRATION_FIELD_DIFFER, useValue: new DeepEqualDiffer({ ignore: ['integration_version'] }) }
-```
-
-`ignore` values are merged with the default set.
-
-**Un-ignoring a default (`unignore`)** — the inverse knob. A normally-metadata
-column can be domain data for a given entity: e.g. an entity with
-`softDelete: false` whose `deletedAt` carries a vendor-observed retraction
-tombstone on the canonical record. Without un-ignoring it the tombstone diffs to
-`'noop'` and never lands. `unignore` removes the field from the ignore set
-(subtracted after `ignore`, so it wins):
-
-```ts
-{ provide: INTEGRATION_FIELD_DIFFER, useValue: new DeepEqualDiffer({ unignore: ['deletedAt'] }) }
-```
-
-Or set it app-wide via config — `integration.differ.{ignore,unignore}` in
-`codegen.config.yaml` threads into the default differ that
-`IntegrationModule.forRoot` provides:
-
-```yaml
-integration:
-  differ:
-    unignore: [deletedAt]
-```
-
-**Writing a custom `IFieldDiffer<T>`** (e.g. a type-aware differ that
-normalizes enums, or a CDC differ that only inspects hinted fields):
-bind it to `INTEGRATION_FIELD_DIFFER` in the feature module. The orchestrator
-calls `differ.diff(existing, incoming, change.providerChangedFields)`
-once per record.
+**Writing a custom `IFieldDiffer<T>`**: bind it to `INTEGRATION_FIELD_DIFFER` in the feature module. The orchestrator
+calls `differ.diff(existing, incoming, sink.compares)` once per record.
 
 ## `IIntegrationRunRecorder` — the audit write surface
 

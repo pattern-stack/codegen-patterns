@@ -54,7 +54,7 @@ describe('a day through the emitted sink', () => {
     const { sink } = sinkOver({ id: 'row', ...record('2027-03-12') });
     const stored = (await sink.findByExternalId('u', 'x1')) as Record<string, unknown>;
     const incoming = record('2027-03-12');
-    expect(new DeepEqualDiffer<Record<string, unknown>>().diff(stored, incoming)).toBe('noop');
+    expect(new DeepEqualDiffer<Record<string, unknown>>().diff(stored, incoming, sinks.defaultOpportunityCompares)).toBe('noop');
   });
 
   it('a day is written; no day is written as none', async () => {

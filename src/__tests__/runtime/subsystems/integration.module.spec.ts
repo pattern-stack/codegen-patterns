@@ -79,6 +79,7 @@ class OneChangeSource implements IChangeSource<CanonicalOpp> {
 }
 
 class NoopSink implements IIntegrationSink<CanonicalOpp> {
+  readonly compares = { external_id: 'not_compared', amount: 'value' } as const;
   async findByExternalId(): Promise<CanonicalOpp | null> {
     return null;
   }
@@ -145,46 +146,6 @@ describe('IntegrationModule.forRoot({ backend: "memory" })', () => {
     }).compile();
 
     expect(moduleRef.get(INTEGRATION_FIELD_DIFFER)).toBeInstanceOf(DeepEqualDiffer);
-    await moduleRef.close();
-  });
-
-  // DIFFER-UNIGNORE (0.17.1): `options.differ` threads into the bound differ.
-  it('threads options.differ.unignore into the bound DeepEqualDiffer', async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [
-        IntegrationModule.forRoot({
-          backend: 'memory',
-          differ: { unignore: ['deletedAt'] },
-        }),
-      ],
-    }).compile();
-
-    const differ = moduleRef.get(INTEGRATION_FIELD_DIFFER) as DeepEqualDiffer<
-      Record<string, unknown>
-    >;
-    // Behavioural proof: the default differ would 'noop' a deletedAt-only
-    // change; the threaded unignore makes it register as a field diff.
-    const result = differ.diff(
-      { deletedAt: null },
-      { deletedAt: '2026-06-04T00:00:00.000Z' },
-    );
-    expect(result).toEqual({
-      deletedAt: { from: null, to: '2026-06-04T00:00:00.000Z' },
-    });
-    await moduleRef.close();
-  });
-
-  it('default differ (no options.differ) keeps deletedAt ignored', async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [IntegrationModule.forRoot({ backend: 'memory' })],
-    }).compile();
-
-    const differ = moduleRef.get(INTEGRATION_FIELD_DIFFER) as DeepEqualDiffer<
-      Record<string, unknown>
-    >;
-    expect(
-      differ.diff({ deletedAt: null }, { deletedAt: '2026-06-04T00:00:00.000Z' }),
-    ).toBe('noop');
     await moduleRef.close();
   });
 

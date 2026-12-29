@@ -84,8 +84,7 @@ export class AppModule {}
 
 1. **One port for three modes.** Poll, CDC, and webhook adapters all implement
    `IChangeSource<T>` with `listChanges(subscription, cursor): AintegrationIterable<Change<T>>`.
-   Per-mode concerns ride in `Change<T>` metadata (`source`, `dedupKey`,
-   `providerChangedFields`). Do not introduce `IPollSource` / `ICdcSource` /
+   Per-mode concerns ride in `Change<T>` metadata (`source`, `dedupKey`). Do not introduce `IPollSource` / `ICdcSource` /
    `IWebhookSource` — the union is deliberate.
 
 2. **Cursors are opaque at the port seam, owned by the orchestrator.** Your

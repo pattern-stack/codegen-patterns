@@ -25,6 +25,8 @@ export type {
   ICursorStore,
 } from './integration-cursor-store.protocol';
 export type {
+  Comparison,
+  Compares,
   DiffResult,
   FieldDiff,
   FieldDiffValue,
@@ -138,7 +140,7 @@ export {
   type ExecuteIntegrationInput,
   type ExecuteIntegrationResult,
 } from './integration-runner';
-export { DeepEqualDiffer, type DeepEqualDifferOptions } from './deep-equal.differ';
+export { COMPARISONS, DeepEqualDiffer } from './deep-equal.differ';
 export { MemoryCursorStore } from './integration-cursor-store.memory-backend';
 export {
   MemoryRunRecorder,
@@ -160,7 +162,7 @@ export {
 } from './integration.tokens';
 
 // Errors + shared guards
-export { MissingTenantIdError, SubscriptionNotSavedError, assertTenantId } from './integration-errors';
+export { MissingTenantIdError, SubscriptionNotSavedError, SinkComparesError, UncomparedFieldError, assertTenantId } from './integration-errors';
 
 // What a generated sink asks of a day before it writes it (DATE-1)
 export { assertDays } from './assert-days';

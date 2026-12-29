@@ -185,6 +185,50 @@ events start run side by side. What may be counted on, and what may not, is in t
 - With `runtime: vendored`: `codegen project update`, then `codegen subsystem install events --force`.
 - A `nextCursor` of `listEvents` taken before the upgrade is read as none: the list starts again at its first page.
 
+### A sync compares every column it writes (SYNC-DIFF-1)
+
+Spec: `docs/specs/SYNC-DIFF-1.md`. The differ left columns out by their name, whatever entity they belonged to. A change
+in `type`, `fields` or `last_modified_at` alone was lost with the run `success`, and a new record with a value only there
+was never created.
+
+- **What is compared is what is written.** Each sink says of every key of the record how it is compared
+  (`IIntegrationSink.compares`, required); the generator prints it. A runner over a sink without it, or with a word
+  there is no comparison for, is refused when it is made. A key of a record that nobody names stops the run before that
+  record, with an error in the log.
+- A record with no row here is always a change.
+- A decimal is compared by its amount, a moment by its instant (to the millisecond, whatever the offset), a boolean as
+  `true`, `'true'`, `'t'`, `1` or `'1'` (and the same for false), a `json` value by its content (`"10"` and `10`
+  differ), a uuid without regard to case, and a text as it is stored (a number is its text, so `'02139'` and `2139`
+  differ). `''` for a parent that isn't synced is `null`. A record sent in these forms and read again is no longer an
+  `updated` row and an event.
+- **Still a change at every read,** because the column stores them in another form than sent: a boolean, a `Date` or an
+  object for a text column; spaces that Postgres cuts off at `max_length`; `'nan'`, `'inf'`, `'0x10'` or `'1_000'` for a
+  decimal; a uuid without dashes or in braces; another word for a boolean (`'yes'`, `'on'`, `'TRUE'`); a day written as
+  anything but `2027-03-12`; a moment with an offset for a `timezone: false` column, and one without an offset where the
+  database's time zone isn't UTC; an encrypted value encrypted anew at each read.
+- A sync never moves a row to another owner, and no longer reports one as a change.
+- A field of a synced entity may not be named `fields`, or `<relation>_external_id` beside that relation to a synced
+  parent.
+- `integration.differ` (`ignore`, `unignore`), `IntegrationModule.forRoot({ differ })`, a job's `differ`, the options of
+  `DeepEqualDiffer` and `Change.providerChangedFields` are gone.
+
+#### Upgrading
+
+- Generate again (a vendored app runs `codegen project update` first).
+- Each `<entity>.sink.ts` you have needs `readonly compares = default<Entity>Compares;` (import it from
+  `./<entity>.sink.generated`). TypeScript names each file, and a run over a sink without it is refused. A sink with a
+  widened record, or one you wrote by hand, names its own keys, `'not_compared'` for one it doesn't write.
+- A record of your own with `providerMetadata`, `fields`, `deletedAt` or `lastModifiedAt` stops on the first run until
+  its sink names them: the old differ passed over these names.
+- A differ of your own has to take `compares` as its third argument. One that still takes the list of changed fields
+  there compiles where it is bound untyped, and nothing can see it at run time: change it.
+- Remove `integration.differ` from `codegen.config.yaml` and `differ` from a job's YAML, and any
+  `new DeepEqualDiffer({ ... })`. To leave a column alone, put it in `integration.sink.exclude_fields` on the entity. A
+  column that was un-ignored (`deletedAt`) is compared like any other now.
+- A field with one of the refused names has to be renamed, with a migration.
+- **The first run after the upgrade can find changes that were missed for months:** more `updated` rows than usual, and
+  their events. For what the source no longer sends, run once from the start.
+
 ### A synced record is one transaction (SYNC-TX-1)
 
 Spec: `docs/specs/SYNC-TX-1.md`. In a sync, a record's row, its change event and its log row are written together or not

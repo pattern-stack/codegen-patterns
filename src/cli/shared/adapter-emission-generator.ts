@@ -54,8 +54,9 @@ import type {
 } from "../../../runtime/subsystems/integration";
 import { providerConstantCase, providerPascalCase } from "./provider-module-generator";
 import { generateChangeEmitter } from "./change-emitter-emission-generator";
-import { generateSinkBase, generateSinkSubclass, type SinkEmitInput } from "./sink-emission-generator";
-import { type ParentDefinition, parentKeyOf } from "../../derived/integration/parent-keys.js";
+import { generateSinkBase, generateSinkSubclass, type SinkCompare, type SinkEmitInput } from "./sink-emission-generator";
+import { comparisonOf, type RecordPart } from "../../derived/integration/compares";
+import { externalIdKeyOf, type ParentDefinition, parentKeyOf } from "../../derived/integration/parent-keys.js";
 import {
   generateAssemblyModule,
   generateIntegrationAggregator,
@@ -78,7 +79,6 @@ import {
 } from "../../schema/field-nullability";
 import { composePatterns, declaredPatternNames, getPattern } from "../../patterns/index.js";
 import { holdsKey } from "../../schema/relationship-kinds.js";
-import { relationKeyName } from "../../derived/api/names.js";
 
 // ============================================================================
 // Surface registry — which surfaces have an emittable <Surface>Port package
@@ -1366,8 +1366,8 @@ export function rowsHaveTenant(
  * `buildIntegrationSurface().writeFields`/`writeFkFields` (backend
  * prompt-extension): copy-through scalars are the non-FK `fields:` (camelCased,
  * nullable-aware tsType); FK external keys are one `<relationKey>ExternalId` per
- * `belongs_to`, named by `relationKeyName` (`src/derived/api/names.ts`), the rule the template's write type
- * names its members by, so the two cannot drift.
+ * `belongs_to`, named by `externalIdKeyOf` (`src/derived/integration/parent-keys.ts`) with `relationKeyName`, the rule
+ * the template's write type names its members by, so the two cannot drift.
  * The `generateSinkBase`/`generateSinkSubclass` emitters throw if `pattern` is not
  * `Integrated` — the caller pre-filters, so this is only reached for Integrated.
  */
@@ -1401,8 +1401,7 @@ export function buildSinkInput(
 
   // Per-field exclusion (#490): exclude_fields shrinks the WRITE surface only.
   // The find view enumerates the full projection (viewCopyThroughFields) so the
-  // canonical type-checks and diff-soundness holds via `key in incoming`
-  // (`deep-equal.differ.ts:159`) — the adapter never sources excluded fields.
+  // canonical type-checks; `compares` names an excluded field `not_compared` (SYNC-DIFF-1).
   // Match on snake_case `name` (the YAML key). Multi-word fields (e.g.
   // `conversation_external_id`) must match here exactly as declared in YAML.
   const excludeSet = new Set(def.integration?.sink?.exclude_fields ?? []);
@@ -1436,8 +1435,7 @@ export function buildSinkInput(
       time: timeValueOf(f),
     }));
 
-  // FK external keys — `<relationKey>ExternalId`, the key named by `relationKeyName`, the derivation the template's
-  // write type reads (`processBelongsTo`); a self-FK is one whose target is this entity, as there.
+  // FK external keys — `<relationKey>ExternalId` (`externalIdKeyOf`); a self-FK is one whose target is this entity.
   //
   // Only for a parent named by its external id (`parentKeyOf(...).lookup` is set, the derivation the repository's
   // `integrationConfig` reads too); a parent that is not integrated is named by its local id, the FK column itself,
@@ -1453,12 +1451,7 @@ export function buildSinkInput(
   const fkExternalKeys = writtenParents
     .filter(({ key }) => key.lookup !== null)
     .map(({ relName, rel, target }) => ({
-      writeKey: `${relationKeyName({
-        name: relName,
-        role: (rel as { role?: string | null }).role ?? null,
-        foreignKey: rel.foreign_key ?? `${target}_id`,
-        isSelf: target === def.entity.name,
-      })}ExternalId`,
+      writeKey: externalIdKeyOf(relName, rel as { role?: string | null; foreign_key?: string }, target, def.entity.name),
     }));
   // Local FK columns the write carries as given — `homeId: record.homeId` (docs/specs/integration-local-parent-keys.md).
   const localFkWrites = writtenParents
@@ -1490,6 +1483,20 @@ export function buildSinkInput(
       };
     });
 
+  // SYNC-DIFF-1: how each key of the record is compared, in the order the view names them.
+  const writtenParentColumns = new Map(
+    writtenParents.map(({ relName, rel, key }) => [camelCase(rel.foreign_key ?? `${relName}_id`), key.lookup !== null]),
+  );
+  const ownerColumn = ownerFromRun ? camelCase(user!.column) : null;
+  const written = new Set(copyThroughFields.map((f) => f.camelName));
+  const comparesOf = (camelName: string, part: RecordPart, type?: string): SinkCompare => ({
+    camelName,
+    comparison: comparisonOf(camelName === ownerColumn && part !== 'not_written' ? 'owner' : part, type),
+  });
+  /** A parent's column: a synced parent is named by its external id, and the tenant's column is no parent at all. */
+  const parentPart = (camelName: string): RecordPart =>
+    writtenParentColumns.get(camelName) === false ? 'local_parent' : 'not_written';
+
   // Timestamps — mirrors `hasTimestamps = behaviorNames.includes('timestamps')`
   // (prompt-extension.js:1108). Present in the projection when the behavior is
   // declared; the find-side view must enumerate them to satisfy the
@@ -1507,6 +1514,16 @@ export function buildSinkInput(
   const deleteMode: SinkEmitInput["deleteMode"] =
     deleteKnob === "noop" ? "noop" : "delegate";
 
+  const compares: SinkCompare[] = [
+    comparesOf('id', 'not_written'),
+    comparesOf('externalId', 'not_written'),
+    ...Object.entries(fields)
+      .filter(isCopyThrough)
+      .map(([name, f]) => comparesOf(camelCase(name), written.has(camelCase(name)) ? 'field' : 'not_written', f.type)),
+    ...localFkColumns.map((c) => comparesOf(c.camelName, parentPart(c.camelName))),
+    ...(hasTimestamps ? [comparesOf('createdAt', 'not_written'), comparesOf('updatedAt', 'not_written')] : []),
+  ];
+
   return {
     entityName: def.entity.name,
     entityClass: pascalCase(def.entity.name),
@@ -1520,6 +1537,7 @@ export function buildSinkInput(
     ownerFromRun,
     localFkColumns,
     hasTimestamps,
+    compares,
     repoImportSpecifier,
     deleteMode,
   };

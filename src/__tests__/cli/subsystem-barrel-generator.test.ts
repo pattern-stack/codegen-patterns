@@ -145,52 +145,6 @@ describe('buildSubsystemBarrel', () => {
 		);
 	});
 
-	test('integration `differ.unignore` threads into IntegrationModule.forRoot (DIFFER-UNIGNORE)', () => {
-		const out = buildSubsystemBarrel(
-			[inst('integration')],
-			{ integration: { backend: 'drizzle', differ: { unignore: ['deletedAt'] } } },
-			subsystemsRel,
-		);
-		expect(out.content).toContain(
-			"IntegrationModule.forRoot({ backend: 'drizzle', multiTenant: false, differ: { unignore: ['deletedAt'] } }),",
-		);
-	});
-
-	test('integration `differ.ignore` + `differ.unignore` both thread', () => {
-		const out = buildSubsystemBarrel(
-			[inst('integration')],
-			{
-				integration: {
-					backend: 'drizzle',
-					differ: { ignore: ['internalSeq'], unignore: ['deletedAt'] },
-				},
-			},
-			subsystemsRel,
-		);
-		expect(out.content).toContain(
-			"differ: { ignore: ['internalSeq'], unignore: ['deletedAt'] }",
-		);
-	});
-
-	test('integration WITHOUT a differ block stays byte-identical (no differ clause)', () => {
-		const out = buildSubsystemBarrel(
-			[inst('integration')],
-			{ integration: { backend: 'drizzle' } },
-			subsystemsRel,
-		);
-		expect(out.content).toContain("IntegrationModule.forRoot({ backend: 'drizzle', multiTenant: false }),");
-		expect(out.content).not.toContain('differ:');
-	});
-
-	test('integration empty `differ` block (no lists) emits no differ clause', () => {
-		const out = buildSubsystemBarrel(
-			[inst('integration')],
-			{ integration: { backend: 'drizzle', differ: {} } },
-			subsystemsRel,
-		);
-		expect(out.content).not.toContain('differ:');
-	});
-
 	test('installed subsystem without a composer is listed in `skipped`', () => {
 		// `auth` has no composer — it should register as skipped, not silently
 		// dropped. (#473: observability now HAS a composer; `auth` is the example.)
@@ -373,19 +327,6 @@ describe('buildSubsystemBarrel — package mode (ADR-037)', () => {
 			"import { JobsEngineModule } from '@pattern-stack/codegen/runtime/subsystems/jobs/index';",
 		);
 		expect(out.content).toContain("import { jobDefinitions } from './jobs';");
-	});
-
-	test('package-mode integration differ.unignore threads into forRoot (DIFFER-UNIGNORE)', () => {
-		const out = buildSubsystemBarrel(
-			[inst('integration')],
-			{ integration: { backend: 'drizzle', differ: { unignore: ['deletedAt'] } } },
-			subsystemsRel,
-			'package',
-		);
-		expect(out.content).toContain(
-			"import { IntegrationModule } from '@pattern-stack/codegen/runtime/subsystems/integration/index';",
-		);
-		expect(out.content).toContain("differ: { unignore: ['deletedAt'] }");
 	});
 
 	test('vendored mode (explicit) still emits the relative-path imports', () => {

@@ -118,16 +118,13 @@ write in two minutes.
 
 | Operation | `changed_fields` |
 |---|---|
-| `created` | `{ [field]: { from: null, to: <value> } }` for every non-null user field |
+| `created` | `{ [field]: { from: null, to: <value> } }` for every compared value that isn't null |
 | `updated` | `{ [field]: { from: <old>, to: <new> } }` for mutated fields only |
 | `deleted` | `{}` (empty — deletion itself is the change) |
 | `noop` | `{}` (no change detected) |
 
-**Created-row diffs include `external_id` and other domain fields.**
-The default `DeepEqualDiffer` ignore list covers row metadata
-(`id`, `createdAt`, `updatedAt`, ...) but not domain identifiers.
-If that's too wide for a consumer's audit preferences, augment via
-`new DeepEqualDiffer({ ignore: [...] })` in their feature module.
+**Which columns are in a diff** is what the sink's `compares` says (`protocols-and-ports.md`, "`IFieldDiffer<T>`").
+The external id is not: the row has it in `external_id`.
 
 ## Common queries
 

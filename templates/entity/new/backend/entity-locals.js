@@ -1501,8 +1501,8 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
   // Projection columns: id + externalId + ALL copy-through columns + local FK
   // columns + timestamps. Omits provider/provider_metadata.
   // Projection keeps excluded fields (#490) — exclusion is write-surface only.
-  // The find VIEW also keeps them (bare passthroughs); diff-soundness holds via
-  // the differ's `key in incoming` guard, not by omitting them from the view.
+  // The find VIEW also keeps them (bare passthroughs); the sink's `compares`
+  // names them `not_compared` (SYNC-DIFF-1).
   const projectionColumns = [
     'id',
     'externalId',

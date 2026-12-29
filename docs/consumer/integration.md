@@ -9,7 +9,7 @@ the `IChangeSource<T>` port (one seam for poll / CDC / webhook detection
 modes), `ExecuteIntegrationUseCase<T>` (the one orchestrator the whole codebase
 runs on), a structured per-field `changed_fields` audit log (ADR-0003),
 Drizzle + Memory backends for the cursor store and run recorder, and a
-default `DeepEqualDiffer` with a canonical ignore list.
+default `DeepEqualDiffer`, which compares what the sink says it writes (`compares`).
 
 ### Install
 
@@ -218,6 +218,7 @@ import type { DrizzleTx, IIntegrationSink } from '@shared/subsystems/integration
 
 @Injectable()
 export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpportunity> {
+  readonly compares: Compares<CanonicalOpportunity> = { /* one key for each member of CanonicalOpportunity */ };
   async findByExternalId(userId: string, externalId: string) { /* ... */ }
   async upsertByExternalId(userId: string, record: CanonicalOpportunity, provider: string, tx?: DrizzleTx) { /* ... */ }
   async softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx) { /* ... */ }

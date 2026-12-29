@@ -55,7 +55,7 @@
  * is a BARE passthrough (`<f>: row.<f>`) — no `??` coercion and no `as` cast:
  *   - Bare passthrough PRESERVES `null` so the orchestrator's `DeepEqualDiffer` converges
  *     to noop (`null ≠ ''`; a `?? ''` coercion would make a legitimately-null column diff
- *     false → spurious upsert; `deep-equal.differ.ts:187-208`).
+ *     false → spurious upsert).
  *   - `type: json` columns pass through at `unknown` — a typed cast is the SEAM #3
  *     author override (`toCanonicalView` in the subclass, surfaced as a compile error on widen).
  *   - Find view uses `viewCopyThroughFields` (FULL projection incl. excluded fields) per
@@ -86,6 +86,7 @@
 import { integrationImportFor, subsystemCoreImport, subsystemsImport, type RuntimeMode } from "./runtime-import";
 import type { TargetWiring as Wiring } from "../../targets/apps.js";
 import { emittedStem } from '../../config/file-naming.js';
+import type { Comparison } from '../../../runtime/subsystems/integration/integration-field-diff.protocol.js';
 import type { TimeValue } from '../../schema/field-time.js';
 
 // ============================================================================
@@ -115,6 +116,12 @@ export interface SinkFkExternalKey {
   writeKey: string;
 }
 
+/** One key of the record and how a sync compares it (`src/derived/integration/compares.ts`). */
+export interface SinkCompare {
+  camelName: string;
+  comparison: Comparison;
+}
+
 /** Pure input for {@link generateSinkBase} / {@link generateSinkSubclass}.
  *  The caller (E2) derives this from the entity definition + locations config;
  *  nothing here is path-computed inside the emitter. */
@@ -140,10 +147,7 @@ export interface SinkEmitInput {
    *  with FK columns excluded but `integration.sink.exclude_fields` entries kept.
    *  Enumerated as bare passthroughs in `default<E>ToCanonicalView` so the view
    *  satisfies the projection-default canonical (TS requires all members; excluded
-   *  fields stay in the projection type). Diff-soundness: the adapter never sources
-   *  excluded fields → `incoming` lacks them → the differ's `key in incoming`
-   *  guard (`deep-equal.differ.ts:159`) drops them from candidates before
-   *  comparison — never compared, no spurious upsert.
+   *  fields stay in the projection type). `compares` names them `not_compared`.
    *
    *  When omitted (callers that predate #490 or pass only `copyThroughFields`),
    *  falls back to `copyThroughFields` for backward-compat (no regression for
@@ -179,6 +183,8 @@ export interface SinkEmitInput {
    *  => rel.camelField)` from `projectionFields` in `buildIntegrationSurface`
    *  (`prompt-extension.js:940-943`). Defaults to empty when omitted. */
   localFkColumns?: SinkCopyThroughField[];
+  /** Every key of the projection with its comparison (SYNC-DIFF-1): `default<E>Compares`. */
+  compares: SinkCompare[];
   /**
    * Resolved delete behavior for the sink BODY (#490).
    *
@@ -209,6 +215,7 @@ interface SinkNames {
   writeType: string;       // ContactIntegrationWrite
   defaultBuildWrite: string;      // defaultContactBuildWrite
   defaultToCanonicalView: string; // defaultContactToCanonicalView
+  defaultCompares: string;        // defaultContactCompares
 }
 
 function sinkNames(entityClass: string): SinkNames {
@@ -220,6 +227,7 @@ function sinkNames(entityClass: string): SinkNames {
     writeType: `${entityClass}IntegrationWrite`,
     defaultBuildWrite: `default${entityClass}BuildWrite`,
     defaultToCanonicalView: `default${entityClass}ToCanonicalView`,
+    defaultCompares: `default${entityClass}Compares`,
   };
 }
 
@@ -286,8 +294,7 @@ function buildWriteBodyLines(input: SinkEmitInput, _n: SinkNames): string[] {
 function buildFindViewLines(input: SinkEmitInput): string[] {
   // Exclusion (#490): viewCopyThroughFields is the FULL projection copy-through
   // list (no exclude_fields filter). Excluded fields stay in the view as bare
-  // passthroughs — the projection type requires them. Diff-soundness holds via
-  // deep-equal.differ.ts:159 `key in incoming`. Falls back to copyThroughFields
+  // passthroughs — the projection type requires them. `compares` names them `not_compared`. Falls back to copyThroughFields
   // when viewCopyThroughFields is absent (pre-#490 callers).
   const viewFields = input.viewCopyThroughFields ?? input.copyThroughFields;
   const lines: string[] = [
@@ -393,6 +400,8 @@ export function generateSinkBase(input: SinkEmitInput): string {
   const findViewLines = buildFindViewLines(input);
   const findViewBody = findViewLines.map((l) => `  ${l}`).join("\n");
 
+  const compareLines = input.compares.map((c) => `  ${c.camelName}: '${c.comparison}',`).join("\n");
+
   const deleteBody = buildDeleteBody(input);
   const upsertBody = buildUpsertLines(input);
   // Both writes always declare `tx`: the runner reads a method's parameter count to see whether it takes one (SYNC-TX-1).
@@ -411,7 +420,7 @@ export function generateSinkBase(input: SinkEmitInput): string {
     `//                with the two one-line seam wirings. Author overrides survive regen.\n` +
     `//\n` +
     `// SEAM #1 (canonical widening): change \`extends ${n.sinkBaseClass}\` →\n` +
-    `//   \`extends ${n.sinkBaseClass}<YourCanonical>\` in the subclass.\n` +
+    `//   \`extends ${n.sinkBaseClass}<YourCanonical>\` in the subclass, and name its keys in \`compares\`.\n` +
     `// SEAM #2 (FK activation): override \`buildWrite\` in the subclass.\n` +
     `//   Replace \`${n.defaultBuildWrite}(record)\` with your body that sets\n` +
     `//   \`<writeKey>: record.<writeKey>\` after widening the canonical to carry it.\n` +
@@ -423,7 +432,7 @@ export function generateSinkBase(input: SinkEmitInput): string {
   const daysImport = writtenDays(input).length > 0 ? `\nimport { assertDays } from '${integrationEntry}';` : "";
 
   return `${banner}
-import type { DrizzleTx, IIntegrationSink } from '${integrationEntry}';${daysImport}
+import type { Compares, DrizzleTx, IIntegrationSink } from '${integrationEntry}';${daysImport}
 import {
   ${n.repoClass},
   type ${n.projectionType},
@@ -442,13 +451,19 @@ ${writeBody}
 
 export function ${n.defaultToCanonicalView}(row: ${n.projectionType}): ${n.projectionType} {
   // BARE passthrough — preserves null so the orchestrator's DeepEqualDiffer converges
-  // to noop (null ≠ ''; deep-equal.differ.ts:187-208). The projection-default canonical
+  // to noop (null ≠ ''). The projection-default canonical
   // is exactly the projection shape, so bare passthrough type-checks without a cast.
   const view: ${n.projectionType} = {
 ${findViewBody}
   };
   return view;
 }
+
+// What the sync compares (SYNC-DIFF-1): each column written from the record. A widened record names its own keys; to
+// keep these and add one: \`readonly compares: Compares<YourCanonical> = { ...${n.defaultCompares}, nickname: 'text' };\`
+export const ${n.defaultCompares} = {
+${compareLines}
+} satisfies Compares<${n.projectionType}>;
 
 // Abstract base — the three IIntegrationSink methods are CONCRETE (machinery: provider
 // assert, repo delegation, #490 knob-driven delete). The two protected abstract seams are
@@ -458,6 +473,9 @@ ${findViewBody}
 // line each. ${input.wiring === "pattern-stack" ? "No decorator — the `integrations` module constructs it (S-3)." : "No @Injectable() — the assembly binds via useFactory (OQ2 CLOSED, #491)."}
 export abstract class ${n.sinkBaseClass}<TCanonical = ${n.projectionType}>
   implements IIntegrationSink<TCanonical> {
+  // No value here: one would compile for any record.
+  abstract readonly compares: Compares<TCanonical>;
+
   constructor(
     protected readonly repo: ${n.repoClass},
     protected readonly provider: string,
@@ -533,11 +551,13 @@ export function generateSinkSubclass(input: SinkEmitInput): string {
 //   3. Override \`buildWrite\`: activate FK write keys (\`<writeKey>: record.<writeKey>\`).
 //   4. Optionally override \`softDeleteByExternalId\` if you want a log line.
 //      (The base handles delegate/noop via the #490 YAML knob — no override needed otherwise.)
+//   With 1, give \`compares\` a comparison for each key of your canonical: what is compared is what you write.
 // Source: definitions entity '${input.entityName}' (surface: ${input.surface}).
 import {
   ${n.sinkBaseClass},
   ${n.defaultToCanonicalView},
   ${n.defaultBuildWrite},
+  ${n.defaultCompares},
 } from './${emittedStem(input.entityName)}.sink.generated';
 import type {
   ${n.projectionType},
@@ -545,6 +565,8 @@ import type {
 } from '${input.repoImportSpecifier}';
 
 export class ${n.sinkClass} extends ${n.sinkBaseClass} {
+  readonly compares = ${n.defaultCompares};
+
   protected toCanonicalView(row: ${n.projectionType}): ${n.projectionType} {
     return ${n.defaultToCanonicalView}(row);
   }

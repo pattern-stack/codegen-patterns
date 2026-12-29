@@ -44,6 +44,44 @@ export class SubscriptionNotSavedError extends Error {
   }
 }
 
+/** The line a sink gets that has no `compares`: the way out of a `SinkComparesError`. */
+const COMPARES_LINE =
+  'Generate again. A sink of your own, or an emitted-once `<entity>.sink.ts`, gets the line that hands it on: ' +
+  '`readonly compares = default<Entity>Compares;`';
+
+/**
+ * A sink the runner can't compare with (SYNC-DIFF-1): no `compares`, or a word `COMPARISONS` has no row for. Refused when
+ * the runner is made, before anything is read.
+ */
+export class SinkComparesError extends Error {
+  override readonly name = 'SinkComparesError';
+  constructor(sink: string, key?: string, word?: unknown) {
+    super(
+      key === undefined
+        ? `${sink} has no \`compares\`, so a sync can't tell what it writes. ${COMPARES_LINE}`
+        : `${sink}.compares.${key} is '${String(word)}', which is no comparison. ${COMPARES_LINE}`,
+    );
+  }
+}
+
+/**
+ * A key the record has and the sink's `compares` doesn't name (SYNC-DIFF-1). Leaving it out in silence would lose every
+ * change to it, so the run stops before the record: it passes over nothing.
+ */
+export class UncomparedFieldError extends Error {
+  override readonly name = 'UncomparedFieldError';
+  readonly nonRetryable = true;
+  constructor(
+    readonly field: string,
+    sink = 'the sink',
+  ) {
+    super(
+      `\`${field}\` is on the record and not in ${sink}'s \`compares\`: name it there, ` +
+        `\`not_compared\` if the sink doesn't write it, or leave it off the record`,
+    );
+  }
+}
+
 /**
  * Shared boundary guard — used at the orchestrator entry AND inside the
  * Drizzle backends. Keeping the check in one function guarantees every

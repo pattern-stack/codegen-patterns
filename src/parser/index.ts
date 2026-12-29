@@ -31,6 +31,7 @@ export {
 } from './validate-inheritance';
 
 export { validateParts } from './validate-parts';
+export { validateSyncedNames } from './validate-synced-names';
 export { validatePeople } from './validate-people';
 export { validateLinks, type ValidateLinksOptions } from './validate-links';
 export { validateVersions, type ValidateVersionsOptions } from './validate-versions';
