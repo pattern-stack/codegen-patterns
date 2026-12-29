@@ -33,6 +33,7 @@ import {
 	loadJunctionDefinitions,
 } from '../relations/load-context';
 import type { ParsedEntity } from '../../analyzer/types';
+import { browserReads } from '../../derived/sync/browser';
 import { inBrowser, projectSyncMode } from '../../derived/sync/mode';
 import {
 	FrontendConfigSchema,
@@ -144,8 +145,6 @@ export function mapFrontendEmitConfig(config: FrontendConfigInput): FrontendEmit
 		authFunction: fe.auth.function,
 		authImport: collectionsAuth.import,
 		workspaceFrom: IdentityConfigSchema.optional().parse(config.identity)?.workspace_from ?? null,
-		shapeUrl: fe.sync.shapeUrl,
-		useTableParam: fe.sync.useTableParam,
 		apiUrl: fe.sync.apiUrl,
 		apiBaseUrlImport: fe.sync.apiBaseUrlImport,
 		behaviorsTimezone: behaviors.timezone,
@@ -215,9 +214,9 @@ export function loadFrontendEmitContext(
 	const { nonEntityDirs } = projectLayout(cwd, config);
 	const { registry, issues: registryIssues } = loadEntityRegistry(entitiesDir, { tablePrefix, nonEntityDirs });
 	assertNoInvalidDefinitions(registryIssues);
-	const project: EntityRegistryEntry[] = sortEntities([...registry.values()]);
+	const registered: EntityRegistryEntry[] = sortEntities([...registry.values()]);
 
-	if (project.length === 0) {
+	if (registered.length === 0) {
 		return {
 			skip: `no entities found in ${path.relative(cwd, entitiesDir) || entitiesDir}`,
 		};
@@ -249,7 +248,9 @@ export function loadFrontendEmitContext(
 	// a collection for it would load nothing, for ever. So the frontend does not have it, and an edge to it is dropped
 	// with a warning (`buildClientGraph`).
 	const projectMode = projectSyncMode(config);
-	const entities = project.filter((e) => inBrowser(definitions.get(e.name)!, projectMode));
+	const reads = browserReads(definitions.values(), projectMode);
+	const project = registered.map((e) => (reads.get(e.name)!.onDemand.length > 0 ? { ...e, sync: reads.get(e.name)!.mode } : e));
+	const entities = project.filter((e) => inBrowser(definitions.get(e.name)!, reads.get(e.name)!.mode));
 	if (entities.length === 0) return { skip: 'no entity has a way for its rows to reach the browser (api: false, or no rest in expose:), so there is nothing to load' };
 
 	return {

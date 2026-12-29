@@ -38,6 +38,7 @@ import type {
 	EntityRegistryEntry,
 	FrontendEmitContext,
 } from './types';
+import { browserReads } from '../../derived/sync/browser';
 import { linkFeed, type LinkFeed } from '../../derived/sync/link';
 import { NOT_IN_BROWSER, resolveSync } from '../../derived/sync/mode';
 import type { SyncMode } from '../../schema/sync';
@@ -177,6 +178,7 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 	const byPlural = new Map(entities.map((e) => [e.plural, e]));
 	/** The project's entities the frontend does not have, by table. */
 	const leftOut = new Map(project.filter((e) => !byPlural.has(e.plural)).map((e) => [e.plural, `'${e.name}' ${NOT_IN_BROWSER}`]));
+	const reads = browserReads(definitions.values(), ctx.config.globalSyncMode);
 	const modeOf = (e: EntityRegistryEntry): SyncMode => resolveSync(e.sync, ctx.config.globalSyncMode).mode;
 
 	// A link's rows reach the browser as an `electric` entity's do, or not at all: `junction new` emits no controller. Whether
@@ -268,9 +270,15 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 					? `the link '${targetName}' is not live, because '${keptOutBy.join("' and '")}' ${keptOutBy.length > 1 ? 'are' : 'is'} not`
 					: `'${targetName}' is not live`;
 				notLive.push({ relation: `${entity.name}.${edge.key}`, reason: why });
+				// One that syncs on demand is a feed already: what keeps it out is how it is loaded (`browserReads`).
+				const causes = [...new Set((keptOutBy ?? [targetName]).flatMap((name) => reads.get(name)?.onDemand ?? []))];
+				const cure =
+					causes.length > 0
+						? `take 'load: on_demand' out of '${causes.join("' and of '")}'`
+						: `write 'sync: electric' on '${(keptOutBy ?? [targetName]).join("' and on '")}'`;
 				localWarnings.push(
 					`${entity.name}.${edge.key}: ${why}, and '${entity.name}' is, so the browser has nothing to join — ` +
-						`relation skipped. To bring it in, write 'sync: electric' on '${(keptOutBy ?? [targetName]).join("' and on '")}'`,
+						`relation skipped. To bring it in, ${cure}`,
 				);
 				continue;
 			}

@@ -25,6 +25,7 @@ import type { SyncMode } from '../../schema/sync.js';
 import { targetPairRow } from '../../targets/pairs.js';
 import { syncIssue } from './issues.js';
 import { linkFeed } from './link.js';
+import { browserReads } from './browser.js';
 import { asksForFeed, resolveSync } from './mode.js';
 import { changedTogether, togetherInput } from './together.js';
 import type { Feed, ProjectSync, ResolvedSync, SyncIssue } from './types.js';
@@ -93,6 +94,7 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 	const readsTables = (rows: readonly ReadRow[]) => [...new Set(rows.map((r) => r.table))].sort();
 
 	const together = togetherInput(input.relations, projectMode);
+	const reads = browserReads(all, projectMode);
 
 	const feeds: Feed[] = [];
 	const issues: SyncIssue[] = [];
@@ -108,7 +110,14 @@ export function deriveProjectFeeds(input: ProjectFeedsInput): ProjectSync {
 			continue;
 		}
 		if (frontend && sync.load === 'on_demand') {
-			issues.push(syncIssue('on_demand_in_browser', name, `'load: on_demand' is not read in the browser yet: its collection still loads every row of the feed.`));
+			const family = [...reads].filter(([, { onDemand }]) => onDemand.includes(name)).map(([member]) => member).filter((member) => member !== name);
+			const others = family.length > 0 ? `, and with it '${family.join("' and '")}': a base and its kinds are read one way` : '';
+			const read = exposure(definition, 'rest').exposed ? 'the generated frontend reads it over REST' : 'the generated frontend does not have it, because it has no REST to read it over';
+			issues.push(syncIssue('on_demand_in_browser', name, `'load: on_demand' is not read in the browser yet, so ${read}${others}. Take 'load: on_demand' out, and it is live there and loaded whole. A client of your own can read the feed as it is.`));
+		}
+		const [, ...followed] = rows;
+		if (sync.load === 'on_demand' && followed.length > 0) {
+			issues.push(syncIssue('on_demand_follows', name, `its rows are in sight only while those of '${[...new Set(followed.map((row) => row.name))].join("' and '")}' are. Take 'load: on_demand' out, or have a client of your own that loads on demand ask again for the rows it keeps.`));
 		}
 
 		const columns = entityTableColumns({ definition, definitionOf, tenancyColumn, behaviorsTimezone });

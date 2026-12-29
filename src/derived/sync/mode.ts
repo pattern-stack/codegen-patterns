@@ -64,7 +64,7 @@ const BROWSER_WAY: Readonly<Record<SyncMode, NetworkWay>> = { api: 'rest', elect
 /** What a message says of an entity the frontend does not have ({@link inBrowser} is false). */
 export const NOT_IN_BROWSER = 'has no way for its rows to reach the browser (api: false, or no rest in expose:)';
 
-/** Whether the frontend has the entity: there is a way for its rows to get there (ADR-051 §2). */
-export function inBrowser(definition: ExposureInput & { entity: { sync?: SyncDeclaration } }, projectMode: SyncMode): boolean {
-	return exposure(definition, rowFor('sync', BROWSER_WAY, resolveSync(definition.entity.sync, projectMode).mode)).exposed;
+/** Whether the frontend has the entity: there is a way for its rows to get there (ADR-051 §2). `mode` is `browserReads`'s. */
+export function inBrowser(definition: ExposureInput, mode: SyncMode): boolean {
+	return exposure(definition, rowFor('sync', BROWSER_WAY, mode)).exposed;
 }

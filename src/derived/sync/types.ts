@@ -62,6 +62,7 @@ export type SyncRule =
 	| 'junction_rows'
 	| 'feed_name'
 	| 'on_demand_in_browser'
+	| 'on_demand_follows'
 	| 'role_missing'
 	| 'role_login'
 	| 'role_connect'

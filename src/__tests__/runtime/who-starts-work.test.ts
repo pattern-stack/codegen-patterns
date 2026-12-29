@@ -116,6 +116,7 @@ const CENSUS: Readonly<Record<string, Acts | TouchesNoEntity>> = {
   'src/emitters/http/index.ts': { starts: 'setTimeout, SIGINT, SIGTERM, error', because: 'stops the process' },
   'src/cli/shared/init-scaffold.ts': { starts: 'SIGINT, SIGTERM', because: 'stops the process' },
   'src/cli/shared/project-database.ts': { starts: 'error', because: "keeps a cut connection from ending the command, which a person runs" },
+  'src/emitters/frontend/emit-live.ts': { starts: 'setTimeout', because: 'runs in the browser: a feed waits a moment before it asks once more' },
   'src/emitters/composition/emit-composition.ts': {
     starts: 'start, start, start, start',
     because:

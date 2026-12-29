@@ -406,22 +406,23 @@ const removedFrontendKey = (key: string, instead: string) =>
  * - `mode` — global default sync mode (`api` | `electric`). Per-entity `sync:`
  *   wins. Default `api`: nothing is a live feed until the project, or an entity, says so (SYNC-2). Read through `projectSyncMode` (`src/derived/sync/`), the one
  *   rule for what an entity with no `sync:` resolves to. (`offline` is deferred — see the spec OQ-6.)
- * - `shapeUrl` — Electric shape base path. Default `/v1/shape`.
- * - `useTableParam` — emit the `params: { table }` shape-URL form. Default true.
- * - `apiBaseUrlImport` — when set, the api client imports `API_BASE_URL` from
- *   this module and uses it as baseURL. Default `null` (use `apiUrl`).
- * - `apiUrl` — REST base path used when no `apiBaseUrlImport`. Default `/api`.
+ * - `apiBaseUrlImport` — when set, every request, a feed's too, starts from the `API_BASE_URL` of
+ *   this module. Default `null` (use `apiUrl`).
+ * - `apiUrl` — the app's base path when there is no `apiBaseUrlImport`. Default `/api`.
+ *
+ * `.strict()`: a mistyped key is an error, not a setting that does nothing.
  */
 export const FrontendSyncConfigSchema = z
   .object({
     mode: z.enum(SYNC_MODES).default('api'),
-    shapeUrl: z.string().default('/v1/shape'),
-    useTableParam: z.boolean().default(true),
+    shapeUrl: removedFrontendKey('frontend.sync.shapeUrl', "a page asks your app for a feed by its name, at the address its REST requests go to (apiUrl, or apiBaseUrlImport)"),
+    useTableParam: removedFrontendKey('frontend.sync.useTableParam', 'a page asks for a feed by its name, and never names a table'),
     columnMapper: removedFrontendKey('frontend.sync.columnMapper', "each live collection's column names are printed from the YAML"),
     columnMapperNeedsCall: removedFrontendKey('frontend.sync.columnMapperNeedsCall', "each live collection's column names are printed from the YAML"),
     apiBaseUrlImport: z.string().nullable().default(null),
     apiUrl: z.string().default('/api'),
   })
+  .strict()
   .prefault({});
 
 export type FrontendSyncConfig = z.infer<typeof FrontendSyncConfigSchema>;

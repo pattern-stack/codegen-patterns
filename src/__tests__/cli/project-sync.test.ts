@@ -274,7 +274,7 @@ describe('nothing is a live feed until the project, or an entity, says so', () =
 		expect(fs.existsSync(sqlFile(root))).toBe(true);
 		expect(routeFiles(root).every((f) => fs.existsSync(f))).toBe(true);
 		expect(barrel(root)).toContain('SyncModule');
-		expect(collection(root, 'note')).toContain('electricCollectionOptions');
+		expect(collection(root, 'note')).toContain('liveCollection');
 	});
 
 	test('a project that says nothing and one entity that does: exactly that one, loaded as it says', async () => {
@@ -285,7 +285,8 @@ describe('nothing is a live feed until the project, or an entity, says so', () =
 		expect(out).not.toMatch(/by the project's default|no live feeds/);
 		expect(syncOf((await run([...NEW, '--json'], root)).out).feeds).toEqual(['notes']);
 		expect(fs.readFileSync(routeFiles(root)[0]!, 'utf8')).not.toContain('tags');
-		expect(collection(root, 'note')).toContain('electricCollectionOptions');
+		// Its feed is there, on demand; the browser reads it over REST until it can ask that way.
+		expect(collection(root, 'note')).toContain('queryCollectionOptions');
 		expect(collection(root, 'tag')).toContain('queryCollectionOptions');
 	});
 
@@ -296,7 +297,7 @@ describe('nothing is a live feed until the project, or an entity, says so', () =
 			expect(code).toBe(0);
 			expect(out).toContain('sync: live feeds: notes, tags, note_tags');
 			expect(fs.readFileSync(sqlFile(root), 'utf8')).toContain('ALTER TABLE "note_tags" REPLICA IDENTITY FULL;');
-			expect(collection(root, 'note-tag')).toContain('electricCollectionOptions');
+			expect(collection(root, 'note-tag')).toContain('liveCollection');
 		}
 	});
 
@@ -307,7 +308,7 @@ describe('nothing is a live feed until the project, or an entity, says so', () =
 		expect(out).toMatch(/sync: live feeds: notes$/m);
 		expect(out).toContain("note.noteTags: the link 'note_tag' is not live");
 		expect(out).toContain("To bring it in, write 'sync: electric' on 'tag'");
-		expect(collection(root, 'note')).toContain('electricCollectionOptions');
+		expect(collection(root, 'note')).toContain('liveCollection');
 		expect(fs.existsSync(path.join(root, 'apps/frontend/src/generated/collections/note-tag.ts'))).toBe(false);
 	});
 

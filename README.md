@@ -258,10 +258,8 @@ frontend:
     function: getAuthorizationHeader   # auth-header fn; null DISABLES the header
   sync:
     mode: api                # what an entity with no `sync:` of its own does (api | electric)
-    shapeUrl: /v1/shape      # Electric shape base path
-    useTableParam: true      # emit `params: { table }` shape-URL form
     apiBaseUrlImport: null   # when set, import API_BASE_URL from it as baseURL
-    apiUrl: /api             # REST base path when no apiBaseUrlImport
+    apiUrl: /api             # where the app answers, when no apiBaseUrlImport: REST and feeds alike
   fields:
     textareaThreshold: 500  # string→textarea cutoff (strict >); null DISABLES
 ```
@@ -285,11 +283,12 @@ entity:
   # sync: api                                 # requested over HTTP, as usual
 ```
 
-`api` wires `queryCollectionOptions` (REST via TanStack Query); `electric` wires
-`electricCollectionOptions`. An entity with no `sync:` takes `frontend.sync.mode` in a project that emits a
+`api` wires `queryCollectionOptions` (REST via TanStack Query); `electric` wires a live collection that asks your
+app for its feed by name ([Live feeds through your app](docs/consumer/sync-gateway.md)), once the page has said who is
+signed in (`<Session of={…}>` or `setSession`). An entity with no `sync:` takes `frontend.sync.mode` in a project that emits a
 frontend, and is `api` in one that does not. **That mode is `api` until you write `electric`:** nothing is a live feed until
-the project, or an entity, says so, and `entity new` names each one that is. `load: on_demand` is accepted and printed; the generated collections still
-load every row, and `entity new` says so. `offline` (Electric + Dexie) is deferred — the schema rejects it.
+the project, or an entity, says so, and `entity new` names each one that is. An entity with `load: on_demand`, and its whole family,
+is read over REST in the browser for now, and `entity new` says so. `offline` (Electric + Dexie) is deferred — the schema rejects it.
 
 An entity that says `sync: electric`, or takes it from the default, and cannot be a feed stops `entity new` before it
 writes anything:

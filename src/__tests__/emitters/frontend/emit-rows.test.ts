@@ -172,7 +172,7 @@ describe('the dates', () => {
 	});
 
 	it("reads from a feed the kinds its table has, and no other", () => {
-		expect(file('collections/account.ts')).toContain('timestamptz: zonedDate,\n\t\t\t\ttimestamp: zonelessDate,\n\t\t\t\tdate: dayDate,');
+		expect(file('collections/account.ts')).toContain('timestamptz: zonedDate,\n\t\t\ttimestamp: zonelessDate,\n\t\t\tdate: dayDate,');
 		// A child's table has none of its base's columns, and this one no date of its own.
 		expect(file('collections/email.ts')).not.toContain('parser');
 	});
@@ -202,7 +202,7 @@ describe('the dates', () => {
 		// Its `fields:` are the last thing in the file.
 		const out = emitWith({ 'junctions/opportunity_tag.yaml': '  due_on:\n    type: date\n  seen_at:\n    type: datetime\n    timezone: false' });
 		expect(out.get('rows/opportunity-tag.ts')).toContain('dueOn: Date');
-		expect(out.get('collections/opportunity-tag.ts')).toContain('timestamptz: zonedDate,\n\t\t\t\ttimestamp: zonelessDate,\n\t\t\t\tdate: dayDate,');
+		expect(out.get('collections/opportunity-tag.ts')).toContain('timestamptz: zonedDate,\n\t\t\ttimestamp: zonelessDate,\n\t\t\tdate: dayDate,');
 	});
 });
 
@@ -243,7 +243,7 @@ describe('the column mapper of a live collection', () => {
 	it('is not there, nor its import, where every name is the same', () => {
 		// Without its timestamps every column of `tag` is one word.
 		const tag = emitChanged({ 'entities/tag.yaml': (yaml) => yaml.replace('behaviors:\n  - timestamps', '') }).get('collections/tag.ts');
-		expect(tag).toContain('electricCollectionOptions<Tag>');
+		expect(tag).toContain('liveCollection<Tag>');
 		expect(tag).not.toMatch(/ColumnMapper|columnMapper/);
 	});
 

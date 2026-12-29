@@ -39,6 +39,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 }) as typeof fetch;
 
 // ---- The page. Imported after the globals above: a collection reads `window` as it is made.
+(await import('../apps/frontend/src/generated/session')).setSession('ada');
 const { opportunityTagCollection } = await import('../apps/frontend/src/generated/collections/opportunity-tag');
 
 const roles = (): string => [...opportunityTagCollection.values()].map((row) => row.role).sort().join(', ');

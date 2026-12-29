@@ -30,8 +30,6 @@ describe('mapFrontendEmitConfig — defaults (absent frontend block)', () => {
 		const c = mapFrontendEmitConfig({});
 		expect(c.globalSyncMode).toBe('api');
 		expect(c.authFunction).toBe('getAuthorizationHeader');
-		expect(c.shapeUrl).toBe('/v1/shape');
-		expect(c.useTableParam).toBe(true);
 		expect(c.apiUrl).toBe('/api');
 		expect(c.apiBaseUrlImport).toBeNull();
 		expect(c.behaviorsTimezone).toBe(true);
@@ -66,18 +64,28 @@ describe('mapFrontendEmitConfig — sync overrides', () => {
 			frontend: {
 				sync: {
 					mode: 'api',
-					shapeUrl: '/shapes',
-					useTableParam: false,
 											apiBaseUrlImport: '@/config/env',
 					apiUrl: '/v2/api',
 				},
 			},
 		});
 		expect(c.globalSyncMode).toBe('api');
-		expect(c.shapeUrl).toBe('/shapes');
-		expect(c.useTableParam).toBe(false);
 		expect(c.apiBaseUrlImport).toBe('@/config/env');
 		expect(c.apiUrl).toBe('/v2/api');
+	});
+
+	it('refuses a key that went, saying what is there instead, and one it has never known', () => {
+		const refusal = (sync: Record<string, unknown>): string => {
+			try {
+				mapFrontendEmitConfig({ frontend: { sync } });
+			} catch (error) {
+				return String(error);
+			}
+			return 'taken';
+		};
+		expect(refusal({ shapeUrl: '/shapes' })).toContain("'frontend.sync.shapeUrl' was removed: a page asks your app for a feed by its name");
+		expect(refusal({ useTableParam: false })).toContain("'frontend.sync.useTableParam' was removed");
+		expect(refusal({ apiURL: '/v2/api' })).toContain('apiURL');
 	});
 });
 

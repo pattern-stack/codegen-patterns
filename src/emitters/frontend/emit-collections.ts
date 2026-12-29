@@ -3,13 +3,12 @@
  *
  * Replaces `templates/entity/new/frontend/collections/*`. Each entity emits one
  * `collections/<name>.ts` branched on its resolved sync mode:
- *   - electric → electricCollectionOptions (real-time shape sync)
+ *   - electric → liveCollection (a feed, by its name)
  *   - api      → queryCollectionOptions backed by the generated REST api client
  *
- * Electric branch ports the deleted `collection.ejs.t` semantics
- * (shapeUrl / useTableParam / auth), with the `typeof window !== 'undefined'` SSR guard adopted uniformly
- * (it was inconsistent across the templates). A collection has no `schema:`: its row
- * type is its type argument, from `rows/`, and the server validates what is written.
+ * A live collection names its feed, how its dates and columns are read, and its key. Where the feed is, who asks and what
+ * becomes of the rows are `sync/live.ts`'s (`liveCollection`): no table, filter, column list or parameter is in browser code. A
+ * collection has no `schema:`: its row type is its type argument, from `rows/`, and the server validates what is written.
  */
 
 import { join } from 'node:path';
@@ -31,25 +30,13 @@ const SOURCE_DESC_SET = 'the entity set';
 const COLLECTION_IMPORT = "import { BTreeIndex, createCollection } from '@tanstack/react-db';";
 const INDEXING = `\t\tautoIndex: 'eager',\n\t\tdefaultIndexType: BTreeIndex,`;
 
-/**
- * The shape/list base URL expression. With `apiBaseUrlImport`, the literal
- * `${API_BASE_URL}/<plural>`; otherwise the configured base (`shapeUrl` for
- * electric, `apiUrl` for api) joined to the plural.
- */
-function baseUrlExpr(base: string, plural: string, apiBaseUrlImport: string | null): string {
-	return apiBaseUrlImport ? `\`\${API_BASE_URL}/${plural}\`` : `\`${base}/${plural}\``;
-}
-
-/** SSR-safe origin: `''` on the server, `window.location.origin` in the browser. */
-const SSR_ORIGIN_EXPR = "typeof window !== 'undefined' ? window.location.origin : ''";
-
 /** What a feed's parser reads: the kinds of date its table has, and no other. */
 function feedDates(kinds: ReadonlySet<string>): { imports: string; parser: string } {
 	const used = Object.entries(FEED_DATES).filter(([kind]) => kinds.has(kind));
-	const names = ['feedOptions', ...used.map(([, d]) => d.reader)].sort();
+	const names = ['liveCollection', ...used.map(([, d]) => d.reader)].sort();
 	return {
 		imports: `import { ${names.join(', ')} } from '../${LIVE_MODULE}';`,
-		parser: used.length > 0 ? `\n\t\t\tparser: {\n${used.map(([, d]) => `\t\t\t\t${d.type}: ${d.reader},`).join('\n')}\n\t\t\t},` : '',
+		parser: used.length > 0 ? `\n\t\tparser: {\n${used.map(([, d]) => `\t\t\t${d.type}: ${d.reader},`).join('\n')}\n\t\t},` : '',
 	};
 }
 
@@ -59,78 +46,56 @@ function feedDates(kinds: ReadonlySet<string>): { imports: string; parser: strin
  */
 function columnNames(renamed: readonly [string, string][]): { imports: string[]; block: string } {
 	if (renamed.length === 0) return { imports: [], block: '' };
-	const lines = renamed.map(([column, prop]) => `\t\t\t\t${column}: '${prop}',`).join('\n');
+	const lines = renamed.map(([column, prop]) => `\t\t\t${column}: '${prop}',`).join('\n');
 	return {
 		imports: ["import { createColumnMapper } from '@electric-sql/client';"],
-		block: `\n\t\t\tcolumnMapper: createColumnMapper({\n${lines}\n\t\t\t}),`,
+		block: `\n\t\tcolumnMapper: createColumnMapper({\n${lines}\n\t\t}),`,
 	};
+}
+
+/** `collections/<feed>.ts` of a live entity or a live link: what of its feed is its own. */
+function liveCollectionFile(own: {
+	source: string;
+	camelName: string;
+	/** The feed's name, which is the collection's id too. */
+	feed: string;
+	/** The row type, and the module of `rows/` it is in. */
+	row: string;
+	rowsFile: string;
+	dateKinds: ReadonlySet<string>;
+	renamed: readonly [string, string][];
+	/** The lines of `getKey`, without their indent. */
+	key: readonly string[];
+}): string {
+	const dates = feedDates(own.dateKinds);
+	const columns = columnNames(own.renamed);
+	const imports = [COLLECTION_IMPORT, ...columns.imports, dates.imports, `import type { ${own.row} } from '../${ROWS_DIR}/${own.rowsFile}';`];
+	const body = `${imports.join('\n')}
+
+export const ${own.camelName}Collection = createCollection(
+\tliveCollection<${own.row}>('${own.feed}', {
+${INDEXING}${dates.parser}${columns.block}
+${own.key.map((line) => `\t\t${line}`).join('\n')}
+\t}),
+);
+`;
+	return withBanner(own.source, body);
 }
 
 function buildElectricCollection(
 	entity: EntityRegistryEntry,
 	ctx: FrontendEmitContext,
 ): string {
-	const { config } = ctx;
-	// `table` is the SQL name (TABLE-0) — the shape's `table` param; `plural` is
-	// the API route segment, which follows the code vocabulary.
-	const { camelName, plural, name, fileStem, table } = entity;
-	const dates = feedDates(tableDateKinds(entity.name, ctx));
-	const columns = columnNames(renamedColumns(entity.name, ctx));
-	const { row } = clientRowTypes(entity, ctx);
-
-	const imports: string[] = [
-		"import { electricCollectionOptions } from '@tanstack/electric-db-collection';",
-		COLLECTION_IMPORT,
-	];
-	imports.push(...columns.imports);
-	if (config.authFunction) {
-		imports.push(`import { ${config.authFunction} } from '${config.authImport}';`);
-	}
-	if (config.apiBaseUrlImport) {
-		imports.push(`import { API_BASE_URL } from '${config.apiBaseUrlImport}';`);
-	}
-	imports.push(dates.imports);
-	imports.push(`import type { ${row} } from '../${ROWS_DIR}/${fileStem}';`);
-
-	// shapeOptions.url — SSR-guarded URL construction, two forms.
-	let urlBlock: string;
-	if (config.useTableParam) {
-		urlBlock = `\t\t\turl: new globalThis.URL(
-\t\t\t\t'${config.shapeUrl}',
-\t\t\t\t${SSR_ORIGIN_EXPR},
-\t\t\t).toString(),
-\t\t\tparams: {
-\t\t\t\ttable: '${table}',
-\t\t\t},`;
-	} else {
-		const shapeUrl = baseUrlExpr(config.shapeUrl, plural, config.apiBaseUrlImport);
-		urlBlock = `\t\t\turl: new globalThis.URL(
-\t\t\t\t${shapeUrl},
-\t\t\t\t${SSR_ORIGIN_EXPR},
-\t\t\t).toString(),`;
-	}
-
-	const headersBlock = config.authFunction
-		? `\n\t\t\theaders: {
-\t\t\t\tAuthorization: ${config.authFunction}(),
-\t\t\t},`
-		: '';
-
-	const body = `${imports.join('\n')}
-
-export const ${camelName}Collection = createCollection(
-\telectricCollectionOptions<${row}>({
-\t\tid: '${plural}',
-${INDEXING}
-\t\tshapeOptions: {
-${urlBlock}${headersBlock}${dates.parser}${columns.block}
-\t\t\t...feedOptions('${plural}'),
-\t\t},
-\t\tgetKey: (item) => item.id,
-\t}),
-);
-`;
-	return withBanner(`entities/${name}.yaml`, body);
+	return liveCollectionFile({
+		source: `entities/${entity.name}.yaml`,
+		camelName: entity.camelName,
+		feed: entity.plural,
+		row: clientRowTypes(entity, ctx).row,
+		rowsFile: entity.fileStem,
+		dateKinds: tableDateKinds(entity.name, ctx),
+		renamed: renamedColumns(entity.name, ctx),
+		key: ['getKey: (item) => item.id,'],
+	});
 }
 
 function buildApiCollection(
@@ -196,66 +161,18 @@ export function buildJunctionCollectionFile(
 	junction: JunctionCollectionEntry,
 	ctx: FrontendEmitContext,
 ): string {
-	const { config } = ctx;
-	const { camelName, plural, name, table } = junction;
-	const columns = columnNames(renamedColumns(name, ctx, true));
-
-	const imports: string[] = [
-		"import { electricCollectionOptions } from '@tanstack/electric-db-collection';",
-		COLLECTION_IMPORT,
-	];
-	imports.push(...columns.imports);
-	if (config.authFunction) {
-		imports.push(`import { ${config.authFunction} } from '${config.authImport}';`);
-	}
-	if (config.apiBaseUrlImport) {
-		imports.push(`import { API_BASE_URL } from '${config.apiBaseUrlImport}';`);
-	}
-	const dates = feedDates(tableDateKinds(name, ctx, true));
-	const { className } = junction;
-	imports.push(dates.imports);
-	imports.push(`import type { ${className} } from '../${ROWS_DIR}/${emittedStem(name)}';`);
-
-	let urlBlock: string;
-	if (config.useTableParam) {
-		urlBlock = `\t\t\turl: new globalThis.URL(
-\t\t\t\t'${config.shapeUrl}',
-\t\t\t\t${SSR_ORIGIN_EXPR},
-\t\t\t).toString(),
-\t\t\tparams: {
-\t\t\t\ttable: '${table}',
-\t\t\t},`;
-	} else {
-		const shapeUrl = baseUrlExpr(config.shapeUrl, plural, config.apiBaseUrlImport);
-		urlBlock = `\t\t\turl: new globalThis.URL(
-\t\t\t\t${shapeUrl},
-\t\t\t\t${SSR_ORIGIN_EXPR},
-\t\t\t).toString(),`;
-	}
-
-	const headersBlock = config.authFunction
-		? `\n\t\t\theaders: {
-\t\t\t\tAuthorization: ${config.authFunction}(),
-\t\t\t},`
-		: '';
-
+	const { name } = junction;
 	const key = junction.keyColumns.map((prop) => `\${item.${prop}}`).join(':');
-	const body = `${imports.join('\n')}
-
-export const ${camelName}Collection = createCollection(
-\telectricCollectionOptions<${className}>({
-\t\tid: '${plural}',
-${INDEXING}
-\t\tshapeOptions: {
-${urlBlock}${headersBlock}${dates.parser}${columns.block}
-\t\t\t...feedOptions('${plural}'),
-\t\t},
-\t\t// Composite primary key — a junction table carries no surrogate \`id\`.
-\t\tgetKey: (item) => \`${key}\`,
-\t}),
-);
-`;
-	return withBanner(`junctions/${name}.yaml`, body);
+	return liveCollectionFile({
+		source: `junctions/${name}.yaml`,
+		camelName: junction.camelName,
+		feed: junction.plural,
+		row: junction.className,
+		rowsFile: emittedStem(name),
+		dateKinds: tableDateKinds(name, ctx, true),
+		renamed: renamedColumns(name, ctx, true),
+		key: ['// Composite primary key — a junction table carries no surrogate `id`.', `getKey: (item) => \`${key}\`,`],
+	});
 }
 
 /**
