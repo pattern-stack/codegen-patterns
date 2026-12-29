@@ -108,6 +108,36 @@ const requester = (tenantId: string | null) => ({
 });
 
 for (const [name, starterWith] of Object.entries(STARTERS)) {
+  describe(`${name} — who started the run`, () => {
+    const startedBy = async (as: <T>(fn: () => Promise<T>) => Promise<T>, options: JobStartOptions = {}) => {
+      const { starter } = await starterWith({});
+      return (await as(() => starter.start('toy.start', {}, { tenantId: 't-1', ...options }))).run.requestedBy;
+    };
+    const ann: Parameters<typeof startedBy>[0] = (fn) => withRequester({ ...requester('t-1'), userId: 'ann' }, fn);
+
+    it('records who is really there when they act as somebody else', async () => {
+      const as = (more: { actedBy?: string; userId?: string }) => (fn: Parameters<typeof ann>[0]) => withRequester({ ...requester('t-1'), userId: 'bob', ...more }, fn);
+      expect(await startedBy(as({ actedBy: 'admin' }))).toBe('admin');
+      expect(await startedBy(as({ actedBy: 'admin' }), { requestedBy: 'cat' })).toBe('cat');
+      // The app's own work inside an admin's request is still that admin's.
+      expect(await startedBy((fn) => withRequester({ ...requester('t-1'), userId: 'ann', actedBy: 'admin' }, () => withRequester(systemActor('t-1'), fn)))).toBe('admin');
+    });
+
+    it('what the caller passes, else the person signed in, else nobody', async () => {
+      expect(await startedBy(ann)).toBe('ann');
+      expect(await startedBy(ann, { requestedBy: 'bob' })).toBe('bob');
+      expect(await startedBy(ann, { requestedBy: null })).toBeNull();
+      expect(await startedBy((fn) => withNoRequester(fn))).toBeNull();
+      expect(await startedBy((fn) => withNoRequester(fn), { requestedBy: 'bob' })).toBe('bob');
+    });
+
+    it("the app's own work and a key with a role are no person", async () => {
+      expect(await startedBy((fn) => withRequester(systemActor('t-1'), fn))).toBeNull();
+      expect(await startedBy((fn) => withRequester({ userId: 'system' }, fn))).toBeNull();
+      expect(await startedBy((fn) => withRequester({ roles: ['exporter'], tenantId: 't-1' }, fn))).toBeNull();
+    });
+  });
+
   describe(`${name} — the run tenant`, () => {
     it("the caller's tenant wins", async () => {
       const { starter } = await starterWith({});

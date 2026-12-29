@@ -150,6 +150,7 @@ names none.
 **For events it isn't opt-in in an app that has tenants.** Once an entity is `tenant_scoped`, `entity new` stops until
 `events.multi_tenant` is on, and prints the line: a handler has no tenant otherwise, and can't read that entity.
 `subsystem install events` turns it on in such a project, and `subsystem install identity` in an app that has events.
+`integration.multi_tenant` is the same: refused off in such an app, and turned on by the same two installs.
 
 ## Why ordering matters (the dependency graph)
 

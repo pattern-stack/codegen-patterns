@@ -45,7 +45,8 @@ uses `.ts` imports that `tsc` rewrites at build, ADR-037's package mode). Export
 - no `@repo/*` import: the shapes live in `src/shapes/`;
 - the Biome fences become tests (`src/__tests__/fences.test.ts`): the core imports only `zod` and its own files; each
   framework only under its export path; production code never imports `./testing`;
-- ids are loosened: `requestedBy` is any string, not a uuid; the emitted tables use `text` tenant and user columns
+- ids are loosened: `requestedBy` is any string, not a uuid (the start takes the signed-in person's, `actedBy` first, when the caller names
+  none, revised 27 Dec 2026); the emitted tables use `text` tenant and user columns
   (codegen's `tenancy:` decides the type), never FKs to an `organizations` table.
 
 The package's own tests run in codegen's `test-all` (`just test-jobs`: `bun test packages/jobs/src` and its

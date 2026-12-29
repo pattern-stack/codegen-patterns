@@ -277,7 +277,7 @@ per row. The page also says which entity is the tenant, or that it is outside th
 
 ### What each command does with a problem
 
-| | `reference`, `coverage`, `event_tenant`, `kind_unasked` (`error`) | `synced_fields`, `tenant_unsaid`, `unused` (`warning`) |
+| | `reference`, `coverage`, `unnamed_tenant`, `kind_unasked` (`error`) | `synced_fields`, `tenant_unsaid`, `unused` (`warning`) |
 |---|---|---|
 | `entity new`, `junction new` | The pre-flight refuses the run, `--dry-run` and `entity validate` too (CLI-2 §2). Nothing is written. | One warning line for all of them; the run goes on. |
 | `codegen project access` | Printed; exit 0. | Printed; exit 0. |

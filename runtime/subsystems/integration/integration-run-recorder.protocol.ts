@@ -125,8 +125,8 @@ export interface IIntegrationRunRecorder {
    * @param subscriptionId  optional FK filter; omit for cross-subscription view
    * @param tenantId        required by Drizzle backend when
    *                        `INTEGRATION_MULTI_TENANT` is on (throws
-   *                        `MissingTenantIdError` otherwise); memory backend
-   *                        accepts but ignores
+   *                        `MissingTenantIdError` otherwise). Used whenever
+   *                        given
    */
   listRecent(
     limit: number,

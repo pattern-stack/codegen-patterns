@@ -7,11 +7,13 @@ import { parse } from 'yaml';
 
 import { ACTION_NAMES } from '../../access/actions.js';
 import {
-	EVENTS_TENANT_AT,
+	TENANT_NAMERS,
+	TENANT_NAMING,
+	tenantOptionAt,
+	type TenantNaming,
 	INSTALLED_ENTITIES,
 	grantedByInstall,
 	type InstalledEntities,
-	REWRITE_EVENTS_TABLE,
 	ROLES_AT,
 	SCAFFOLD_CONTEXT,
 	SCAFFOLD_GRANT_SET,
@@ -95,15 +97,15 @@ interface OwnWorkFix {
  */
 const OWN_WORK: readonly { rule: AccessIssue['rule']; at: string; fix(input: AccessFixInput): OwnWorkFix }[] = [
 	{ rule: 'coverage', at: ROLES_AT, fix: ({ source, config }) => ({ additions: config === undefined ? [] : [systemRoleAddition(source, config)], then: [], and: 'declare the role' }) },
-	{
-		rule: 'event_tenant',
-		at: EVENTS_TENANT_AT,
-		fix: ({ source, ownEventsTable }) => ({
-			additions: [eventsTenantAddition(source)],
-			then: ownEventsTable ? [REWRITE_EVENTS_TABLE] : [],
-			and: 'turn events.multi_tenant on',
+	...TENANT_NAMING.map((name) => ({
+		rule: 'unnamed_tenant' as const,
+		at: tenantOptionAt(name),
+		fix: ({ source, ownEventsTable }: AccessFixInput): OwnWorkFix => ({
+			additions: [tenantAddition(source, name)],
+			then: TENANT_NAMERS[name].then({ ownEventsTable }),
+			and: `turn ${tenantOptionAt(name)} on`,
 		}),
-	},
+	})),
 ];
 
 function waysToFix(input: AccessFixInput, both: AccessAddition[], then: string[]): Ways | null {
@@ -175,9 +177,9 @@ function systemRoleAddition(source: string, config: AccessConfig): AccessAdditio
 	};
 }
 
-/** The option that has an event say whose it is, in the `events:` block that is there. */
-function eventsTenantAddition(source: string): AccessAddition {
-	return { under: 'events', items: ['multi_tenant: true'], keys: true, roles: [], edit: setInBlock(source, 'events', 'multi_tenant', 'true') };
+/** The option that has a subsystem say whose its work is, in the block that is there. */
+function tenantAddition(source: string, name: TenantNaming): AccessAddition {
+	return { under: name, items: ['multi_tenant: true'], keys: true, roles: [], edit: setInBlock(source, name, 'multi_tenant', 'true') };
 }
 
 /** A kind's action that the base's own line covers needs no line of its own. */

@@ -396,8 +396,8 @@ describe('the integration system in the composition (S-3)', () => {
 		})('/generated/integration-system.ts');
 		expect(system).toContain("uses: ['access'],");
 		expect(system).toContain('create: ({ access }): IntegrationApi => ({\n    access,');
-		expect(system).toContain('cursors: new MemoryCursorStore(),');
-		expect(system).toContain('recorder: new MemoryRunRecorder(),');
+		expect(system).toContain('cursors: new MemoryCursorStore(true),');
+		expect(system).toContain('recorder: new MemoryRunRecorder(true),');
 		expect(system).toContain('differ: new DeepEqualDiffer<object>({"unignore":["deletedAt"]}),');
 		expect(system).toContain('multiTenant: true,');
 		expect(system).not.toContain('drizzle-backend');

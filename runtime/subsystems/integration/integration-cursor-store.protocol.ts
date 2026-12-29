@@ -13,11 +13,9 @@
  *
  * Both methods accept an optional `tenantId`. When `INTEGRATION_MULTI_TENANT` is
  * enabled (SYNC-6), the Drizzle backend MUST scope every read/write by
- * `tenant_id`, and a `null`/missing value throws `MissingTenantIdError` at
- * the module boundary. When the flag is off, `tenantId` is ignored.
- *
- * The in-memory backend ignores `tenantId` unconditionally — its state is
- * process-local; cross-tenant isolation there is not meaningful.
+ * `tenant_id`, and a missing value throws `MissingTenantIdError` at the module
+ * boundary. When the flag is off, naming one is not compulsory. A value that is
+ * given is used by both backends: `null` is the rows with no tenant.
  *
  * Why a signature change instead of a tenant-proxy wrapper: multi-tenant
  * correctness bugs are silent and dangerous (cross-tenant cursor tampering).
@@ -52,7 +50,7 @@ export interface ICursorStore {
    * Return the last persisted cursor for `subscriptionId`, or `null`.
    *
    * @param tenantId  required when `INTEGRATION_MULTI_TENANT` is on (backend
-   *                  scopes the SELECT by tenant); ignored otherwise.
+   *                  scopes the SELECT by tenant); used whenever given.
    */
   get(subscriptionId: string, tenantId?: string | null): Promise<unknown | null>;
 
@@ -65,7 +63,7 @@ export interface ICursorStore {
    * ignores timestamps.
    *
    * @param tenantId  required when `INTEGRATION_MULTI_TENANT` is on (backend
-   *                  scopes the UPDATE by tenant); ignored otherwise.
+   *                  scopes the UPDATE by tenant); used whenever given.
    */
   put(
     subscriptionId: string,
@@ -79,8 +77,8 @@ export interface ICursorStore {
    * surface current cursor state per subscription.
    *
    * @param tenantId  required by Drizzle backend when `INTEGRATION_MULTI_TENANT`
-   *                  is on (throws `MissingTenantIdError` otherwise); memory
-   *                  backend accepts but ignores.
+   *                  is on (throws `MissingTenantIdError` otherwise). Used
+   *                  whenever given.
    */
   listAll(tenantId?: string | null): Promise<CursorSnapshot[]>;
 }

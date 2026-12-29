@@ -107,16 +107,21 @@ describe('MemoryRunRecorder.listRecent', () => {
   });
 
   describe('tenantId parameter', () => {
-    it('accepts tenantId but does NOT filter on it (memory contract)', async () => {
+    it('lists only the tenant it is given, and every run when given none', async () => {
       await seedRun(recorder, 'sub-a', 1_000, { tenantId: 'tenant-a' });
       await seedRun(recorder, 'sub-a', 2_000, { tenantId: 'tenant-b' });
 
-      // Memory backend ignores tenantId — both rows come back regardless
-      // of the value passed. This matches MemoryCursorStore's behavior.
       const rowsA = await recorder.listRecent(10, undefined, 'tenant-a');
-      expect(rowsA).toHaveLength(2);
-      const rowsNone = await recorder.listRecent(10);
-      expect(rowsNone).toHaveLength(2);
+      expect(rowsA.map((r) => r.tenantId)).toEqual(['tenant-a']);
+      expect(await recorder.listRecent(10)).toHaveLength(2);
+      await seedRun(recorder, 'sub-a', 3_000, { tenantId: null });
+      expect((await recorder.listRecent(10, undefined, null)).map((r) => r.tenantId)).toEqual([null]);
+    });
+
+    it('with multiTenant on, a list that names no tenant throws, as the Drizzle one does', async () => {
+      const strict = new MemoryRunRecorder(true);
+      await expect(strict.listRecent(10)).rejects.toThrow("Missing tenantId for integration operation 'listRecent'");
+      expect(await strict.listRecent(10, undefined, null)).toEqual([]);
     });
   });
 

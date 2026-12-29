@@ -17,6 +17,18 @@ second sign-in updates the first one's row. An app that installed the starter ta
 and migrates. The migration stops if a person has two rows already. This finds them, and the older of the two goes:
 `select user_id, provider, count(*) from connections group by 1, 2 having count(*) > 1;`
 
+### Who and where of background work
+
+- **A sync run's tenant is no longer dropped.** `integration.multi_tenant: false` is refused in an app with a `tenant_scoped`
+  entity, and a tenant that is named is used by the run list and the cursor store either way. Turn the option on, and set
+  `tenant_id` on the `integration_subscriptions` rows you have.
+  `tenantId: null` is the rows with no tenant, with the option on too, and a cursor save that changes no row fails the run.
+- **An event no person caused names no one.** A nullable `updated_by` / `created_by` written by a job, a handler or a sync is
+  `null`, not `__system__`.
+- **The events list uses a `tenantId` it is given**, with `events.multi_tenant` off too. A table without the column throws.
+- **A job run records who started it.** `requestedBy` is what the start passes, else the person signed in (who is really
+  there, when they act as somebody else), else `null`.
+
 ### The database check asks for the subsystems' tables too (DATABASE-1)
 
 - **`codegen project database --check`** and the line at boot name a table of an installed subsystem (`events: domain_events`, the job

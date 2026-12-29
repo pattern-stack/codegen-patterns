@@ -444,7 +444,7 @@ type Said = { readonly [K in keyof RequesterContext]-?: RequesterContext[K] };
  */
 const A_SIGN_IN_MAY_SAY: { readonly [K in keyof Said]: (said: Said[K], copy: Copy) => Said[K] | undefined } = {
   // A blank id, or one that names the app, names nobody.
-  userId: (userId) => (isNamed(userId) ? personOf(userId) : undefined),
+  userId: (userId) => personSignedIn({ userId }),
   // As said, whoever it names: one left out would let through what refuses somebody who acts as another. Empty says nobody does.
   actedBy: (actedBy) => actedBy || undefined,
   organizationId: (organizationId) => organizationId,
@@ -668,6 +668,12 @@ const NOT_A_USER: ReadonlySet<unknown> = new Set([SYSTEM_ACTOR_ID, 'system']);
 /** `id` when it names a person, else `undefined`: nobody. */
 export function personOf(id: string | undefined): string | undefined {
   return NOT_A_USER.has(id) ? undefined : id;
+}
+
+/** The person a requester names, else `undefined`: a blank id, the app's own actor and a key with no user id are none. */
+export function personSignedIn(requester: Pick<RequesterContext, 'userId'> | undefined): string | undefined {
+  const userId = requester?.userId;
+  return userId !== undefined && isNamed(userId) ? personOf(userId) : undefined;
 }
 
 /**

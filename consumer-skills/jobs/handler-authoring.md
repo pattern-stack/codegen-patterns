@@ -82,7 +82,12 @@ export class ContactsService extends ContactService {
   request with no sign-in doesn't count. A trigger or a schedule needs nothing.
 - **`dedupeKey`**: at most one open run per tenant, job and key. What a second start does is `collision`: `join`
   (default, returns the open run), `queue` (a new run held until the ones ahead end), `replace` (cancels the open
-  one). `dedupeWindowMs` makes a start shortly after a run ended return that run too.
+  one). `dedupeWindowMs` makes a start shortly after a run ended return that run too. **For work that is one person's,
+  put the person in the key** (`${userId}:${documentId}`): two people with one key share one run.
+- **`requestedBy`** is who the run's record says started it: what you pass, else the person signed in, else `null` (a
+  script, a public route, a job, a key with no user id). It gives the run no rights. Inside `runAs` it is the person run
+  as, unless somebody acts as them (`actedBy`), who is recorded instead. Never pass on a `requestedBy` that a request
+  sent: nothing checks it.
 - To publish an event and start a job in one transaction, use `eventFlow.publishAndStart` (the `bridge` skill).
 - The operator view of runs (list, read, cancel, pause, resume, signal) is `JobsService` from
   `@pattern-stack/jobs/nest`.

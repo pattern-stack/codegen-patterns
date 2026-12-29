@@ -870,6 +870,52 @@ describe('subsystem — an event says whose it is in a project that has tenants 
 	});
 });
 
+// `integration.multi_tenant` is asked of the project the same way, by both installs. Its tables have `tenant_id` either way.
+describe('subsystem — a sync run says whose it is in a project that has tenants', () => {
+	const install = async (root: string, name: string, ...args: string[]) => capture(() => buildCli().run(['subsystem', 'install', name, '--force', ...args, '--cwd', root]));
+	const configOf = (root: string) => fs.readFileSync(path.join(root, 'codegen.config.yaml'), 'utf-8');
+	const option = (root: string) => /^integration:\n(?:(?: .*)?\n)*? {2}multi_tenant: (\w+)$/m.exec(configOf(root))![1];
+	const project = () => {
+		const root = mkTempProject();
+		tempDirs.push(root);
+		return root;
+	};
+	const scopeAnEntity = (root: string) => {
+		fs.mkdirSync(path.join(root, 'entities'), { recursive: true });
+		fs.writeFileSync(path.join(root, 'entities', 'task.yaml'), 'entity:\n  name: task\n  plural: tasks\ntenant_scoped: true\nfields:\n  title: { type: string, required: true }\n');
+	};
+
+	test('the install writes the option on', async () => {
+		const root = project();
+		scopeAnEntity(root);
+		expect((await install(root, 'integration')).result).toBe(0);
+		expect(option(root)).toBe('true');
+	});
+
+	test('without tenants it is off; a block that is there is kept, and --force-config asks the project again', async () => {
+		const root = project();
+		expect((await install(root, 'integration')).result).toBe(0);
+		expect(option(root)).toBe('false');
+		scopeAnEntity(root);
+		expect((await install(root, 'integration')).result).toBe(0);
+		expect(option(root)).toBe('false');
+		expect((await install(root, 'integration', '--force-config')).result).toBe(0);
+		expect(option(root)).toBe('true');
+	});
+
+	test('install identity turns it on, and says to fill in the rows that are there', async () => {
+		const root = project();
+		fs.writeFileSync(path.join(root, 'codegen.config.yaml'), 'runtime: package\npaths:\n  backend_src: src\ntarget:\n  database: postgres\n  orm: drizzle\n  wiring: pattern-stack\n  http: none\n');
+		expect((await install(root, 'integration')).result).toBe(0);
+		expect(option(root)).toBe('false');
+		const { result, out } = await install(root, 'identity');
+		expect(result).toBe(0);
+		expect(out).toContain('integration: turned on (integration.multi_tenant in codegen.config.yaml)');
+		expect(out).toContain('set tenant_id on the integration_subscriptions rows you have');
+		expect(option(root)).toBe('true');
+	});
+});
+
 describe('subsystem — install identity turns events.multi_tenant on (ACCESS-2c-1)', () => {
 	const TARGET = 'target:\n  database: postgres\n  orm: drizzle\n  wiring: pattern-stack\n  http: none\n';
 	const project = (runtime: 'vendored' | 'package') => {

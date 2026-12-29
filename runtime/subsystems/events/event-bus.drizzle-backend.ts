@@ -527,16 +527,17 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
         sql`${domainEvents.metadata}->>'rootRunId' = ${query.rootRunId}`,
       );
     }
-    // EVT-8: `tenant_id` is a scaffold-time conditional column (emitted only
-    // under `events.multi_tenant: true`). Guard the filter behind the same
-    // `multiTenant` flag, and read the column structurally so this backend
-    // typechecks against both the multi-tenant schema (column present) and
-    // the single-tenant schema (column absent). When multi-tenancy is off
-    // there is no `tenant_id` column to filter on.
-    if (this.opts.multiTenant && query.tenantId !== undefined) {
-      const tenantIdColumn = (
-        domainEvents as unknown as { tenantId: typeof domainEvents.pool }
-      ).tenantId;
+    // A tenant that is given is used, whatever `multiTenant` says. EVT-8: `tenant_id` is a scaffold-time conditional
+    // column (vendored tables have it only with `events.multi_tenant: true`), so it is read structurally, and a
+    // table without it refuses the filter: the answer would be every tenant's events.
+    if (query.tenantId !== undefined) {
+      const tenantIdColumn = (domainEvents as unknown as { tenantId?: typeof domainEvents.pool }).tenantId;
+      if (!tenantIdColumn) {
+        throw new Error(
+          'listEvents was given a tenantId, and domain_events has no tenant_id column: it was written with ' +
+            'events.multi_tenant off. Turn the option on and write the table again, or leave tenantId out.',
+        );
+      }
       conditions.push(
         query.tenantId === null
           ? (sql`${tenantIdColumn} is null` as SQL<unknown>)

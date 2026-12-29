@@ -166,14 +166,14 @@ export interface AccessContext {
  * - `reference`: a name that resolves to nothing, or a declaration the rules refuse.
  * - `coverage`: an entity with a permission no role is granted and `nobody` does not list ("nothing is open or closed
  *   by accident"), or a project with permissions and no `access:` block.
- * - `event_tenant`: the app's events don't say whose they are, and an entity's rows belong to a tenant.
+ * - `unnamed_tenant`: the app's events or sync runs don't say whose they are, and an entity's rows belong to a tenant.
  * - `synced_fields`: a sync saves custom fields as the app itself, and the role `system` may not save one.
  * - `tenant_unsaid`: every tenant reads an entity's rows, and it doesn't write `tenant_scoped` to say whether that is meant (TEN-2).
  * - `kind_unasked`: a capability's own method that changes a base's rows, where each row's kind has to be asked for.
  * - `unused`: a declaration that reaches nothing: a `contexts:` entry no entity is in.
  */
 export interface AccessIssue {
-	rule: 'reference' | 'coverage' | 'event_tenant' | 'kind_unasked' | 'synced_fields' | 'tenant_unsaid' | 'unused';
+	rule: 'reference' | 'coverage' | 'unnamed_tenant' | 'kind_unasked' | 'synced_fields' | 'tenant_unsaid' | 'unused';
 	/** What generation does with it: `error` stops `entity new`, `warning` is printed. Its rule's row says which. */
 	severity: 'error' | 'warning';
 	/** Where: `access.roles.member.grants[1]`, `entity task: permissions[0]`, `contexts.wrok`, or an entity's name. */
@@ -194,7 +194,7 @@ export interface AccessAddition {
 	under: string;
 	/** What to add, each as YAML: an item of the list, or a key with its value. */
 	items: string[];
-	/** The items are keys: the `system` role, `events.multi_tenant`. */
+	/** The items are keys: the `system` role, a `multi_tenant` option. */
 	keys?: true;
 	/** The roles that then have it: the table's own difference with the edit made. Empty where no role gets it. */
 	roles: string[];
@@ -211,8 +211,8 @@ export interface AccessAddition {
 }
 
 /**
- * What clears every `coverage` and `event_tenant` problem, as text to paste: one of two ways. What the app's own work
- * lacks (the `system` role, `events.multi_tenant`) is in both. Every edit's line is the file's as it is now, so they are
+ * What clears every `coverage` and `unnamed_tenant` problem, as text to paste: one of two ways. What the app's own work
+ * lacks (the `system` role, a `multi_tenant` option) is in both. Every edit's line is the file's as it is now, so they are
  * made from the last up.
  */
 export interface AccessFix {

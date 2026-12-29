@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, beforeEach } from 'bun:test';
 import { MemoryCursorStore } from '../../../../runtime/subsystems/integration/integration-cursor-store.memory-backend';
+import { SubscriptionNotSavedError } from '../../../../runtime/subsystems/integration/integration-errors';
 import type { ICursorStore } from '../../../../runtime/subsystems/integration/integration-cursor-store.protocol';
 
 describe('MemoryCursorStore', () => {
@@ -205,12 +206,49 @@ describe('MemoryCursorStore', () => {
       });
     });
 
-    it('ignores tenantId (memory backend does not filter on it)', async () => {
-      await store.put('sub-a', { v: 1 });
-      await store.put('sub-b', { v: 2 });
+    it("keeps one tenant's cursors from another's", async () => {
+      await store.put('sub-a', { at: 1 }, 'tenant-a');
+      await store.put('sub-b', { at: 2 }, 'tenant-b');
+      await expect(store.put('sub-a', { at: 9 }, 'tenant-b')).rejects.toThrow("subscription 'sub-a' is not tenant 'tenant-b''s");
 
-      const snapshots = await store.listAll('tenant-a');
-      expect(snapshots).toHaveLength(2);
+      expect(await store.get('sub-a', 'tenant-a')).toEqual({ at: 1 });
+      expect(await store.get('sub-a', 'tenant-b')).toBeNull();
+      expect((await store.listAll('tenant-a')).map((s) => [s.subscriptionId, s.tenantId])).toEqual([['sub-a', 'tenant-a']]);
+      expect(await store.listAll()).toHaveLength(2);
+    });
+
+    it('takes a seeded subscription at its word about whose it is', async () => {
+      store.subscriptions.set('sub-a', { connectionId: 'c', adapter: 'a', domain: 'd', externalRef: null, updatedAt: new Date(0), tenantId: 'tenant-a' });
+      await expect(store.put('sub-a', { at: 1 }, 'tenant-b')).rejects.toBeInstanceOf(SubscriptionNotSavedError);
+      expect(await store.get('sub-a', 'tenant-a')).toBeNull();
+      expect(store.cursors.size).toBe(0);
+    });
+
+    const seeded = (tenantId: string | null) => ({ connectionId: 'c', adapter: 'a', domain: 'd', externalRef: null, updatedAt: new Date(0), tenantId });
+
+    it('takes null as the rows with no tenant', async () => {
+      await store.put('sub-a', { at: 1 }, 'tenant-a');
+      await store.put('sub-n', { at: 2 }, null);
+      expect(await store.get('sub-a', null)).toBeNull();
+      await expect(store.put('sub-a', { at: 9 }, null)).rejects.toThrow('belongs to a tenant');
+      expect(await store.get('sub-n', null)).toEqual({ at: 2 });
+      expect((await store.listAll(null)).map((s) => s.subscriptionId)).toEqual(['sub-n']);
+    });
+
+    it('with multiTenant off, a seeded row with no tenant is open to a named one, and stays nobody’s', async () => {
+      store.subscriptions.set('sub-a', seeded(null));
+      await store.put('sub-a', { at: 1 }, 'tenant-a');
+      expect(await store.get('sub-a', 'tenant-b')).toEqual({ at: 1 });
+      await store.put('sub-a', { at: 2 }, 'tenant-b');
+      expect(await store.get('sub-a', 'tenant-a')).toEqual({ at: 2 });
+    });
+
+    it('with multiTenant on, a seeded row with no tenant is closed to a named one', async () => {
+      const strict = new MemoryCursorStore(true);
+      strict.subscriptions.set('sub-a', seeded(null));
+      await expect(strict.put('sub-a', { at: 1 }, 'tenant-a')).rejects.toThrow("is not tenant 'tenant-a''s");
+      await strict.put('sub-a', { at: 3 }, null);
+      expect(await strict.get('sub-a', 'tenant-a')).toBeNull();
     });
 
     it('clear() wipes subscriptions metadata too', async () => {

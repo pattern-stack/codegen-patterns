@@ -13,8 +13,11 @@
  */
 import 'reflect-metadata';
 import { beforeEach, describe, expect, it } from 'bun:test';
+import { drizzle } from 'drizzle-orm/pg-proxy';
 import { testAccess } from '../../../../runtime/access/testing';
 import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
+import { DrizzleEventBus } from '../../../../runtime/subsystems/events/event-bus.drizzle-backend';
+import { domainEvents } from '../../../../runtime/subsystems/events/domain-events.schema';
 import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
 
 let seq = 0;
@@ -234,5 +237,43 @@ describe('MemoryEventBus.listEvents — first-class column filters', () => {
 
   it('ignores an absent filter rather than matching on undefined', async () => {
     expect(await ids({})).toEqual(['a', 'b', 'c', 'd']);
+  });
+});
+
+// A tenant that is given is used, whatever `events.multi_tenant` says: a list never answers with another tenant's events.
+describe('DrizzleEventBus.listEvents — a tenant that is given', () => {
+  function listing(multiTenant: boolean) {
+    const captures: { sql: string; params: unknown[] }[] = [];
+    const db = drizzle(async (sql, params) => {
+      captures.push({ sql, params });
+      return { rows: [] };
+    });
+    const bus = new DrizzleEventBus(db as never, testAccess(), { backend: 'drizzle', multiTenant });
+    const whereOf = () => captures.at(-1)?.sql.split(' where ')[1]?.split(' order by ')[0] ?? '';
+    return { bus, captures, whereOf };
+  }
+
+  it.each([[false], [true]])('with multiTenant %p', async (multiTenant) => {
+    const { bus, captures, whereOf } = listing(multiTenant);
+    await bus.listEvents({ tenantId: 'A' });
+    expect(whereOf()).toContain('"tenant_id" = ');
+    expect(captures.at(-1)!.params).toContain('A');
+    await bus.listEvents({ tenantId: null });
+    expect(whereOf()).toContain('"tenant_id" is null');
+    await bus.listEvents();
+    expect(whereOf()).toBe('');
+  });
+
+  it('throws when the option is off and the table has no such column', async () => {
+    const table = domainEvents as unknown as Record<string, unknown>;
+    const column = table['tenantId'];
+    delete table['tenantId'];
+    try {
+      const { bus, captures } = listing(false);
+      await expect(bus.listEvents({ tenantId: 'A' })).rejects.toThrow('domain_events has no tenant_id column');
+      expect(captures).toHaveLength(0);
+    } finally {
+      table['tenantId'] = column;
+    }
   });
 });

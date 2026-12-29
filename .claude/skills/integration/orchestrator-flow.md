@@ -46,7 +46,7 @@ execute(input)
 
 ### 1. `assertTenantId` fires BEFORE `startRun`
 
-When `multiTenant=true` and `input.tenantId` is null/missing, the
+When `multiTenant=true` and `input.tenantId` is missing (`null` is a value: rows with no tenant), the
 orchestrator throws `MissingTenantIdError` at entry. Critically, this
 happens before the `integration_runs` row is opened — no dangling
 `status=running` rows for rejected inputs. The Drizzle backends

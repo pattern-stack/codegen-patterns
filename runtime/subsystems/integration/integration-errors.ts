@@ -9,12 +9,8 @@
 
 /**
  * Thrown by the Drizzle cursor-store / run-recorder backends AND by the
- * orchestrator entry point when `INTEGRATION_MULTI_TENANT` is enabled but the
- * caller did not supply a non-null `tenantId`. Strict enforcement at the
- * boundary — explicit `null` still throws.
- *
- * Disable multi-tenancy on the module (`multiTenant: false`, the default)
- * to opt out of the requirement entirely.
+ * orchestrator entry point when `INTEGRATION_MULTI_TENANT` is enabled and the
+ * call names no tenant. `null` is a value: the rows that belong to none.
  *
  * `operation` identifies the call site (e.g. `'cursor.put'`,
  * `'startRun'`, `'execute'`) so the stack-trace message points at the
@@ -25,10 +21,26 @@ export class MissingTenantIdError extends Error {
   constructor(operation: string) {
     super(
       `Missing tenantId for integration operation '${operation}'. IntegrationModule is ` +
-        `configured with multiTenant: true — every call must include a ` +
-        `non-null tenantId. Either pass the tenantId or disable multi-` +
-        `tenancy on the module.`,
+        `configured with multiTenant: true, so every call names its tenant: ` +
+        `tenantId: '<id>', or tenantId: null for rows that belong to none.`,
     );
+  }
+}
+
+/**
+ * A cursor save that changed no row. Thrown, not passed over: the run would report success and the next one would read
+ * everything again. `tenantId` is the one the save named; `exists`, whether the subscription is there at all.
+ */
+export class SubscriptionNotSavedError extends Error {
+  override readonly name = 'SubscriptionNotSavedError';
+  constructor(subscriptionId: string, tenantId: string | null | undefined, exists: boolean) {
+    const why =
+      !exists || tenantId === undefined
+        ? 'has no row, so its cursor was not saved'
+        : tenantId === null
+          ? 'belongs to a tenant and this save is for rows with none, so its cursor was not saved'
+          : `is not tenant '${tenantId}''s, so its cursor was not saved: set its tenant_id`;
+    super(`integration subscription '${subscriptionId}' ${why}`);
   }
 }
 
@@ -40,15 +52,14 @@ export class MissingTenantIdError extends Error {
  * match on the error in logs/metrics.
  *
  * When `multiTenant` is false, the function is a no-op — `tenantId` may
- * be anything (including `undefined`). When true, `undefined` or `null`
- * throws.
+ * be anything (including `undefined`). When true, `undefined` throws.
  */
 export function assertTenantId(
   tenantId: string | null | undefined,
   options: { multiTenant: boolean; operation: string },
-): asserts tenantId is string {
+): asserts tenantId is string | null {
   if (!options.multiTenant) return;
-  if (tenantId === undefined || tenantId === null) {
+  if (tenantId === undefined) {
     throw new MissingTenantIdError(options.operation);
   }
 }

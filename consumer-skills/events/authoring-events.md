@@ -180,7 +180,7 @@ What fills each payload field, the first that fits:
 
 1. `contact_id` (`<entity>_id`) is the row's `id`.
 2. A column of the row. For a kind of a base (`inherits:`), the base's columns too.
-3. `updated_by`, and `created_by` on a create, are the signed-in user. With nobody signed in: `null` when the field is `nullable`, else the system actor's id. On an `_updated` or `_deleted` event `created_by` falls to the next rules: whoever made that change didn't create the row.
+3. `updated_by`, and `created_by` on a create, are the signed-in user. With nobody signed in, which includes what the app does itself (a job, an event handler, a sync): `null` when the field is `nullable`, else the system actor's id. On an `_updated` or `_deleted` event `created_by` falls to the next rules: whoever made that change didn't create the row.
 4. Any other `nullable` field is `null`.
 5. Anything else is a **generation error**, naming the event and the field. Add the column, make the field `nullable: true`, or take the event out of `emits:` and publish it yourself.
 

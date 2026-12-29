@@ -10,7 +10,7 @@
  * Mirrors `events-config` exactly.
  *
  * Invoked via:
- *   bunx hygen subsystem integration-config --configPath <abs>
+ *   bunx hygen subsystem integration-config --configPath <abs> --backend <name> --multiTenant <'true'|'false'>
  */
 
 export default {
@@ -19,6 +19,8 @@ export default {
       configPath: args.configPath ?? "codegen.config.yaml",
       // The installed backend (S-3): the block's `backend:` is what the module / system builds.
       backend: args.backend ?? "drizzle",
+      // Whether a run names its tenant: true in a project that has tenants.
+      multiTenant: String(args.multiTenant) === "true",
     };
   },
 };

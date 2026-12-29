@@ -18,7 +18,7 @@
  * ## Multi-tenancy
  *
  * When `INTEGRATION_MULTI_TENANT` is true (SYNC-6):
- *   - `startRun` and `recordItem` require non-null `tenantId` on input.
+ *   - `startRun`, `recordItem` and `listRecent` require a `tenantId`: a tenant, or `null` for rows with none.
  *     Enforcement goes through the shared `assertTenantId` helper so the
  *     error message shape matches the orchestrator entry point + the
  *     cursor-store backends.
@@ -27,7 +27,7 @@
  *     aren't guessable cross-tenant. Matches JOB-3's pattern of trusting
  *     the run-id for downstream mutations.
  */
-import { and, desc, eq, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNull, type SQL } from 'drizzle-orm';
 import type { DrizzleClient } from '../../types/drizzle';
 import type {
   CompleteRunInput,
@@ -120,8 +120,9 @@ export class DrizzleIntegrationRunRecorder implements IIntegrationRunRecorder {
     if (subscriptionId !== undefined) {
       conditions.push(eq(integrationRuns.subscriptionId, subscriptionId));
     }
-    if (this.multiTenant) {
-      conditions.push(eq(integrationRuns.tenantId, tenantId as string));
+    // A tenant that is named is used, whatever `multiTenant` says: the option only makes naming one compulsory.
+    if (tenantId !== undefined) {
+      conditions.push(tenantId === null ? isNull(integrationRuns.tenantId) : eq(integrationRuns.tenantId, tenantId));
     }
     const where =
       conditions.length === 0
