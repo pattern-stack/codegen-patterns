@@ -16,6 +16,7 @@ export const CUSTOM_FIELDS_MODULE = 'custom-fields';
 export function buildCustomFieldsFile(): string {
 	const body = `import { useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
+import { problemOf } from './api/client';
 import { queryClient } from './query-client';
 import { toServer } from './${SERVER_MODULE}';
 import { currentSession, inThisSession, onSession, sessionNumber } from './${SESSION_MODULE}';
@@ -66,7 +67,7 @@ async function read(plural: string): globalThis.Promise<CustomFieldsRead> {
 	const own = inThisSession();
 	const { url, headers } = toServer(\`/\${plural}/custom-fields\`);
 	const answer = await own(globalThis.fetch(url, { cache: 'no-store', headers }));
-	if (!answer.ok) throw globalThis.Object.assign(new globalThis.Error(\`GET /\${plural}/custom-fields → \${answer.status}\`), { status: answer.status });
+	if (!answer.ok) throw await own(problemOf(\`GET /\${plural}/custom-fields\`, answer));
 	const fields = (await own(answer.json())) as readonly CustomFieldDefinition[];
 	return { version: answer.headers.get('fields-version'), fields };
 }

@@ -161,6 +161,11 @@ or two tabs of one person. The page was empty until Electric gave up on it, and 
   An answer that has begun is never cut, so a big table may take as long as it needs.
 - Generate again; with a vendored runtime, `codegen project update` first.
 
+### A refused request says why in the browser
+
+A generated hook's `error`, and what an api call rejects with, said `POST /receipts → 400 Bad Request` whatever the server had answered. It is a `RequestProblem` now, with the server's own words as its
+`message` (`lines.0.amount: expected a number, as 12.50`), and `status`, `code`, `fields` and `issues` for a form. Generate again. Where your code reads the old text, read `status`.
+
 ### A save on a page with no list open no longer says that it failed
 
 `useCreate…` and `useUpdate…` of an entity read over REST ended in `SyncNotInitializedError` when nothing on the page had

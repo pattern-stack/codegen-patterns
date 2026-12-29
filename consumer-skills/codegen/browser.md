@@ -114,6 +114,16 @@ All of it is saved or none of it. The hook resolves with the receipt's row, with
 in their collection right after the save, a live part's come by its feed, and every part's lists are asked again.
 `receiptApi.create` answers with the lists too, their dates as `Date`s. An update takes none.
 
+**A refused request says why.** A hook's `error`, and what an api call rejects with, is a `RequestProblem` (from the generated root) when the server answered and
+didn't do it. Its `message` is the server's words, each fault with its place, so a page can show it as it is:
+
+```tsx
+{create.error && <p role="alert">{create.error.message}</p>}
+// lines.0.amount: expected a number, as 12.50; merchant: Too small: expected string to have >=1 characters
+```
+
+To put a message beside its input, or in words of your own: `error instanceof RequestProblem`, then `issues` (`path`, `code`, `message`), `code` (`unique_violation`, …), `fields` and `status`.
+
 A live entity's hooks say `Task`; a REST entity's say `TaskCached`, so ask `taskApi.get` for the rest. A kind's
 (`inherits:`) `Summary`, `Detailed` and `Cached` are the flat row, its base's columns and its own.
 

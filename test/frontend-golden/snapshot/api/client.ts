@@ -96,9 +96,52 @@ function columnsOf(body: unknown, lists: readonly string[] = []): unknown {
 	return Object.fromEntries(own.map(([key, value]) => [key, lists.includes(key) && Array.isArray(value) ? value.map((row) => columnsOf(row)) : value]));
 }
 
+/** One thing that is wrong with what was sent: where, as `lines.0.amount` (empty for the whole of it), and what. */
+export interface RequestIssue {
+	path: string;
+	code: string;
+	message: string;
+}
+
+/**
+ * A request that the server refused or failed at. It is an Error, so a hook's `error` is one: `error instanceof RequestProblem`.
+ *
+ * `message` is what the server said, in words for a page: each issue with its place, or the refusal's own sentence.
+ */
+export class RequestProblem extends globalThis.Error {
+	override readonly name = 'RequestProblem';
+	/** What was asked, as `POST /tasks`. */
+	readonly request: string;
+	readonly status: number;
+	/** The server's own code, as `unique_violation`; null when it gave none. */
+	readonly code: string | null;
+	/** The fields the refusal is about, as the server names them; empty when it names none. */
+	readonly fields: readonly string[];
+	/** What is wrong with what was sent, one by one; empty for any other refusal. */
+	readonly issues: readonly RequestIssue[];
+
+	constructor(request: string, status: number, statusText: string, said: unknown) {
+		const { message, code, fields, issues } = (typeof said === 'object' && said !== null ? said : {}) as globalThis.Record<string, unknown>;
+		const found = Array.isArray(issues) ? (issues as RequestIssue[]) : [];
+		const each = found.map((issue) => (issue.path ? `${issue.path}: ${issue.message}` : issue.message)).join('; ');
+		super(each || (typeof message === 'string' && message) || `${request} → ${status} ${statusText}`.trim());
+		this.request = request;
+		this.status = status;
+		this.code = typeof code === 'string' ? code : null;
+		this.fields = typeof fields === 'string' ? fields.split(',').map((field) => field.trim()) : [];
+		this.issues = found;
+	}
+}
+
+/** The problem an answer that isn't a 2xx is. A proxy's may be no JSON. */
+export async function problemOf(request: string, answer: globalThis.Response): Promise<RequestProblem> {
+	const said: unknown = await answer.text().then(globalThis.JSON.parse).catch(() => null);
+	return new RequestProblem(request, answer.status, answer.statusText, said);
+}
+
 /**
  * Base REST transport for `api` sync-mode collections and entity api clients.
- * Throws on non-2xx; returns parsed JSON with the dates at `dates` read, or `undefined` when the answer has no body,
+ * Throws a `RequestProblem` on non-2xx; returns parsed JSON with the dates at `dates` read, or `undefined` when the answer has no body,
  * as a delete's. Once the session has changed, whatever comes of it ends in `SessionOver`.
  */
 export function request<T>(
@@ -121,9 +164,7 @@ async function send<T>(method: string, path: string, body: unknown, dates: DateP
 		body: body === undefined ? undefined : JSON.stringify(columnsOf(body, lists)),
 	});
 
-	if (!res.ok) {
-		throw Object.assign(new Error(`${method} ${path} → ${res.status} ${res.statusText}`), { status: res.status });
-	}
+	if (!res.ok) throw await problemOf(`${method} ${path}`, res);
 
 	const text = await res.text();
 	if (text === '') return undefined as T;
