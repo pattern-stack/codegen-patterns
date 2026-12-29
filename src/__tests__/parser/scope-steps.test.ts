@@ -101,3 +101,58 @@ describe('the parser and the scope derivation take the same steps', () => {
 		expect(changes).toBeGreaterThan(1000);
 	});
 });
+
+describe('a person, their membership and what is part of either (PEOPLE-1)', () => {
+	// `u` is seen through `m`; `h` is the tenant. Each of `m`, `h` and `p` can be a part of another, and so of the person too.
+	const PEOPLE = ['u', 'm', 'h', 'p'];
+	const key = (target: string, foreign_key: string) => ({ type: 'belongs_to', target, foreign_key });
+	const person = (name: string, owner: string | null, more: RawYaml = {}): RawYaml => {
+		const own: RawYaml = name === 'u' ? { seen_through: 'm' } : name === 'm' ? { tenant_scoped: true } : {};
+		const relationships = {
+			...(name === 'm' && owner !== 'u' ? { person: key('u', 'u_id') } : {}),
+			...(name === 'm' && owner !== 'h' ? { tenant: key('h', 'tenant_id') } : {}),
+			...(owner === null ? {} : { owner: { type: 'part_of', target: owner, foreign_key: owner === 'h' && name === 'm' ? 'tenant_id' : `${owner}_id`, inverse: `${name}_parts` } }),
+		};
+		return { entity: { name, plural: `${name}s` }, fields: {}, ...own, relationships, ...more };
+	};
+	const scopesOf = (docs: Record<string, RawYaml>) => {
+		const defs = new Map(Object.entries(docs).map(([n, d]) => [n, EntityDefinitionSchema.parse(d)]));
+		const input = { definitions: () => defs.values(), definitionOf: (n: string) => defs.get(n), pluralOf: (n: string) => `${n}s`, tenancyColumn: 'tenant_id', tablePrefix: '' };
+		return Object.fromEntries(PEOPLE.map((n) => [n, JSON.stringify(scopeOfEntity(n, input))]));
+	};
+
+	it('a lone render reaches every scope an edit changes, over every such model that has scopes', () => {
+		const wrong: string[] = [];
+		const changed = new Set<string>();
+		let loops = 0;
+		for (const m of [null, 'h', 'p', 'u']) {
+			for (const h of [null, 'p', 'u']) {
+				for (const p of [null, 'm', 'h', 'u']) {
+					const owners: Record<string, string | null> = { u: null, m, h, p };
+					const docs = (edited?: string) => Object.fromEntries(PEOPLE.map((n) => [n, person(n, owners[n]!, n === edited ? { behaviors: ['soft_delete'] } : {})]));
+					let before: Record<string, string>;
+					try {
+						before = scopesOf(docs());
+					} catch (err) {
+						if (!/closes a cycle/.test(String(err))) throw err;
+						loops++;
+						continue;
+					}
+					const followersOf = scopeFollowers(PEOPLE.map((n) => parseRaw(person(n, owners[n]!))));
+					for (const edited of PEOPLE) {
+						const after = scopesOf(docs(edited));
+						for (const n of PEOPLE) {
+							if (n === edited || before[n] === after[n]) continue;
+							changed.add(`${edited} ${n}`);
+							if (!followersOf(edited).includes(n)) wrong.push(`m<-${m} h<-${h} p<-${p}: soft_delete on ${edited} changes ${n}'s scope, not reached`);
+						}
+					}
+				}
+			}
+		}
+		expect(wrong).toEqual([]);
+		expect(loops).toBeGreaterThan(5);
+		// The person by their membership, what is a part of them by both, and them by what their membership is a part of.
+		for (const pair of ['m u', 'u p', 'm p', 'p u']) expect(changed).toContain(pair);
+	});
+});

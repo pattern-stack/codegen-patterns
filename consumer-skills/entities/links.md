@@ -94,6 +94,8 @@ reads it from her side. For a type with no direction ("knows"), read both and st
   The generator refuses a link that leaves out the first, and warns of the second (below).
 - **An end that is soft-deleted** hides an owned link when it is the owner. Any other link is still read, and that end reads
   back `null`.
+- **An end that is a person** (`seen_through:`) doesn't hide the link: the end reads back `null` once they have left, unless the link is `part_of` them. A
+  `pattern: Junction` with a person as an end goes with them, and comes back if they do.
 - **Versions.** A link that neither side owns can't be onto a version, or onto a row under one (`version_of`): it would neither
   freeze with it nor be copied into a new draft. If it is content of the version, make it `part_of` that row. If it is said from
   outside, such as who reviews a question, leave `natural_key` off the pair. A link that is part of something else, such as an

@@ -46,6 +46,11 @@ export function fakeWorkspaces() {
     findByUserId: async (u) => memberships.filter((m) => m.userId === u),
     findByWorkspaceId: async (w) => memberships.filter((m) => m.workspaceId === w),
   };
+  /** As the user repository scopes a person (`seen_through`, PEOPLE-1): themselves, a member of the workspace named, or anybody inside `withAllTenants`. */
+  const sees = (id: string): boolean => {
+    const { tenantScope, tenantId, userId } = requireRequester();
+    return tenantScope === 'all' || userId === id || memberships.some((m) => m.userId === id && m.workspaceId === tenantId);
+  };
   const service = new WorkspaceService({
     db: { transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(TX) } as never,
     workspaces: {
@@ -61,14 +66,17 @@ export function fakeWorkspaces() {
       },
     },
     memberships: rows,
-    users: { findById: async (id) => (users.has(id) ? { id } : null) },
+    users: { findById: async (id) => (users.has(id) && sees(id) ? { id } : null) },
     memberRows: async (w) => {
       listedFor.push(w);
       return memberships
         .filter((m) => m.workspaceId === w)
-        .map((m) => ({ user: { id: m.userId, displayName: profiles.get(m.userId)!.displayName }, role: m.role }));
+        .map((m) => {
+          const profile = profiles.get(m.userId);
+          return { user: profile && sees(m.userId) ? { id: m.userId, displayName: profile.displayName } : null, role: m.role };
+        });
     },
-    ownRow: async (u) => profiles.get(u) ?? null,
+    ownRow: async (u) => (sees(u) ? (profiles.get(u) ?? null) : null),
     cache: {
       invalidate: async (k) => void invalidated.push(`${k.principalId}:${k.workspaceId}`),
       evict: (k) => void evicted.push(`${k.principalId}:${k.workspaceId}`),

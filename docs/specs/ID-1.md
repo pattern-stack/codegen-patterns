@@ -75,7 +75,7 @@ the `identity` module):
 
 | Entity | Fields | Notes |
 |---|---|---|
-| `user` | `email` (unique), `display_name` | `api: false`, `generate: { commands: false }`; `shapes: { reference: [display_name] }`, what a workspace's people see of each other. Created by the app (and by sign-in, next release) |
+| `user` | `email` (unique), `display_name` | `api: false`, `generate: { commands: false }`; `shapes: { reference: [display_name] }`, what a workspace's people see of each other; `seen_through: membership` (PEOPLE-1), who sees whom. Created by the app (and by sign-in, next release) |
 | `workspace` | `name`, `slug` (unique) | `api: false`, `generate: { writes: false, commands: false }`: written only by the workspace operations |
 | `membership` | `workspace` and `user` (`belongs_to`, `on_delete: restrict`), `role` (enum), `invited_by` | `api: false`, `writes: false`, `commands: false`; unique `(workspace_id, user_id)`; queries by the pair, by user, by workspace; `permissions: [list_members]`. `tenant_scoped: false` (TEN-2) |
 
@@ -104,6 +104,9 @@ transaction with the cache invalidation, and reads the requester from the reques
   workspace. Allowed for an `owner` or `admin`; only an owner grants or takes away `owner`; the last owner can't be
   demoted or removed (`ConflictError`). A user who doesn't exist is `NotFoundError`, and one already a member is
   `ConflictError`.
+  Whoever is added shares no workspace with the caller yet, so nobody's request sees them (PEOPLE-1): that one look-up of the
+  user runs inside `withAllTenants`, and nothing else of the operation does. So a user's id can be tried for whether it exists,
+  by an owner or admin, as before.
 - `listMine()`: the principal's workspaces, each with its role.
 - `listMembers()`: who is in the requester's workspace, each `{ user, role }`, where `user` is the reference shape
   `user.yaml` declares (the id alone when it declares none): never the email, `invited_by` or the membership's columns.
@@ -112,6 +115,7 @@ transaction with the cache invalidation, and reads the requester from the reques
   repository's typed `with`.
 - `me()`: the principal's own id, email and reference shape. It takes nothing and needs no workspace and no permission;
   a person whose row is gone is 401, and a key with a role and no person is `person_required`.
+  Everybody is in their own sight (PEOPLE-1), so it asks for nothing wider: somebody just removed, with a warm cache, is still answered.
 
 **Why `membership.list_members` and not `membership.read`.** `membership` isn't tenant scoped, so `read` on it means
 every workspace's rows: an app's own route could read them all through the generated `MembershipService`. The list has

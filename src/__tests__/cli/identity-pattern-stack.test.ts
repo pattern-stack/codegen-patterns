@@ -122,6 +122,8 @@ function compose(
 	entitiesDir: string,
 	principalSourceFile = path.join(REPO, 'test/smoke/fixtures-pattern-stack-usage/principal-source.ts'),
 	waysIn: readonly WayIn[] = ['rest'],
+	// The tenant column the install writes: it says that the workspace is the tenant, which a person's scope is asked by (PEOPLE-1).
+	config: { tenancy: { column: string } } | null = { tenancy: { column: 'workspace_id' } },
 ) {
 	const identity: CompositionIdentityInput = {
 		coreImport: '@shared/subsystems/identity/core',
@@ -132,7 +134,7 @@ function compose(
 		roles: ROLES,
 	};
 	const files = planComposition({
-		relations: loadProjectApiContext(ROOT, null, {
+		relations: loadProjectApiContext(ROOT, config, {
 			entitiesDir,
 			junctionsDir: '/nonexistent/junctions',
 		}).relations,
@@ -285,7 +287,10 @@ describe('the requester system and the workspaces module', () => {
 	});
 
 	it('refuses: a missing entity, one outside the identity context, other role choices, no principal source', () => {
-		expect(() => compose(entities(undefined, ['membership']))).toThrow(/no 'membership' entity/);
+		// With nobody seen through it, or the scope of a person stops the run first, and names it too.
+		const unseen = entities((n, y) => (n === 'user' ? y.replace('seen_through: membership\n', '') : y), ['membership']);
+		expect(() => compose(unseen, undefined, undefined, null)).toThrow(/no 'membership' entity/);
+		expect(() => compose(entities(undefined, ['membership']), undefined, undefined, null)).toThrow(/seen_through: 'membership'.* is not in the entity set/);
 		expect(() => compose(entities((n, y) => (n === 'user' ? y.replace('context: identity', 'context: people') : y)))).toThrow(
 			/must be in the 'identity' context/,
 		);

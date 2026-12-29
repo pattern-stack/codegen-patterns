@@ -65,6 +65,8 @@ async function relatedRecords(call: (name: string, args: Record<string, unknown>
   await create('footnote', { words: 'see', sectionId: section, sourceId: document });
   await create('appendix', { label: 'extra', widgetId: widget });
   await create('page', { title: 'front' });
+  const me = ((await call('get_me', {})).result as { id: string }).id;
+  await create('purchase', { title: 'pens', paidById: me, approvedById: me });
   await create('note', { text: 'aside', draftId: await create('draft', { title: 'first words' }) });
 
   const described = new Map<string, Described>();
@@ -110,7 +112,8 @@ async function relatedRecords(call: (name: string, args: Record<string, unknown>
   }
   same([...declared].filter((at) => !seen.has(at)), [], 'every related record that is named was seen');
   // `call` fails on a refusal, which is what an id of another entity gets.
-  for (const { at, entity, id } of ids.values()) same((await call('get_record', { entity, id })).record.id, id, `${at} is a ${entity}`);
+  // Not a person's: `user` has no way in, so a `paidBy` is read where it comes and nowhere else.
+  for (const { at, entity, id } of [...ids.values()].filter((r) => r.entity !== 'user')) same((await call('get_record', { entity, id })).record.id, id, `${at} is a ${entity}`);
   for (const at of ['contact found.account', 'widget got.sections', 'widget got.sections.account', 'widget got.sections.footnotes.source', 'widget got.appendixes', 'footnote found.section']) {
     assert(declared.has(at), `${at} is named`);
   }
@@ -190,13 +193,18 @@ export async function mcpCheck(url: string): Promise<void> {
     // What there is: an entity with REST alone, and identity's own (no way in), are nowhere, in the enum or the words.
     const asAda = await as(ada, north);
     const asBen = await as(ben, south);
-    const exposed = ['account', 'appendix', 'contact', 'customer', 'document', 'draft', 'field_definition', 'field_option', 'footnote', 'memo', 'note', 'page', 'project', 'section', 'widget'];
+    const exposed = ['account', 'appendix', 'contact', 'customer', 'document', 'draft', 'field_definition', 'field_option', 'footnote', 'memo', 'note', 'page', 'project', 'purchase', 'section', 'widget'];
     same((await asAda.call('describe_entities')).entities.map((e) => e.entity).sort(), exposed, 'the entities');
     for (const tool of tools.slice(0, 6)) {
       same([...((tool.inputSchema.properties?.['entity'] as { enum: string[] }).enum)].sort(), exposed, `${tool.name}'s entities`);
     }
     const everything = JSON.stringify([tools.slice(0, 6), await asAda.call('describe_entities'), ...(await Promise.all(exposed.map((entity) => asAda.call('describe_entities', { entity }))))]);
-    for (const hidden of ['ledger', 'membership', 'workspace"', 'user"', 'vault ', 'vaults', '"vault"', 'receipt', 'letter', 'GET /']) assert(!everything.includes(hidden), `${hidden} is in none of it`);
+    // A row's person is the one mention of `user`, which has no way in (PEOPLE-1): the reference a purchase comes with.
+    const payers = ['paidBy', 'approvedBy'].map((name) => ({ name, entity: 'user', fields: ['id', 'displayName'], may_be_empty: true }));
+    const purchase = (await asAda.call('describe_entities', { entity: 'purchase' })) as unknown as { tools: { get_record: { comes_with: unknown } } };
+    same(purchase.tools.get_record.comes_with, payers, 'what a purchase comes with');
+    const elsewhere = everything.replace(/\\?"entity\\?":\\?"user\\?"(?=,\\?"fields\\?":\[\\?"id\\?",\\?"displayName)/g, '');
+    for (const hidden of ['ledger', 'membership', 'workspace"', 'user"', 'vault ', 'vaults', '"vault"', 'receipt', 'letter', 'GET /']) assert(!elsewhere.includes(hidden), `${hidden} is in none of it`);
     for (const entity of ['ledger', 'user', 'workspace', 'membership', 'vault', 'receipt', 'letter']) {
       await asAda.refused('unknown-entity', 'describe_entities', { entity });
       await asAda.refused('unknown-entity', 'find_records', { entity });
@@ -477,6 +485,14 @@ export async function mcpCheck(url: string): Promise<void> {
 
     await asAda.call('delete_record', { entity: 'project', id: roof.id });
     await asAda.refused('not-found', 'get_record', { entity: 'project', id: roof.id });
+    // A row names its payer (PEOPLE-1): a second member of Ada's own, in a workspace of its own.
+    const dana = await person('dana');
+    const shared = await workspace(ada, 'mcp-names');
+    await app.system('requester').runAs({ principalId: ada, workspaceId: shared }, () => app.module('workspaces').service.addMember({ userId: dana, role: 'member' }));
+    const asOwner = await as(ada, shared);
+    const bought = (await asOwner.call('create_record', { entity: 'purchase', values: { title: 'milk', paidById: dana } })).record.id as string;
+    const read = (await asOwner.call('get_record', { entity: 'purchase', id: bought })).record as unknown as { paidById: string; paidBy: unknown };
+    same([read.paidById, read.paidBy], [dana, { id: dana, displayName: 'dana' }], "a row's payer");
   } finally {
     for (const client of clients) await client.close();
     await new Promise((resolve) => server.close(resolve));

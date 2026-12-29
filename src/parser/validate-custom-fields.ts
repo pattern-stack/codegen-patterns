@@ -32,7 +32,7 @@ import { commandsDisabledBy, exposure, waysInOf } from '../derived/api/exposure.
 import { pascalCase } from '../derived/api/names.js';
 import { customFieldColumnTwice, customFieldTableNames } from '../derived/tables/custom-fields.js';
 import { EAV_FIELD_VALUE_ENTITY } from '../derived/wiring/classes.js';
-import { hasTenantAxis, hasUserAxis, scopeOfEntity, type ScopeConfigLiteral } from '../emitters/relations/scope.js';
+import { hasSeenThrough, hasTenantAxis, hasUserAxis, scopeOfEntity, type ScopeConfigLiteral } from '../emitters/relations/scope.js';
 import { resolvedBehaviorNames } from '../patterns/implied-behaviors.js';
 import { deriveRoleRelationships } from '../roles/derive.js';
 import { customFieldSetOf, namedKeyColumns } from '../schema/custom-fields.js';
@@ -41,6 +41,7 @@ import { inheritanceChildrenOf, inheritsOf, matchPairsOf } from '../schema/inher
 import { partsOf, tenantSayersOf } from '../schema/parts.js';
 import { holdsKey, onDeleteOf, ownsTarget, type RelationshipOnDelete } from '../schema/relationship-kinds.js';
 import { isTenantScoped, memberTenantColumn, tenantColumnNotNullIssue } from '../schema/tenancy.js';
+import { isSeenThrough } from '../schema/people.js';
 import { placeInTenant, tenantEntityOf, type TenancyProject } from '../schema/tenant-entity.js';
 import { wayInRow } from '../targets/ways-in.js';
 
@@ -60,6 +61,8 @@ type Whose = { readonly name: string } & (
 			readonly user: boolean;
 			/** Every one of its rows is a user's. */
 			readonly onlyUsers: boolean;
+			/** They are people seen through a membership (PEOPLE-1): in several tenants, so in no one's. */
+			readonly people: boolean;
 	  }
 	| { readonly unknown: string }
 );
@@ -74,6 +77,26 @@ const COMMANDS = "'generate: { commands: false }'";
 
 const belong = (names: readonly string[], to: string) => `${quoted(names)} belong${names.length === 1 ? 's' : ''} to ${to}`;
 const quoted = (names: readonly string[]): string => names.map((n) => `'${n}'`).join(', ').replace(/, (?=[^,]*$)/, ' and ');
+
+/** The scope the manifest gives an entity, so a base's and an owner's count. One that can't be worked out is never taken for none. */
+function whoseIn(byName: ByName, { tenancyColumn, tablePrefix }: ValidateCustomFieldsOptions): (name: string) => Whose {
+	const input = {
+		definitions: () => byName.values(),
+		definitionOf: (name: string) => byName.get(name),
+		pluralOf: (name: string) => byName.get(name)?.entity.plural,
+		tenancyColumn,
+		tablePrefix,
+	};
+	return (name) => {
+		try {
+			const scope = scopeOfEntity(name, input);
+			const tenant = hasTenantAxis(scope);
+			return { name, tenant, user: hasUserAxis(scope), onlyUsers: everyRowAUsers(scope), people: !tenant && hasSeenThrough(scope) };
+		} catch (err) {
+			return { name, unknown: (err as Error).message };
+		}
+	};
+}
 
 export function validateCustomFields(sources: readonly CustomFieldsSource[], options: ValidateCustomFieldsOptions): AnalysisIssue[] {
 	const byName = new Map(sources.map(({ definition }) => [definition.entity.name, definition]));
@@ -91,22 +114,7 @@ export function validateCustomFields(sources: readonly CustomFieldsSource[], opt
 			...(filePath === undefined ? {} : { path: filePath }),
 		}));
 	}
-	const scopeInput = {
-		definitions: () => byName.values(),
-		definitionOf: (name: string) => byName.get(name),
-		pluralOf: (name: string) => byName.get(name)?.entity.plural,
-		tenancyColumn: options.tenancyColumn,
-		tablePrefix: options.tablePrefix,
-	};
-	/** The scope the manifest gives it, so a base's and an owner's count. One that can't be worked out is never taken for none. */
-	const whose = (name: string): Whose => {
-		try {
-			const scope = scopeOfEntity(name, scopeInput);
-			return { name, tenant: hasTenantAxis(scope), user: hasUserAxis(scope), onlyUsers: everyRowAUsers(scope) };
-		} catch (err) {
-			return { name, unknown: (err as Error).message };
-		}
-	};
+	const whose = whoseIn(byName, options);
 
 	// An owner names no table: its values are in `field_value`, whatever that YAML says of itself.
 	const owners = sources.filter(({ definition }) => definition.eav === true).map(({ definition }) => definition.entity.name);
@@ -336,7 +344,7 @@ function openDefinitions(input: {
 	if (!('unknown' in own) && own.tenant) return null;
 	const known = serves.flatMap((w) => ('unknown' in w ? [] : [w]));
 	const ofTenants = known.filter((w) => w.tenant).map((w) => w.name);
-	const ofPeople = ofATenant === null || ofTenants.length > 0 ? [] : known.filter((w) => w.user).map((w) => w.name);
+	const ofPeople = ofATenant === null || ofTenants.length > 0 ? [] : known.filter((w) => w.user || w.people).map((w) => w.name);
 	const unknown = [own, ...serves].flatMap((w) => ('unknown' in w ? [w] : []));
 	const somebodys = ofTenants.length + ofPeople.length > 0;
 	if (!somebodys && unknown.length === 0) return null;
@@ -353,7 +361,7 @@ function openDefinitions(input: {
 			: []),
 		...(lacksTenant && ofPeople.length > 0
 			? [
-					`${belong(ofPeople, 'a user')}, and '${name}', which defines ${its} custom fields, to nobody. This app has tenants ('${ofATenant}' belongs to one): ` +
+					`${belong(ofPeople, 'a person')}, and '${name}', which defines ${its} custom fields, to nobody. This app has tenants ('${ofATenant}' belongs to one): ` +
 						"the people of each read and change everybody's definitions.",
 				]
 			: []),
@@ -374,7 +382,7 @@ function openDefinitions(input: {
 interface CantTellWhose {
 	/** Empty when it can tell, or what it holds is nobody's. */
 	readonly reasons: readonly string[];
-	/** A tenant on it is a way out: no user is among them. */
+	/** A tenant on it is a way out: no user and no person is among them. */
 	readonly tenantIsEnough: boolean;
 	/** …and the one thing wrong. */
 	readonly onlyTheTenant: boolean;
@@ -383,6 +391,7 @@ interface CantTellWhose {
 function cantTellWhose(name: string, holds: readonly Whose[], own: () => Whose): CantTellWhose {
 	const known = holds.flatMap((w) => ('unknown' in w ? [] : [w]));
 	const ofUsers = known.filter((w) => w.user).map((w) => w.name);
+	const people = known.filter((w) => w.people && !w.user).map((w) => w.name);
 	const ofTenants = known.filter((w) => w.tenant && !w.user).map((w) => w.name);
 	const table = ofTenants.length > 0 ? own() : null;
 	const needsTenant = table !== null && !('tenant' in table && table.tenant);
@@ -391,11 +400,17 @@ function cantTellWhose(name: string, holds: readonly Whose[], own: () => Whose):
 	if (ofUsers.length > 0) {
 		reasons.push(`${belong(ofUsers, 'a user')}, and a value table can't say which one: whoever reaches '${name}' has everybody's custom fields.`);
 	}
+	if (people.length > 0) {
+		reasons.push(
+			`The rows of ${quoted(people)} are people seen through a membership ('seen_through'), and a value table can't say whose colleagues they are: ` +
+				`whoever reaches '${name}' has the custom fields of everybody in every tenant.`,
+		);
+	}
 	if (needsTenant) reasons.push(`${belong(ofTenants, 'a tenant')}, and '${name}' doesn't: whoever reaches it has every tenant's custom fields.`);
 	for (const w of [...holds, ...(table === null ? [] : [table])]) {
 		if ('unknown' in w) reasons.push(`Whose the rows of '${w.name}' are can't be worked out, so neither can whose custom fields '${name}' holds (${w.unknown}).`);
 	}
-	const tenantIsEnough = needsTenant && ofUsers.length === 0;
+	const tenantIsEnough = needsTenant && ofUsers.length + people.length === 0;
 	return { reasons, tenantIsEnough, onlyTheTenant: tenantIsEnough && reasons.length === 1 };
 }
 
@@ -474,10 +489,31 @@ function customFieldSetIssues(sources: readonly CustomFieldsSource[], options: V
 		return issues;
 	}
 	const optionName = set.definitions.defines_custom_fields!.options;
+	const whose = whoseIn(new Map(all.map((d) => [d.entity.name, d])), options);
+	/** A part of a person, or a link onto one: in no tenant of its own, as they are. What can't be worked out is another rule's to say. */
+	const readWithAPerson = (name: string): boolean => {
+		const of = whose(name);
+		return 'people' in of && of.people;
+	};
 	if (!set.option) refuse(definitions, `defines_custom_fields.options names '${optionName}', and there is no such entity.`);
 	for (const owner of set.owners) {
 		for (const reference of owner.references) {
-			if (!byName.has(reference)) refuse(owner.definition.entity.name, `custom_fields.references names '${reference}', and there is no such entity.`);
+			const target = byName.get(reference)?.definition;
+			if (target === undefined) refuse(owner.definition.entity.name, `custom_fields.references names '${reference}', and there is no such entity.`);
+			// A field's record is asked for in the tenant of the record that holds the field, and a person's row is in none (PEOPLE-1).
+			else if (isSeenThrough(target, (n) => byName.get(n)?.definition)) {
+				refuse(
+					owner.definition.entity.name,
+					`custom_fields.references names '${reference}', whose rows are people seen through a membership ('seen_through'): a custom field can't point at a person yet. ` +
+						`Take it out, and give '${owner.definition.entity.name}' a belongs_to to '${reference}'.`,
+				);
+			} else if (readWithAPerson(reference)) {
+				refuse(
+					owner.definition.entity.name,
+					`custom_fields.references names '${reference}', whose rows are read only with people seen through a membership ('seen_through'): a custom field can't point at one yet. ` +
+						`Take it out, and give '${owner.definition.entity.name}' a belongs_to to '${reference}'.`,
+				);
+			}
 		}
 	}
 	if (!set.option || issues.length > 0) return issues;

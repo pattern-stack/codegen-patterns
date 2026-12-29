@@ -11,6 +11,7 @@ import type { EntityDefinition } from '../../schema/entity-definition.schema.js'
 import { foreignKeyColumnNullable } from '../../schema/field-nullability.js';
 import { inheritsOf } from '../../schema/inheritance.js';
 import { deriveRoleRelationships, type RoleDefinition } from '../../roles/derive.js';
+import { membershipOf } from '../../schema/people.js';
 import { holdsKey, isVersionOf, ownsTarget } from '../../schema/relationship-kinds.js';
 import { resolveChildTenancy, resolveTenancy } from '../../schema/tenancy.js';
 import { TENANT_ENTITY_COLUMN, tenantEntityName, type TenancyProject } from '../../schema/tenant-entity.js';
@@ -60,6 +61,12 @@ export interface ScopeConfigLiteral {
 	 * out, because the child carries that `ownerScope` itself.
 	 */
 	children?: readonly ChildScopeLiteral[];
+	/**
+	 * `seen_through` (PEOPLE-1): on a person, the membership that makes them visible. `table` is its schema export, `key` ITS key
+	 * onto the person (a property of the membership, not of this row), `scope` its own scope with the tenant axis always on: a
+	 * membership that is not `tenant_scoped` still says of which tenant it is. The runtime renders it as one `EXISTS`.
+	 */
+	seenThrough?: FollowedScope & { key: string };
 }
 
 /** One child of a base, as the base's scope carries it (FAM-2). */
@@ -83,12 +90,13 @@ const FOLLOWS: { readonly [K in keyof ScopeConfigLiteral]-?: (scope: ScopeConfig
 	baseScope: (scope) => [scope.baseScope],
 	ownerScope: (scope) => [scope.ownerScope],
 	ends: (scope) => scope.ends ?? [],
+	seenThrough: (scope) => [scope.seenThrough],
 	// A child's row is read for its owner's alone, so that is all of its scope that counts here.
 	children: (scope) =>
 		(scope.children ?? []).map(({ table, ownerScope }) => ({ table, scope: { tenantScoped: false, softDelete: false, userTracking: false, ownerScope } })),
 };
 
-/** The rows a row of this scope follows: its base's, its owner's, both a link's ends, or a base's children's. Not what those follow in turn. */
+/** The rows a row of this scope follows: its base's, its owner's, both a link's ends, a base's children's, or a person's memberships. Not what those follow in turn. */
 export function followedScopes(scope: ScopeConfigLiteral | null): FollowedScope[] {
 	if (scope === null) return [];
 	return Object.values(FOLLOWS).flatMap((rows) => rows(scope).filter((row) => row !== undefined));
@@ -113,17 +121,29 @@ export function isUnscopedConfig(cfg: ScopeConfigLiteral): boolean {
 		cfg.baseScope === undefined &&
 		cfg.ownerScope === undefined &&
 		cfg.ends === undefined &&
-		cfg.children === undefined
+		cfg.children === undefined &&
+		cfg.seenThrough === undefined
 	);
 }
 
 /**
  * Whether a requester can be refused a row for whose it is, at any level: the entity's own user column, or that of a row it
  * follows (a child's base, a part's owner, a link's end, a base's child's owner). An upsert of such an entity guards its
- * conflict (USER-1).
+ * conflict (USER-1). Whom a person is seen through is no such row: their row is not one user's, nor one tenant's (PEOPLE-1).
  */
 export function hasUserAxis(cfg: ScopeConfigLiteral | null): boolean {
-	return cfg !== null && (cfg.userTracking || followedScopes(cfg).some((row) => hasUserAxis(row.scope)));
+	return cfg !== null && (cfg.userTracking || followedScopes(withoutSeenThrough(cfg)).some((row) => hasUserAxis(row.scope)));
+}
+
+/** Whether a person is seen through a membership at any level of a scope: a requester can be refused such a row too, though it is no one user's. */
+export function hasSeenThrough(cfg: ScopeConfigLiteral | null): boolean {
+	return cfg !== null && (cfg.seenThrough !== undefined || followedScopes(cfg).some((row) => hasSeenThrough(row.scope)));
+}
+
+/** A scope as it is asked where who shares a tenant with the person says nothing: what a person's row is, and their membership's own key. */
+function withoutSeenThrough(scope: ScopeConfigLiteral): ScopeConfigLiteral {
+	const { seenThrough: _seenThrough, ...rest } = scope;
+	return rest;
 }
 
 /**
@@ -131,7 +151,7 @@ export function hasUserAxis(cfg: ScopeConfigLiteral | null): boolean {
  * has no tenant column and is still read only with it (TEN-2), so `scope.tenantScoped` alone doesn't answer this.
  */
 export function hasTenantAxis(cfg: ScopeConfigLiteral | null): boolean {
-	return cfg !== null && (cfg.tenantScoped || followedScopes(cfg).some((row) => hasTenantAxis(row.scope)));
+	return cfg !== null && (cfg.tenantScoped || followedScopes(withoutSeenThrough(cfg)).some((row) => hasTenantAxis(row.scope)));
 }
 
 /** Whether this is the scope of the tenant's own table or of a kind of it (TEN-2): its axis is its `id`, not a tenant column. */
@@ -241,7 +261,14 @@ export function entityScope(
 	 * as `owner` is for a part.
 	 */
 	children?: readonly ChildScopeLiteral[],
+	/** A person's membership (`seen_through`, PEOPLE-1). Required for one, as `owner` is for a part. */
+	seenThrough?: ScopeConfigLiteral['seenThrough'] | null,
 ): ScopeConfigLiteral | null {
+	if (def.seen_through !== undefined && !seenThrough) {
+		throw new Error(
+			`relations: '${def.entity.name}' is seen_through '${def.seen_through}' but that was not supplied — its scope cannot be derived.`,
+		);
+	}
 	if (def.discriminator !== undefined && children === undefined) {
 		throw new Error(
 			`relations: '${def.entity.name}' is a family base but its children were not supplied — its scope cannot be derived.`,
@@ -284,6 +311,7 @@ export function entityScope(
 		userTracking: names.has('user_tracking'),
 		...ownerScopeOf(owner ?? null),
 		...(children === undefined || children.length === 0 ? {} : { children }),
+		...(seenThrough ? { seenThrough } : {}),
 	};
 	return isUnscopedConfig(cfg) ? null : cfg;
 }
@@ -441,7 +469,7 @@ function scopeWalk(
 	const decl = inheritsOf(def);
 	if (decl === null) {
 		const children = followedBase || def.discriminator === undefined ? [] : childrenOf(entityName, input, chain);
-		return entityScope(def, input.tenancyColumn, input.tenantEntity, null, owner, children);
+		return entityScope(def, input.tenancyColumn, input.tenantEntity, null, owner, children, seenThroughOf(def, input, chain));
 	}
 	const baseDef = parsed(decl.base);
 	const basePlural = input.pluralOf(decl.base);
@@ -453,6 +481,35 @@ function scopeWalk(
 	}
 	const baseScope = scopeWalk(decl.base, input, [...chain, entityName], true);
 	return entityScope(def, input.tenancyColumn, input.tenantEntity, { def: baseDef, table: basePlural, scope: baseScope }, owner);
+}
+
+/** The derivation's own word for a scope that is read from itself, by the entities it went through. */
+export class ScopeCycleError extends Error {
+	constructor(
+		readonly through: readonly string[],
+		why: string,
+	) {
+		super(`relations: ${why}, which closes a cycle (${through.join(' → ')}) — its scope cannot be derived.`);
+	}
+}
+
+/**
+ * A person's membership (`seen_through`, PEOPLE-1), or `null`: its table export, its key onto the person and its own scope with the
+ * tenant axis on, whatever it declares. `validate-people.ts` has refused, in `membershipOf`'s words, one that can't say it.
+ */
+function seenThroughOf(def: EntityDefinition, input: ScopeWalk, chain: readonly string[]): NonNullable<ScopeConfigLiteral['seenThrough']> | null {
+	const name = def.seen_through;
+	if (name === undefined) return null;
+	const person = def.entity.name;
+	const says = `'${person}' seen_through: '${name}'`;
+	if (chain.includes(name)) throw new ScopeCycleError([...chain, person, name], `'${person}' is seen_through '${name}'`);
+	const membership = input.definitionOf(name);
+	const table = input.pluralOf(name);
+	if (!membership || !table) throw new Error(`relations: ${says}, which is not in the entity set — the scope of '${person}' cannot be derived.`);
+	const said = membershipOf(membership, person, input);
+	if ('problem' in said) throw new Error(`relations: ${says} ${said.problem}`);
+	const own = scopeWalk(name, input, [...chain, person]) ?? { softDelete: false, userTracking: false };
+	return { table, key: camelCase(said.key), scope: { ...own, tenantScoped: true, tenantColumn: camelCase(said.tenantColumn) } };
 }
 
 /**
@@ -493,10 +550,7 @@ function ownerOf(
 	const owned = partOfRelationship(def);
 	if (!owned?.target || !owned.foreign_key) return null;
 	if (chain.includes(owned.target) || owned.target === entityName) {
-		throw new Error(
-			`relations: '${entityName}' is part_of '${owned.target}', which closes a cycle (${[...chain, entityName, owned.target].join(' → ')}) — ` +
-				'its scope cannot be derived.',
-		);
+		throw new ScopeCycleError([...chain, entityName, owned.target], `'${entityName}' is part_of '${owned.target}'`);
 	}
 	const table = input.pluralOf(owned.target);
 	if (!table) {
@@ -539,6 +593,8 @@ interface DeclaredKey {
 	/** A field's `foreign_key:` holds the one column, so it carries the tenant only when it is the tenant's. */
 	field: boolean;
 	crossTenant: boolean;
+	/** The key that makes a person visible (`seen_through`, PEOPLE-1), which so can't ask whether they already are. */
+	makesVisible?: true;
 }
 
 /** A field's `foreign_key:` onto a generated entity's table; a table the app owns gets no foreign key, so no entry. */
@@ -572,19 +628,20 @@ function checked(keys: readonly DeclaredKey[], source: ScopeConfigLiteral | null
 		// A target that isn't in the set has no table here (the manifest warns of it and leaves its edge out).
 		const table = input.pluralOf(key.target);
 		if (table === undefined || !input.definitionOf(key.target)) continue;
-		const scope = scopeOfEntity(key.target, input);
-		if (scope === null) continue;
+		const of = scopeOfEntity(key.target, input);
+		const scope = of !== null && key.makesVisible ? withoutSeenThrough(of) : of;
+		if (scope === null || isUnscopedConfig(scope)) continue;
 		const prop = camelCase(key.column);
 		// KEY-1: a reference's key takes the tenant along when both rows have the column.
 		const carried = own !== undefined && (prop === own || (!key.field && scope.tenantScoped && !isTheTenants(scope)));
-		const whole = !key.crossTenant || !hasTenantAxis(scope);
-		const asked = whole ? scope : besidesItsTenant(scope);
+		const everyAxis = !key.crossTenant || !hasTenantAxis(scope);
+		const asked = everyAxis ? scope : besidesItsTenant(scope);
 		if (asked === null || !(canDropRow(scope) || (!key.crossTenant && !carried && hasTenantAxis(scope)))) continue;
 		const column = camelCase(key.targetColumn);
 		const entry = JSON.stringify([prop, table, column, asked]);
 		if (listed.has(entry)) continue;
 		listed.add(entry);
-		out.push({ table, key: prop, ...(column === 'id' ? {} : { column }), scope: asked, whole });
+		out.push({ table, key: prop, ...(column === 'id' ? {} : { column }), scope: asked, whole: everyAxis && !key.makesVisible });
 	}
 	return out;
 }
@@ -607,7 +664,8 @@ export function checkedReferencesOf(entityName: string, input: ScopeSet): Checke
 	const declared: DeclaredKey[] = [];
 	for (const rel of holding) {
 		if (followed.has(`${rel.foreign_key} ${rel.target}`)) continue;
-		declared.push({ column: rel.foreign_key, target: rel.target, targetColumn: 'id', field: false, crossTenant: rel.cross_tenant === true });
+		const makesVisible = input.definitionOf(rel.target)?.seen_through === entityName;
+		declared.push({ column: rel.foreign_key, target: rel.target, targetColumn: 'id', field: false, crossTenant: rel.cross_tenant === true, ...(makesVisible ? { makesVisible } : {}) });
 	}
 	const keys = [...declared, ...fieldKeys(Object.entries(def.fields ?? {}).filter(([column]) => !held.has(column)), input)];
 	return checked(keys, scopeOfEntity(entityName, input), input);

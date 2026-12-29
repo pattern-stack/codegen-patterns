@@ -11,9 +11,9 @@
  *              entity that is not a part.
  *
  * A hop is keyed exactly as REL-1's relations manifest keys the edge (`build-graph.ts`): a key-holding relationship
- * or a to-one role by its name camelCased, an owner's parts by the part's `inverse` camelCased. `exposed` says whether the hop's target
- * has any way in (`waysInOf`): what a way in reads by default drops a hop that has none (ADR-044's 2026-09-20 revision),
- * internal reads keep it. A target with some of the reader's ways in and not others stops the run (`neighbours.ts`).
+ * or a to-one role by its name camelCased, an owner's parts by the part's `inverse` camelCased. `exposed` says whether an answer shows
+ * the hop: its target has any way in (`waysInOf`), or it is a reference to a person (`seen_through`, PEOPLE-1), which is shown with
+ * none. What a way in reads by default drops the rest (ADR-044's revisions of 2026-09-20 and 2026-12-27), internal reads keep them. A target with some of the reader's ways in and not others stops the run (`neighbours.ts`).
  *
  * Kept dependency-light: `entity-locals.js` imports it from the shipped `src/` tree.
  */
@@ -22,6 +22,7 @@ import { camelCase } from '../../config/file-naming.js';
 import type { FieldNullabilityDeclaration } from '../../schema/field-nullability.js';
 import { holdsKey, ownsTarget } from '../../schema/relationship-kinds.js';
 import type { OwnedPart } from '../../schema/parts.js';
+import { isSeenThrough } from '../../schema/people.js';
 import { waysInOf, type ExposureInput } from '../api/exposure.js';
 import { deriveRoleRelationships, roleRelationId, type RoleDefinition } from '../../roles/derive.js';
 
@@ -43,6 +44,7 @@ export interface ShapesDefinitionInput extends ExposureInput {
 	> | null;
 	readonly roles?: Record<string, RoleDefinition> | null;
 	readonly inherits?: unknown;
+	readonly seen_through?: string | null;
 	readonly custom_fields?: unknown;
 }
 
@@ -53,7 +55,7 @@ export interface ShapeHop {
 	readonly kind: 'reference' | 'part';
 	/** The entity the hop reaches. */
 	readonly target: string;
-	/** Whether the target has any way in; what a way in reads by default drops a hop that has none. */
+	/** Whether an answer shows it: the target has a way in, or it is a person's reference. What a way in reads by default drops the rest. */
 	readonly exposed: boolean;
 	/** A reference that can read back `null` (`ShapesInput.referenceOptional`). Always false for a part (a list). */
 	readonly nullable: boolean;
@@ -154,12 +156,12 @@ export class ShapesError extends Error {}
 export function deriveEntityShapes(input: ShapesInput): EntityShapes {
 	const { definition, parts, lookup } = input;
 	const name = definition.entity.name;
-	const exposedEntity = (target: string): boolean => {
+	const exposedEntity = (target: string, kind: ShapeEdge['kind']): boolean => {
 		const def = target === name ? definition : lookup(target);
 		if (def === null) {
 			throw new Error(`[codegen] '${name}': a shape reaches '${target}', which has no entity YAML in the set.`);
 		}
-		return waysInOf(def).length > 0;
+		return waysInOf(def).length > 0 || (kind === 'reference' && isSeenThrough(def, lookup));
 	};
 
 	const edges = shapeEdges(definition, parts);
@@ -167,7 +169,7 @@ export function deriveEntityShapes(input: ShapesInput): EntityShapes {
 		key: edge.key,
 		kind: edge.kind,
 		target: edge.target,
-		exposed: exposedEntity(edge.target),
+		exposed: exposedEntity(edge.target, edge.kind),
 		nullable: relationship === null ? false : input.referenceOptional(relationship.name, relationship.rel),
 		origin: edge.origin,
 	});

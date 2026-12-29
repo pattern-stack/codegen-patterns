@@ -215,7 +215,7 @@ export abstract class IntegratedEntityRepository<
         const user = this.col(USER_KEY);
         set[USER_KEY] = sql`coalesce(${user}, excluded.${sql.identifier(user.name)})`;
       }
-      await this.assertFollowedReadable(values, db, { lifecycle: false, current: this.matchedByUpsert(cfg, values) });
+      await this.assertFollowedReadable(values, db, { lifecycle: false, current: this.matchedByUpsert(cfg, values), row: String(w['externalId']) });
 
       const conflict = this.conflictTarget(cfg, values);
       const rows = await db

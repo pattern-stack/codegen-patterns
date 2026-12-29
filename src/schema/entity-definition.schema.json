@@ -1357,6 +1357,11 @@
         }
       ]
     },
+    "seen_through": {
+      "description": "On the entity of a person: the entity whose rows say who is a member of which tenant (PEOPLE-1). A person is read by whoever shares a tenant with them, and a reference to one is shown by its shapes.reference",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
     "indexes": {
       "description": "Indexes over 1+ columns or expressions, optionally partial (where), ordered or gin",
       "type": "array",

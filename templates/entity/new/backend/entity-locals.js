@@ -72,7 +72,7 @@ import { isCascadeTarget } from '../../../../src/derived/cascades/index.js';
 import { exposure } from '../../../../src/derived/api/exposure.js';
 import { projectWaysIn } from '../../../../src/targets/ways-in.js';
 import { deriveEntityShapes } from '../../../../src/derived/shapes/index.js';
-import { belongsToOptional, checkedReferencesOf, hasUserAxis, referencesConstName, scopeConstName, scopeOfEntity } from '../../../../src/emitters/relations/scope.js';
+import { belongsToOptional, checkedReferencesOf, hasSeenThrough, hasUserAxis, referencesConstName, scopeConstName, scopeOfEntity } from '../../../../src/emitters/relations/scope.js';
 import { entityAccessLocals } from '../../../_shared/access.mjs';
 import { asksRowKind } from '../../../../src/derived/access/requirements.js';
 import { shapesLocals } from '../../../_shared/shapes.mjs';
@@ -2213,7 +2213,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     tablePrefix: projectTablePrefix,
   };
   // RFC-0006 §2.3 / PART-2: the rows this entity's rows follow — a child's base (`baseScope`), a part's owner
-  // (`ownerScope`), a base's children's owners (`children`, FAM-2). The relations manifest prints each once, in this
+  // (`ownerScope`), a base's children's owners (`children`, FAM-2), a person's memberships (`seenThrough`, PEOPLE-1). The relations manifest prints each once, in this
   // table's `<TABLE>_SCOPE`; the repository's `behaviors` read them from there. `null` when there is none (or only rows
   // that cannot be dropped).
   // Locals built by hand (a unit test) carry no lookup, and have nothing to follow.
@@ -2223,19 +2223,21 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const scopeTenantColumn = entityLookup ? (ownScope?.tenantColumn ?? null) : tenantScoped ? tenancy.prop : null;
   const scopeTenantScoped = scopeTenantColumn !== null;
   const isTheTenant = scopeTenantColumn === TENANT_ENTITY_COLUMN;
-  const followedScopes = ownScope?.baseScope || ownScope?.ownerScope || ownScope?.children
+  const followedScopes = ownScope?.baseScope || ownScope?.ownerScope || ownScope?.children || ownScope?.seenThrough
     ? {
         scopeConst: scopeConstName(entityNamePlural),
         baseScope: !!ownScope.baseScope,
         ownerScope: !!ownScope.ownerScope,
         ownerIsTheTenant: ownScope.ownerScope?.scope.tenantColumn === TENANT_ENTITY_COLUMN,
         children: !!ownScope.children,
+        seenThrough: !!ownScope.seenThrough,
       }
     : null;
   // REF-2: the constant of the keys this repository's writes are checked over, printed in the manifest; `null` when none is.
   const references = entityLookup && checkedReferencesOf(entityName, scopeInput).length > 0 ? referencesConstName(entityNamePlural) : null;
-  // USER-1: whether an upsert's conflict can find a row that belongs to somebody else, by any level of the scope.
-  const scopeHasUserAxis = hasUserTracking || hasUserAxis(ownScope);
+  // USER-1: whether an upsert's conflict can find a row its caller can't read, by any level of the scope: somebody else's, or a
+  // person who shares no tenant with them (PEOPLE-1).
+  const scopeHasUserAxis = hasUserTracking || hasUserAxis(ownScope) || hasSeenThrough(ownScope);
 
   // FAM-1: this entity's rows are what some key cascades from, and its delete is a real DELETE of its own row (a child's is
   // its base's). Its repository then walks the manifest's `CASCADES`. Decided by the entity's own YAML and its direct

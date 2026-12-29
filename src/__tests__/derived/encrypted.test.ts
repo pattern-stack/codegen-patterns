@@ -135,6 +135,18 @@ describe('through a neighbour', () => {
 		expect(issuesOf({ projectMode: 'electric' }, [vault, box()])).toEqual([]);
 	});
 
+	it("a person's reference shows them though they are closed, so a column in it stops the set (PEOPLE-1)", () => {
+		const member = entity('member', {}, { tenant_scoped: true, relationships: { user: { type: 'belongs_to', target: 'user', foreign_key: 'user_id' } } });
+		const user = (reference: string[], over: Doc = { seen_through: 'member' }) =>
+			entity('user', {}, { ...CLOSED, fields: { name: { type: 'string' }, pin_encrypted: { type: 'string', nullable: true } }, shapes: { reference }, ...over });
+		const set = [member, user(['name', 'pin_encrypted'])];
+		const issues = issuesOf(HONO, set);
+		expect(issues.map((i) => [i.name, i.edits])).toEqual([['user', ["take 'pin_encrypted' out of 'shapes.reference'"]]]);
+		expect(issues[0]!.message).toStartWith("'user' would give out pin_encrypted in its reference, which every answer that points at a 'user' shows ('seen_through').");
+		expect(issuesOf(HONO, issues.reduce(applyEdits, set))).toEqual([]);
+		expect(issuesOf(HONO, [member, user(['name', 'pin_encrypted'], {})])).toEqual([]);
+	});
+
 	it('a closed entity is in no default read: neither as a part nor as a reference that lists the column', () => {
 		const set = [
 			entity('safe'),

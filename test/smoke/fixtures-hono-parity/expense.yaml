@@ -1,0 +1,26 @@
+# A row that names people (PEOPLE-1): one who must be there and one who may.
+entity:
+  name: expense
+  plural: expenses
+  context: home
+  description: Something somebody paid for.
+
+tenant_scoped: true
+
+fields:
+  title: { type: string, required: true }
+
+relationships:
+  household:
+    type: belongs_to
+    target: household
+    foreign_key: household_id
+  paid_by:
+    type: belongs_to
+    target: person
+    foreign_key: paid_by_id
+  approved_by:
+    type: belongs_to
+    target: person
+    foreign_key: approved_by_id
+    nullable: true

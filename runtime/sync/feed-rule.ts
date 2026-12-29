@@ -13,7 +13,8 @@
  * A row that is in scope only while another row is (a family child's base, a part's owner, both ends of a link) is printed as
  * `"key" IN (SELECT "id" FROM "<that table>" WHERE <that row's own rule>)`, to any depth (SYNC-4). It is the one subquery
  * Electric takes: no `EXISTS`, and no name of the outer row inside it. A family's base row, which leaves with its child's
- * owner (FAM-2), is its negative: `NOT IN` the children that their owner hides.
+ * owner (FAM-2), is its negative: `NOT IN` the children that their owner hides. A person (PEOPLE-1) is the same subquery the
+ * other way round: `"id" IN` the keys of the workspace's memberships.
  *
  * Two rules keep a feed from holding more than the generated repository returns:
  *
@@ -36,9 +37,9 @@
  */
 import { getTableConfig, type PgTable } from 'drizzle-orm/pg-core';
 
-import type { BaseScope, ChildScope, LinkEnd, OwnerScope, ScopeConfig, TableScope } from '../base-classes/scope-filters';
+import type { BaseScope, ChildScope, LinkEnd, OwnerScope, ScopeConfig, SeenThrough, TableScope } from '../base-classes/scope-filters';
 import { column } from '../base-classes/table-columns';
-import { MissingTenantIdError, type RequesterContext } from '../base-classes/tenant-context';
+import { MissingTenantIdError, namesNobody, type RequesterContext } from '../base-classes/tenant-context';
 
 /** One caller's rule for one table, in the three request parameters Electric takes it in. */
 export interface FeedRule {
@@ -63,6 +64,8 @@ const REFUSALS = {
   user_tracking:
     'its rows, or the rows it follows, are scoped by user (`user_tracking`). An organization-wide read of them is a ' +
     'list of user ids that grows with the organization, so a user-tracked table has no feed.',
+  names_nobody:
+    'its rows, or the rows it follows, are people, who are seen only by a person, a role or the app, and the caller names none.',
   incomplete_scope:
     "its scope doesn't say yes or no to every test, or holds one this can't print. Regenerate the project.",
 } as const;
@@ -128,6 +131,7 @@ const TESTS: { readonly [K in ScopeKey]: (printing: Printing) => readonly string
   ownerScope: (p) => (p.scope.ownerScope === undefined ? [] : follows(p, p.scope.ownerScope.key, p.scope.ownerScope)),
   ends: (p) => (p.scope.ends ?? []).flatMap((end) => follows(p, end.key, end)),
   children: (p) => (p.scope.children ?? []).flatMap((child) => unlessHidden(p, child)),
+  seenThrough: (p) => (p.scope.seenThrough === undefined ? [] : seenAmongMembers(p, p.scope.seenThrough)),
 };
 
 /** Whether the scope asks for a yes-or-no test. It must say: an absent answer is refused, never read as "no". */
@@ -166,6 +170,24 @@ function unlessHidden(p: Printing, { table, ownerScope }: ChildScope): readonly 
   if (inSight.length === 0) return [];
   const hidden = `SELECT ${sqlColumn(child, 'id').name} FROM ${sqlTable(table)} WHERE NOT (${inSight.join(' AND ')})`;
   return [`${sqlColumn(p, 'id').name} NOT IN (${hidden})`];
+}
+
+/**
+ * A person counts while they have a membership in the caller's one workspace, under the membership's whole scope: its tenant
+ * is asked there, so a caller who names no workspace, or acts across them, is refused in the tenant test's words.
+ *
+ * A repository also shows a caller themselves, a member or not. A feed leaves that out: every colleague would have a rule of
+ * their own, and it holds fewer rows, never more.
+ */
+function seenAmongMembers(p: Printing, { table, key, scope }: SeenThrough): readonly string[] {
+  const membership: Printing = { ...p, table, scope };
+  // Without a tenant of its own the subquery would hold the members of every workspace.
+  if (!asks(membership, 'tenantScoped')) throw new FeedRefusedError(p.owner, 'incomplete_scope');
+  const tests = conjuncts(membership);
+  if (namesNobody(p.requester)) throw new FeedRefusedError(p.owner, 'names_nobody');
+  const person = sqlColumn(membership, key);
+  const where = [...person.notNull, ...tests].join(' AND ');
+  return [`${sqlColumn(p, 'id').name} IN (SELECT ${person.name} FROM ${sqlTable(table)} WHERE ${where})`];
 }
 
 function conjuncts(p: Printing): readonly string[] {

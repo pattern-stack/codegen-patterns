@@ -50,9 +50,13 @@ function renderScopeLiteral(cfg: ScopeConfigLiteral): string {
 	const children = cfg.children
 		? `, children: [${cfg.children.map((c) => `{ table: schema.${c.table}, ${renderOwnerScope(c.ownerScope)} }`).join(', ')}]`
 		: '';
+	// PEOPLE-1: a person's membership. Not named by its constant: its tenant axis is on here, whatever its own scope says.
+	const seenThrough = cfg.seenThrough
+		? `, seenThrough: { table: schema.${cfg.seenThrough.table}, key: '${cfg.seenThrough.key}', scope: ${renderScopeLiteral(cfg.seenThrough.scope)} }`
+		: '';
 	return (
 		`{ tenantScoped: ${cfg.tenantScoped}, ${tenantColumn}softDelete: ${cfg.softDelete}, ` +
-		`userTracking: ${cfg.userTracking}${baseScope}${ownerScope}${ends}${children} }`
+		`userTracking: ${cfg.userTracking}${baseScope}${ownerScope}${ends}${children}${seenThrough} }`
 	);
 }
 

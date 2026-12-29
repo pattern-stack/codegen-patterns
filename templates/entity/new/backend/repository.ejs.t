@@ -129,7 +129,7 @@ import type { DrizzleClient<% if (_needsTx) { %>, DrizzleTx<% } %> } from '<%= d
 // sees it (REL-1 §4).
 import type { ColumnsOf, IncludeOf, Relations, ResultOf } from '<%= relationsImport %>';
 <%_ if (followedScopes) { _%>
-// The rows this one follows (a child's base, a part's owner, a child's owner), printed once in the manifest's scope constant.
+// The rows this one follows (a child's base, a part's owner, a child's owner<% if (followedScopes.seenThrough) { %>, a person's memberships<% } %>), printed once in the manifest's scope constant.
 import { <%= followedScopes.scopeConst %> } from '<%= relationsImport %>';
 <%_ } _%>
 <%_ if (references) { _%>
@@ -500,6 +500,10 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <% if (followedScopes?.children) { -%>
     // FAM-2: a row is in scope only while its child's owner is (the child's own `ownerScope`).
     children: <%= followedScopes.scopeConst %>.children,
+<% } -%>
+<% if (followedScopes?.seenThrough) { -%>
+    // PEOPLE-1: a person is read by whoever shares a tenant with them, which their memberships say.
+    seenThrough: <%= followedScopes.scopeConst %>.seenThrough,
 <% } -%>
 <% if (references) { -%>
     // REF-2: a write naming a row the caller can't read is refused like one naming no row.

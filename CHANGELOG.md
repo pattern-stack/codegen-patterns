@@ -4,6 +4,31 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### People's names on rows (`seen_through: membership`)
+
+A row that points at a person now says who it is: `GET /purchases/:id` answers `"paidBy": { "id": "…", "displayName": "Bob" }`, over REST, tRPC and MCP, though
+`user` has no route of its own. One line on the person's entity does it, and it also says whom a request may see: the members of the workspace it names, and the
+person who asks. A write that names anybody else, or an id of nobody, is one and the same 422. Somebody who left reads `null`, and the row keeps their id. Never
+an email: only the columns in `shapes.reference`.
+
+Identity's `user.yaml` comes with it. An app with its own `user` and `member` writes `seen_through: member`.
+
+#### Upgrading
+
+- Nothing changes until you add the line, because the vendored `user.yaml` is yours. With `runtime: vendored` run `codegen project update` first. Then write
+  `seen_through: membership` in `entities/identity/user.yaml`, and `shapes: { reference: [display_name] }` if it isn't there, and run `codegen entity new --all`.
+  No migration.
+- **A name goes when somebody leaves.** To keep it, write it on the row: `paid_by_name: { type: string, nullable: true }`.
+- **Code with no requester now throws wherever it names a person**: a read of users, a read whose `with` has one, and a write such as `create({ paidById })`, also on an entity
+  with no scope of its own. An event subscriber has no requester. Run it as `systemActor(workspaceId)`, or as `systemActor(null)` to see everybody.
+- A job for one workspace doesn't find people who have left it. To mail one of them, put `withAllTenants` around that one read. Code that reads users across workspaces needs it too.
+- `userId` on your requester has to be the `id` of the person's row. Another id, such as the sign-in provider's `auth0|…`, fails in Postgres, because it is compared with that column.
+- A part of a person, and a link with a person at one end, are read only with them: hidden once they leave, and back when they return.
+- An entity that a sync writes (`pattern: Integrated`) can't have `seen_through`. A sync that names somebody who left has one failed item for a new row, which says who; a row that has them
+  already is still updated. A rule in a sync or a job finds that refusal with `personNotMember(err)`: whose id was sent, and the row; it doesn't say whether that person exists.
+- Rows that name somebody who was never in the workspace read `null`. To find them:
+  `select p.id from purchases p left join memberships m on m.user_id = p.paid_by_id and m.workspace_id = p.workspace_id where p.paid_by_id is not null and m.id is null;`
+
 ### A crash's line in the log names the cause, and no value (RETRY-1)
 
 The log names the cause of a crash on Nest, and no longer prints a row's values on Hono, tRPC or MCP: one builder
@@ -63,6 +88,7 @@ Spec: `docs/specs/ENUM-1.md`. Adding a choice or a kind no longer fails at `migr
 
 - A `checks:` entry or an index's `where:` that compares an `enum` column with a value that isn't one of its choices.
 - A `default:` that isn't one of the choices, or an element of an array's default that isn't.
+
 ### A write can only name a row its writer can read
 
 A `belongs_to`, a to-one role, a field's `foreign_key:` or a junction's `foreign_key:` field could name another user's private row, or a deleted one, by its id.
@@ -6141,8 +6167,6 @@ Bundled cleanup PR for the auth subsystem surfaced during integration-patterns r
 - **BREAKING — env var rename.** `TOKEN_ENCRYPTION_KEY` → `INTEGRATION_TOKEN_ENCRYPTION_KEY`. The auth subsystem only encrypts integration tokens; the scoped name is clearer about what the key protects and avoids colliding with other token-encryption keys a consumer might own. Read site (`runtime/subsystems/auth/backends/encryption-key/env.ts`), install template (`templates/subsystem/auth/env-config.ejs.t` + idempotency `skip_if`), CLI scaffold helpers, tests, and docs all moved together. Consumers running 0.6.5 must rename the env var and the `skip_if` line in their generated `.env.config`.
 - **BREAKING — interface rename.** `ProviderStrategy` → `IProviderStrategy` to match the rest of the auth port naming (`IIntegrationReader`, `IUserContext`, `IOAuthStateStore`, `IEncryptionKey`). Convention documented at the top of `runtime/subsystems/auth/protocols/provider-strategy.ts`: `I*` for behavioral ports, no prefix for data DTOs / template-method abstract classes. `ProviderStrategyRegistry` (a `ReadonlyMap` value-shape) keeps its name.
 - **OSS-hygiene scrub.** Removed or generalized references to the upstream extraction-source consumer across `runtime/`, `examples/`, and user-facing docs. ADRs and RFCs that document decision history retain their references intentionally.
-
-
 
 Auth subsystem reaches consumers. `runtime/subsystems/auth/`, the `auth-integrations` starter, and the `cdp subsystem install auth` + `auth-integrations` templates were all merged on `main` (PRs #289, #290, #292, #293, #294, #295) but the published artifact was still pinned at `0.6.4`. This release ships them.
 

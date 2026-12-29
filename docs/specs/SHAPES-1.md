@@ -119,7 +119,8 @@ async execute<R extends OpportunityReadOptions = typeof OpportunityShapes.detail
   a path the shape has as a reference becomes the full row; a new path is added). *Since HTTP-1* the full row of an entity
   that keeps a column back is the columns its own answer holds: the compiled fragment names them, and widening keeps them.
 - **No exposure through a neighbour.** The HTTP default omits any hop to an `api: false` entity, and everything
-  under it (ADR-044's 2026-09-20 revision). Internal callers keep the full shape. The derivation marks each hop's
+  under it (ADR-044's 2026-09-20 revision). *Since PEOPLE-1* a reference to a person (`seen_through`) is shown all the same, by its
+  `shapes.reference`; a part of one isn't, and an include of one stays refused. Internal callers keep the full shape. The derivation marks each hop's
   `api` exposure; the HTTP default is `<Entity>Shapes.http.detailed` / `.http.summary`, printed only where a hop is
   dropped (otherwise it is the same literal). *Since HTTP-1* it also names the columns, where the entity keeps one back.
 - **The allowlist and the default don't overlap.** An `api.includes` path that the route's default already reads in

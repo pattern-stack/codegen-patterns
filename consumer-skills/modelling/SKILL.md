@@ -117,9 +117,8 @@ show?" Usually the id and a name. That is the entity's `reference`.
   the two together unless you write it.
 - **Assign to a `user`** ("assigned to"), never a `membership`: that key would stop a member who was ever assigned
   anything from being removed. The page offers the people of `GET /memberships`, whose `user.id` is what the row stores.
-  The write takes any user's id, so
-  [check it against that list](https://github.com/pattern-stack/codegen-patterns/blob/main/docs/consumer/identity.md#a-row-that-points-at-a-person)
-  in your own code.
+  With `seen_through: membership` on `user` (identity's has it) a write that names anybody else is a 422, and every answer
+  [shows the person's name](https://github.com/pattern-stack/codegen-patterns/blob/main/docs/consumer/identity.md#people-on-your-rows).
 
 ## Wrong turns to catch
 

@@ -145,6 +145,7 @@
     "src/schema/custom-fields.ts",
     "src/schema/relationship-kinds.ts",
     "src/schema/parts.ts",
+    "src/schema/people.ts",
     "src/schema/versions.ts",
     "src/schema/shapes.ts",
     "src/schema/sync.ts",

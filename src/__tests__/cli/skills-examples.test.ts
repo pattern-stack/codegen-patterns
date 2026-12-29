@@ -1,6 +1,6 @@
 /**
- * Three examples of the entry skill and of a page it sends to, run as they are printed: the page's feed reaches the address
- * the app serves it at, a route of your own filters before it pages, and a row is given to a member and to nobody else.
+ * Two examples of the entry skill, run as they are printed: the page's feed reaches the address the app serves it at, and a
+ * route of your own filters before it pages.
  */
 
 import { Database } from 'bun:sqlite';
@@ -11,8 +11,6 @@ import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { refusalOf } from '../../../runtime/commands';
-import { MissingReferenceError } from '../../../runtime/db-constraint-errors';
 import { WORKSPACE_HEADER, WORKSPACE_SOURCES } from '../../../runtime/subsystems/identity/workspace-sources';
 import { SHAPE_PATH } from '../../../runtime/sync/open-feed';
 import { consumerSkillsRoot } from '../../cli/commands/skills.js';
@@ -99,30 +97,5 @@ describe("on-hono.md's route of your own", () => {
 		const open = await new ReportsService(service).openTasks();
 
 		expect(open).toHaveLength(10);
-	});
-});
-
-describe("identity.md's row that points at a person", () => {
-	test('is given to a member; a stranger is refused as an id that names nobody, and nothing is saved', async () => {
-		class Access {
-			require() {}
-		}
-		const AssignService = example('../../docs/consumer/identity.md', 'AssignService', {
-			Access,
-			MissingReferenceError,
-			TaskOutputSchema: {},
-			pickOutput: (_schema: unknown, row: unknown) => row,
-		});
-		const saved: unknown[] = [];
-		const service = new AssignService(
-			{ update: async (id: string, change: object) => (saved.push([id, change]), { id, ...change }) },
-			{ listMembers: async () => [{ user: { id: 'bob' }, role: 'member' }] },
-		);
-
-		expect(await service.assign('task-1', 'bob')).toEqual({ id: 'task-1', assigneeId: 'bob' });
-		const refused = await service.assign('task-1', 'stranger').catch(refusalOf);
-
-		expect(refused).toMatchObject({ data: { statusCode: 422, code: 'foreign_key_violation' } });
-		expect(saved).toEqual([['task-1', { assigneeId: 'bob' }]]);
 	});
 });

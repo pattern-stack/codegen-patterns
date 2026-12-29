@@ -139,6 +139,39 @@ follow it. `codegen project access` says which entity it is, or that the tenant 
 - **A unique on it holds over all tenants.** With a unique `slug`, a create answered with 409 tells that another tenant has that value.
 - `custom_fields:` and `eav: true` are refused on it for now. Put them on a part of it.
 
+## `seen_through:` — people, and their names on rows
+
+```yaml
+# entities/user.yaml
+seen_through: member                 # the entity whose rows say who is a member of which tenant
+shapes: { reference: [name] }        # what others see of them
+api: false
+# entities/purchase.yaml
+relationships:
+  paid_by: { type: belongs_to, target: user, foreign_key: paid_by_id, nullable: true }
+```
+
+A person is in several tenants, so no tenant column holds their row. **`seen_through` names the entity that says who belongs where,
+and a requester sees the people of the tenant it names, and itself.** A reference to one is then shown although `user` is `api: false`:
+`GET /purchases/:id` has `"paidBy": { "id": "…", "name": "Bob" }`.
+
+- **`member` has one `belongs_to` onto the person and a tenant column, both NOT NULL.** The column is its own (`tenant_scoped`), or its key onto the
+  tenant's entity. A link (`pattern: Junction`), a kind, a part of the person and an entity with `user_tracking` can't be one. One with `soft_delete`
+  can: a deleted one has left. **Nothing else ends a membership:** with an `ended_on` in the past or `status: invited` it still counts, so delete the row
+  (or add it only once they accept). Give it `unique_indexes: [{ fields: [user_id] }]`, or somebody can be a member twice.
+- **Somebody who left, or was never there, reads `null`,** and `paidById` stays. To keep the name, write it on the row: `paid_by_name`.
+- **A write may name only somebody its caller sees:** any other id is a 422, as one that names nobody is. A row that has them already can still be changed.
+  `member.user_id` itself isn't asked, because it is what makes a person visible: whoever may add a member adds anybody whose id they have.
+- **Only `shapes.reference` is shown,** and `?include=paidBy` stays refused. An encrypted column in it is refused.
+- **With `api: true` on the person,** `GET /users` lists the tenant's members in whole rows, email included, and a create or an update with an email
+  somebody has is a 409: it tells that the email exists, in any tenant. Whoever creates a person reads a 404 until there is a membership.
+- **Code with no requester throws** when it reads a person, or writes a row that names one: `systemActor(tenantId)` for one tenant, `systemActor(null)` for
+  none, `withAllTenants` for people who left. The requester's `userId` has to be the `id` of their row here.
+- **A semantic query (`generate.semantic`) doesn't apply it.** Your app gives such a query its scope. For the person's entity, let that be the ids of the workspace's members, and
+  don't declare people as shared by every tenant: then whoever may ask counts and filters by everybody's columns.
+- Not beside `tenant_scoped`, `user_tracking`, `part_of`, `inherits:` (write it on the base) or `pattern: Integrated` (a sync would lose the people who are
+  no members), nor on the tenant itself. `custom_fields.references` can't name a person, or a part of one. A part of a person, and a link onto one, are read only with them.
+
 ## `fields:` — columns
 
 Each key is a `snake_case` column; the generated TS property is `camelCase`. Only an underscore before a lower-case
@@ -715,7 +748,7 @@ shapes:
   several). It narrows the rows and `total`, within what the caller may see. Filter there, never the page you got back. A
   repository read with no options is still the plain row, and so are the service's `findById` / `list`, which return
   null for a missing row. `GET /:id` returns `detailed` and `GET /` a page of
-  `summary` (and so does search), minus any hop to an `api: false` entity; `?include=` widens them through the route's `api.includes`
+  `summary` (and so does search), minus any hop to an `api: false` entity (but for a person's reference, `seen_through:`); `?include=` widens them through the route's `api.includes`
   allowlist. A `find_by_id` include path that names only parts is refused: `detailed` already reads them.
 
 ### `choices_of:` — share a list of choices
@@ -1343,6 +1376,7 @@ refuse one:
 | nobody: every row is for everybody | nothing |
 | a tenant | `tenant_scoped: true`, or close it |
 | a user, with a tenant or without | close it. It can't say which user |
+| people (`seen_through:`), or a part of one | close it. They are in several tenants, so a tenant on it doesn't help |
 | *the definitions have a tenant* | `tenant_scoped: true` as well, closed or open, when a `belongs_to` or `foreign_key:` names the definition: that key holds the tenant |
 
 They belong to one themselves, or through a base or a part's owner. The definitions count with no `eav: true` entity in the project
@@ -1367,7 +1401,7 @@ Where custom fields are synced onto an entity every tenant shares, let the defin
 
 **Give the definitions a tenant, or close their writes, when they define a tenant's custom fields.** Left open, every tenant reads,
 changes and deletes everybody's. `entity new` and `entity validate` refuse it when an `eav: true` entity, or the value table, belongs to
-a tenant, and when the custom fields are a user's and anything else in the app belongs to a tenant:
+a tenant, and when the custom fields are a user's, or a person's (`seen_through:`), and anything else in the app belongs to a tenant:
 
 | The definitions are | Write on the definition entity (`field_definition`) |
 |---|---|

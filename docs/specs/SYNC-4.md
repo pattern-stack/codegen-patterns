@@ -27,6 +27,10 @@ three keys, `baseScope`, `ownerScope` and `ends`:
 kind's row AND NOT EXISTS (its owner, in scope))`, and the feed `"id" NOT IN (SELECT "id" FROM "<the kind>" WHERE NOT ("<owner key>"
 IN (SELECT …)))`. Both keep a base row whose kind's row is gone. Two cases in `feed-follows` hold it, such a row included: the base, and a part of the base.
 
+*Since PEOPLE-1 there is a fifth, `seenThrough`:* a person is in sight through a membership in the caller's workspace. The feed prints `"id" IN (SELECT "user_id"
+FROM "memberships" WHERE "workspace_id" = $1)`, the one subquery that selects a key and not an `id`, and the one of a followed row that always prints the tenant.
+The repository also shows a caller themselves; the feed leaves that out, so colleagues keep one rule. Not run on a real Electric yet.
+
 - Names are bare, quoted, and the table's own; nothing inside a subquery names the outer row. A followed row whose scope
   asks nothing prints nothing, as in `scopeFilter`.
 - **The tenant is not printed inside a base's or an owner's subquery.** A composite key pins it to the row's own, which

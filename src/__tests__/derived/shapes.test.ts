@@ -246,6 +246,39 @@ describe('the printed shapes (shapesLocals)', () => {
 		expect(p.internal.summary).toContain('vault: VaultReference');
 	});
 
+	// PEOPLE-1: `seen_through` shows a person's reference, though they have no way in.
+	const withPerson = (person: Partial<Def>, ...more: Def[]) => {
+		const user = { ...vault, entity: { name: 'user', plural: 'users' }, fields: { name: { type: 'string' }, email: { type: 'string' } }, shapes: { reference: ['name'] }, ...person } as Def;
+		const badge: Def = { ...vault, entity: { name: 'badge', plural: 'badges' }, relationships: { order: { type: 'part_of', target: 'order', foreign_key: 'order_id', inverse: 'badges' } as never } };
+		const paid: Def = { ...order, relationships: { ...order.relationships, paid_by: { type: 'belongs_to', target: more[0]?.entity.name ?? 'user', foreign_key: 'paid_by_id' } } };
+		const set = [account, vault, paid, user, badge, ...more];
+		const find = (name: string) => set.find((d) => d.entity.name === name) ?? null;
+		const facts = deriveEntityShapes({ definition: paid, parts: partsOf('order', set as never), lookup: find, referenceOptional: () => true, columns: columnsOf(paid), answerColumns: null, pagingColumn: null });
+		return shapesLocals({
+			facts,
+			entityName: 'order',
+			entityBlock: paid.entity,
+			modulesDir: 'src/modules',
+			entityLookup: (name: string) => find(name)?.entity ?? null,
+			outputSchema: 'OrderOutputSchema',
+			outputDto: 'OrderOutputDto',
+		});
+	};
+
+	it("a person's reference is in every HTTP read; without 'seen_through' it is in none; a closed part stays out either way", () => {
+		const p = withPerson({ seen_through: 'member' });
+		expect(p.http.detailed).toBe('{ with: { account: AccountReference, paidBy: UserReference } }');
+		expect(p.http.summary).toBe('{ columns: { id: true, title: true }, with: { account: AccountReference, paidBy: UserReference } }');
+		expect(p.internal.detailed).toContain('badges: ');
+		expect(withPerson({}).http.detailed).toBe('{ with: { account: AccountReference } }');
+	});
+
+	it('a kind of a person is one too, by its base', () => {
+		const staff = { entity: { name: 'staff', plural: 'staff_members' }, inherits: 'user', api: false } as Def;
+		expect(withPerson({ seen_through: 'member' }, staff).http.detailed).toBe('{ with: { account: AccountReference, paidBy: StaffReference } }');
+		expect(withPerson({}, staff).http.detailed).toBe('{ with: { account: AccountReference } }');
+	});
+
 	it("a part's own api: false hop is dropped from the owner's HTTP read, through the part's http.asPart", () => {
 		const partWithVault: Def = {
 			...line,

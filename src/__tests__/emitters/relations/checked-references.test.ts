@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import { buildRelationsManifest } from '../../../emitters/relations/emit-manifest';
-import { canDropRow, checkedReferencesOf, checkedReferencesOfPayload, referencesConstName, type ScopeSet } from '../../../emitters/relations/scope';
+import { canDropRow, checkedReferencesOf, checkedReferencesOfPayload, referencesConstName, scopeOfEntity, type ScopeSet } from '../../../emitters/relations/scope';
 import type { EntityDefinition } from '../../../schema/entity-definition.schema';
 
 type Raw = Record<string, unknown>;
@@ -154,6 +154,53 @@ describe('a key and the tenant (REF-2 §1, TEN-2)', () => {
 		expect(inHouseholds('gift', gift({ account: to('account', 'account_id', crossing) }, false), household, owned)).toEqual([
 			{ table: 'accounts', key: 'accountId', scope: privately, whole: false },
 		]);
+	});
+});
+
+describe('a person seen through a membership (PEOPLE-1)', () => {
+	const household = entity('household');
+	const user = (more: Raw = {}) => entity('user', { seen_through: 'member', ...more });
+	const member = (more: Raw = {}) => entity('member', { tenant_scoped: true, relationships: { household: to('household'), user: to('user') }, ...more });
+	const purchase = entity('purchase', { tenant_scoped: true, relationships: { household: to('household'), paid_by: to('user', 'paid_by_id') } });
+	const membership = { tenantScoped: true, tenantColumn: 'householdId', softDelete: false, userTracking: false };
+	const seen = { tenantScoped: false, softDelete: false, userTracking: false, seenThrough: { table: 'members', key: 'userId', scope: membership } };
+
+	it("a key onto them is checked with the whole scope; the membership's own is not, or nobody could be added", () => {
+		expect(inHouseholds('purchase', household, user(), member(), purchase)).toEqual([{ table: 'users', key: 'paidById', scope: seen, whole: true }]);
+		expect(inHouseholds('member', household, user(), member())).toEqual([]);
+	});
+
+	it("the membership's own key still asks what else can drop the person, written out", () => {
+		const refs = inHouseholds('member', household, user({ behaviors: ['soft_delete'] }), member());
+		expect(refs).toEqual([{ table: 'users', key: 'userId', scope: { tenantScoped: false, softDelete: true, userTracking: false }, whole: false }]);
+	});
+
+	it("a membership that isn't tenant_scoped says the tenant by its key onto it, with the axis on all the same", () => {
+		const set = setOf([household, user(), member({ tenant_scoped: false }), purchase], 'household');
+		expect(scopeOfEntity('member', set)).toBeNull();
+		expect(scopeOfEntity('user', set)).toEqual(seen);
+	});
+
+	it('a kind of a person is asked through its base', () => {
+		const party = user({ discriminator: 'kind', fields: { kind: { type: 'enum', choices: ['staff', 'guest'], required: true } } });
+		const shift = entity('shift', { tenant_scoped: true, relationships: { household: to('household'), staff: to('staff') } });
+		const [ref] = inHouseholds('shift', household, party, member(), entity('staff', { inherits: 'user' }), shift);
+		expect(ref).toMatchObject({ table: 'staffs', key: 'staffId', scope: { baseScope: { table: 'users', scope: seen } } });
+	});
+
+	it('the manifest prints it last in the scope, and names the constant for the key', () => {
+		const out = buildRelationsManifest({
+			tables: [],
+			warnings: [],
+			tableScopes: [{ table: 'users', scope: scopeOfEntity('user', setOf([household, user(), member()], 'household')) }],
+			references: [{ table: 'purchases', entries: inHouseholds('purchase', household, user(), member(), purchase) }],
+			versionTrees: [],
+			cascades: [],
+		});
+		expect(out).toContain(
+			"export const USERS_SCOPE = tableScope(schema.users, { tenantScoped: false, softDelete: false, userTracking: false, seenThrough: { table: schema.members, key: 'userId', scope: { tenantScoped: true, tenantColumn: 'householdId', softDelete: false, userTracking: false } } });",
+		);
+		expect(out).toContain("\t{ table: schema.users, key: 'paidById', scope: USERS_SCOPE },\n");
 	});
 });
 

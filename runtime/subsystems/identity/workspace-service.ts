@@ -77,9 +77,10 @@ export interface WorkspaceServiceDeps<TUser = unknown, TOwn = unknown> {
   users: UserRows;
   /**
    * The memberships of one workspace with each user's reference shape, in one statement, oldest first and then by id.
-   * The generated module reads it through the membership repository, so the shape is the one `user.yaml` declares.
+   * The generated module reads it through the membership repository, so the shape is the one `user.yaml` declares. A user
+   * the requester can't see is null (PEOPLE-1): one whose own row is deleted, when `user.yaml` has `soft_delete`.
    */
-  memberRows(workspaceId: string): Promise<Array<MemberRow<TUser>>>;
+  memberRows(workspaceId: string): Promise<Array<MemberRow<TUser | null>>>;
   /** One user's id, email and reference shape, or null. */
   ownRow(userId: string): Promise<TOwn | null>;
   cache: Pick<RequesterCache, 'invalidate' | 'evict'>;
@@ -150,7 +151,7 @@ export class WorkspaceService<TUser = unknown, TOwn = unknown> {
     if (!requester.tenantId) throw workspaceRequired(this.deps.workspaceSource.instead);
     requireAnyOf(requester, [WORKSPACE_COMMAND_PERMISSIONS['membership list']], (levels) => levels.has(TENANT_LEVEL));
     const rows = await this.deps.memberRows(idOf(requester.tenantId, 'workspace'));
-    return rows.map(({ user, role }) => ({ user, role }));
+    return rows.flatMap(({ user, role }) => (user === null ? [] : [{ user, role }]));
   }
 
   /**
@@ -158,6 +159,7 @@ export class WorkspaceService<TUser = unknown, TOwn = unknown> {
    * workspace and no permission. A person whose row is gone is nobody signed in.
    */
   async me(): Promise<TOwn> {
+    // Everybody is in their own sight, whichever workspace they name and whether they are in it or not (`seen_through`).
     const own = await this.deps.ownRow(principal());
     if (!own) throw nobodySignedIn();
     return own;
@@ -170,7 +172,8 @@ export class WorkspaceService<TUser = unknown, TOwn = unknown> {
     const role = roleOf(input.role);
     allow(rights.manage, 'add members');
     allow(role !== 'owner' || rights.manageOwners, 'make someone an owner');
-    if (!(await this.deps.users.findById(userId))) throw new NotFoundError(`no user ${userId}`);
+    // Whoever is added isn't a member yet, so no request sees them (`seen_through`): this one look-up asks past that.
+    if (!(await withAllTenants(() => this.deps.users.findById(userId)))) throw new NotFoundError(`no user ${userId}`);
     const already = () => new ConflictError(`user ${userId} is already a member of workspace ${workspaceId}`, { code: 'already_a_member' });
     try {
       return await this.change({ principalId: userId, workspaceId }, async (tx) => {

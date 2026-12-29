@@ -224,6 +224,7 @@ export async function requesterCheck(url: string): Promise<void> {
     assert(paths['/projects']?.get?.operationId === 'listProjects', "the document has the entities' operations");
 
     await theWorkspaceItself(app, call, { ada, ben, north, south, garden, dee: await person('dee') });
+    await namesOnRows(app, base, call);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await app.stop();
@@ -301,6 +302,138 @@ async function theWorkspaceItself(
   same(await asBen(() => repository.findById(south)), before, 'south is still as it was');
   same(await projects(ben, south), ['garden'], "and so are south's rows");
   assert((await call('GET', `/projects/${garden}`, { who: ben, workspace: south })).status === 200, 'Ben still has his project');
+}
+
+/**
+ * Names on rows (PEOPLE-1): a `purchase` points at a person (`paid_by`, and `approved_by` which may be empty), and its
+ * answers name them to whoever shares the workspace it was read in. Its own people and workspaces.
+ */
+async function namesOnRows(app: ReturnType<typeof composeApp>, base: string, call: Call): Promise<void> {
+  const users = app.module('identity').user.service;
+  const asTheApp = <T>(fn: () => Promise<T>) => app.system('access').runAs(systemActor(null), fn);
+  const email = (name: string) => `${name.toLowerCase()}@names.test`;
+  const person = async (name: string) => (await asTheApp(() => users.create({ email: email(name), displayName: name }))).id;
+  const [ann, bob, cy] = [await person('Ann'), await person('Bob'), await person('Cy')];
+  const nobody = '00000000-0000-4000-8000-000000000000';
+
+  /** The answer's status and its raw text. */
+  const raw = async (method: string, path: string, who: string, workspace: string, body?: unknown) => {
+    const res = await fetch(`${base}${path}`, {
+      method,
+      headers: { 'X-Smoke-Principal': who, 'X-Workspace': workspace, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: res.status, text: await res.text() };
+  };
+  const workspace = async (who: string, slug: string) => {
+    const made = await call('POST', '/workspaces', { who, body: { name: slug, slug } });
+    assert(made.status === 201, `${slug} is made: ${JSON.stringify(made)}`);
+    return (made.body!.workspace as { id: string }).id;
+  };
+  const join = async (by: string, to: string, userId: string) => {
+    const added = await call('POST', '/memberships', { who: by, workspace: to, body: { userId, role: 'member' } });
+    assert(added.status === 201, `a member is added: ${JSON.stringify(added)}`);
+  };
+  const buy = async (who: string, to: string, body: Record<string, unknown>) => {
+    const made = await raw('POST', '/purchases', who, to, body);
+    assert(made.status === 201, `POST /purchases ${JSON.stringify(body)}: ${made.status} ${made.text}`);
+    return (JSON.parse(made.text) as { id: string }).id;
+  };
+  type Row = { id: string; title: string; paidById: string; approvedById: string | null; paidBy?: unknown; approvedBy?: unknown };
+  /** What a row says of its two people, read by itself and in the list: the two must agree. */
+  const read = async (who: string, of: string, id: string) => {
+    const one = await raw('GET', `/purchases/${id}`, who, of);
+    assert(one.status === 200, `GET /purchases/${id}: ${one.status} ${one.text}`);
+    const listed = await raw('GET', '/purchases', who, of);
+    assert(listed.status === 200, `GET /purchases: ${listed.status} ${listed.text}`);
+    const people = (row: Row) => ({ paidById: row.paidById, paidBy: row.paidBy, approvedById: row.approvedById, approvedBy: row.approvedBy });
+    const got = people(JSON.parse(one.text) as Row);
+    const inList = (JSON.parse(listed.text) as { items: Row[] }).items.find((row) => row.id === id);
+    assert(inList, `the row is in the list: ${listed.text}`);
+    same(people(inList!), got, "the list's row, beside the one read alone");
+    assert(![cy, '"Cy"', '@names.test'].some((leak) => one.text.includes(leak) || listed.text.includes(leak)), `north's answers name nobody outside it: ${one.text} ${listed.text}`);
+    return got;
+  };
+  const Ann = { id: ann, displayName: 'Ann' };
+  const Bob = { id: bob, displayName: 'Bob' };
+
+  const north = await workspace(ann, 'names-north');
+  const south = await workspace(cy, 'names-south');
+  await join(ann, north, bob);
+  await join(cy, south, bob);
+
+  // Two who share a workspace read each other, on the required key and the optional one.
+  const milk = await buy(ann, north, { title: 'milk', paidById: bob });
+  const eggs = await buy(bob, north, { title: 'eggs', paidById: ann, approvedById: bob });
+  same(await read(ann, north, milk), { paidById: bob, paidBy: Bob, approvedById: null, approvedBy: null }, "Ann reads Bob's name");
+  same(await read(bob, north, eggs), { paidById: ann, paidBy: Ann, approvedById: bob, approvedBy: Bob }, "Bob reads Ann's name");
+
+  // In two workspaces, each shows its own people and no other's.
+  const salt = await buy(bob, south, { title: 'salt', paidById: cy, approvedById: bob });
+  const inSouth = JSON.parse((await raw('GET', `/purchases/${salt}`, bob, south)).text) as Row;
+  same([inSouth.paidBy, inSouth.approvedBy], [{ id: cy, displayName: 'Cy' }, Bob], "south's row, read in south");
+  const membersOf = async (who: string, of: string) => (JSON.parse((await raw('GET', '/memberships', who, of)).text) as { user: { displayName: string } }[]).map((m) => m.user.displayName).sort();
+  same(await membersOf(bob, north), ['Ann', 'Bob'], "north's people");
+  same(await membersOf(bob, south), ['Bob', 'Cy'], "south's people");
+  assert((await raw('POST', '/purchases', bob, south, { title: 'x', paidById: ann })).status === 422, "south's row can't name Ann");
+
+  // Somebody of another workspace and an id of nobody are one refusal, byte for byte. The row changed here never had them.
+  const bread = await buy(ann, north, { title: 'bread', paidById: ann });
+  const write = async (body: Record<string, unknown>, method = 'POST', path = '/purchases') => raw(method, path, ann, north, body);
+  const attempts = async (userId: string) => [
+    await write({ title: 'x', paidById: userId }),
+    await write({ title: 'x', paidById: ann, approvedById: userId }),
+    await write({ paidById: userId }, 'PATCH', `/purchases/${bread}`),
+    await write({ approvedById: userId }, 'PATCH', `/purchases/${bread}`),
+  ];
+  const stranger = await attempts(cy);
+  for (const answer of stranger) assert(answer.status === 422 && answer.text.includes('foreign_key_violation'), `naming Cy is 422: ${JSON.stringify(answer)}`);
+  same(await attempts(nobody), stranger, "an id of nobody answers as Cy's does");
+
+  // Bob leaves north: his rows stay, with his key, and no name. South still names him.
+  const gone = await call('DELETE', `/memberships/${bob}`, { who: ann, workspace: north });
+  assert(gone.status === 204, `Bob is removed: ${JSON.stringify(gone)}`);
+  same(await read(ann, north, milk), { paidById: bob, paidBy: null, approvedById: null, approvedBy: null }, 'who left is not named');
+  same(await read(ann, north, eggs), { paidById: ann, paidBy: Ann, approvedById: bob, approvedBy: null }, 'nor on the optional key');
+  same((JSON.parse((await raw('GET', `/purchases/${salt}`, cy, south)).text) as Row).approvedBy, Bob, 'south still names him');
+  same(await attempts(bob), stranger, "somebody who left answers as Cy's does");
+
+  // The row can still be changed, and sent back whole with his key on it.
+  const back = await raw('PATCH', `/purchases/${milk}`, ann, north, { title: 'oat milk', paidById: bob, approvedById: null });
+  assert(back.status === 200, `a row sent back with Bob's key: ${back.status} ${back.text}`);
+  const eggsBack = await raw('PATCH', `/purchases/${eggs}`, ann, north, { title: 'six eggs', paidById: ann, approvedById: bob });
+  assert(eggsBack.status === 200, `and with his key on the optional one: ${eggsBack.status} ${eggsBack.text}`);
+  same(await read(ann, north, milk), { paidById: bob, paidBy: null, approvedById: null, approvedBy: null }, 'it reads as before');
+
+  // An API key of the workspace (a role and no person) sees its members. There is no way to send one over HTTP here.
+  const asKey = <T>(tenantId: string | undefined, fn: () => Promise<T>) =>
+    app.system('access').runAs({ roles: ['member'], ...(tenantId === undefined ? {} : { tenantId }) }, fn);
+  const seenByKey = await asKey(north, () => app.module('work').purchase.service.get(eggs));
+  same([seenByKey.paidBy, seenByKey.approvedBy], [Ann, null], 'a key of north names its members, and not who left');
+  const repository = app.module('identity').repositories.user;
+  same((await asKey(north, () => repository.list())).map((u) => u.id), [ann], "a key of north reads north's people");
+  same(await asKey(undefined, () => repository.list()), [], 'a key that names no workspace reads nobody');
+
+  // The ways into `user` are as `user.yaml` has them: none but `/users/me`.
+  for (const path of ['/users', `/users/${ann}`, `/users?email=${email('Ann')}`]) {
+    assert((await raw('GET', path, ann, north)).status === 404, `GET ${path} is no route`);
+  }
+
+  // A new person makes a workspace and adds somebody by email. No route takes an email: the app's own code looks the
+  // person up as the app, as sign-in does, since a person's request doesn't find somebody it doesn't share a workspace with.
+  const [dee, eli] = [await person('Dee'), await person('Eli')];
+  const home = await workspace(dee, 'names-home');
+  const asDee = <T>(fn: () => Promise<T>) => app.system('requester').runAs({ principalId: dee, workspaceId: home }, fn);
+  same(await asDee(() => repository.findByEmail(email('Eli'))), null, "Dee's request doesn't find Eli by email");
+  const found = await asTheApp(() => users.findByEmail(email('Eli')));
+  same(found?.id, eli, 'the app does');
+  await join(dee, home, found!.id);
+  same((await asDee(() => repository.findByEmail(email('Eli'))))?.id, eli, 'and once he is a member, so does she');
+  for (const [who, whom, name] of [[dee, eli, 'Eli'], [eli, dee, 'Dee']] as const) {
+    const id = await buy(who, home, { title: 'tea', paidById: whom });
+    const row = JSON.parse((await raw('GET', `/purchases/${id}`, who, home)).text) as Row;
+    same(row.paidBy, { id: whom, displayName: name }, `${name} is named to the other`);
+  }
 }
 
 type Call = (method: string, path: string, asking?: Asking) => Promise<Answer>;

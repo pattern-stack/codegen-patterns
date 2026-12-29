@@ -1,0 +1,15 @@
+# Names on rows (PEOPLE-1): a person, whom a request sees through their `resident` row in the household it names. The
+# Nest target has no identity, so the person, the membership and what points at a person are this fixture's own.
+entity:
+  name: person
+  plural: people
+  context: home
+  description: Somebody who may share a household.
+
+seen_through: resident
+
+fields:
+  display_name: { type: string, nullable: true, max_length: 255 }
+
+shapes:
+  reference: [display_name]

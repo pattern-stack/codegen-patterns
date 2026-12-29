@@ -64,6 +64,11 @@ Three options were weighed (PLAN §2): promote relations to core; keep both with
 > than something a reviewer has to notice. Declaring `api.includes` together with `api: { enabled: false }` is the
 > same error for the same reason. Evidence + the rejected reading: `docs/specs/REL-2.md` §5.3, §9.1.
 
+> **Revision, 2026-12-27 (PEOPLE-1) — a person's reference is shown.** An answer leaves out a reference to an `api: false` entity, with one
+> exception that the entity itself declares: `seen_through: <membership>` on a person (`docs/specs/PEOPLE-1.md`). What points at them then shows
+> their `shapes.reference`, and only to a requester who shares a tenant with them. The three reasons above still hold: the line is in the
+> closed entity's own YAML, not on the neighbour; the columns are the ones that YAML lists; and an include, which reads the whole row, stays refused.
+
 ### Fate of the Electric-parity rationale
 
 Restated, not dropped. Parity no longer means "both sides compose by hand the same way"; it means **both sides project

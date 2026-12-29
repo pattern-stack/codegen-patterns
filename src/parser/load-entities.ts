@@ -132,6 +132,7 @@ export function transformToEntity(result: LoadResult, tablePrefix: string): Pars
 	const inherits = inheritsOf(definition);
 	if (inherits !== null) entity.inherits = inherits;
 	if (definition.discriminator !== undefined) entity.discriminator = definition.discriminator;
+	if (definition.seen_through !== undefined) entity.seenThrough = definition.seen_through;
 	if (definition.eav_value_table) entity.eavValueTable = true;
 	if (definition.custom_fields !== undefined) {
 		const references = referencesOf(definition.custom_fields);

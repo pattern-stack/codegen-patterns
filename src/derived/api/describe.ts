@@ -3,7 +3,7 @@
  * fields a read returns, what each key points at, what the entity is a part or a kind of, and what a read may include.
  * Nothing is re-read from the YAML that something else derives: the columns are what `outputColumns` leaves of
  * `entityTableColumns`', the includes the compiled allowlist's. An entity the way in does not have is never named, whatever
- * points at it.
+ * points at it: only a person (`seen_through`) is, where a record comes with their reference.
  *
  * CLI-only, like `project.ts`: not in `package.json` `files`.
  */
@@ -19,6 +19,7 @@ import type { WayIn } from '../../schema/expose.js';
 import { numericRange } from '../../schema/field-range.js';
 import { inheritsOf, matchPairsOf } from '../../schema/inheritance.js';
 import { partsOf } from '../../schema/parts.js';
+import { isSeenThrough } from '../../schema/people.js';
 import { holdsKey, ownsTarget } from '../../schema/relationship-kinds.js';
 import { wayInRow } from '../../targets/ways-in.js';
 import { answerColumns, outputColumns } from '../tables/columns.js';
@@ -121,13 +122,16 @@ export function describeEntities(relations: RelationsEmitContext, exposed: (defi
 		});
 	};
 
+	const isPerson = (name: string) => isSeenThrough(definitions.get(name)!, (n) => definitions.get(n));
+
 	/**
 	 * What each hop puts in a record: an entity referred to, in its reference's columns, or the parts in full with what
-	 * comes inside each. A hop to an entity this way in does not have is not in what it reads.
+	 * comes inside each. A hop to an entity this way in does not have is not in what it reads, but for a person's reference
+	 * (`seen_through`, PEOPLE-1), which an answer has all the same.
 	 */
 	const related = (hops: readonly ShapeHop[]): McpRelated[] =>
 		hops
-			.filter((hop) => hop.exposed && named(hop.target) !== null)
+			.filter((hop) => hop.exposed && (named(hop.target) !== null || (hop.kind === 'reference' && isPerson(hop.target))))
 			.map((hop): McpRelated => {
 				const target = definitions.get(hop.target)!;
 				const shapes = shapesOf(target);

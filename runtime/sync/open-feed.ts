@@ -57,6 +57,7 @@ const REASON_OF: Readonly<Record<FeedRefusal, RefusedReason>> = {
   every_tenant: 'workspace_required',
   system_partition: 'workspace_required',
   user_tracking: 'not_available',
+  names_nobody: 'not_available',
   incomplete_scope: 'not_available',
 };
 

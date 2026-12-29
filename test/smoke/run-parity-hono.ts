@@ -44,6 +44,7 @@ import { composeSubsystemModules } from './_compose-subsystems';
 import { describe, diffTranscripts, holdToKnown, type Answer, type Transcript } from './_parity-diff';
 import { KNOWN_DIFFERENCES } from './fixtures-hono-parity/known-differences';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
+import { namesOnRows } from './fixtures-hono-parity/people';
 import { households, otherWaysIn } from './fixtures-hono-parity/households';
 import { refusals, refusedDifferently, type Refusal } from './fixtures-hono-parity/refusals';
 import { connectRunsBehindItsStep, requests, type AppDatabase, type Resident, type Send, type Who } from './fixtures-hono-parity/requests';
@@ -442,6 +443,7 @@ async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<{ 
 		};
 		log(`${side}: ${await otherWaysIn(ask, database, sides)} tries at another's household by tRPC and MCP`);
 	}
+	await namesOnRows(send, database, sides[0].me, sides[1].me);
 	await requests(send, database);
 	return { answers: out, problems };
 }

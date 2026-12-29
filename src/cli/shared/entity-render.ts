@@ -34,6 +34,7 @@ import { inheritanceCounterparts, validateInheritance } from '../../parser/valid
 import { validateIndexNames } from '../../parser/validate-index-names.js';
 import { validateLinks } from '../../parser/validate-links.js';
 import { validateParts } from '../../parser/validate-parts.js';
+import { validatePeople } from '../../parser/validate-people.js';
 import { validateReferences } from '../../parser/validate-references.js';
 import { validateTenancy, type TenancyCheck } from '../../parser/validate-tenancy.js';
 import { validateVersions } from '../../parser/validate-versions.js';
@@ -249,6 +250,8 @@ export function modelRejections(
 		// KEY-1: whether a reference can be held to its row's tenant. The unique it needs is on the target's table.
 		// While nobody can tell which entity is the tenant, its advice could contradict that question.
 		...(tenant.kind === 'refused' ? [] : validateReferences(entities, tenancy)),
+		// PEOPLE-1: whether what a person is seen through says who belongs where. It asks which entity is the tenant, too.
+		...(tenant.kind === 'refused' ? [] : validatePeople(definitions, { ...tenancy, ...project, links: junctions.map((j) => j.name) })),
 		// EAV-1: a custom-field value table left open gives away what the owners' and the definitions' YAMLs say is somebody's.
 		...validateCustomFields(definitions, project),
 		// DDL-1: index names are the database's, not a table's, so two entities anywhere in the set can't share one.

@@ -109,22 +109,55 @@ const CONSTRAINT_CODES = ['23503', '23001', '23505', '23514'];
 export class MissingReferenceError extends Error {
   readonly code = '23503';
   readonly detail: string;
+  /** Set when the key names a person (PEOPLE-1), for a rule in a sync or a job: {@link personNotMember} finds it. */
+  readonly reason?: typeof PERSON_NOT_MEMBER;
+  readonly details?: PersonNotMember;
 
-  /** `column` and `referencedTable` by their names in the database, as Postgres prints them. */
-  constructor(column: string, value: string, referencedTable: string) {
+  /**
+   * `column` and `referencedTable` by their names in the database, as Postgres prints them. `person` is for whoever reads a
+   * log or a sync's failed item: `why` stands in place of Postgres's words. A caller's answer is made from `detail` and
+   * has none of it.
+   */
+  constructor(column: string, value: string, referencedTable: string, person?: { readonly why: string; readonly row: string | null }) {
     const detail = `Key (${column})=(${value}) is not present in table "${referencedTable}".`;
-    super(detail);
+    super(person?.why ?? detail);
     this.name = 'MissingReferenceError';
     this.detail = detail;
+    if (person !== undefined) {
+      this.reason = PERSON_NOT_MEMBER;
+      this.details = { person: value, row: person.row };
+    }
   }
+}
+
+/**
+ * A write named somebody who isn't among the people it may name (PEOPLE-1): `person` is the id that was sent, `row` the id or
+ * external id of the row that names them, `null` where the write doesn't know it. Never a name or an email, and never
+ * whether they left, are a stranger or are nobody.
+ */
+export interface PersonNotMember {
+  readonly person: string;
+  readonly row: string | null;
+}
+
+const PERSON_NOT_MEMBER = 'person_not_member';
+
+/** What `err` says of a person a write may not name, found in its `cause` chain; `null` when it is about something else. */
+export function personNotMember(err: unknown): PersonNotMember | null {
+  const found = inCauses(err, (e) => (e as { reason?: unknown }).reason === PERSON_NOT_MEMBER);
+  return found === null ? null : (found as { details: PersonNotMember }).details;
 }
 
 /** The driver's error with one of these SQLSTATEs, found in the `cause` chain of `err`; `null` when there is none. */
 export function driverErrorOf(err: unknown, codes: readonly string[]): PgErrorShape | null {
+  return inCauses(err, (e) => codes.includes((e as { code?: unknown }).code as string)) as PgErrorShape | null;
+}
+
+/** The first of `err` and its causes that `is` says yes to. */
+function inCauses(err: unknown, is: (e: object) => boolean): object | null {
   let current: unknown = err;
   for (let depth = 0; depth < 8 && current !== null && typeof current === 'object'; depth += 1) {
-    const code = (current as { code?: unknown }).code;
-    if (typeof code === 'string' && codes.includes(code)) return current as PgErrorShape;
+    if (is(current)) return current;
     current = (current as { cause?: unknown }).cause;
   }
   return null;
