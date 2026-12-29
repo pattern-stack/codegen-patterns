@@ -384,6 +384,12 @@ d('USER-1 — a user-tracked row is read as that user, or refused', () => {
 		expect(await stored()).toMatchObject([{ id, accessTokenEncrypted: 'sealed:a2', refreshTokenEncrypted: 'sealed:r2' }]);
 		await as(USER_A, () => facade.disconnect(id));
 		expect(await stored()).toMatchObject([{ id, status: 'revoked', accessTokenEncrypted: null }]);
+
+		// Two sign-ins that finish together, each in its own statement: the table's unique leaves one row, and both succeed.
+		const signIn = (accessToken: string) =>
+			as(USER_B, () => store.grantSink.createOrUpdateFromOAuthGrant({ userId: USER_B, provider: 'crm', accessToken, refreshToken: 'r' }));
+		await Promise.all(['b1', 'b2', 'b3', 'b4'].map(signIn));
+		expect((await stored()).filter((row) => row.userId === USER_B)).toHaveLength(1);
 	});
 
 	test('U-11 — a row synced before its owner gets that owner on a later run, and then keeps it', async () => {
