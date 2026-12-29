@@ -437,5 +437,63 @@ export function executorContract(make: () => ExecutorHarness): ContractCase[] {
     assert.equal((await store.stepStates(run.id))[0]?.counts.done, 2);
   });
 
+  it('a batch that says so while a poll is on its way to claim: the chunk that poll takes is given back, not run', async () => {
+    const { store, tenants } = make();
+    let batches = 0;
+    let pollIsClaiming = () => {};
+    const claiming = new Promise<void>((resolve) => (pollIsClaiming = resolve));
+    const job = defineJob({
+      key: 'contract.stopping-mid-poll',
+      input: z.object({}),
+      output: z.unknown(),
+      steps: (s) =>
+        s.add(
+          'items',
+          mapStep({
+            items: () => ['a', 'b'],
+            key: (r) => `m:${r}`,
+            retry: { initialIntervalMs: 1, backoffCoefficient: 1, maximumAttempts: 1 },
+            run: async (_batch) => {
+              batches++;
+              await claiming;
+              throw Object.assign(new Error('the app is stopping'), { processStopping: true });
+            },
+            batch: { max: 10 },
+            limiter: 'contract-calls',
+          }),
+        ),
+    });
+    const registry = createRegistry([job]);
+    let runId = '';
+    // The first claim after the batch began reaches the store only once the batch's chunk is back in it.
+    const late = new Proxy(store, {
+      get(target, key) {
+        const value = Reflect.get(target, key, target);
+        if (typeof value !== 'function') return value;
+        if (key !== 'claimChunks') return value.bind(target);
+        return async (...args: Parameters<typeof store.claimChunks>) => {
+          if (batches === 1) {
+            pollIsClaiming();
+            await until(async () => (await store.chunks(runId))[0]?.status === 'pending', 5_000, 'the chunk to be given back');
+          }
+          return target.claimChunks(...args);
+        };
+      },
+    });
+    const a = new InProcessExecutor({ store: late, registry, ...fast, owner: 'a' });
+    ({ run: { id: runId } } = await startRun({ registry, store }, { jobKey: job.key, input: {}, tenantId: tenants[0], trigger: 'eval', requestedBy: null, budget: { maxItems: 100 } }));
+    await a.start();
+    try {
+      await a.submit(runId);
+      await until(async () => a.processStopping, 5_000, 'the batch to say its process is stopping');
+    } finally {
+      await a.stop();
+    }
+    assert.equal(batches, 1);
+    const [chunk] = await store.chunks(runId);
+    assert.equal(chunk?.status, 'pending');
+    assert.equal(chunk?.attempts, 0);
+  });
+
   return cases;
 }

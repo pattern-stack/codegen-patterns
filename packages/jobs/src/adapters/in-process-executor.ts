@@ -403,7 +403,8 @@ export class InProcessExecutor implements Executor {
     await this.wakeDue();
     const room = this.concurrency - this.active.size;
     let claimed = 0;
-    if (room > 0) {
+    // A job's code may have said this process is stopping since the poll began, or says so during the claim.
+    if (room > 0 && !this.halted) {
       // Only chunks of jobs this executor can run: another job's, in a shared store, is never taken and failed.
       const claims = await this.store.claimChunks(
         this.owner,
@@ -412,7 +413,9 @@ export class InProcessExecutor implements Executor {
         this.jobKeys,
       );
       claimed = claims.length;
-      for (const claim of claims) this.launch(claim);
+      for (const claim of claims)
+        if (this.halted) await this.giveBack(claim);
+        else this.launch(claim);
     }
     return claimed === 0 && this.active.size === 0 && this.advancing.size === 0
       ? await this.nextRetryIn()
@@ -485,6 +488,15 @@ export class InProcessExecutor implements Executor {
     return null;
   }
 
+  /** Returns a claim no code ran under: the chunk is pending again, and no attempt is spent. */
+  private async giveBack(claim: ChunkClaim): Promise<void> {
+    try {
+      await this.store.releaseChunk(claim, { kind: 'yield' });
+    } catch (err) {
+      if (!(err instanceof ClaimLostError)) this.recordFailure(err);
+    }
+  }
+
   private launch(claim: ChunkClaim): void {
     const id = `${claim.runId}/${claim.step}#${claim.index}`;
     const running = this.active.get(id);
@@ -492,11 +504,7 @@ export class InProcessExecutor implements Executor {
       // This executor still works the chunk under a claim the store swept: that worker is fenced out, so stop it,
       // and give the fresh claim back (no attempt spent) to be taken once it has ended.
       running.controller.abort(new Error('claim lost'));
-      void this.store
-        .releaseChunk(claim, { kind: 'yield' })
-        .catch((err: unknown) => {
-          if (!(err instanceof ClaimLostError)) this.recordFailure(err);
-        });
+      void this.giveBack(claim);
       return;
     }
     const controller = new AbortController();
