@@ -6,8 +6,7 @@ import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
 import { includeQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
-import { pickOutput, type OutputOf as RuntimeOutputOf } from '@shared/http/output';
-import { InvoiceOutputSchema, type InvoiceOutputDto } from './dto/invoice-output.dto';
+import { publicInvoice, type PublicInvoice as RuntimePublicRow } from '../../generated/public';
 import { ListInvoicesQuerySchema } from './dto/list-invoices.query';
 import type { ListInvoicesQueryDto } from './dto/list-invoices.query';
 import { FindInvoiceByIdUseCase } from './use-cases/find-invoice-by-id.use-case';
@@ -136,8 +135,7 @@ export class InvoiceController {
     @Query(new ZodValidationPipe(includeQuerySchema)) { include }: RuntimeIncludeQuery,
   ): Promise<InvoiceApiResult> {
     // The service's API read throws not-found on a missing row (LAYER-2).
-    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
-    // widens it (SHAPES-1).
+    // The default is `http.detailed` (see the shapes file); an allowlisted `?include=` widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
       withInclude(InvoiceShapes.http.detailed, this.resolveInclude(include, undefined)),
@@ -157,8 +155,8 @@ export class InvoiceController {
   @UseGuards(JsonBodyGuard)
   async create(
     @Body(new ZodValidationPipe(CreateInvoiceSchema)) dto: CreateInvoiceDto,
-  ): Promise<RuntimeOutputOf<Invoice, InvoiceOutputDto>> {
-    return pickOutput(InvoiceOutputSchema, await this.createUseCase.execute(dto));
+  ): Promise<RuntimePublicRow<Invoice>> {
+    return publicInvoice(await this.createUseCase.execute(dto));
   }
 
   @ApiOperation({ summary: 'Update invoice', operationId: 'updateInvoice' })
@@ -176,9 +174,9 @@ export class InvoiceController {
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateInvoiceSchema)) dto: UpdateInvoiceDto,
-  ): Promise<RuntimeOutputOf<Invoice, InvoiceOutputDto>> {
+  ): Promise<RuntimePublicRow<Invoice>> {
     // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
-    return pickOutput(InvoiceOutputSchema, await this.updateUseCase.execute(id, dto));
+    return publicInvoice(await this.updateUseCase.execute(id, dto));
   }
 
   @ApiOperation({ summary: 'Delete invoice', operationId: 'deleteInvoice' })

@@ -1,0 +1,15 @@
+# PEOPLE-1: somebody a supplier's row names. No way in of their own, and still that row shows their reference (never the email).
+entity:
+  name: person
+  plural: people
+  context: crm
+
+api: false
+seen_through: person_member
+
+fields:
+  display_name: { type: string, required: true }
+  email: { type: string, required: true }
+
+shapes:
+  reference: [display_name]

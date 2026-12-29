@@ -11,7 +11,7 @@ import type { FieldValueShapes, FieldValueReadOptions, FieldValueResultOfRead } 
 export class ListFieldValuesUseCase {
   constructor(private readonly service: FieldValueService) {}
 
-  execute<R extends FieldValueReadOptions = typeof FieldValueShapes.summary>(
+  execute<R extends FieldValueReadOptions = typeof FieldValueShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof field_values> } = {},
   ): Promise<Page<FieldValueResultOfRead<R>>> {

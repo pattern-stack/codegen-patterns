@@ -8,7 +8,7 @@ import type { PriceListLineShapes, PriceListLineReadOptions, PriceListLineResult
 export class FindPriceListLineByIdUseCase {
   constructor(private readonly service: PriceListLineService) {}
 
-  execute<R extends PriceListLineReadOptions = typeof PriceListLineShapes.detailed>(
+  execute<R extends PriceListLineReadOptions = typeof PriceListLineShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<PriceListLineResultOfRead<R>> {

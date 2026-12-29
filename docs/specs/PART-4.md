@@ -78,7 +78,7 @@ This is also why there is one level. A line's note asks for what creating the *l
 
 ### The answer
 
-The owner's saved row as today, plus each list in the body's schema, always present: a new receipt that was sent no lines has `lines: []`. Each part goes through its own output columns (`pickOutput`), so no answer holds a column it shouldn't. This is a new output schema, `<Owner>CreatedSchema`, in the API document. `ACCESS.md` already says who sees a row by writing it; that list gains the parts.
+The owner's saved row as today, plus each list in the body's schema, always present: a new receipt that was sent no lines has `lines: []`. The row goes through `public<Owner>` (HTTP-1), which goes into each part, so no answer holds a column it shouldn't. This is a new output schema, `<Owner>CreatedSchema`, in the API document. `ACCESS.md` already says who sees a row by writing it; that list gains the parts.
 
 ### How many
 

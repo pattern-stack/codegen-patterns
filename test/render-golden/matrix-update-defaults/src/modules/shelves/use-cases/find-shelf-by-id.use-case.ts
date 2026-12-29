@@ -8,7 +8,7 @@ import type { ShelfShapes, ShelfReadOptions, ShelfResultOfRead } from '../shelf.
 export class FindShelfByIdUseCase {
   constructor(private readonly service: ShelfService) {}
 
-  execute<R extends ShelfReadOptions = typeof ShelfShapes.detailed>(
+  execute<R extends ShelfReadOptions = typeof ShelfShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<ShelfResultOfRead<R>> {

@@ -8,7 +8,7 @@ import type { OrderShapes, OrderReadOptions, OrderResultOfRead } from '../order.
 export class FindOrderByIdUseCase {
   constructor(private readonly service: OrderService) {}
 
-  execute<R extends OrderReadOptions = typeof OrderShapes.detailed>(
+  execute<R extends OrderReadOptions = typeof OrderShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<OrderResultOfRead<R>> {

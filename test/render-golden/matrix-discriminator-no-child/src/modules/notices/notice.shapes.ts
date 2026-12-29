@@ -11,9 +11,11 @@ import type { NoticeColumns, NoticeInclude, NoticeNoInclude, NoticeResult } from
  *  - `reference`: how it looks when something refers to it.
  *  - `summary`: a list row (none declared: every column), with each entity it refers to as its reference.
  *  - `detailed`: every column, each referred entity as its reference, and the parts in full.
- *  - `http`: the same, minus any hop to an entity with no HTTP data plane (`api: false`), for the HTTP defaults.
+ *  - `http`: the same for the HTTP defaults, without any hop to an
+ *    entity with no way in (`api: false`), but for a person's reference (`seen_through`).
  *
- * A repository read with no options is still the plain row; the service's `get` and `page` default to these.
+ * A repository read with no options is still the plain row; the service's `get` and `page` default to `http.detailed`
+ * and `http.summary` (HTTP-1).
  */
 export const NoticeShapes = {
   reference: NoticeReference,

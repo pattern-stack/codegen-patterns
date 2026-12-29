@@ -11,7 +11,7 @@ import type { TicketShapes, TicketReadOptions, TicketResultOfRead } from '../tic
 export class ListTicketsUseCase {
   constructor(private readonly service: TicketService) {}
 
-  execute<R extends TicketReadOptions = typeof TicketShapes.summary>(
+  execute<R extends TicketReadOptions = typeof TicketShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof tickets> } = {},
   ): Promise<Page<TicketResultOfRead<R>>> {

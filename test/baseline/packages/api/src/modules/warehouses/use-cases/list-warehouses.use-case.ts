@@ -11,7 +11,7 @@ import type { WarehouseShapes, WarehouseReadOptions, WarehouseResultOfRead } fro
 export class ListWarehousesUseCase {
   constructor(private readonly service: WarehouseService) {}
 
-  execute<R extends WarehouseReadOptions = typeof WarehouseShapes.summary>(
+  execute<R extends WarehouseReadOptions = typeof WarehouseShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof warehouses> } = {},
   ): Promise<Page<WarehouseResultOfRead<R>>> {

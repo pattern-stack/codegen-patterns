@@ -11,7 +11,7 @@ import type { CustomerShapes, CustomerReadOptions, CustomerResultOfRead } from '
 export class ListCustomersUseCase {
   constructor(private readonly service: CustomerService) {}
 
-  execute<R extends CustomerReadOptions = typeof CustomerShapes.summary>(
+  execute<R extends CustomerReadOptions = typeof CustomerShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof customers> } = {},
   ): Promise<Page<CustomerResultOfRead<R>>> {

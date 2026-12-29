@@ -8,7 +8,7 @@ import type { CommunicationShapes, CommunicationReadOptions, CommunicationResult
 export class FindCommunicationByIdUseCase {
   constructor(private readonly service: CommunicationService) {}
 
-  execute<R extends CommunicationReadOptions = typeof CommunicationShapes.detailed>(
+  execute<R extends CommunicationReadOptions = typeof CommunicationShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<CommunicationResultOfRead<R>> {

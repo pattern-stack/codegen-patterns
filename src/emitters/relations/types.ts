@@ -106,6 +106,8 @@ export interface RelationsEmitContext {
 	 * version's tree is typed by it, and the live edge's predicate comes from it. Omitted ⇒ `@shared/base-classes/versions`.
 	 */
 	versionsImport?: string;
+	/** Import specifier for the runtime's `http/output`, which `public.ts` calls. Omitted ⇒ `@shared/http/output`. */
+	outputImport?: string;
 	/**
 	 * The backend module tree (`paths.modules_dir`) as seen from the emitted files' own directory, for an include that reads
 	 * an entity's custom fields (FIELDS-2). Omitted ⇒ `../modules`, where the two are with the default paths.

@@ -11,7 +11,7 @@ import type { CommunicationShapes, CommunicationReadOptions, CommunicationResult
 export class ListCommunicationsUseCase {
   constructor(private readonly service: CommunicationService) {}
 
-  execute<R extends CommunicationReadOptions = typeof CommunicationShapes.summary>(
+  execute<R extends CommunicationReadOptions = typeof CommunicationShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof communications> } = {},
   ): Promise<Page<CommunicationResultOfRead<R>>> {

@@ -11,7 +11,7 @@ import type { MeetingShapes, MeetingReadOptions, MeetingResultOfRead } from '../
 export class ListMeetingsUseCase {
   constructor(private readonly service: MeetingService) {}
 
-  execute<R extends MeetingReadOptions = typeof MeetingShapes.summary>(
+  execute<R extends MeetingReadOptions = typeof MeetingShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof meetings> } = {},
   ): Promise<Page<MeetingResultOfRead<R>>> {

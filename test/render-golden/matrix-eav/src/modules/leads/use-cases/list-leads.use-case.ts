@@ -11,7 +11,7 @@ import type { LeadShapes, LeadReadOptions, LeadResultOfRead } from '../lead.shap
 export class ListLeadsUseCase {
   constructor(private readonly service: LeadService) {}
 
-  execute<R extends LeadReadOptions = typeof LeadShapes.summary>(
+  execute<R extends LeadReadOptions = typeof LeadShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof leads> } = {},
   ): Promise<Page<LeadResultOfRead<R>>> {

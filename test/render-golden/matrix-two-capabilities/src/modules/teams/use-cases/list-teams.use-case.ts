@@ -11,7 +11,7 @@ import type { TeamShapes, TeamReadOptions, TeamResultOfRead } from '../team.shap
 export class ListTeamsUseCase {
   constructor(private readonly service: TeamService) {}
 
-  execute<R extends TeamReadOptions = typeof TeamShapes.summary>(
+  execute<R extends TeamReadOptions = typeof TeamShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof teams> } = {},
   ): Promise<Page<TeamResultOfRead<R>>> {

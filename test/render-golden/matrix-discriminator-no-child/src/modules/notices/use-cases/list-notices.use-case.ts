@@ -11,7 +11,7 @@ import type { NoticeShapes, NoticeReadOptions, NoticeResultOfRead } from '../not
 export class ListNoticesUseCase {
   constructor(private readonly service: NoticeService) {}
 
-  execute<R extends NoticeReadOptions = typeof NoticeShapes.summary>(
+  execute<R extends NoticeReadOptions = typeof NoticeShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof notices> } = {},
   ): Promise<Page<NoticeResultOfRead<R>>> {

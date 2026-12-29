@@ -16,8 +16,8 @@ Read `SKILL.md` first. This file is for an app whose `codegen.config.yaml` has n
     (`subsystems-schema.ts`). drizzle-kit reads this one file
   - `src/generated/app-config.ts` — the config values your app reads at boot
   - the per-entity module tree (`src/modules/<plural>/…`)
-- **In a controller of your own, give out public columns**: a service gives the whole row, so pass `XShapes.http.summary`
-  or `.detailed` to `page` / `get`, or take `pickOutput` of the row
+- **In a controller of your own, give out public columns**: a service's `get` and `page` do; put any other row (a
+  write's, `list`, `findById`, a query) through `publicContact(row)` and its like, from `src/generated/public.ts`
   ([how](https://github.com/pattern-stack/codegen-patterns/blob/main/docs/CONSUMER-SETUP.md#what-a-route-of-your-own-gives-out)).
 
 The generation pipeline: `YAML → parse → analyze → templates → code`. After any

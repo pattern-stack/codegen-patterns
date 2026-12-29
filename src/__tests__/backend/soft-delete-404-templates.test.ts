@@ -96,9 +96,9 @@ describe('backend controller 404 semantics on :id routes', () => {
 
     // ADR-043 §5: no header-threaded actor — use-case reads the principal from ALS.
     // A synced entity keeps its vendor columns back, so the row it answers is picked (HTTP-1).
-    expect(output).toContain('return pickOutput(ContactOutputSchema, await this.updateUseCase.execute(id, dto));');
+    expect(output).toContain('return publicContact(await this.updateUseCase.execute(id, dto));');
     // Signature returns the row, not the row | null.
-    expect(output).toMatch(/async update\([\s\S]*?\): Promise<RuntimeOutputOf<Contact, ContactOutputDto>> \{/);
+    expect(output).toMatch(/async update\([\s\S]*?\): Promise<RuntimePublicRow<Contact>> \{/);
   });
 
   it('DELETE /:id is one call, void', () => {
@@ -119,11 +119,11 @@ describe('backend controller 404 semantics on :id routes', () => {
     const service = render('service.ejs.t', locals);
 
     // The controller makes one call; the service throws.
-    expect(controller).toContain('return pickOutput(ContactOutputSchema, await this.findByIdWithFieldsUseCase.execute(id), { fields: true });');
+    expect(controller).toContain('return publicContact(await this.findByIdWithFieldsUseCase.execute(id));');
     expect(controller).not.toContain('const entity = await this.findByIdWithFieldsUseCase');
     expect(service).toContain('if (!entity) throw this.notFound(id);');
     // Signature type widens to include the fields bag but drops | null.
-    expect(controller).toMatch(/Promise<RuntimeOutputOf<Contact, ContactOutputDto> & \{ fields: globalThis\.Record<string, unknown> \}>/);
+    expect(controller).toMatch(/Promise<RuntimePublicRow<Contact> & \{ fields: globalThis\.Record<string, unknown> \}>/);
     expect(service).toMatch(/async findByIdWithFields\(\n\s*id: string,\n\s*\): Promise<Contact & \{ fields: globalThis\.Record<string, unknown> \}> \{/);
     expect(service).not.toContain('Promise<(Contact & { fields: globalThis.Record<string, unknown> }) | null>');
   });

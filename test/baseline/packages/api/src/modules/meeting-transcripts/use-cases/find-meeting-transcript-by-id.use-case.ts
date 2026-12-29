@@ -8,7 +8,7 @@ import type { MeetingTranscriptShapes, MeetingTranscriptReadOptions, MeetingTran
 export class FindMeetingTranscriptByIdUseCase {
   constructor(private readonly service: MeetingTranscriptService) {}
 
-  execute<R extends MeetingTranscriptReadOptions = typeof MeetingTranscriptShapes.detailed>(
+  execute<R extends MeetingTranscriptReadOptions = typeof MeetingTranscriptShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<MeetingTranscriptResultOfRead<R>> {

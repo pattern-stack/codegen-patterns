@@ -130,8 +130,7 @@ export class ShipmentController {
     @Query(new ZodValidationPipe(includeQuerySchema)) { include }: RuntimeIncludeQuery,
   ): Promise<ShipmentApiResult> {
     // The service's API read throws not-found on a missing row (LAYER-2).
-    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
-    // widens it (SHAPES-1).
+    // The default is `http.detailed` (see the shapes file); an allowlisted `?include=` widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
       withInclude(ShipmentShapes.http.detailed, this.resolveInclude(include, undefined)),

@@ -6,8 +6,7 @@ import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
 import { includeQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
-import { pickOutput, type OutputOf as RuntimeOutputOf } from '@shared/http/output';
-import { MemberOutputSchema, type MemberOutputDto } from './dto/member-output.dto';
+import { publicMember, type PublicMember as RuntimePublicRow } from '../../generated/public';
 import { ListMembersQuerySchema } from './dto/list-members.query';
 import type { ListMembersQueryDto } from './dto/list-members.query';
 import { FindMemberByIdUseCase } from './use-cases/find-member-by-id.use-case';
@@ -136,8 +135,7 @@ export class MemberController {
     @Query(new ZodValidationPipe(includeQuerySchema)) { include }: RuntimeIncludeQuery,
   ): Promise<MemberApiResult> {
     // The service's API read throws not-found on a missing row (LAYER-2).
-    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
-    // widens it (SHAPES-1).
+    // The default is `http.detailed` (see the shapes file); an allowlisted `?include=` widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
       withInclude(MemberShapes.http.detailed, this.resolveInclude(include, undefined)),
@@ -157,8 +155,8 @@ export class MemberController {
   @UseGuards(JsonBodyGuard)
   async create(
     @Body(new ZodValidationPipe(CreateMemberSchema)) dto: CreateMemberDto,
-  ): Promise<RuntimeOutputOf<Member, MemberOutputDto>> {
-    return pickOutput(MemberOutputSchema, await this.createUseCase.execute(dto));
+  ): Promise<RuntimePublicRow<Member>> {
+    return publicMember(await this.createUseCase.execute(dto));
   }
 
   @ApiOperation({ summary: 'Update member', operationId: 'updateMember' })
@@ -176,9 +174,9 @@ export class MemberController {
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateMemberSchema)) dto: UpdateMemberDto,
-  ): Promise<RuntimeOutputOf<Member, MemberOutputDto>> {
+  ): Promise<RuntimePublicRow<Member>> {
     // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
-    return pickOutput(MemberOutputSchema, await this.updateUseCase.execute(id, dto));
+    return publicMember(await this.updateUseCase.execute(id, dto));
   }
 
   @ApiOperation({ summary: 'Delete member', operationId: 'deleteMember' })

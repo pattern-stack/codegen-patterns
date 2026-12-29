@@ -1,0 +1,27 @@
+# HTTP-1: vendor columns (`external_id_tracking`), a related row that has them too, and a person, for the routes of an
+# app's own in http-check.ts.
+entity:
+  name: supplier
+  plural: suppliers
+  context: crm
+
+fields:
+  name:
+    type: string
+    required: true
+
+relationships:
+  parent:
+    type: belongs_to
+    target: supplier
+    foreign_key: parent_id
+    nullable: true
+  added_by:
+    type: belongs_to
+    target: person
+    foreign_key: added_by_id
+    nullable: true
+
+behaviors:
+  - timestamps
+  - external_id_tracking

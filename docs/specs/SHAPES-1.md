@@ -103,8 +103,9 @@ async execute<R extends OpportunityReadOptions = typeof OpportunityShapes.detail
 }
 ```
 
-- The find-by-id use case defaults to `detailed`, the list use case to `summary`. A caller passing its own options
-  gets exactly those. *(2026-11-29, LAYER-2: the defaults moved into the service's API reads, `get` and `page`, and the
+- The find-by-id use case defaults to `detailed`, the list use case to `summary` (*since HTTP-1* to `http.detailed` and
+  `http.summary`: an `api: false` entity comes only to who asks for `detailed` or `summary`). A caller passing its own
+  options gets exactly those. *(2026-11-29, LAYER-2: the defaults moved into the service's API reads, `get` and `page`, and the
   use cases call them in one line. ADR-049 amends ADR-048 §3's "defaults belong in the use case". See
   `docs/specs/LAYER-2.md`.)*
 - The service and repository are unchanged; they already forward `{ columns, with }`.

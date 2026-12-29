@@ -8,7 +8,7 @@ import type { SkillShapes, SkillReadOptions, SkillResultOfRead } from '../skill.
 export class FindSkillByIdUseCase {
   constructor(private readonly service: SkillService) {}
 
-  execute<R extends SkillReadOptions = typeof SkillShapes.detailed>(
+  execute<R extends SkillReadOptions = typeof SkillShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<SkillResultOfRead<R>> {

@@ -8,7 +8,7 @@ import type { UserShapes, UserReadOptions, UserResultOfRead } from '../user.shap
 export class FindUserByIdUseCase {
   constructor(private readonly service: UserService) {}
 
-  execute<R extends UserReadOptions = typeof UserShapes.detailed>(
+  execute<R extends UserReadOptions = typeof UserShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<UserResultOfRead<R>> {

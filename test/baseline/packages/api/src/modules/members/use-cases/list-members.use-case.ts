@@ -11,7 +11,7 @@ import type { MemberShapes, MemberReadOptions, MemberResultOfRead } from '../mem
 export class ListMembersUseCase {
   constructor(private readonly service: MemberService) {}
 
-  execute<R extends MemberReadOptions = typeof MemberShapes.summary>(
+  execute<R extends MemberReadOptions = typeof MemberShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof members> } = {},
   ): Promise<Page<MemberResultOfRead<R>>> {

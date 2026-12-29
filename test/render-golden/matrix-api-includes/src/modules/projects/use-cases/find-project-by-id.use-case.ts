@@ -8,7 +8,7 @@ import type { ProjectShapes, ProjectReadOptions, ProjectResultOfRead } from '../
 export class FindProjectByIdUseCase {
   constructor(private readonly service: ProjectService) {}
 
-  execute<R extends ProjectReadOptions = typeof ProjectShapes.detailed>(
+  execute<R extends ProjectReadOptions = typeof ProjectShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<ProjectResultOfRead<R>> {

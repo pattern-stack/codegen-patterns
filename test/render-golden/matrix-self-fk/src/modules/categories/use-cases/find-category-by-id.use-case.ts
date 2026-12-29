@@ -8,7 +8,7 @@ import type { CategoryShapes, CategoryReadOptions, CategoryResultOfRead } from '
 export class FindCategoryByIdUseCase {
   constructor(private readonly service: CategoryService) {}
 
-  execute<R extends CategoryReadOptions = typeof CategoryShapes.detailed>(
+  execute<R extends CategoryReadOptions = typeof CategoryShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<CategoryResultOfRead<R>> {

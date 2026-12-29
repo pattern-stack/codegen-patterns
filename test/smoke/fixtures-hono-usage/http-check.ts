@@ -3,14 +3,67 @@
  * status and body checked against what the Nest target sends for the same request. Copied into the smoke project's
  * `src/`; the compile half type-checks it, `--postgres <url>` runs it.
  */
+import { Hono } from 'hono';
+
 import { composeApp } from './compose';
 import { createApp } from './generated/http';
+import { publicSupplier } from './generated/public';
+import type { App } from './generated/commands';
+import { SupplierShapes } from './modules/crm/suppliers/supplier.shapes';
+import { attempt } from './shared/commands';
+import { answer, requesterStep } from './shared/http/hono';
+import type { RequesterPort } from './shared/requester';
 
 const assert = (ok: unknown, what: string): void => {
   if (!ok) throw new Error(`http-check: ${what}`);
 };
 const same = (actual: unknown, expected: unknown, what: string): void =>
   assert(JSON.stringify(actual) === JSON.stringify(expected), `${what}: got ${JSON.stringify(actual)}`);
+
+/** HTTP-1: routes of the app's own. A bare `get`, and `public<Entity>` over a write's row with a related row and the person who added it. */
+function ownRoutes(app: App, requester: RequesterPort): Hono {
+  const { supplier } = app.module('crm');
+  const step = requesterStep(requester, app.system('access'));
+  return new Hono()
+    .get('/own/suppliers/:id', step, async (c) => answer(c, await attempt(() => supplier.service.get(c.req.param('id'))), 200))
+    .post('/own/suppliers', step, async (c) =>
+      answer(
+        c,
+        await attempt(async () => {
+          const vendor = { provider: 'vendor', providerMetadata: { raw: 'kept' } };
+          const addedById = c.req.query('by')!;
+          const parent = await supplier.service.create({ name: 'Parent', externalId: 'x-1', addedById, ...vendor });
+          const made = await supplier.service.create({ name: 'Child', parentId: parent.id, externalId: 'x-2', ...vendor });
+          // Read with the whole person, their email too.
+          return publicSupplier({ ...made, parent: await supplier.service.get(parent.id, { with: { addedBy: true } }), addedBy: null });
+        }),
+        201,
+      ),
+    );
+}
+
+/** Never run: what `tsc` holds. A bare `get` or `page` has no vendor column, and the whole shape does. */
+export async function publicTypes(app: App, id: string): Promise<unknown[]> {
+  const { service } = app.module('crm').supplier;
+  const bare = await service.get(id);
+  const page = await service.page();
+  const whole = await service.get(id, { with: { addedBy: true } });
+  const shown = publicSupplier(whole);
+  return [
+    // @ts-expect-error not an answer's column
+    bare.providerMetadata,
+    // @ts-expect-error nor on a page's row
+    page.items[0]?.providerMetadata,
+    // A person is their reference (PEOPLE-1), also out of a row that has the whole person.
+    [bare.addedBy?.displayName, shown.addedBy?.displayName, whole.addedBy?.email],
+    // @ts-expect-error not in the reference
+    bare.addedBy?.email,
+    // @ts-expect-error nor given out
+    shown.addedBy?.email,
+    (await service.get(id, SupplierShapes.detailed)).providerMetadata,
+    (await service.page({}, { read: SupplierShapes.detailed })).items[0]?.providerMetadata,
+  ];
+}
 
 export async function httpCheck(url: string): Promise<void> {
   const app = composeApp({ databaseUrl: url });
@@ -46,7 +99,7 @@ export async function httpCheck(url: string): Promise<void> {
     same([...grouped].sort(), [...new Set(carried.flat())].sort(), 'every tag is in exactly one group, and no other');
     same(
       served['x-tagGroups'],
-      [{ name: 'Crm', tags: ['accounts', 'contacts', 'letters', 'messages'] }, { name: 'Other', tags: ['pages'] }],
+      [{ name: 'Crm', tags: ['accounts', 'contacts', 'letters', 'messages', 'suppliers'] }, { name: 'Other', tags: ['pages'] }],
       'the groups',
     );
     // H-1b2: the operations the Nest target documents, at the same paths, methods and operationIds.
@@ -148,6 +201,27 @@ export async function httpCheck(url: string): Promise<void> {
     const unknown = await call('GET', '/nope');
     assert(unknown.status === 404, `an unknown route is 404: ${unknown.status}`);
     same(unknown.body, { message: 'Cannot GET /nope', error: 'Not Found', statusCode: 404 }, "the unknown route's body is Nest's");
+
+    // HTTP-1: the vendor's columns are in neither route's answer, nor in the related row.
+    const { person } = app.module('crm');
+    const ann = await app.system('access').runAs({ userId: '00000000-0000-4000-8000-00000000a11c' }, () => person.service.create({ displayName: 'Ann', email: 'ann@example.com' }));
+    const signedIn = { resolve: async () => ({ requester: { userId: ann.id } }) };
+    const own = ownRoutes(app, signedIn);
+    const parent = await own.request('/own/suppliers/' + missing, { headers: { host: 'localhost' } });
+    assert(parent.status === 404, `a route of one's own refuses a missing row: ${parent.status}`);
+    const made = await own.request(`/own/suppliers?by=${ann.id}`, { method: 'POST', headers: { host: 'localhost' } });
+    const childBody = (await made.json()) as { id: string; externalId: string; parent: { id: string; externalId: string; addedBy: unknown }; addedBy: unknown };
+    assert(made.status === 201 && childBody.externalId === 'x-2' && childBody.parent.externalId === 'x-1', `the write's row and its parent: ${JSON.stringify(childBody)}`);
+    const read = await (await own.request(`/own/suppliers/${childBody.id}`, { headers: { host: 'localhost' } })).text();
+    assert(read.includes('"externalId":"x-2"'), `a bare get answers: ${read}`);
+    // PEOPLE-1: the person is shown as their reference, though they have no way in, and nobody is `null`.
+    same([childBody.parent.addedBy, childBody.addedBy], [{ id: ann.id, displayName: 'Ann' }, null], "the person on the write's parent, and nobody on the write");
+    const readParent = await (await own.request(`/own/suppliers/${childBody.parent.id}`, { headers: { host: 'localhost' } })).text();
+    same((JSON.parse(readParent) as { addedBy: unknown }).addedBy, { id: ann.id, displayName: 'Ann' }, 'the person on a bare get');
+    for (const text of [JSON.stringify(childBody), read, readParent]) {
+      assert(!text.includes('ann@example.com'), `no email in a route of one's own: ${text}`);
+      assert(!text.includes('provider') && !text.includes('kept'), `no vendor column in a route of one's own: ${text}`);
+    }
 
     const stranger = await createApp(app, { listenOn: '127.0.0.1', requester: { resolve: async () => ({ requester: {} }) } }).request('/accounts', { headers: { host: 'localhost' } });
     same([stranger.status, ((await stranger.json()) as { code: string }).code], [401, 'unauthenticated'], 'a list with nobody signed in');

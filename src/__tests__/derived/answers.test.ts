@@ -16,6 +16,7 @@ import { invokeCommand } from '../../../runtime/commands';
 import { anyClass, evaluate } from './_evaluate';
 import { baselineSet, type DefinitionSet } from './_inputs';
 import { renderAllBackendFiles } from './_render';
+import { publicRowsFile } from './_public-rows';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const every = (set: DefinitionSet): string[] => set.entities.map((d) => d.entity.name);
@@ -82,9 +83,9 @@ it('a synced child with no writes imports only what its controller uses', () => 
 	const set = structuredClone(SYNCED_FAMILY) as { entities: { entity: { name: string }; generate?: object }[] };
 	set.entities.find((d) => d.entity.name === 'letter')!.generate = { writes: false };
 	const controller = renderAllBackendFiles(set as unknown as DefinitionSet, ['letter']).get('src/modules/letters/letter.controller.ts')!;
-	expect(controller).toContain("import { pickOutput, pickOutputPage } from '@shared/http/output';");
-	expect(controller).toContain("import { LetterOutputSchema } from './dto/letter-output.dto';");
-	expect(controller).not.toContain('RuntimeOutputOf');
+	expect(controller).toContain("import { publicLetter } from '../../generated/public';");
+	expect(controller).toContain("import { publicPage } from '@shared/http/output';");
+	expect(controller).not.toContain('RuntimePublicRow');
 });
 
 describe('a synced family child under Nest', () => {
@@ -101,6 +102,7 @@ describe('a synced family child under Nest', () => {
 		const files = renderAllBackendFiles(SYNCED_FAMILY, every(SYNCED_FAMILY));
 		// The compiled allowlist is the relations emitter's file, not a template's.
 		files.set('src/generated/api-includes.ts', 'export const LETTERS_API_INCLUDES = { find_by_id: { author: { author: { columns: { id: true, name: true } } } } };');
+		files.set('src/generated/public.ts', publicRowsFile(SYNCED_FAMILY));
 		const useCases = anyClass();
 		const fakes = { '.use-case.ts': useCases };
 		const controllers = [
@@ -160,6 +162,7 @@ describe('the commands of a synced entity, which tRPC and MCP answer with', () =
 	const commandsOf = async (plural: string, name: string) => {
 		const files = renderAllBackendFiles(SYNCED_FAMILY, every(SYNCED_FAMILY), { target });
 		files.set('src/generated/api-includes.ts', 'export const LETTERS_API_INCLUDES = { find_by_id: {} };');
+		files.set('src/generated/public.ts', publicRowsFile(SYNCED_FAMILY));
 		return (await evaluate(files, `src/modules/${plural}/${name}.commands.ts`))[`${name}Commands`] as readonly Command<unknown, unknown, unknown>[];
 	};
 	const run = async (command: Command<unknown, unknown, unknown>, drop: string[] = [], more: object = {}) => {

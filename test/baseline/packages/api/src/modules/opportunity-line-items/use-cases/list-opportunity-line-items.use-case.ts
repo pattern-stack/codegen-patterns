@@ -11,7 +11,7 @@ import type { OpportunityLineItemShapes, OpportunityLineItemReadOptions, Opportu
 export class ListOpportunityLineItemsUseCase {
   constructor(private readonly service: OpportunityLineItemService) {}
 
-  execute<R extends OpportunityLineItemReadOptions = typeof OpportunityLineItemShapes.summary>(
+  execute<R extends OpportunityLineItemReadOptions = typeof OpportunityLineItemShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof opportunity_line_items> } = {},
   ): Promise<Page<OpportunityLineItemResultOfRead<R>>> {

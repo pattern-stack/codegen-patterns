@@ -11,7 +11,7 @@ import type { PriceListShapes, PriceListReadOptions, PriceListResultOfRead } fro
 export class ListPriceListsUseCase {
   constructor(private readonly service: PriceListService) {}
 
-  execute<R extends PriceListReadOptions = typeof PriceListShapes.summary>(
+  execute<R extends PriceListReadOptions = typeof PriceListShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof price_lists> } = {},
   ): Promise<Page<PriceListResultOfRead<R>>> {

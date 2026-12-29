@@ -8,7 +8,7 @@ import type { ContactShapes, ContactReadOptions, ContactResultOfRead } from '../
 export class FindContactByIdUseCase {
   constructor(private readonly service: ContactService) {}
 
-  execute<R extends ContactReadOptions = typeof ContactShapes.detailed>(
+  execute<R extends ContactReadOptions = typeof ContactShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<ContactResultOfRead<R>> {

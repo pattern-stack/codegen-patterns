@@ -257,7 +257,7 @@ reference, each `cardinality: one` role's actor as its reference, the parts in f
 (`src/derived/shapes/`); `templates/_shared/shapes.mjs` prints them into `<entity>.reference.ts` (a leaf: referrers import
 it, so there is no import cycle) and `<entity>.shapes.ts` (`<Entity>Shapes`, its `http` variants without hops to `api:
 false` entities, the result types and the HTTP schemas). The repository stays plain with no options; the service's API
-reads default to `detailed` / `summary` (LAYER-2, below), and the controller and commands pass `withInclude(<Entity>Shapes
+reads default to `http.detailed` / `http.summary` (LAYER-2, HTTP-1), and the controller and commands pass `withInclude(<Entity>Shapes
 .http.<shape>, include)` (`runtime/http/includes.ts`). A family child keeps its flat reads (S6). Rules S1–S6:
 `src/schema/shapes.ts`.
 
@@ -272,8 +272,8 @@ use cases' are.
 **The reads live in the service** (LAYER-2, ADR-049, `docs/specs/LAYER-2.md`). Beside the plain forwarders
 (`findById` / `findByIds` / `list`: no options → the plain row, a missing one → null; READ-1 §2.3, which the base classes
 and hand-written callers rely on), the service has the entity's API reads, derived once as service method kinds (names
-in `API_READ_METHOD`): `get(id, read?)` (`detailed` by default; throws not-found), `page(listQuery?, { read?, where? })`
-(`summary` by default; paging, sort, the count) and, with `queries: - name: search`, `search(input, { read? })` (`summary`
+in `API_READ_METHOD`): `get(id, read?)` (`http.detailed` by default; throws not-found), `page(listQuery?, { read?, where? })`
+(`http.summary` by default; paging, sort, the count) and, with `queries: - name: search`, `search(input, { read? })` (`http.summary`
 by default; pages through `page`; its input type lives in the service file; the search use case passes the HTTP summary). A
 family child's take its include tree instead of read options and keep its flat reads (`findWithBase`, the two list roots). Each reads its own repository. `findByIdWithFields` throws
 not-found too. The read use cases are one line onto them, and they are still what the controller and commands call
@@ -951,7 +951,8 @@ its command's, by verb (`SUCCESS_STATUS`, `runtime/commands.ts`: a delete is 204
 controller's `@HttpCode` and the API document all print it, so none states a status of its own. **An answer holds the columns
 its output schema has** (`outputColumns`, `src/derived/tables/columns.ts`, which the live feeds read too): `<Entity>Shapes.http`
 and an allowlisted include ask the database for those alone, and a row that comes back whole (a write's, a family child's,
-one with its custom fields) goes through `pickOutput` (`runtime/http/output.ts`, printed by `templates/_shared/output.mjs`).
+one with its custom fields) goes through `public<Entity>` (`<generated>/public.ts`, `src/emitters/relations/emit-public.ts`), printed by
+`templates/_shared/output.mjs`.
 Never answer a request with a repository row as it is.
 
 **Who is asking (WAYS-1, `docs/specs/WAYS-1.md`).** Every way in calls `resolveRequester(port, access,

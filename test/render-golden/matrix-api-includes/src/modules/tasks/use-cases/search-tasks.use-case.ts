@@ -10,8 +10,7 @@ export class SearchTasksUseCase {
   constructor(private readonly service: TaskService) {}
 
   execute(searchInput: SearchTasksInput): Promise<Page<TaskResultOfRead<typeof TaskShapes.http.summary>>> {
-    // SHAPES-1: a way in from outside (the search route, its command), so its rows are the HTTP summary, which leaves
-    // out any hop to an entity with no HTTP data plane.
+    // SHAPES-1: a way in from outside (the search route, its command), so its rows are the HTTP summary.
     return this.service.search(searchInput, { read: TaskShapes.http.summary });
   }
 }

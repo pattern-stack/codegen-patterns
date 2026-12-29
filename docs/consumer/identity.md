@@ -70,6 +70,8 @@ of `GET <prefix>/memberships` and send the `user.id`.
 - To write to somebody who left, or to look across workspaces, put `withAllTenants` around that one read.
 - `userId` on your requester has to be the `id` of the person's row in `users`, not the sign-in provider's own id.
 - `?include=paidBy` is refused: an include gives the whole row, the email too.
+- In a route of your own, [`publicPurchase(row)`](../CONSUMER-SETUP.md#what-a-route-of-your-own-gives-out) shows the same reference, also when you read the
+  whole person. `publicUser(row)` is the person's own row, the email too: for their own page, not for a list.
 
 ## How a second person joins
 

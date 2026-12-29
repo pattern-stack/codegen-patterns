@@ -8,7 +8,7 @@ import type { ParcelShapes, ParcelReadOptions, ParcelResultOfRead } from '../par
 export class FindParcelByIdUseCase {
   constructor(private readonly service: ParcelService) {}
 
-  execute<R extends ParcelReadOptions = typeof ParcelShapes.detailed>(
+  execute<R extends ParcelReadOptions = typeof ParcelShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<ParcelResultOfRead<R>> {

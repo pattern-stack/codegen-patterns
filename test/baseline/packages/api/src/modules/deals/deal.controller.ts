@@ -6,8 +6,7 @@ import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
 import { includeQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
-import { pickOutput, type OutputOf as RuntimeOutputOf } from '@shared/http/output';
-import { DealOutputSchema, type DealOutputDto } from './dto/deal-output.dto';
+import { publicDeal, type PublicDeal as RuntimePublicRow } from '../../generated/public';
 import { ListDealsQuerySchema } from './dto/list-deals.query';
 import type { ListDealsQueryDto } from './dto/list-deals.query';
 import { FindDealByIdUseCase } from './use-cases/find-deal-by-id.use-case';
@@ -136,8 +135,7 @@ export class DealController {
     @Query(new ZodValidationPipe(includeQuerySchema)) { include }: RuntimeIncludeQuery,
   ): Promise<DealApiResult> {
     // The service's API read throws not-found on a missing row (LAYER-2).
-    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
-    // widens it (SHAPES-1).
+    // The default is `http.detailed` (see the shapes file); an allowlisted `?include=` widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
       withInclude(DealShapes.http.detailed, this.resolveInclude(include, undefined)),
@@ -157,8 +155,8 @@ export class DealController {
   @UseGuards(JsonBodyGuard)
   async create(
     @Body(new ZodValidationPipe(CreateDealSchema)) dto: CreateDealDto,
-  ): Promise<RuntimeOutputOf<Deal, DealOutputDto>> {
-    return pickOutput(DealOutputSchema, await this.createUseCase.execute(dto));
+  ): Promise<RuntimePublicRow<Deal>> {
+    return publicDeal(await this.createUseCase.execute(dto));
   }
 
   @ApiOperation({ summary: 'Update deal', operationId: 'updateDeal' })
@@ -176,9 +174,9 @@ export class DealController {
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateDealSchema)) dto: UpdateDealDto,
-  ): Promise<RuntimeOutputOf<Deal, DealOutputDto>> {
+  ): Promise<RuntimePublicRow<Deal>> {
     // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
-    return pickOutput(DealOutputSchema, await this.updateUseCase.execute(id, dto));
+    return publicDeal(await this.updateUseCase.execute(id, dto));
   }
 
   @ApiOperation({ summary: 'Delete deal', operationId: 'deleteDeal' })

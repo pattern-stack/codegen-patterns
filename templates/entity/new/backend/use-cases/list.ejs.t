@@ -32,7 +32,7 @@ export class <%= classNames.listUseCase %> {
     return this.service.<%= _page %>(listQuery, listOptions);
   }
 <% } else { -%>
-  execute<R extends <%= classNames.entity %>ReadOptions = typeof <%= shapes.shapesConst %>.summary>(
+  execute<R extends <%= classNames.entity %>ReadOptions = typeof <%= shapes.shapesConst %>.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof <%= entityNamePlural %>> } = {},
   ): Promise<Page<<%= classNames.entity %>ResultOfRead<R>>> {

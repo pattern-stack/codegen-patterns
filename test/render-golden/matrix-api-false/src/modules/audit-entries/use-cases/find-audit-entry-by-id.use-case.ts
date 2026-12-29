@@ -8,7 +8,7 @@ import type { AuditEntryShapes, AuditEntryReadOptions, AuditEntryResultOfRead } 
 export class FindAuditEntryByIdUseCase {
   constructor(private readonly service: AuditEntryService) {}
 
-  execute<R extends AuditEntryReadOptions = typeof AuditEntryShapes.detailed>(
+  execute<R extends AuditEntryReadOptions = typeof AuditEntryShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<AuditEntryResultOfRead<R>> {

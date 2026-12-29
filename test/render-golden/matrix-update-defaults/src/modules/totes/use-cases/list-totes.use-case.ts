@@ -11,7 +11,7 @@ import type { ToteShapes, ToteReadOptions, ToteResultOfRead } from '../tote.shap
 export class ListTotesUseCase {
   constructor(private readonly service: ToteService) {}
 
-  execute<R extends ToteReadOptions = typeof ToteShapes.summary>(
+  execute<R extends ToteReadOptions = typeof ToteShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof totes> } = {},
   ): Promise<Page<ToteResultOfRead<R>>> {

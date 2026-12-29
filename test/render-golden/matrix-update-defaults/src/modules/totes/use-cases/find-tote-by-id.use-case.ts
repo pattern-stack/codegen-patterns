@@ -8,7 +8,7 @@ import type { ToteShapes, ToteReadOptions, ToteResultOfRead } from '../tote.shap
 export class FindToteByIdUseCase {
   constructor(private readonly service: ToteService) {}
 
-  execute<R extends ToteReadOptions = typeof ToteShapes.detailed>(
+  execute<R extends ToteReadOptions = typeof ToteShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<ToteResultOfRead<R>> {

@@ -8,7 +8,7 @@ import type { WorkspaceShapes, WorkspaceReadOptions, WorkspaceResultOfRead } fro
 export class FindWorkspaceByIdUseCase {
   constructor(private readonly service: WorkspaceService) {}
 
-  execute<R extends WorkspaceReadOptions = typeof WorkspaceShapes.detailed>(
+  execute<R extends WorkspaceReadOptions = typeof WorkspaceShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<WorkspaceResultOfRead<R>> {

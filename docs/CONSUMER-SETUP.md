@@ -347,31 +347,29 @@ answers, so an unknown path is no test of it. A path such as `'/accounts/*'` in 
 
 ### What a route of your own gives out
 
-Ask for the public columns: a generated service gives the whole row, `provider` and `provider_metadata` of an `external_id_tracking` entity among them,
-and nothing takes them out for you, on Hono or on Nest (the generated routes ask for the public columns themselves).
+Only the public columns. A service's `get` and `page` give them already: every column the generated routes give, and neither `provider` nor
+`provider_metadata` of an `external_id_tracking` entity, a tenant column codegen added or a `match:` copy. Every other read, and every write, gives
+the whole row, so put it through `public<Entity>` from `src/generated/public.ts`.
 
 | What you have | Give out |
 |---|---|
-| a read with `get` or `page` | `service.get(id, XShapes.http.detailed)`, `service.page(query, { read: XShapes.http.summary })`. Not `XShapes.detailed` or `.summary`: without `http` they can read every column |
-| a row from `create`, `update`, `list`, `findById`, `findByIds`, a `queries:` method | `pickOutput(XOutputSchema, row)` |
-| any read of a kind (`inherits:`), whose `get` and `page` take an include tree instead | `pickOutput(XOutputSchema, row)`, and `pickOutputPage(XOutputSchema, page)` |
-| a `with:` of your own | the columns of every row in it, as below. `with: { account: true }` reads all of the account's, and `pickOutput` doesn't look inside a related row |
+| a row from `get` or `page` | as it is. Asked for another read (`service.get(id, XShapes.detailed)`), what you asked for: then `publicX(row)` |
+| a row from `create`, `update`, `list`, `findById`, `findByIds`, a `queries:` method | `publicX(row)`, or `publicX(rows)` for a list |
+| any read of a kind (`inherits:`), whose `get` and `page` take an include tree instead | `publicX(row)`, and `publicPage(page, publicX)` for a page |
+| a read with a `with:` of your own | `publicX(row)`. It goes into every related row, each with its own entity's columns, and drops a relation to an `api: false` entity. A person's (`seen_through`) stays, as their reference: never their email |
 
-Codegen keeps back the columns it knows: those two, a tenant column it added and a `match:` copy. A column of yours named `secret`, `api_key` or `token`
-is given out like any other, so name the columns you give.
+Codegen keeps back the columns it knows: those above. A column of yours named `secret`, `api_key` or `token` is given out like any other, so name the
+columns you give.
 
 ```ts
-// src/account.routes.ts (vendored runtime: '@shared/commands', '@shared/http/hono', '@shared/http/output')
+// src/account.routes.ts (vendored runtime: '@shared/commands', '@shared/http/hono')
 import { Hono } from 'hono';
 import { attempt, invalidInput } from '@pattern-stack/codegen/runtime/commands';
 import { answer, badId, queryOf, requesterStep } from '@pattern-stack/codegen/runtime/http/hono';
-import { pickOutput } from '@pattern-stack/codegen/runtime/http/output';
 import type { RequesterPort } from '@pattern-stack/codegen/runtime/requester';
 import type { App } from './generated/commands';
-import { AccountShapes } from './modules/work/accounts/account.shapes';
-import { AccountOutputSchema } from './modules/work/accounts/dto/account-output.dto';
+import { publicAccount, publicContact } from './generated/public';
 import { ListAccountsQuerySchema } from './modules/work/accounts/dto/list-accounts.query';
-import { ContactShapes } from './modules/work/contacts/contact.shapes';
 
 export function ownRoutes(app: App, requester: RequesterPort): Hono {
   const { account, contact } = app.module('work');
@@ -381,19 +379,17 @@ export function ownRoutes(app: App, requester: RequesterPort): Hono {
       // Parse the query first: `page` ignores a page size that is still a string.
       const query = ListAccountsQuerySchema.safeParse(queryOf(c));
       if (!query.success) return answer(c, { ok: false, refusal: invalidInput(query.error.issues) }, 200);
-      return answer(c, await attempt(() => account.service.page(query.data, { read: AccountShapes.http.summary })), 200);
+      return answer(c, await attempt(() => account.service.page(query.data)), 200);
     })
     .post('/own/accounts/:id/close', step, async (c) => {
       const id = c.req.param('id');
       // A write gives back the whole row.
-      return badId(c, id) ?? answer(c, await attempt(async () => pickOutput(AccountOutputSchema, await account.service.update(id, { name: 'Closed' }))), 200);
+      return badId(c, id) ?? answer(c, await attempt(async () => publicAccount(await account.service.update(id, { name: 'Closed' }))), 200);
     })
-    // A contact with its account: the columns of both are named.
+    // A contact with its account, by a read of your own: each row keeps its own public columns.
     .get('/own/contacts/:id', step, async (c) => {
       const id = c.req.param('id');
-      return badId(c, id) ?? answer(c, await attempt(() =>
-        contact.service.get(id, { columns: ContactShapes.http.detailed.columns, with: { account: AccountShapes.http.summary } }),
-      ), 200);
+      return badId(c, id) ?? answer(c, await attempt(async () => publicContact(await contact.service.get(id, { with: { account: true } }))), 200);
     });
 }
 ```

@@ -119,19 +119,19 @@ export class SyncCursorService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /**
-   * SHAPES-1 (ADR-048 §3): with no `read`, a sync_cursor comes back `detailed` — every column, each entity it
-   * refers to as its reference, its parts in full — in one statement. A caller passing its own read options (the
-   * controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets exactly those, and
-   * the exact nested result type, because `R` is inferred at the call site. A missing row throws.
+   * HTTP-1: with no `read`, a sync_cursor comes back `http.detailed` — the columns an answer may hold, each
+   * entity it refers to as its reference, its parts in full — in one statement. A caller passing its own read options
+   * (`SyncCursorShapes.detailed` for every column) gets exactly those, and the exact nested result type,
+   * because `R` is inferred at the call site. A missing row throws.
    */
-  async get<R extends SyncCursorReadOptions = typeof SyncCursorShapes.detailed>(
+  async get<R extends SyncCursorReadOptions = typeof SyncCursorShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<SyncCursorResultOfRead<R>> {
     this.access.require('sync_cursor.read');
     // The repository's result type is `ResultOf` over the same options; its generic parameters cannot be inferred
     // through `R`, so the row is typed by the read that produced it.
-    const entity = (await this.repository.findById(id, (read ?? SyncCursorShapes.detailed) as never)) as unknown as
+    const entity = (await this.repository.findById(id, (read ?? SyncCursorShapes.http.detailed) as never)) as unknown as
       | SyncCursorResultOfRead<R>
       | null;
     if (entity === null || entity === undefined) throw this.notFound(id);
@@ -159,17 +159,17 @@ export class SyncCursorService extends WithAnalytics(
    * `(created_at, id)`, which this entity has no `created_at` for. Add the
    * `timestamps` behavior to the YAML if you want cursor paging.
    *
-   * SHAPES-1 (ADR-048 §3): with no `read`, each row is the `summary` — every column, with each entity it refers to as its reference. A caller passing its own read
+   * HTTP-1: with no `read`, each row is the `http.summary`, the columns an answer may hold: all of them, with each entity it refers to as its reference. A caller passing its own read
    * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
    * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
    * widening what the reader can see.
    */
-  async page<R extends SyncCursorReadOptions = typeof SyncCursorShapes.summary>(
+  async page<R extends SyncCursorReadOptions = typeof SyncCursorShapes.http.summary>(
     listQuery?: RuntimeListQuery,
     listOptions: { read?: R; where?: RuntimeRowFilter<typeof sync_cursors> } = {},
   ): Promise<RuntimePage<SyncCursorResultOfRead<R>>> {
     this.access.require('sync_cursor.read');
-    const { read: readShape = SyncCursorShapes.summary, where: whereClause } = listOptions;
+    const { read: readShape = SyncCursorShapes.http.summary, where: whereClause } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
 
     // Default sort: `id desc`. This entity has no `timestamps` behavior, and

@@ -6,8 +6,7 @@ import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
 import { includeQuerySchema, noQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
-import { pickOutput, type OutputOf as RuntimeOutputOf } from '@shared/http/output';
-import { LeadOutputSchema, type LeadOutputDto } from './dto/lead-output.dto';
+import { publicLead, type PublicLead as RuntimePublicRow } from '../../generated/public';
 import { ListLeadsQuerySchema } from './dto/list-leads.query';
 import type { ListLeadsQueryDto } from './dto/list-leads.query';
 import { FindLeadByIdUseCase } from './use-cases/find-lead-by-id.use-case';
@@ -132,8 +131,8 @@ export class LeadController {
   async getAllWithFields(
     // It takes no key, paging included: a page asked for and not given would look like one.
     @Query(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
-  ): Promise<Array<RuntimeOutputOf<Lead, LeadOutputDto> & { fields: globalThis.Record<string, unknown> }>> {
-    return (await this.listWithFieldsUseCase.execute()).map((row) => pickOutput(LeadOutputSchema, row, { fields: true }));
+  ): Promise<Array<RuntimePublicRow<Lead> & { fields: globalThis.Record<string, unknown> }>> {
+    return publicLead(await this.listWithFieldsUseCase.execute());
   }
 
   @ApiOperation({ summary: 'Find lead by id', operationId: 'findLeadById' })
@@ -156,8 +155,7 @@ export class LeadController {
     @Query(new ZodValidationPipe(includeQuerySchema)) { include }: RuntimeIncludeQuery,
   ): Promise<LeadApiResult> {
     // The service's API read throws not-found on a missing row (LAYER-2).
-    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
-    // widens it (SHAPES-1).
+    // The default is `http.detailed` (see the shapes file); an allowlisted `?include=` widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
       withInclude(LeadShapes.http.detailed, this.resolveInclude(include, undefined)),
@@ -178,9 +176,9 @@ export class LeadController {
   async getByIdWithFields(
     @Param('id', ParseUUIDPipe) id: string,
     @Query(new ZodValidationPipe(noQuerySchema)) _query: globalThis.Record<string, never>,
-  ): Promise<RuntimeOutputOf<Lead, LeadOutputDto> & { fields: globalThis.Record<string, unknown> }> {
+  ): Promise<RuntimePublicRow<Lead> & { fields: globalThis.Record<string, unknown> }> {
     // The service throws not-found on a missing row (LAYER-2).
-    return pickOutput(LeadOutputSchema, await this.findByIdWithFieldsUseCase.execute(id), { fields: true });
+    return publicLead(await this.findByIdWithFieldsUseCase.execute(id));
   }
 
 
@@ -196,8 +194,8 @@ export class LeadController {
   @UseGuards(JsonBodyGuard)
   async create(
     @Body(new ZodValidationPipe(CreateLeadSchema)) dto: CreateLeadDto,
-  ): Promise<RuntimeOutputOf<Lead, LeadOutputDto>> {
-    return pickOutput(LeadOutputSchema, await this.createUseCase.execute(dto));
+  ): Promise<RuntimePublicRow<Lead>> {
+    return publicLead(await this.createUseCase.execute(dto));
   }
 
   @ApiOperation({ summary: 'Update lead', operationId: 'updateLead' })
@@ -215,9 +213,9 @@ export class LeadController {
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateLeadSchema)) dto: UpdateLeadDto,
-  ): Promise<RuntimeOutputOf<Lead, LeadOutputDto>> {
+  ): Promise<RuntimePublicRow<Lead>> {
     // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
-    return pickOutput(LeadOutputSchema, await this.updateUseCase.execute(id, dto));
+    return publicLead(await this.updateUseCase.execute(id, dto));
   }
 
   @ApiOperation({ summary: 'Delete lead', operationId: 'deleteLead' })

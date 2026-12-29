@@ -8,7 +8,7 @@ import type { MemberShapes, MemberReadOptions, MemberResultOfRead } from '../mem
 export class FindMemberByIdUseCase {
   constructor(private readonly service: MemberService) {}
 
-  execute<R extends MemberReadOptions = typeof MemberShapes.detailed>(
+  execute<R extends MemberReadOptions = typeof MemberShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<MemberResultOfRead<R>> {

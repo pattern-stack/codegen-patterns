@@ -48,7 +48,7 @@ service call.
 ## Roles
 
 A `cardinality: one` role is an edge of the relation graph and a reference hop in the shapes (LAYER-1). `get` and
-`page` default to `<E>Shapes.detailed` / `summary`, so they carry each role as the actor's reference with no code of
+`page` default to `<E>Shapes.detailed` / `summary` (*since HTTP-1* the `http` ones), so they carry each role as the actor's reference with no code of
 their own. `role-reads.test.ts` RR-4 holds it on Postgres: `service.get(id)` in one statement and `service.page()` in
 two (rows, count), each row's `caller` and `handler` the actor's `{ id, name }`.
 

@@ -6,8 +6,7 @@ import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
 import { includeQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
-import { pickOutput, type OutputOf as RuntimeOutputOf } from '@shared/http/output';
-import { NoteOutputSchema, type NoteOutputDto } from './dto/note-output.dto';
+import { publicNote, type PublicNote as RuntimePublicRow } from '../../generated/public';
 import { ListNotesQuerySchema } from './dto/list-notes.query';
 import type { ListNotesQueryDto } from './dto/list-notes.query';
 import { FindNoteByIdUseCase } from './use-cases/find-note-by-id.use-case';
@@ -136,8 +135,7 @@ export class NoteController {
     @Query(new ZodValidationPipe(includeQuerySchema)) { include }: RuntimeIncludeQuery,
   ): Promise<NoteApiResult> {
     // The service's API read throws not-found on a missing row (LAYER-2).
-    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
-    // widens it (SHAPES-1).
+    // The default is `http.detailed` (see the shapes file); an allowlisted `?include=` widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
       withInclude(NoteShapes.http.detailed, this.resolveInclude(include, undefined)),
@@ -157,8 +155,8 @@ export class NoteController {
   @UseGuards(JsonBodyGuard)
   async create(
     @Body(new ZodValidationPipe(CreateNoteSchema)) dto: CreateNoteDto,
-  ): Promise<RuntimeOutputOf<Note, NoteOutputDto>> {
-    return pickOutput(NoteOutputSchema, await this.createUseCase.execute(dto));
+  ): Promise<RuntimePublicRow<Note>> {
+    return publicNote(await this.createUseCase.execute(dto));
   }
 
   @ApiOperation({ summary: 'Update note', operationId: 'updateNote' })
@@ -176,9 +174,9 @@ export class NoteController {
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateNoteSchema)) dto: UpdateNoteDto,
-  ): Promise<RuntimeOutputOf<Note, NoteOutputDto>> {
+  ): Promise<RuntimePublicRow<Note>> {
     // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
-    return pickOutput(NoteOutputSchema, await this.updateUseCase.execute(id, dto));
+    return publicNote(await this.updateUseCase.execute(id, dto));
   }
 
   @ApiOperation({ summary: 'Delete note', operationId: 'deleteNote' })

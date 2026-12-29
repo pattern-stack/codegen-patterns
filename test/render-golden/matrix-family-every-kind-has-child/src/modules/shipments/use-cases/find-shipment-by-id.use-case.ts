@@ -8,7 +8,7 @@ import type { ShipmentShapes, ShipmentReadOptions, ShipmentResultOfRead } from '
 export class FindShipmentByIdUseCase {
   constructor(private readonly service: ShipmentService) {}
 
-  execute<R extends ShipmentReadOptions = typeof ShipmentShapes.detailed>(
+  execute<R extends ShipmentReadOptions = typeof ShipmentShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<ShipmentResultOfRead<R>> {

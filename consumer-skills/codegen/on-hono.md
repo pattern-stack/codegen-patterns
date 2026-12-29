@@ -173,7 +173,6 @@ import { eq } from 'drizzle-orm';
 import { Access } from '@pattern-stack/codegen/runtime/access/index';
 import type { Permission } from '../generated/permissions';
 import type { TaskService } from '../modules/work/tasks/task.service';
-import { TaskShapes } from '../modules/work/tasks/task.shapes';
 
 export class ReportsService {
   private readonly access = new Access<Permission>();
@@ -185,7 +184,7 @@ export class ReportsService {
     this.access.require('task.read');
     const { items } = await this.tasks.page(
       { page: 1, pageSize: 50 },
-      { read: TaskShapes.http.summary, where: (t) => eq(t.done, false) }, // filtered before it is paged
+      { where: (t) => eq(t.done, false) }, // filtered before it is paged
     );
     return items;
   }
@@ -237,11 +236,10 @@ http.route('/', reportsRoutes(app, requester)); // with identity: reportsRoutes(
 // and give `serve` `http.fetch`
 ```
 
-- **Give out public columns.** A service gives the whole row, `provider` and `providerMetadata` (`external_id_tracking`)
-  among them, and nothing takes them out. Pass `{ read: XShapes.http.summary }` to `page` and `XShapes.http.detailed` to
-  `get`; take `pickOutput(XOutputSchema, row)` (`runtime/http/output`) of any other row (a write's, `list`, `findById`, a
-  query, any read of a kind); in a `with:` of your own name each row's columns
-  (`with: { account: AccountShapes.http.summary }`, never `true`). Check a query with `ListXsQuerySchema.safeParse` before `page` (a thrown `ZodError` is a 500).
+- **Give out public columns.** A service's `get` and `page` already give them, without `provider` and `providerMetadata`
+  (`external_id_tracking`). Every other row (a write's, `list`, `findById`, a query, any read of a kind, a read you asked
+  for yourself) is whole: put it through `publicContact(row)` and its like, from `src/generated/public.ts`. It takes a
+  list too, and goes into related rows. Check a query with `ListXsQuerySchema.safeParse` before `page` (a thrown `ZodError` is a 500).
   A route that does all of it: [CONSUMER-SETUP.md](https://github.com/pattern-stack/codegen-patterns/blob/main/docs/CONSUMER-SETUP.md#what-a-route-of-your-own-gives-out).
 - **The step lets people in; the services protect the rows.** Behind `requesterStep` somebody who isn't signed in, or isn't a
   member of the workspace the request names, is refused before your code. Without it your route runs for everybody, as nobody, under

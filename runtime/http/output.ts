@@ -1,15 +1,11 @@
 /**
- * What an answer holds (HTTP-1, `docs/specs/HTTP-1.md`): the columns its output schema has, and no other. Most reads ask
- * the database for those alone (`<Entity>Shapes.http`, an allowlisted include). A row that comes back whole, a write's, a
- * family child's or one with its custom fields, goes through here before it leaves, on a route and on a command.
+ * What an answer holds (HTTP-1, `docs/specs/HTTP-1.md`): the columns its output schema has, and no other. The service's
+ * `get` and `page`, and an allowlisted include, ask the database for those alone (`<Entity>Shapes.http`). Every other row
+ * (a write's, a family child's, one with its custom fields, a `findById`, a `list`) goes through `public<Entity>` before
+ * it leaves: the generated `<generated>/public.ts` holds one table of what each entity shows, and calls `publicRow`.
  *
- * Framework-free. Generated code calls it only for an entity that keeps a column back.
+ * Framework-free.
  */
-import type { z } from 'zod';
-
-/** The part of a row that its output schema has. */
-export type OutputOf<TRow, TOutput> = Pick<TRow, keyof TRow & keyof TOutput>;
-
 /**
  * What an include adds to a row, each relation optional. A related row holds what that entity's own answer does, so a
  * column may be missing at any depth.
@@ -22,26 +18,51 @@ export type IncludedOf<T> = T extends Date
       ? { [K in keyof T]?: IncludedOf<T[K]> }
       : T;
 
-/** Every relation some allowlisted include names. */
-type IncludedKey<TInclude> = TInclude extends object ? keyof TInclude : never;
-
-/** `OutputOf`, with the relations an include added to the row. */
-type Picked<TRow, S extends z.ZodObject, TInclude> = Pick<TRow, keyof TRow & (keyof z.infer<S> | IncludedKey<TInclude>)>;
+/** What each entity shows of a row: its public columns, and the entity each relation a row may hold leads to. */
+export type PublicRowTable = {
+  readonly [entity: string]: {
+    readonly columns: { readonly [column: string]: true };
+    readonly relations: { readonly [relation: string]: string };
+  };
+};
 
 /**
- * `row` without the columns `schema` leaves out. `include`: the relations the request added, each already read with the
- * columns of its own answer.
+ * The row of entity `E` as it may leave: its public columns, each related row with its own entity's, `null` as `null`,
+ * a list mapped. A key the table doesn't name is gone.
  */
-export function pickOutput<TRow extends object, S extends z.ZodObject, TInclude = never>(schema: S, row: TRow, include?: TInclude): Picked<TRow, S, TInclude> {
-  const shown = new Set([...Object.keys(schema.shape), ...Object.keys(include ?? {})]);
-  return Object.fromEntries(Object.entries(row).filter(([key]) => shown.has(key))) as Picked<TRow, S, TInclude>;
+export type PublicRow<T extends PublicRowTable, E extends keyof T, TRow> = TRow extends readonly (infer TItem)[]
+  ? PublicRow<T, E, TItem>[]
+  : TRow extends Date
+    ? TRow
+    : TRow extends object
+      ? {
+          [K in keyof TRow as K extends keyof T[E]['columns'] | keyof T[E]['relations'] ? K : never]: K extends keyof T[E]['relations']
+            ? PublicRow<T, T[E]['relations'][K] & keyof T, TRow[K]>
+            : TRow[K];
+        }
+      : TRow;
+
+/** `row` as `PublicRow` types it. */
+export function publicRow<T extends PublicRowTable, E extends keyof T & string, TRow>(table: T, entity: E, row: TRow): PublicRow<T, E, TRow> {
+  return kept(table, entity, row) as PublicRow<T, E, TRow>;
 }
 
-/** `pickOutput` over a page's rows. (A `Page`, by its shape: the vendored tree has that file under another name.) */
-export function pickOutputPage<TRow extends object, TPage extends { items: TRow[] }, S extends z.ZodObject, TInclude = never>(
-  schema: S,
-  page: TPage & { items: TRow[] },
-  include?: TInclude,
-): Omit<TPage, 'items'> & { items: Picked<TRow, S, TInclude>[] } {
-  return { ...page, items: page.items.map((row) => pickOutput(schema, row, include)) };
+function kept(table: PublicRowTable, entity: string, row: unknown): unknown {
+  if (Array.isArray(row)) return row.map((item) => kept(table, entity, item));
+  if (row === null || typeof row !== 'object') return row;
+  const { columns, relations } = table[entity]!;
+  return Object.fromEntries(
+    Object.entries(row).flatMap(([key, value]) => {
+      if (Object.hasOwn(relations, key)) return [[key, kept(table, relations[key]!, value)]];
+      return Object.hasOwn(columns, key) ? [[key, value]] : [];
+    }),
+  );
+}
+
+/** A page with each of its items as `keep` gives it. (A `Page`, by its shape: the vendored tree has that file under another name.) */
+export function publicPage<TItem, TPage extends { items: TItem[] }, TKept>(
+  page: TPage & { items: TItem[] },
+  keep: (items: TItem[]) => TKept,
+): Omit<TPage, 'items'> & { items: TKept } {
+  return { ...page, items: keep(page.items) };
 }

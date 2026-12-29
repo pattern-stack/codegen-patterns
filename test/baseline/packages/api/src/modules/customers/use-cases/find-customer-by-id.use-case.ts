@@ -8,7 +8,7 @@ import type { CustomerShapes, CustomerReadOptions, CustomerResultOfRead } from '
 export class FindCustomerByIdUseCase {
   constructor(private readonly service: CustomerService) {}
 
-  execute<R extends CustomerReadOptions = typeof CustomerShapes.detailed>(
+  execute<R extends CustomerReadOptions = typeof CustomerShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<CustomerResultOfRead<R>> {

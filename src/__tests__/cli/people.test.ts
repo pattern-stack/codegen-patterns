@@ -63,6 +63,7 @@ describe('entity new of a person who is now seen through a membership (PEOPLE-1)
 		expect(read(root, 'driver.repository.ts')).not.toContain('OutOfScopeWriteError');
 		expect(read(root, 'purchase.repository.ts')).not.toContain('_REFERENCES');
 		expect(read(root, 'purchase.shapes.ts')).not.toContain('UserReferenceSchema');
+		expect(read(root, 'public.ts')).not.toContain('paidBy:');
 		const bare = read(root, 'bare.repository.ts');
 
 		write('user', { ...user, seen_through: 'member' });
@@ -83,6 +84,10 @@ describe('entity new of a person who is now seen through a membership (PEOPLE-1)
 		const shapes = read(root, 'purchase.shapes.ts');
 		expect(shapes).toContain('paidBy: UserReferenceSchema.nullable()');
 		expect(shapes).toContain('drivenBy: DriverReferenceSchema.nullable()');
+		// `public<Entity>` keeps the same (HTTP-1).
+		const shown = read(root, 'public.ts');
+		expect(shown).toContain("paidBy: 'user.reference'");
+		expect(shown).toContain("drivenBy: 'driver.reference'");
 		expect(read(root, 'bare.repository.ts')).toBe(bare);
 	}, 120_000);
 });

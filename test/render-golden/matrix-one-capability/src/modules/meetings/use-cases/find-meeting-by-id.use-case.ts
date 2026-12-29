@@ -8,7 +8,7 @@ import type { MeetingShapes, MeetingReadOptions, MeetingResultOfRead } from '../
 export class FindMeetingByIdUseCase {
   constructor(private readonly service: MeetingService) {}
 
-  execute<R extends MeetingReadOptions = typeof MeetingShapes.detailed>(
+  execute<R extends MeetingReadOptions = typeof MeetingShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<MeetingResultOfRead<R>> {

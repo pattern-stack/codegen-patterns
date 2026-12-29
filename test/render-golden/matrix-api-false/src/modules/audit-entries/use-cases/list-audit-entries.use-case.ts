@@ -11,7 +11,7 @@ import type { AuditEntryShapes, AuditEntryReadOptions, AuditEntryResultOfRead } 
 export class ListAuditEntriesUseCase {
   constructor(private readonly service: AuditEntryService) {}
 
-  execute<R extends AuditEntryReadOptions = typeof AuditEntryShapes.summary>(
+  execute<R extends AuditEntryReadOptions = typeof AuditEntryShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof audit_entries> } = {},
   ): Promise<Page<AuditEntryResultOfRead<R>>> {

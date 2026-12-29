@@ -6,8 +6,7 @@ import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
 import { includeQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
-import { pickOutput, type OutputOf as RuntimeOutputOf } from '@shared/http/output';
-import { MeetingTranscriptOutputSchema, type MeetingTranscriptOutputDto } from './dto/meeting-transcript-output.dto';
+import { publicMeetingTranscript, type PublicMeetingTranscript as RuntimePublicRow } from '../../generated/public';
 import { ListMeetingTranscriptsQuerySchema } from './dto/list-meeting-transcripts.query';
 import type { ListMeetingTranscriptsQueryDto } from './dto/list-meeting-transcripts.query';
 import { FindMeetingTranscriptByIdUseCase } from './use-cases/find-meeting-transcript-by-id.use-case';
@@ -136,8 +135,7 @@ export class MeetingTranscriptController {
     @Query(new ZodValidationPipe(includeQuerySchema)) { include }: RuntimeIncludeQuery,
   ): Promise<MeetingTranscriptApiResult> {
     // The service's API read throws not-found on a missing row (LAYER-2).
-    // The default is `detailed`, minus any hop to an entity with no HTTP data plane; an allowlisted `?include=`
-    // widens it (SHAPES-1).
+    // The default is `http.detailed` (see the shapes file); an allowlisted `?include=` widens it (SHAPES-1).
     return this.findByIdUseCase.execute(
       id,
       withInclude(MeetingTranscriptShapes.http.detailed, this.resolveInclude(include, undefined)),
@@ -157,8 +155,8 @@ export class MeetingTranscriptController {
   @UseGuards(JsonBodyGuard)
   async create(
     @Body(new ZodValidationPipe(CreateMeetingTranscriptSchema)) dto: CreateMeetingTranscriptDto,
-  ): Promise<RuntimeOutputOf<MeetingTranscript, MeetingTranscriptOutputDto>> {
-    return pickOutput(MeetingTranscriptOutputSchema, await this.createUseCase.execute(dto));
+  ): Promise<RuntimePublicRow<MeetingTranscript>> {
+    return publicMeetingTranscript(await this.createUseCase.execute(dto));
   }
 
   @ApiOperation({ summary: 'Update meeting_transcript', operationId: 'updateMeetingTranscript' })
@@ -176,9 +174,9 @@ export class MeetingTranscriptController {
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateMeetingTranscriptSchema)) dto: UpdateMeetingTranscriptDto,
-  ): Promise<RuntimeOutputOf<MeetingTranscript, MeetingTranscriptOutputDto>> {
+  ): Promise<RuntimePublicRow<MeetingTranscript>> {
     // The service throws not-found for a row that is missing, deleted or out of scope; so does its delete (LAYER-3).
-    return pickOutput(MeetingTranscriptOutputSchema, await this.updateUseCase.execute(id, dto));
+    return publicMeetingTranscript(await this.updateUseCase.execute(id, dto));
   }
 
   @ApiOperation({ summary: 'Delete meeting_transcript', operationId: 'deleteMeetingTranscript' })

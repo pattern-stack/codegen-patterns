@@ -4,10 +4,11 @@
  * The graph: `work_order` (tenant-scoped) owns `work_order_line` (its part, PART-1), refers to `work_site` (tenant-scoped,
  * `shapes.reference: [name]`) and to `vendor` (`api: false`), and declares `shapes.summary: [title, work_site_id]`.
  *
- *   SH-1  find-by-id's default is `detailed`: the parts in full, each referred entity as its reference (the work site
- *         as `{ id, name }`, never its address), in ONE statement
- *   SH-2  list's default is `summary`: the declared columns (plus `createdAt`, the paging key: work_order has
- *         timestamps) and the references, no parts
+ *   SH-1  find-by-id's default is `http.detailed`: the parts in full, each referred entity as its reference (the work site
+ *         as `{ id, name }`, never its address), in ONE statement. The `api: false` vendor comes only to who asks for
+ *         `detailed` (HTTP-1)
+ *   SH-2  list's default is `http.summary`: the declared columns (plus `createdAt`, the paging key: work_order has
+ *         timestamps) and the references, no parts; the vendor again only by asking, for `summary`
  *   SH-3  a reference is scoped like any hop: another tenant's work site does not come back through it
  *   SH-4  the GENERATED controller's GET /:id leaves out the hop to the `api: false` vendor, on the order and inside
  *         each line (the part's own hop); the internal `detailed` keeps both
@@ -116,7 +117,7 @@ async function seed() {
 }
 
 d('SHAPES-1 — a read comes back in its shape, in one statement, every hop scoped', () => {
-	test('SH-1 — find-by-id defaults to detailed: parts in full, references as declared, one statement', async () => {
+	test('SH-1 — find-by-id defaults to http.detailed: parts in full, references as declared, one statement; detailed has the api: false one too', async () => {
 		const { site, vendor, order } = await seed();
 		const useCase = new FindWorkOrderByIdUseCase(serviceOver(new WorkOrderRepository(countingDb)));
 
@@ -126,22 +127,33 @@ d('SHAPES-1 — a read comes back in its shape, in one statement, every hop scop
 
 		expect(row.title).toBe('Fit-out');
 		expect(row.workSite).toEqual({ id: site.id, name: 'North yard' });
-		expect(row.vendor).toEqual({ id: vendor.id });
+		expect(row).not.toHaveProperty('vendor');
 		expect(row.lines.map((l: { description: string }) => l.description).sort()).toEqual(['Paint', 'Wire']);
 		// A part is read in full, and without its edge back to the owner (which is the row it sits in).
 		expect(row.lines[0]).toHaveProperty('workOrderId', order.id);
 		expect(row.lines[0]).not.toHaveProperty('workOrder');
+		for (const line of row.lines) expect(line).not.toHaveProperty('vendor');
+
+		statementCount = 0;
+		const asked = await asA(() => useCase.execute(order.id, WorkOrderShapes.detailed));
+		expect(statementCount).toBe(1);
+		expect(asked.vendor).toEqual({ id: vendor.id });
+		for (const line of asked.lines) expect(line.vendor).toEqual({ id: vendor.id });
 	});
 
-	test('SH-2 — list defaults to summary: the declared columns and the references, no parts', async () => {
-		const { site, order } = await seed();
-		const useCase = new ListWorkOrdersUseCase(serviceOver(new WorkOrderRepository(getTestDb())));
+	test('SH-2 — list defaults to http.summary: the declared columns and the references, no parts; summary has the api: false one too', async () => {
+		const { site, vendor, order } = await seed();
+		const service = serviceOver(new WorkOrderRepository(getTestDb()));
+		const useCase = new ListWorkOrdersUseCase(service);
 
 		const page = await asA(() => useCase.execute());
 		expect(page.items).toHaveLength(1);
 		const [item] = page.items;
-		expect(Object.keys(item).sort()).toEqual(['createdAt', 'id', 'title', 'vendor', 'workSite', 'workSiteId']);
+		expect(Object.keys(item).sort()).toEqual(['createdAt', 'id', 'title', 'workSite', 'workSiteId']);
 		expect(item).toMatchObject({ id: order.id, title: 'Fit-out', workSite: { id: site.id, name: 'North yard' } });
+
+		const asked = await asA(() => service.page(undefined, { read: WorkOrderShapes.summary }));
+		expect(asked.items.map((row: { vendor: unknown }) => row.vendor)).toEqual([{ id: vendor.id }]);
 	});
 
 	test("SH-3 — another tenant's work site does not come back through the reference", async () => {

@@ -8,7 +8,7 @@ import type { OrganizationShapes, OrganizationReadOptions, OrganizationResultOfR
 export class FindOrganizationByIdUseCase {
   constructor(private readonly service: OrganizationService) {}
 
-  execute<R extends OrganizationReadOptions = typeof OrganizationShapes.detailed>(
+  execute<R extends OrganizationReadOptions = typeof OrganizationShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<OrganizationResultOfRead<R>> {

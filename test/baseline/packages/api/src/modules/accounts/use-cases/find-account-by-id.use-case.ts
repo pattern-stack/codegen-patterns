@@ -8,7 +8,7 @@ import type { AccountShapes, AccountReadOptions, AccountResultOfRead } from '../
 export class FindAccountByIdUseCase {
   constructor(private readonly service: AccountService) {}
 
-  execute<R extends AccountReadOptions = typeof AccountShapes.detailed>(
+  execute<R extends AccountReadOptions = typeof AccountShapes.http.detailed>(
     id: string,
     read?: R,
   ): Promise<AccountResultOfRead<R>> {

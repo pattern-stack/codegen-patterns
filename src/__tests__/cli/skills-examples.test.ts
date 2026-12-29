@@ -90,7 +90,6 @@ describe("on-hono.md's route of your own", () => {
 		}
 		const ReportsService = example('on-hono.md', 'ReportsService', {
 			Access,
-			TaskShapes: { http: { summary: {} } },
 			eq,
 		});
 

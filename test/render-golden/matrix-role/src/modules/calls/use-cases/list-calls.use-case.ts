@@ -11,7 +11,7 @@ import type { CallShapes, CallReadOptions, CallResultOfRead } from '../call.shap
 export class ListCallsUseCase {
   constructor(private readonly service: CallService) {}
 
-  execute<R extends CallReadOptions = typeof CallShapes.summary>(
+  execute<R extends CallReadOptions = typeof CallShapes.http.summary>(
     listQuery?: ListQuery,
     listOptions: { read?: R; where?: RowFilter<typeof calls> } = {},
   ): Promise<Page<CallResultOfRead<R>>> {
