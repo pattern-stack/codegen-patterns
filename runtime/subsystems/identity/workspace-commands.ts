@@ -12,7 +12,7 @@
  */
 import { z } from 'zod';
 import { defineCommand, type Command } from '@pattern-stack/wiring/commands';
-import { attempt, SUCCESS_STATUS, type CommandExpose, type CommandHttp } from '../../commands';
+import { attempt, SUCCESS_STATUS, type CommandExpose, type CommandHttp, type WorkspaceFree } from '../../commands';
 import { requestSchema } from '../../http/request';
 import { ROLES, WORKSPACE_COMMAND_EFFECTS, WORKSPACE_EXPOSE, WORKSPACE_ROUTES, type WorkspaceCommandName, type WorkspaceFieldLimits } from './names';
 import type { WorkspaceService } from './workspace-service';
@@ -61,7 +61,9 @@ export function workspaceCommandsFor<Service extends WorkspaceService = Workspac
       success: SUCCESS_STATUS[at.verb],
     };
     const expose: CommandExpose = WORKSPACE_EXPOSE[name];
-    return { ...defineCommand<Apis, S, T>({ name, effect: WORKSPACE_COMMAND_EFFECTS[name], ...spec } as never), http, expose };
+    // One fact: what is routed at the root is what needs no workspace.
+    const { needsNoWorkspace }: WorkspaceFree = { needsNoWorkspace: at.under === 'root' };
+    return { ...defineCommand<Apis, S, T>({ name, effect: WORKSPACE_COMMAND_EFFECTS[name], ...spec } as never), http, expose, needsNoWorkspace };
   };
   return [
     route('workspace create', {

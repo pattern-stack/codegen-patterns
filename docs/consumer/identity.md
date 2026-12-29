@@ -39,6 +39,17 @@ Identity's three entities have no other routes.
 
 `GET /users/me` answers your own `id`, `email` and the same reference columns. It takes nothing, needs no workspace and no permission.
 
+## When somebody is taken out while their page is open
+
+Every generated route that is asked in a workspace they aren't in answers 403 with the `code` `not-a-member`. Three answer all the same, because they ask
+nothing of a workspace: `GET /workspaces/mine`, `GET /users/me` and `POST /workspaces`, over tRPC too, and also where what the request names is no id at all. An MCP connection is refused
+whole: it names one workspace for as long as it is open.
+
+So on a `not-a-member`, a page asks for `/workspaces/mine` again, and shows another workspace or none.
+
+What a refusal says can be shown as it is: identity's name no person and no workspace by its id. To decide something, read the
+`code`, not the sentence.
+
 ## People on your rows
 
 Point a row at the person, not at their membership: a key onto `membership` would stop a member who was ever named on a row from being removed.

@@ -43,6 +43,14 @@ export interface CommandExpose {
 }
 
 /**
+ * A command that asks nothing of a workspace (your own workspaces, who you are, a new workspace): it answers whoever is
+ * signed in, also where the request names a workspace they aren't in. It runs in no workspace then, and with no role.
+ */
+export interface WorkspaceFree {
+  readonly needsNoWorkspace?: boolean;
+}
+
+/**
  * A routed command's success status, by verb: the one owner of what is sent and of what the API document says (HTTP-1).
  * Every routed command's `success`, derived or hand-written. A delete has nothing to answer with: 204, and no body. Where
  * the table differs from what Nest sends by itself, the generated controller prints an `@HttpCode`.

@@ -19,7 +19,7 @@ import type { z } from 'zod';
 import type { Command, Outcome } from '@pattern-stack/wiring/commands';
 import { FIELDS_VERSION_HEADER, fieldsVersionOf } from '../base-classes/custom-fields';
 import { enterRequest, namesNobody, NOBODY, withNoRequester, type RequesterContext } from '../base-classes/tenant-context';
-import { attempt, invalidInput, invokeCommand, type CommandHttp } from '../commands';
+import { attempt, invalidInput, invokeCommand, type CommandHttp, type WorkspaceFree } from '../commands';
 import { crashLine, logCrash } from '../database-steps';
 import { BadRequestError, errorBody, ForbiddenError, type ErrorBodyStatus } from '../errors';
 import { knownErrorAnswer } from '../known-errors';
@@ -28,7 +28,7 @@ import { addressCheck, type AddressCheckOptions } from './origin';
 export { useApiPage, type ApiPageOptions } from './api-page';
 import { isJsonBody, NOT_JSON } from './request';
 import type { GrantResolver } from '../access/grant-resolver';
-import { factsOf, nobodySignedIn, refuseToServeNobody, resolveRequester, type RequesterPort, type Served, type SignInWords, type WayInHandler, type WhoIsAsking } from '../requester';
+import { factsOf, inNoWorkspace, nobodySignedIn, refuseToServeNobody, resolveRequester, type RequesterPort, type Served, type SignInWords, type WayInHandler, type WhoIsAsking } from '../requester';
 
 const logger = createLogger('http');
 
@@ -346,9 +346,27 @@ export function requesterStep(port: RequesterPort | null, access: GrantResolver)
   };
 }
 
+/**
+ * Before the step of a command that needs no workspace: somebody refused only for the workspace they named is let on to it, in
+ * none. It changes what this one request's look-up says, behind `whoIsAsking`; everybody else is refused by the step as ever.
+ */
+const inAnyWorkspaceOrNone: MiddlewareHandler = async (c, next) => {
+  const asked = ASKED.get(c);
+  if (asked) {
+    const who: WhoIsAsking = () =>
+      asked.who().catch((refused: unknown) => {
+        const person = inNoWorkspace(refused);
+        if (person === null) throw refused;
+        return person;
+      });
+    ASKED.set(c, { ...asked, who });
+  }
+  await next();
+};
+
 /** A command in the app's table, routed when it carries its HTTP binding. */
-type TableCommand<Apis> = Command<Apis> & { readonly http?: CommandHttp };
-type RoutedCommand<Apis> = Command<Apis> & { readonly http: CommandHttp };
+type TableCommand<Apis> = Command<Apis> & WorkspaceFree & { readonly http?: CommandHttp };
+type RoutedCommand<Apis> = TableCommand<Apis> & { readonly http: CommandHttp };
 
 const routedOf = <Apis>(commands: readonly TableCommand<Apis>[]): RoutedCommand<Apis>[] =>
   commands.filter((command): command is RoutedCommand<Apis> => command.http !== undefined);
@@ -362,6 +380,7 @@ export function commandRoutes<Apis>(commands: readonly TableCommand<Apis>[], api
   const app = new Hono();
   for (const command of routedOf(commands)) {
     const { verb, path, binding, success } = command.http;
+    if (command.needsNoWorkspace) app.on(verb, path, inAnyWorkspaceOrNone);
     app.on(verb, path, step, async (c) => {
       const query = queryOf(c);
       const read = binding.body ? await jsonBody(c) : { ok: true as const, body: {} };

@@ -31,7 +31,7 @@ import { refusalOf } from '../../../../runtime/commands';
 import { BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError } from '../../../../runtime/errors';
 import { requestSchema } from '../../../../runtime/http/request';
 import { getLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
-import { factsOf, type RequesterPort, type WayInHandler } from '../../../../runtime/requester';
+import { factsOf, type RequesterOutcome, type RequesterPort, type WayInHandler } from '../../../../runtime/requester';
 import { OpenApiRegistry } from '../../../../runtime/shared/openapi';
 import { MemoryOAuthStateStore, startOAuthConnect } from '../../../../runtime/subsystems/auth/core';
 import { WORKSPACE_SOURCES, workspaceCommandsFor } from '../../../../runtime/subsystems/identity/core';
@@ -769,6 +769,52 @@ describe('the routes of the commands that carry their own (WAYS-1)', () => {
 		expect(await call('PATCH', `/memberships/${B}`, A, { role: 'admin' })).toMatchObject({ status: 200, body: { userId: B, role: 'admin' } });
 		expect(await call('DELETE', `/memberships/${B}`, A)).toEqual({ status: 204, body: null });
 		expect(memberships.map((m) => m.userId)).toEqual([A]);
+	});
+
+	it('what needs no workspace answers whoever is signed in, whichever they name; everything else is refused', async () => {
+		const fake = fakeWorkspaces();
+		const commands = workspaceCommandsFor({ source: WORKSPACE_SOURCES.header(), limits: LIMITS });
+		let said: RequesterOutcome;
+		const port: RequesterPort = { resolve: async () => said };
+		const app = new Hono();
+		app.use('*', whoIsAsking(port, access));
+		app.route('/', commandRoutes(commands as never, { service: fake.service }, requesterStep(port, access)));
+		const call = (method: string, path: string, body?: object) =>
+			app.request(path, { method, headers: { 'content-type': 'application/json' }, ...(body && { body: JSON.stringify(body) }) });
+		const refusal = { reason: 'not-a-member', detail: 'no', instead: 'ask' } as const;
+		const every = async () => {
+			const out: unknown[] = [];
+			for (const { http } of commands) {
+				const res = await call(http.verb, http.path.replace(':userId', B), http.path === '/workspaces' ? { name: 'New', slug: 'new' } : http.verb === 'GET' || http.verb === 'DELETE' ? undefined : { userId: B, role: 'member' });
+				out.push([`${http.verb} ${http.path}`, res.status]);
+			}
+			return out;
+		};
+		said = { refusal, signedInAs: A };
+		expect(await every()).toEqual([
+			['POST /workspaces', 201],
+			['GET /workspaces/mine', 200],
+			['POST /memberships', 403],
+			['PATCH /memberships/:userId', 403],
+			['DELETE /memberships/:userId', 403],
+			['GET /memberships', 403],
+			['GET /users/me', 200],
+		]);
+		// The same where what they named is no id: the three don't look at it, and the others answer what is wrong with it.
+		said = { refusal: { ...refusal, reason: 'bad-workspace' }, signedInAs: A };
+		expect((await every()).map((one) => (one as unknown[])[1])).toEqual([201, 200, 400, 400, 400, 400, 200]);
+		// The port didn't say who is signed in, or nobody is: refused, all of them.
+		said = { refusal };
+		expect((await every()).map((one) => (one as unknown[])[1])).toEqual([403, 403, 403, 403, 403, 403, 403]);
+		for (const signedInAs of [undefined, A]) {
+			said = { refusal: { ...refusal, reason: 'unauthenticated' }, signedInAs };
+			expect((await every()).map((one) => (one as unknown[])[1])).toEqual([401, 401, 401, 401, 401, 401, 401]);
+		}
+		// Words that name nobody are nobody.
+		for (const signedInAs of [' ', '__system__']) {
+			said = { refusal, signedInAs };
+			expect((await every()).map((one) => (one as unknown[])[1])).toEqual([403, 403, 403, 403, 403, 403, 403]);
+		}
 	});
 
 	it('is behind the step, and refuses bad input with the issue naming the field', async () => {

@@ -52,6 +52,7 @@ export class LookupRequesterResolver implements RequesterResolver {
           detail: `'${named.malformed}' isn't a workspace id`,
           instead: this.deps.workspaces.instead,
         },
+        ...(isGuid(principalId) ? { signedInAs: principalId.toLowerCase() } : {}),
       };
     }
     return this.check({ principalId, workspaceId: named?.workspaceId ?? null });
@@ -60,7 +61,10 @@ export class LookupRequesterResolver implements RequesterResolver {
   async runAs<T>(who: Principal, fn: () => PromiseLike<T> | T): Promise<T> {
     // A step may name its own run's tenant, which can be a word for having none.
     const outcome = await this.check({ ...who, workspaceId: tenantOf(who.workspaceId) });
-    if ('refusal' in outcome) throw requesterError(outcome.refusal);
+    if ('refusal' in outcome) {
+      // The words are a person's to read, also where a route answers with them. The ids are in the cause, which only a log shows.
+      throw requesterError(outcome.refusal, new Error(`user ${who.principalId}, workspace ${who.workspaceId ?? 'none'}`));
+    }
     return this.deps.access.runAs(outcome.requester, fn);
   }
 
@@ -70,8 +74,9 @@ export class LookupRequesterResolver implements RequesterResolver {
       return {
         refusal: {
           reason: 'unauthenticated',
-          detail: `'${who.principalId}' isn't a user id`,
-          instead: "have the principal source return the signed-in user's id (a uuid)",
+          // Whoever builds the app meets this one, before anybody else can sign in. What the source returned may be an email.
+          detail: 'your sign-in named no user of this app, only something that is no user id',
+          instead: "the app's principal source has to return the user's id (a uuid)",
         },
       };
     }
@@ -94,9 +99,10 @@ export class LookupRequesterResolver implements RequesterResolver {
       return {
         refusal: {
           reason: 'not-a-member',
-          detail: `principal ${principalId} isn't a member of workspace ${workspaceId}`,
-          instead: 'name a workspace you belong to, or ask its owner to add you',
+          detail: "you aren't a member of this workspace",
+          instead: 'choose one you belong to, or ask an owner of this one to add you',
         },
+        signedInAs: principalId,
       };
     }
     return { requester: { userId: principalId, tenantId: workspaceId, roles: [role] } satisfies RequesterContext };

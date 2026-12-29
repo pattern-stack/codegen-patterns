@@ -174,8 +174,8 @@ export class WorkspaceService<TUser = unknown, TOwn = unknown> {
     allow(rights.manage, 'add members');
     allow(role !== 'owner' || rights.manageOwners, 'make someone an owner');
     // Whoever is added isn't a member yet, so no request sees them (`seen_through`): this one look-up asks past that.
-    if (!(await withAllTenants(() => this.deps.users.findById(userId)))) throw new NotFoundError(`no user ${userId}`);
-    const already = () => new ConflictError(`user ${userId} is already a member of workspace ${workspaceId}`, { code: 'already_a_member' });
+    if (!(await withAllTenants(() => this.deps.users.findById(userId)))) throw new NotFoundError('there is no such user');
+    const already = () => new ConflictError('this person is already a member of this workspace', { code: 'already_a_member' });
     try {
       return await this.change({ principalId: userId, workspaceId }, async (tx) => {
         if (await this.deps.membershipForUpdate(workspaceId, userId, tx)) throw already();
@@ -199,7 +199,7 @@ export class WorkspaceService<TUser = unknown, TOwn = unknown> {
       allow((role !== 'owner' && membership.role !== 'owner') || rights.manageOwners, "grant or take away 'owner'");
       if (membership.role === 'owner' && role !== 'owner') await this.keepAnOwner(workspaceId, userId, 'demoted', tx);
       const changed = await this.deps.memberships.update(membership.id, { role }, tx);
-      if (!changed) throw notAMember(workspaceId, userId);
+      if (!changed) throw notAMember();
       return changed;
     });
   }
@@ -214,7 +214,7 @@ export class WorkspaceService<TUser = unknown, TOwn = unknown> {
       const membership = await this.lockedMembership(workspaceId, userId, tx);
       allow(leaving || membership.role !== 'owner' || rights.manageOwners, 'remove an owner');
       if (membership.role === 'owner') await this.keepAnOwner(workspaceId, userId, 'removed', tx);
-      if (!(await this.deps.memberships.delete(membership.id, tx))) throw notAMember(workspaceId, userId);
+      if (!(await this.deps.memberships.delete(membership.id, tx))) throw notAMember();
     });
   }
 
@@ -227,7 +227,7 @@ export class WorkspaceService<TUser = unknown, TOwn = unknown> {
     // Rights are judged on a role the requester resolver checked; a request state without one was never checked.
     const roles = (requester.roles ?? []).map(roleOf);
     if (roles.length === 0) {
-      throw new ForbiddenError(`no role in workspace ${requester.tenantId} was resolved for this request`, { code: 'role_unresolved' });
+      throw new ForbiddenError('no role in this workspace was resolved for this request', { code: 'role_unresolved' });
     }
     return { principalId, workspaceId: idOf(requester.tenantId, 'workspace'), rights: rightsOf(roles) };
   }
@@ -235,7 +235,7 @@ export class WorkspaceService<TUser = unknown, TOwn = unknown> {
   /** The target's membership, read inside the change's transaction and locked, so every check sees its current role. */
   private async lockedMembership(workspaceId: string, userId: string, tx: DrizzleTx): Promise<MembershipRecord> {
     const membership = await this.deps.membershipForUpdate(workspaceId, userId, tx);
-    if (!membership) throw notAMember(workspaceId, userId);
+    if (!membership) throw notAMember();
     return membership;
   }
 
@@ -243,7 +243,7 @@ export class WorkspaceService<TUser = unknown, TOwn = unknown> {
   private async keepAnOwner(workspaceId: string, userId: string, what: 'demoted' | 'removed', tx: DrizzleTx): Promise<void> {
     const owners = await this.deps.ownersForUpdate(workspaceId, tx);
     if (owners.map((id) => id.toLowerCase()).filter((id) => id !== userId).length === 0) {
-      throw new ConflictError(`the last owner of workspace ${workspaceId} can't be ${what}: make another member an owner first`, {
+      throw new ConflictError(`the last owner of this workspace can't be ${what}: make another member an owner first`, {
         code: 'last_owner',
       });
     }
@@ -256,8 +256,9 @@ function idOf(id: string, what: 'user' | 'workspace'): string {
   return id.toLowerCase();
 }
 
-function notAMember(workspaceId: string, userId: string): NotFoundError {
-  return new NotFoundError(`user ${userId} isn't a member of workspace ${workspaceId}`);
+/** A page shows what a refusal says, so none here names a person or a workspace by its id: the caller sent both. */
+function notAMember(): NotFoundError {
+  return new NotFoundError("this person isn't a member of this workspace");
 }
 
 function principal(): string {

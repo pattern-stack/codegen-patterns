@@ -9,7 +9,7 @@
  */
 import type { GrantResolver } from './access/grant-resolver';
 import { SYSTEM_IS_THE_APPS, SYSTEM_ROLE } from './access/names';
-import { fromSignIn, isTheAppItself, systemActor, tenantOf, withNoRequester, type RequesterContext } from './base-classes/tenant-context';
+import { fromSignIn, isTheAppItself, namesNobody, systemActor, tenantOf, withNoRequester, type RequesterContext } from './base-classes/tenant-context';
 import { BadRequestError, CONSUMER_SETUP_URL, ForbiddenError, UnauthorizedError, type AppError, type AppErrorOptions } from './errors';
 import { createLogger } from './logger';
 
@@ -30,7 +30,13 @@ export interface RequesterRefusal {
   readonly instead: string;
 }
 
-export type RequesterOutcome = { readonly requester: RequesterContext } | { readonly refusal: RequesterRefusal };
+/**
+ * `signedInAs`: the user's id, where somebody is signed in and only the workspace they named was refused. What needs no
+ * workspace runs as them all the same (`inNoWorkspace`); anything else is refused. Beside `unauthenticated` it says nothing.
+ */
+export type RequesterOutcome =
+  | { readonly requester: RequesterContext }
+  | { readonly refusal: RequesterRefusal; readonly signedInAs?: string };
 
 export interface RequesterPort {
   /**
@@ -91,9 +97,21 @@ const REQUESTER_ERRORS: Readonly<Record<RequesterRefusal['reason'], new (message
   'bad-workspace': BadRequestError,
 };
 
-/** A refusal as the application error every way in answers: its reason is the body's `code`, its `instead` in the message. */
-export function requesterError({ reason, detail, instead }: RequesterRefusal): AppError {
-  return new REQUESTER_ERRORS[reason](`${detail}: ${instead}`, { code: reason });
+/** A refusal as the application error every way in answers: its reason is the body's `code`, its `instead` in the message. `cause` is for a log. */
+export function requesterError({ reason, detail, instead }: RequesterRefusal, cause?: unknown): AppError {
+  return new REQUESTER_ERRORS[reason](`${detail}: ${instead}`, { code: reason, cause });
+}
+
+/** Who was refused only for the workspace they named: them, in no workspace. By the error their request is refused with. */
+const IN_NO_WORKSPACE = new WeakMap<object, RequesterContext>();
+
+/**
+ * Who a refused request is from, for the operations that ask nothing of a workspace (your own workspaces, who you are, a new
+ * workspace): somebody signed in who named one they aren't in. They act in no workspace and with no role. Null for any
+ * other error: nobody signed in, or a crash.
+ */
+export function inNoWorkspace(refused: unknown): RequesterContext | null {
+  return typeof refused === 'object' && refused !== null ? (IN_NO_WORKSPACE.get(refused) ?? null) : null;
 }
 
 /** A query that failed names its parameters in its message (Drizzle's error, over the driver's own): a key, a session id. */
@@ -153,7 +171,13 @@ export async function resolveRequester(port: RequesterPort | null, access: Grant
   if (port === null) throw nobodySignedIn();
   return await signedIn(access, async () => {
     const outcome = await port.resolve(facts);
-    if ('refusal' in outcome) throw requesterError(outcome.refusal);
+    if ('refusal' in outcome) {
+      const error = requesterError(outcome.refusal);
+      // No role, said, so that the app's default role isn't theirs either (ACCESS-2a).
+      const person = fromSignIn({ userId: outcome.signedInAs, roles: [] });
+      if (outcome.refusal.reason !== 'unauthenticated' && !namesNobody(person)) IN_NO_WORKSPACE.set(error, await access.withGrants(person));
+      throw error;
+    }
     if (!outcome.requester) throw new Error('The requester port resolved a request to neither a requester nor a refusal.');
     return outcome.requester;
   });
