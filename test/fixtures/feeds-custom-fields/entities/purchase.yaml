@@ -1,0 +1,8 @@
+# A field of it may point at a supplier.
+entity: { name: purchase, plural: purchases, sync: electric }
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+custom_fields: { references: [supplier] }
+fields:
+  workspace_id: { type: uuid, required: true }
+  title: { type: string, required: true }

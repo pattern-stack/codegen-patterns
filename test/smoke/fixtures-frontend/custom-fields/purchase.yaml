@@ -1,0 +1,13 @@
+# Frontend smoke: entities with custom fields, and the two that define them (FIELDS-2). A folder of their own: a project
+# has one definer, and the unit tests that read `entities/` bring their own.
+# A live one, with parts that have their own.
+entity: { name: purchase, plural: purchases, sync: electric }
+tenant_scoped: true
+behaviors: [timestamps]
+custom_fields: true
+relationships:
+  account: { type: belongs_to, target: account, foreign_key: account_id }
+fields:
+  tenant_id: { type: uuid, required: true }
+  account_id: { type: uuid, required: true }
+  title: { type: string, required: true }

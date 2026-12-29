@@ -223,20 +223,118 @@ custom field read a value for each record of the tenant, so they grow with it.
 
 ### Live feeds
 
-**A value is seen exactly when its record is,** as a part is: the rule is the record's own, through the key, with the tenant on the row; the permission is
-the record's `read`; the database file publishes the two tables. They have no routes and no `sync:` key of their own.
+**A live row has `fields`, as an answer over REST has them:** `purchase.fields.budget` is the same key, the same text for a number, a list for tags, and nothing for a retired field or an empty value.
 
-- **A browser has six open requests a server over HTTP/1.1, and each feed holds one.** So the aim is one feed for a record's values and choices together, and the
-  fields with their options once for a workspace, not once for each entity.
-- The tables have no `id`. One function says a table's key columns, and the table and the browser both read it.
-- The row types are `src/derived/rows`'. A live row has no `custom_fields` column: the generated collection puts `fields` together from the values, the
-  choices and the definitions, so a screen reads `purchase.fields.budget` as it does over REST.
-- A retired field's values are still streamed, to people who may read the record, and the collection leaves them out as an answer does.
-- The browser's REST client has `fields` in its bodies and its answers since write and read: the gate that holds its types to the
-  DTOs' keys (`body-keys.test.ts`) asks for it. The type says what kinds of value there are, not which keys. What a hook hands out
-  is a row of its collection, whose type gets `fields` here, over REST and live alike.
+**The server puts them into the record's own feed.** The browser's feed already goes through our server (`runtime/sync/gateway.ts`). For an entity with custom fields there is one step more: it takes the ids of the rows in Electric's answer, reads their `fields` in one
+statement (`db.execute`, which no scope is added to and no replica answers), with the expression every REST answer uses (`customFieldsOf`) and under the record's scope, and adds them to each row that was added or changed: always all of them, also to a change that names only some columns. The two value tables have no feed.
 
-`@pattern-stack/codegen`'s frontend emitter has another owner: the shape of the one feed is agreed with them before it is built, and this section then says what was agreed.
+The values are read after Electric's row, so they can be newer than it and never older. Of two saves close together the first message may bring the second's values already; the last one always does.
+
+The other ways, by the live requests a page holds. Over HTTP/1.1 at most four of a page's feeds wait at once (`emit-live.ts`), and the others are asked every 5 seconds:
+
+| Live entities with custom fields | Values and choices each a feed, plus definitions and options | Values and choices in one table | The record's row as signal, `fields` over REST | **Put in by the server** |
+|---|---|---|---|---|
+| 1 | 5 | 4 | 1, and a request for each change | **1** |
+| 3 | 11 | 8 | 3, the same | **3** |
+| 6 | 20 | 14 | 6, the same | **6** |
+
+**How it is sent:** as Electric sends a `jsonb` column, JSON in a text, with `"fields": { "type": "jsonb" }` added to the `electric-schema` header, also of an answer without rows: the client keeps the schema of its first one. The browser's Electric client reads that by itself. Sent as a plain object, a tag field with the key `value` came
+out as `{"0":"x","1":"y"}`: the client takes a list under that name for a row. A subset's answer (`load: on_demand`) is `{ metadata, data }` and not a list; the step reads both.
+
+**The record's row is the signal.** A save that changes only a custom field sets `updated_at`, so the feed hears of it.
+
+- **An entity with custom fields and a live feed needs `behaviors: [timestamps]`; without it, generating is refused.** Such a save would change no row, and Electric would say nothing. It is a row of `SYNC_RULES`, `custom_fields_silent`, an error, raised where a feed's other
+  refusals are (`refusals`, `src/derived/sync/feeds.ts:224`), so an entity without a live feed is not asked:
+
+  > 'gift' is a live feed and has custom fields, and no 'timestamps': a save that changes only a custom field would change nothing in its row, so no open page would hear of it. Write 'behaviors: [timestamps]' on it (a migration adds created_at and updated_at), or 'sync: api' to read it over REST.
+
+- **`updated_at` must move.** It is the app's clock, in milliseconds (`withTimestamps` in `base-repository.ts`; a sync's upsert in `integrated-entity-repository.ts`). When two servers' clocks differ, or one is set back, a save can write the moment that is already there: the feed then says
+  nothing and the page stays wrong. So a write that sends `fields` to a row that is there sets the later of now and one millisecond after what the row has, in the `UPDATE` itself (`CustomFieldStore.update` marks the row with
+  `WRITES_FIELDS`, and `withTimestamps` writes `greatest(...)`, `laterThanStored`). That is `update`, the one way that writes the fields of a row that is there: `create` makes the row, both upserts and `restore` take none, and a sync saves none yet
+  (A sync, above); when it does, its upsert takes the same expression. (480 saves of one record on one server gave 480 moments; with the clock held still the feed missed one.)
+
+**What is refused, and what isn't.** On a save of only `fields` the repository's update gets no column. Only `withTimestamps` adds one (`runtime/base-classes/base-repository.ts:1864`; for a sync's upsert `integrated-entity-repository.ts:200`); with none, no `UPDATE` is sent (`base-repository.ts:658`).
+Each case was generated, and the repository's `timestamps:` read; a pattern's and `user_tracking` were only read:
+
+| A live entity with custom fields | |
+|---|---|
+| `timestamps`, as a word or as `{ name: timestamps }`, or implied by a pattern (`resolvedBehaviorNames`, `src/patterns/implied-behaviors.ts:53`) | passes |
+| none, but a field `updated_at` of its own | **refused:** nothing sets it but the caller |
+| none, but `soft_delete` or `external_id_tracking` (so `pattern: Integrated` too) | **refused:** neither writes a column on such a save |
+| a part without it, whose owner has it | **refused:** the part's feed follows the part's own row, and the save doesn't touch the owner's |
+| `user_tracking` | refused already: it has no feed (`user_rows`, `src/derived/sync/feeds.ts:237`) |
+| a family's base or child, a version, `insert_only` | can't have custom fields at all: `src/schema/inheritance.ts:306`, `src/parser/validate-versions.ts:207`, `src/schema/insert-only.ts:51` |
+
+An app whose own repository class or trigger moves the row is refused too, because the YAML doesn't show it. It writes `timestamps`.
+
+**Who sees a value is who sees its record.** The step runs after the feed was opened, for the same person.
+
+| Who may not | What holds it | Asked through the step |
+|---|---|---|
+| no permission | `requireAnyOf`, `runtime/sync/open-feed.ts:151`, on every request | 403 |
+| a permission taken away while a request waits | the same, on the next request | **the waiting request still brings one change, its value too,** as it brings a column's today; then 403 |
+| a permission taken away while a request waits its turn (a big answer, below) | the same, on the next request | it is noticed at that page's next question, not in the answer it waits for, which still has its values |
+| another workspace | `tenantScoped`, `runtime/sync/feed-rule.ts:113`, and `scopeFilter` in the look-up | no row; with the other's handle a 409 without one |
+| a deleted record | `softDelete`, `feed-rule.ts:108`, and `scopeFilter` | no row |
+| a part whose owner is deleted | `ownerScope`, `feed-rule.ts:128`, and `scopeFilter` | the waiting page is told that it left; a new page has no row |
+| a private row | it has no feed: `user_rows`, `src/derived/sync/feeds.ts:237` | not asked |
+
+A record deleted after Electric has answered and before the look-up comes with `fields: {}`, and the feed's next message takes it away. A look-up that fails is an error (502, asked again), never rows without values.
+
+**When a definition changes** no record does. So each answer of such a feed carries a header, `fields-version`: a digest of the workspace's definitions and options, taken before the values are read. It always has a value, also when there is no definition: Bun's `fetch` drops a header
+without one. Electric ends a wait after 20 seconds, so an open page hears within that. It then asks for the definitions again, and:
+
+| What changed | The rows it holds |
+|---|---|
+| an option was added | are right. A record saved with it brings it |
+| a label | are right |
+| a field or an option has another key; a field was retired; options have another order (tags come in it) | the feed is opened anew |
+| a field appeared: a new one, or a retired one restored, whose values are back | the feed is opened anew |
+
+**What a live row can miss:** a row that a value names, deleted for good, takes the value with it (above), and nothing tells the feed. The row shows the old id until its record changes or the page is loaded again. REST is right at once.
+
+- **Before the values have come** there is no row either: both come in one message, and the hooks say `isLoading`, as today.
+- **An own save** shows when the feed has it, as a column's does. Nothing is shown early (SYNC-3), so a refused save, a 400 with `fields.<key>`, never changed the row.
+- **The type** is `fields: CustomFields` in `src/derived/rows`, on the row of every entity with custom fields, over REST and live alike: which kinds of value, not which keys. A reference has none, and a declared `summary` only when it lists `fields`; the row a REST entity keeps in the browser is then without it.
+- **A form's definitions and options** come from `GET /purchases/custom-fields`, kept once for each entity and session. It asks for `purchase.read`, which whoever sees the row has.
+- **An app does nothing:** no line in `electric.sql`, no config, no migration, unless such an entity has no `timestamps`.
+
+**What it costs,** measured on a generated Hono app under Bun with Postgres 16 and Electric 1.7.10, ten fields a row, two choices in one of them, the middle and the worst:
+
+| | Without | With the step |
+|---|---|---|
+| First load, 200 rows (5 runs) | 5.9, 8.5 ms | 18.8, 33.1 ms |
+| First load, 10,000 rows (5 runs) | 29, 51 ms; 3.9 MB | 559, 600 ms; 6.7 MB. 501 ms of it is the look-up |
+| Ten people's first load of 10,000 rows at once | 0.2 s, no more memory | 1.5 s, some 500 MB more, and another request waited up to 187 ms |
+| One change, 50 pages waiting (5 runs) | 11.7, 16.8 ms; 7 ms of CPU | 24.5, 36.8 ms; 22 ms of CPU |
+| A save until the page shows it, one live entity (24 runs, twice) | a column: 3.8 and 4.2, 11.7 ms | a column: 5.6 and 7.6 ms, once 201; only `fields`: 8.0 and 10.3, 15.9 ms |
+| `fields-version` | | 1.3, 23 ms an answer |
+
+- **A big answer waits its turn, one at a time in each server.** Today's answer is streamed; with the step it is held whole. Electric cuts a first load into parts of 10.5 MB (27,000 of these rows, 18 MB with `fields`), so one request holds no more than a part, but many at once do. One at a time the
+  ten took 77 MB, and the last had its rows after 5.4 s. With one queue for all, the 50 pages that waited for a change heard after 61, at worst 163 ms.
+  - **By its size, not by its request** (`SMALL_ANSWER_BYTES`, `runtime/sync/feed-fields.ts`): up to 256 KB are read without a turn. An answer that ends there is worked on at once: a change, a small table, a page that asks every 5 seconds. One that goes on takes its turn first and is then read to its
+    end, also when its request waited for a change: an import of thousands of rows brings every open page a big one.
+  - The turn is asked for once Electric has begun to answer, so an Electric that is slow to begin holds up nobody. Who leaves is out of the queue at once, and a failure gives the turn back. A reader who leaves in the middle of their big answer gives it back at once, but one who leaves while the values are being looked up keeps it until the database has answered: the turn guards the server's memory, and pages opened and closed quickly would pile up big answers.
+  - **A turn lapses after 30 seconds** (`TURN_LAPSES_MS`): the next one goes ahead, and the answer that had it goes on by itself. So neither an Electric that stops half way nor a look-up that hangs holds up everybody.
+  - Permission is asked before the wait, as for a request that waits for a change: whoever loses it meanwhile still gets that one answer. When a Hono app stops, whoever waits for a turn or asks for one then gets the 502 at once, with no line in the log, and the one that has its turn may finish; a Nest app tells its feeds of no stop.
+- **It grows with the open pages:** each change is a look-up and a digest for every page that has the feed, where Electric alone asks no database. With thousands of pages open in one workspace this is the first thing to look at.
+- **A renamed option is a first load for every open page** that has the entity, all within 20 seconds: the figures of the first loads above, turns included.
+- The look-up reads the database that was written to. From a replica that lags it could read the values from before the save.
+
+**Run:** the table, who sees a value, `fields-version`, and the real generated collection: its `row.fields` was REST's after a first load, a save of only `fields`, one of only a column, a clearing and a new record. **Counted:** the feeds a page holds. **Only read:** that a page can open one feed anew as it does all when the session changes. **Not measured:** HTTP/2, several live entities, Node, and an import of
+thousands of rows while pages wait, which brings each of them a big answer at once.
+
+**Tests, each red without its rule:** a live row equals REST's for every type, for tags under the key `value` and in a subset · a save of only `fields` shows, also with the clock standing still · of two saves close together the page ends with the last · an entity without `timestamps` is refused, with its name and both ways out, also one with an `updated_at` of its own and a part of an owner that has them; with `sync: api` it generates as before · for each line of "who may not", the value is in no
+answer but the one change a waiting request still brings, also when the record goes between Electric's answer and the look-up · a look-up that fails is no answer with empty `fields` · a renamed key, another order, a retired and a restored field show within 20 seconds, and an added option opens nothing anew · the header has a value
+without definitions · two big answers don't take the step together, also one to a waiting request, a small one passes them, and the next goes ahead when one hangs · an entity without custom fields generates byte for byte what it did, and its answers are still streamed.
+
+**Steps,** each a branch that can be read alone, with its tests. The sync route, the gateway, `emit-live.ts` and the row types have another owner: steps 1, 3 and 4 are agreed with them first.
+
+1. `fields` in the row types (small; the other owner's: the rows).
+2. The refusal without `timestamps`, and `updated_at` that always moves (small).
+3. The server's step in `createFeedServer`, on Hono and Nest: the feeds' list names each entity's `fields`, both mounts hand in the database, big answers take turns (middle; the other owner's: the route and the gateway).
+4. `fields-version`, in the list of headers a page on another origin may read too, the definitions' hook, and the feed opened anew (middle; the other owner's: `emit-live.ts`).
+5. The live tests on real Electric, both targets (middle).
 
 ## Tests
 

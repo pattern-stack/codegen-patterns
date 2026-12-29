@@ -256,3 +256,43 @@ describe('the column mapper of a live collection', () => {
 		expect(link).not.toMatch(/api_token|apiToken/);
 	});
 });
+
+describe('custom fields in the row types (FIELDS-2)', () => {
+	const custom = (): Map<string, string> => {
+		const root = mkdtempSync(join(tmpdir(), 'codegen-rows-custom-'));
+		try {
+			cpSync(FIXTURES, root, { recursive: true });
+			cpSync(join(FIXTURES, 'custom-fields'), join(root, 'entities'), { recursive: true });
+			return emit(load(root));
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	};
+	const out = custom();
+	const has = (path: string, name: string): boolean => {
+		const found = new RegExp(`export type ${name} = \\{([\\s\\S]*?)\\};\\n`).exec(out.get(path)!);
+		if (!found) throw new Error(`${path} declares no object ${name}`);
+		return found[1]!.includes('\tfields: RuntimeCustomFields;');
+	};
+
+	it('are in every row and shape but a reference', () => {
+		for (const name of ['Purchase', 'PurchaseSummary', 'PurchaseDetailed']) expect(has('rows/purchase.ts', name)).toBe(true);
+		expect(has('rows/purchase.ts', 'PurchaseReference')).toBe(false);
+		expect(has('rows/purchase-line.ts', 'PurchaseLineAsPart')).toBe(true);
+		expect(out.get('rows/purchase.ts')).toContain("import type { CustomFields as RuntimeCustomFields } from '../api/client';");
+	});
+
+	it('are picked for the kept row only where a list row has them', () => {
+		expect(has('rows/quote.ts', 'QuoteSummary')).toBe(false);
+		expect(out.get('rows/quote.ts')).toContain("export type QuoteCached = globalThis.Pick<Quote, 'id' | 'title' | 'createdAt'>;");
+		expect(out.get('rows/supplier.ts')).toContain('export type SupplierCached = Supplier;');
+	});
+
+	it('are no column: a feed maps and parses none', () => {
+		expect(out.get('collections/purchase.ts')).not.toMatch(/fields/);
+	});
+
+	it('are wrapped around no type a second time', () => {
+		expect([...out.values()].join('\n')).not.toContain('WithCustomFields');
+	});
+});

@@ -1,0 +1,10 @@
+# Frontend smoke: entities with custom fields, and the two that define them (FIELDS-2). A folder of their own: a project
+# has one definer, and the unit tests that read `entities/` bring their own.
+# Over REST, and a list answers with every column: the row a hook hands out.
+entity: { name: supplier, plural: suppliers, sync: api }
+tenant_scoped: true
+behaviors: [timestamps]
+custom_fields: true
+fields:
+  tenant_id: { type: uuid, required: true }
+  name: { type: string, required: true }

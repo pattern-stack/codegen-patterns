@@ -310,6 +310,40 @@ async function holdToSchemas(set: DefinitionSet, rows: ProjectRows): Promise<str
 	return seen;
 }
 
+describe('which answers hold custom fields', () => {
+	const own = { custom_fields: true, tenant_scoped: true };
+	const name = { type: 'string', required: true };
+	const rows = rowsOf([
+		entity('purchase', { title: name }, own),
+		entity('purchase_line', { note: name }, { ...own, relationships: { purchase: { type: 'part_of', target: 'purchase', foreign_key: 'purchase_id', inverse: 'lines' } } }),
+		entity('quote', { title: name, purchase_id: { type: 'uuid' } }, { ...own, shapes: { summary: ['title'] }, relationships: { purchase: { type: 'belongs_to', target: 'purchase', foreign_key: 'purchase_id' } } }),
+		entity('offer', { title: name }, { ...own, shapes: { summary: ['title', 'fields'] } }),
+		entity('plain', { title: name }),
+	]);
+	const holds = (entityName: string) => {
+		const { row, reference, summary, detailed } = of(rows, entityName);
+		return { row: row.customFields, reference: reference.customFields, summary: summary.customFields, detailed: detailed.customFields };
+	};
+
+	it('the row and every shape of an entity with them, and no reference', () => {
+		expect(holds('purchase')).toEqual({ row: true, reference: false, summary: true, detailed: true });
+		expect(of(rows, 'quote').detailed.hops[0]!.target.customFields).toBe(false);
+	});
+
+	it('a part nested in its owner', () => {
+		expect(of(rows, 'purchase').detailed.hops[0]!.target).toMatchObject({ shape: 'asPart', customFields: true });
+	});
+
+	it('a declared summary only where it lists them', () => {
+		expect(holds('quote')).toEqual({ row: true, reference: false, summary: false, detailed: true });
+		expect(holds('offer').summary).toBe(true);
+	});
+
+	it('none without them', () => {
+		expect(holds('plain')).toEqual({ row: false, reference: false, summary: false, detailed: false });
+	});
+});
+
 describe('what is derived is what the HTTP schemas say', () => {
 	for (const dir of ['test/smoke/fixtures-frontend', 'test/fixtures/inheritance']) {
 		it(`over ${dir}`, async () => {

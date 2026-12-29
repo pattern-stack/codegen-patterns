@@ -13,9 +13,11 @@ import { HttpAdapterHost } from '@nestjs/core';
 import { ApiExcludeController } from '@nestjs/swagger';
 
 import { tryGetRequester } from '../base-classes/tenant-context';
+import { DRIZZLE } from '../constants/tokens';
 import { errorBody } from '../errors';
 import { allowedOrigins, foreignPage } from '../http/origin';
 import { SignedInGuard } from '../nest-signed-in.guard';
+import type { DrizzleClient } from '../types/drizzle';
 import { createFeedServer, hangUp, type FeedServer, type FeedSettings } from './feed-server';
 import { json, wrongMethod } from './gateway';
 import { nobodySignedIn, SHAPE_PATH, type Feeds } from './open-feed';
@@ -80,9 +82,11 @@ export class FeedsModule {
       providers: [
         {
           provide: FEED_SERVER,
-          useFactory: (): FeedServer => {
+          // Asked for only by a feed with custom fields: without one, an app's database is none of the feeds' concern.
+          inject: Object.values(feeds).some(({ fields }) => fields !== undefined) ? [DRIZZLE] : [],
+          useFactory: (db?: DrizzleClient): FeedServer => {
             const { sync, http } = settings();
-            return ownPagesOnly(allowedOrigins(http.origins), createFeedServer({ feeds, settings: sync }));
+            return ownPagesOnly(allowedOrigins(http.origins), createFeedServer({ feeds, db, settings: sync }));
           },
         },
       ],

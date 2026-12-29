@@ -1,0 +1,9 @@
+# Frontend smoke: entities with custom fields, and the two that define them (FIELDS-2). A folder of their own: a project
+# has one definer, and the unit tests that read `entities/` bring their own.
+entity: { name: field_definition, plural: field_definitions, sync: api }
+tenant_scoped: true
+behaviors: [timestamps, soft_delete]
+defines_custom_fields: { options: field_option }
+fields:
+  tenant_id: { type: uuid, required: true }
+  label: { type: string, required: true }

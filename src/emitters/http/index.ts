@@ -44,6 +44,8 @@ export interface HttpAppSync {
 	/** The import specifier of the layer's feed routes (`SYNC_LAYERS`' `runtimeModule`), and of `<generated>/sync/feeds.ts`. */
 	routesImport: string;
 	feedsImport: string;
+	/** Whether a feed has custom fields, which its route reads from the app's database. */
+	customFields: boolean;
 }
 
 /** One way in `createApp` mounts beside the routes: its handler function, that file's import specifier, its path. */
@@ -195,7 +197,7 @@ ${requester.check}  // Express's router (under Nest) ignores a trailing slash; H
   useAddressCheck(http, { settings: app.system('settings').http, listenOn: options?.listenOn });
   // Before every route that runs a command${sync ? ' or gives a live feed' : ''}${connect ? ', and before a connect starts' : ''}: nobody, and whoever the requester port refuses, is answered there.
   const step = ${requester.step};
-${mounts || waysIn || sync || connect ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}${sync ? `  // The live feeds (SYNC-2), before the body limit, because they have their own. Their step asks who is asking.\n  http.route(prefix, feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync, stopping: options.stopping }, step));\n` : ''}  useNestBodyLimit(http);
+${mounts || waysIn || sync || connect ? `  // Where the entities' routes sit: under the workspace, when a request names it in the path.\n  const prefix = ${requester.prefix};\n` : ''}${sync ? `  // The live feeds (SYNC-2), before the body limit, because they have their own. Their step asks who is asking.\n  http.route(prefix, feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync, ${sync.customFields ? "db: app.system('database').db, " : ''}stopping: options.stopping }, step));\n` : ''}  useNestBodyLimit(http);
   // Who is asking, and what they may do, for every other request and before any route. It turns none away.
   http.use('*', ${requester.everyRequest});
   // The document, as the Nest target's main.ts serves it: at \`<path>-json\` when \`openapi.enabled\`, with the bearer

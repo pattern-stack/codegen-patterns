@@ -1,0 +1,23 @@
+# The project `feed-custom-fields` generates, once for each HTTP target: `target:` is added by the test. Live entities with
+# custom fields: one that can be deleted, a part of it, and one that is loaded on demand.
+runtime: vendored
+paths:
+  backend_src: src
+  entities: entities
+tenancy:
+  column: workspace_id
+tables:
+  prefix: app_
+access:
+  default_role: member
+  roles:
+    member:
+      about: Does everything.
+      grants:
+        - { entity: field_definition, actions: [read, create, update, delete] }
+        - { entity: purchase, actions: [read, create, update, delete] }
+        - { entity: supplier, actions: [read, create, update, delete] }
+    supplier_only:
+      about: Reads no purchase.
+      grants:
+        - { entity: supplier, actions: [read] }

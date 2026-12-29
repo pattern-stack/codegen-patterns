@@ -51,6 +51,9 @@ fields:
 Codegen adds `entity_type`, `key` and `type` to the first, `key` and `position` to the second. Don't declare them. Then
 `codegen entity new --all`, and a migration.
 
+An entity with custom fields that is a live feed needs `behaviors: [timestamps]`, or `sync: api`: without the timestamps a save of a field changes nothing in its row, so generating refuses it.
+Its live rows have the same `fields` as a REST answer: the server puts them in, and there is nothing to set up.
+
 ## Define a field
 
 A field and its options are rows of those two entities, made through their own routes, tools or services.
@@ -101,6 +104,20 @@ const row = await purchases.findById(saved.id, { extras: PurchaseFields });     
 ```
 
 `upsertByNaturalKey` takes no `fields`: save them with an update after it.
+
+## On a screen
+
+The rows of the generated browser code have `fields`, from a hook, a live feed, a graph or nested in an owner:
+
+```ts
+const budget = usePurchase(id).data?.fields.budget;          // string | boolean | string[] | undefined
+const tags = usePurchaseGraph(id, { lines: true }).data?.lines[0]?.fields.tags;
+await useUpdatePurchase().mutateAsync({ id, data: { fields: { budget: '12.00' } } });
+```
+
+- **A key is not checked by the compiler:** the workspace defines it. A field with no value is `undefined`.
+- **A reference has no `fields`.** Read the record itself.
+- **A declared `shapes.summary` that leaves out `fields`** gives list rows without them, and a REST entity's hooks too: ask `purchaseApi.get(id)`.
 
 ## Which fields are there
 
@@ -188,7 +205,6 @@ access:
 ## Not yet
 
 - **No ranges** ("over 100", "in March") and no "contains".
-- **A sync doesn't save them.** Live feeds don't have them, and the rows of the generated
-  browser hooks don't have them in their type: read them with `purchaseApi.get(id)` or `.list()`. Its `create`, `update` and hooks take `fields`.
+- **A sync doesn't save them.**
 - Postgres only. Not together with `eav: true` on one entity, `insert_only`, a family (`inherits:`) or a version.
 - `eav:` is the older way, and stays as it is. Start anything new with `custom_fields:`.

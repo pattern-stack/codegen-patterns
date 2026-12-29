@@ -141,7 +141,7 @@ function httpFile(connect: boolean, entitiesDir: string, identity = false): stri
 		http: { name: 'hono', runtimeImport: '@shared/http/hono', requesterImport: '@shared/requester' },
 		auth: { coreImport: '@shared/subsystems/auth/core' },
 		connect: connect ? { routesImport: '@shared/http/connect', providers: [{ slug: 'google', system: 'googleProvider' }, { slug: 'my-crm', system: 'myCrmProvider' }] } : null,
-		sync: identity ? null : { routesImport: '@shared/sync/hono' },
+		sync: identity ? null : { routesImport: '@shared/sync/hono', customFields: false },
 		dryRun: true,
 	});
 	return files.find((f) => f.path.endsWith('/generated/http.ts'))!.content;

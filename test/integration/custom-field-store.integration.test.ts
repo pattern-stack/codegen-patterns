@@ -6,12 +6,14 @@
  * apart, two writers of one record, a definition that changes while a value is saved, and a search. The generated service's
  * page runs here too, over the baseline's repository. The ways in are the scaffold's.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { Pool } from 'pg';
 import { Wait } from 'testcontainers';
 
+import { BaseRepository, type BehaviorConfig } from '../../runtime/base-classes/base-repository';
 import { type CustomFieldInputs, type CustomFieldSearch, CustomFieldStore, type CustomFieldTables, explainTypeChange } from '../../runtime/base-classes/custom-fields';
 import { MissingTenantIdError, systemActor, withAllTenants, withRequester } from '../../runtime/base-classes/tenant-context';
 import { knownErrorAnswer } from '../../runtime/known-errors';
@@ -673,5 +675,116 @@ describe("the generated service's page", () => {
     const err = await withRequester({ userId: ANN, tenantId: A, roles: [], grants: new Map() } as never, () => service().search({ fields: { never: 1 } })).then(() => null, (e: unknown) => e);
     expect(err).toMatchObject({ status: 403 });
     expect(statements).toEqual([]);
+  });
+});
+
+/**
+ * A live feed tells a page of a save of custom fields by the row's `updated_at`. The repositories here do what a generated
+ * one does for an entity with `custom_fields` and `timestamps`, over `customers` with the two columns added.
+ */
+describe.each([
+  ['timestamp with time zone', true],
+  ['timestamp without time zone', false],
+])('updated_at of a record whose fields are written, a %s', (type, withTimezone) => {
+  const stamped = pgTable('customers', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id').notNull(),
+    name: text('name').notNull(),
+    status: text('status').notNull(),
+    createdAt: timestamp('created_at', { withTimezone }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone }).notNull().defaultNow(),
+  });
+  type Stamped = typeof stamped.$inferSelect;
+  const tables: CustomFieldTables = { ...TABLES, record: { table: stamped, tenant: 'tenantId' } };
+
+  class Records extends BaseRepository<Stamped, typeof stamped> {
+    readonly table = stamped;
+    protected override readonly behaviors: BehaviorConfig = { timestamps: true, softDelete: false, userTracking: false, tenantScoped: true, tenantColumn: 'tenantId' };
+    private readonly fieldStore = new CustomFieldStore(tables);
+
+    withFields(id: string, input: Partial<Stamped> & { fields?: CustomFieldInputs }) {
+      return this.fieldStore.update<Partial<Stamped>, Stamped>(this.db, undefined, input, {
+        tenantOf: (row) => row.tenantId,
+        lock: (row, on) => super.findForWrite(id, row, on),
+        update: (row, on) => super.update(id, row, on),
+      });
+    }
+  }
+
+  const NOW = new Date('2030-05-05T12:00:00.000Z');
+  const as = <T>(work: () => Promise<T>) => withRequester(systemActor(A), work);
+  const stored = async (id: string) => (await db.select().from(stamped).where(eq(stamped.id, id)))[0]!.updatedAt.toISOString();
+  let records: Records;
+  let id: string;
+
+  beforeAll(async () => {
+    await pool.query(`alter table customers add column created_at ${type} not null default now(), add column updated_at ${type} not null default now()`);
+  });
+  afterAll(async () => {
+    await pool.query('alter table customers drop column created_at, drop column updated_at');
+  });
+  beforeEach(async () => {
+    records = new Records(db);
+    setSystemTime(NOW);
+    id = (await as(() => records.create({ name: 'Apollo', status: 'open' }))).id;
+  });
+  afterEach(() => void setSystemTime());
+
+  /** Saves, and holds that the answer says what the row has. */
+  const save = async (input: Parameters<Records['withFields']>[1]) => {
+    const saved = (await as(() => records.withFields(id, input)))!;
+    expect(saved.updatedAt).toBeInstanceOf(Date);
+    expect(saved.updatedAt.toISOString()).toBe(await stored(id));
+    return saved.updatedAt.toISOString();
+  };
+
+  test('with the clock held still, each save of only `fields` is later than the last', async () => {
+    expect(await save({ fields: { budget: 1 } })).toBe('2030-05-05T12:00:00.001Z');
+    expect(await save({ fields: { budget: 2 } })).toBe('2030-05-05T12:00:00.002Z');
+  });
+
+  test('with the clock set back, a save is later than what the row has', async () => {
+    setSystemTime(new Date('2030-05-05T11:00:00.000Z'));
+    expect(await save({ name: 'Zeus', fields: { budget: 1 } })).toBe('2030-05-05T12:00:00.001Z');
+  });
+
+  test('with a clock that has moved on, a save says now', async () => {
+    setSystemTime(new Date('2030-05-05T13:00:00.000Z'));
+    expect(await save({ fields: { budget: 1 } })).toBe('2030-05-05T13:00:00.000Z');
+  });
+
+  test('two saves at once, on a clock held still, get two moments', async () => {
+    const both = await Promise.all([1, 2].map((budget) => as(() => records.withFields(id, { fields: { budget } }))));
+    expect(both.map((row) => row!.updatedAt.toISOString()).sort()).toEqual(['2030-05-05T12:00:00.001Z', '2030-05-05T12:00:00.002Z']);
+  });
+
+  /** The baseline's repository and service, over the table with the two columns: what a generated entity runs. */
+  class StampedCustomers extends CustomerRepository {
+    override readonly table = stamped as unknown as typeof customers;
+    protected override readonly behaviors: BehaviorConfig = { timestamps: true, softDelete: false, userTracking: false, tenantScoped: true, tenantColumn: 'tenantId' };
+  }
+
+  test.each([['with', true], ['without', false]])("the generated service's update %s events writes and answers the stored moment, a Date", async (_, withEvents) => {
+    const service = new CustomerService(new StampedCustomers(drizzle({ client: pool, relations }) as never));
+    const events: { type: string }[] = [];
+    if (withEvents) Object.assign(service, { eventBus: { publishMany: async (published: { type: string }[]) => void events.push(...published) } });
+    const signedIn = <T>(work: () => Promise<T>) => withRequester({ userId: NOBODY, tenantId: A, roles: ['member'], grants: new Map([['customer.update', new Set(['tenant'])]]) } as never, work);
+    for (const [budget, moment] of [[1, '2030-05-05T12:00:00.001Z'], [2, '2030-05-05T12:00:00.002Z']] as const) {
+      const saved = (await signedIn(() => service.update(id, { fields: { budget } }))) as unknown as Stamped;
+      expect(saved.updatedAt).toBeInstanceOf(Date);
+      expect(saved.updatedAt.toISOString()).toBe(moment);
+      expect(await stored(id)).toBe(moment);
+    }
+    expect(events.map((e) => e.type)).toEqual(withEvents ? Array(2).fill(['customer.updated', 'customer.field_changed']).flat() : []);
+    // An event holds no system column, so no after-image has `updatedAt`, as a moment or as the expression that wrote it.
+    expect(JSON.stringify(events)).not.toContain('updatedAt');
+  });
+
+  test('a save that sends no `fields` writes the clock, as before', async () => {
+    setSystemTime(new Date('2030-05-05T11:00:00.000Z'));
+    for (const input of [{ name: 'Zeus' }, { name: 'Hera', fields: {} }]) {
+      expect(await save(input)).toBe('2030-05-05T11:00:00.000Z');
+    }
+    expect((await as(() => records.update(id, { name: 'Ares' })))!.updatedAt.toISOString()).toBe('2030-05-05T11:00:00.000Z');
   });
 });

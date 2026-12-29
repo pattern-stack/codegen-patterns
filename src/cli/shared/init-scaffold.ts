@@ -361,6 +361,7 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'sync/open-feed.ts', target: 'sync/open-feed.ts' },
 	{ runtime: 'sync/subset.ts', target: 'sync/subset.ts' },
 	{ runtime: 'sync/gateway.ts', target: 'sync/gateway.ts' },
+	{ runtime: 'sync/feed-fields.ts', target: 'sync/feed-fields.ts' },
 	{ runtime: 'sync/feed-server.ts', target: 'sync/feed-server.ts' },
 	{ runtime: 'sync/hono.ts', target: 'sync/hono.ts', wirings: ['pattern-stack'] },
 	{ runtime: 'sync/nest.ts', target: 'sync/nest.ts', wirings: ['nest'] },

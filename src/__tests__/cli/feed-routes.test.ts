@@ -106,6 +106,51 @@ describe('what a project that syncs is generated', () => {
 		expect(read(root, 'generated/settings.ts')).toContain("origins: { env: 'HTTP_ORIGINS', secret: false, optional: true, format: 'origins' },");
 	});
 
+	/** A live entity with custom fields in a folder of its context, a live one without, and one with them that is not live. */
+	const withCustomFields = (): Doc[] => {
+		const scoped = (name: string, sync: string, extra: Doc = {}): Doc => ({
+			entity: { name, plural: `${name}s`, sync }, tenant_scoped: true, behaviors: ['timestamps'],
+			...extra, fields: { tenant_id: { type: 'uuid', required: true }, label: { type: 'string', required: true } },
+		});
+		return [
+			scoped('field_definition', 'api', { behaviors: ['timestamps', 'soft_delete'], defines_custom_fields: { options: 'field_option' } }),
+			scoped('field_option', 'api', { relationships: { field: { type: 'part_of', target: 'field_definition', foreign_key: 'field_id', inverse: 'options', match: ['type'] } } }),
+			{ ...scoped('gift_card', 'electric', { custom_fields: true }), entity: { name: 'gift_card', plural: 'gift_cards', sync: 'electric', context: 'shop' } },
+			scoped('supplier', 'api', { custom_fields: true }),
+			scoped('note', 'electric'),
+		];
+	};
+	const TENANT = { tenancy: { column: 'tenant_id' } };
+
+	test("custom fields: the list names what reads a live entity's, and the route is handed the database", () => {
+		const root = project(withCustomFields(), { ...HONO, ...TENANT });
+		generate(root);
+		const feeds = read(root, 'generated/sync/feeds.ts');
+		expect(feeds).toContain("import { GiftCardFields } from '../../modules/shop/gift-cards/gift-card.field-values';\n");
+		expect(has(root, 'modules/shop/gift-cards/gift-card.field-values.ts')).toBe(true);
+		expect(feeds).toContain("    permissions: ['gift_card.read'],\n    fields: GiftCardFields,\n  },");
+		expect(feeds.match(/fields:/g)).toHaveLength(1);
+		expect(read(root, 'generated/http.ts')).toContain("feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync, db: app.system('database').db, stopping: options.stopping }, step)");
+		expect(has(root, 'shared/sync/feed-fields.ts')).toBe(true);
+
+		// Nest's module looks for them in the list itself.
+		configure(root, TENANT);
+		generate(root);
+		expect(read(root, 'generated/sync/feeds.ts')).toBe(feeds);
+		expect(read(root, 'generated/sync/sync.module.ts')).toContain('FeedsModule.forRoot({ feeds: FEEDS, settings: () => loadSettings(SETTINGS) })');
+	});
+
+	test('custom fields only where nothing is live: the list and the route are those of a project without any', () => {
+		const [definition, option, , supplier, live] = withCustomFields();
+		const texts = [[definition!, option!, supplier!, live!], [live!]].map((entities) => {
+			const root = project(entities, { ...HONO, ...TENANT });
+			generate(root);
+			expect(read(root, 'generated/http.ts')).toContain("feedRoutes({ feeds: FEEDS, settings: app.system('settings').sync, stopping: options.stopping }, step)");
+			return read(root, 'generated/sync/feeds.ts');
+		});
+		expect(texts[0]).toBe(texts[1]!);
+	});
+
 	test('nothing to serve them with, or nothing that syncs: none of it', async () => {
 		for (const root of [project([note({ sync: 'electric' })], NO_HTTP), project([note()], HONO), project([note()])]) {
 			generate(root);

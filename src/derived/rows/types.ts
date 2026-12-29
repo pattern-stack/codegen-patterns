@@ -52,6 +52,8 @@ export interface ShapeNode {
 	readonly shape: ShapeName;
 	readonly fields: readonly RowField[];
 	readonly hops: readonly RowHop[];
+	/** Whether the answer holds the record's custom fields under `fields` (FIELDS-2). No column: it is in no feed mapping. */
+	readonly customFields: boolean;
 }
 
 export interface EntityRows {

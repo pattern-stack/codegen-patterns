@@ -6,6 +6,7 @@
 import type { ProjectSetting } from '../../derived/settings/index.js';
 import type { Feed } from '../../derived/sync/index.js';
 import type { SyncHttp } from '../../targets/sync.js';
+import type { CustomFieldsRead } from '../custom-fields-read.js';
 import { settingsSpecText } from '../settings/emit-settings.js';
 
 export const FEEDS_FILE = 'feeds.ts';
@@ -17,6 +18,8 @@ type SyncRouteFile = (typeof SYNC_ROUTE_FILES)[number];
 export interface SyncRoutesInput {
 	banner: string;
 	feeds: readonly Feed[];
+	/** What reads the custom fields of an entity that has them, by its name, as `<generated>/sync/feeds.ts` imports it. */
+	customFieldsOf: (entity: string) => CustomFieldsRead;
 	/** `runtimeImport(mode, 'sync/open-feed')`: the type `FEEDS` satisfies. */
 	feedsImport: string;
 	/** The target's route (`SYNC_LAYERS`' `runtimeModule`), as an import. */
@@ -30,19 +33,21 @@ export interface SyncRoutesInput {
 const quote = (text: string) => `'${text.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
 
 /** `<generated>/sync/feeds.ts`. */
-function feedsContent({ banner, feeds, feedsImport }: SyncRoutesInput): string {
+function feedsContent({ banner, feeds, feedsImport, customFieldsOf }: SyncRoutesInput): string {
+	const reads = new Map(feeds.filter((f) => f.customFields).map((f) => [f.id, customFieldsOf(f.entity)]));
 	const rows = feeds.map(
 		(f) =>
 			`  ${f.id}: {\n    id: ${quote(f.id)},\n    scope: SCOPES.${f.schemaExport},\n    columns: [${f.columns.map(quote).join(', ')}],\n` +
-			`    load: ${quote(f.load)},\n    permissions: [${f.readPermissions.map((way) => (typeof way === 'string' ? quote(way) : `[${way.map(quote).join(', ')}]`)).join(', ')}],\n  },`,
+			`    load: ${quote(f.load)},\n    permissions: [${f.readPermissions.map((way) => (typeof way === 'string' ? quote(way) : `[${way.map(quote).join(', ')}]`)).join(', ')}],\n` +
+			`${reads.has(f.id) ? `    fields: ${reads.get(f.id)!.constant},\n` : ''}  },`,
 	);
 	return `${banner}
 /**
  * What a browser may open a live feed of (SYNC-2), by the name it asks with: each entity that syncs, and each link between two
- * that do. Which rows a caller gets is the table's own read scope, from the relations manifest.
+ * that do. Which rows a caller gets is the table's own read scope, from the relations manifest.${reads.size > 0 ? "\n * `fields` reads an entity's custom fields, which the server puts in each row." : ''}
  */
 import type { Feeds } from '${feedsImport}';
-import { SCOPES } from '../relations';
+${[...reads.values()].map(({ constant, from }) => `import { ${constant} } from '${from}';\n`).join('')}import { SCOPES } from '../relations';
 
 export const FEEDS = {
 ${rows.join('\n')}

@@ -107,7 +107,15 @@ export function deriveProjectRows(input: ProjectRowsInput): ProjectRows {
 	const node = (name: string, shape: ShapeName): ShapeNode => {
 		const { table, row, shapes } = factsOf(name);
 		const flatRead = shapes.readSurface === 'flat';
-		const of = (fields: readonly RowField[], hops: RowHop[] = []): ShapeNode => ({ entity: name, shape, fields, hops });
+		// Which answers hold `fields` is the shapes' fact, which the server's reads are printed from. A reference never does.
+		const { whole, summary } = shapes.customFields;
+		const of = (fields: readonly RowField[], hops: RowHop[] = []): ShapeNode => ({
+			entity: name,
+			shape,
+			fields,
+			hops,
+			customFields: shape === 'reference' ? false : shape === 'summary' ? summary : whole,
+		});
 		switch (shape) {
 			case 'row':
 				return of(row);

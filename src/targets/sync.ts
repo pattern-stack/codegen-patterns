@@ -20,7 +20,7 @@ export interface SyncLayer {
 	readonly settings: readonly HttpSetting[];
 }
 
-const RUNTIME_FILES = ['sync/open-feed.ts', 'sync/subset.ts', 'sync/gateway.ts', 'sync/feed-server.ts'] as const;
+const RUNTIME_FILES = ['sync/open-feed.ts', 'sync/subset.ts', 'sync/gateway.ts', 'sync/feed-fields.ts', 'sync/feed-server.ts'] as const;
 
 export const SYNC_LAYERS = {
 	nest: { runtimeFiles: [...RUNTIME_FILES, 'sync/nest.ts'], runtimeModule: 'sync/nest', settings: [{ ...HTTP_ORIGINS_SETTING, description: "The pages on other origins that may read this app's live feeds (https://app.example.com, or an app shell's capacitor://localhost), separated by commas. Unset: only the app's own." }] },

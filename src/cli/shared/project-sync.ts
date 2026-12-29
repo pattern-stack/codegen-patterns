@@ -18,6 +18,7 @@ import {
 	type ProjectSync,
 	type SyncIssue,
 } from '../../derived/sync/index.js';
+import { customFieldsRead } from '../../emitters/custom-fields-read.js';
 import { ELECTRIC_SQL_FILE, emitElectricSql } from '../../emitters/sync/index.js';
 import { SYNC_RENDERERS, SYNC_ROUTE_FILES } from '../../emitters/sync/routes.js';
 import { SYNC_LAYERS } from '../../targets/sync.js';
@@ -37,8 +38,10 @@ export async function projectSync(ctx: Context, dirs: ProjectSurfaceDirs = {}): 
 	return syncOf(ctx, await loadProjectSurface(ctx, dirs));
 }
 
+type LoadedSurface = Awaited<ReturnType<typeof loadProjectSurface>>;
+
 /** The feeds of a surface that is loaded already. */
-export function syncOf(ctx: Context, { api }: Awaited<ReturnType<typeof loadProjectSurface>>): ProjectSync {
+export function syncOf(ctx: Context, { api }: LoadedSurface): ProjectSync {
 	const config = configOrDefaults(ctx.config);
 	return deriveProjectFeeds({
 		relations: api.relations,
@@ -109,17 +112,20 @@ function feedLines(ctx: Context, sync: ProjectSync): string[] {
 function emitFeedRoutes(
 	ctx: Context,
 	sync: ProjectSync,
+	{ definitions }: LoadedSurface['api']['relations'],
 	generatedDir: string,
 	{ entitiesDir, dryRun = false }: { entitiesDir?: string; dryRun?: boolean },
 ): { files: string[]; removed: string[] } {
 	const http = syncHttpOf(ctx, { entitiesDir });
 	const mode = resolveRuntimeMode(ctx.config);
 	const at = (name: string) => path.join(generatedDir, 'sync', name);
+	const modulesImport = path.relative(path.join(generatedDir, 'sync'), projectLayout(ctx.cwd, ctx.config).modules).split(path.sep).join('/');
 	const files: string[] = [];
 	if (http !== null) {
 		const input = {
 			banner: CODEGEN_BANNER,
 			feeds: sync.feeds,
+			customFieldsOf: (entity: string) => customFieldsRead(definitions.get(entity)!.entity, modulesImport),
 			feedsImport: runtimeImport(mode, 'sync/open-feed'),
 			routesImport: runtimeImport(mode, SYNC_LAYERS[http].runtimeModule),
 			settingsImport: runtimeImport(mode, 'settings'),
@@ -154,12 +160,13 @@ export async function regenerateSync(
 ): Promise<RegenerateSyncResult> {
 	const { ctx, dryRun = false } = opts;
 	const generatedDir = opts.generatedDir ?? projectLayout(ctx.cwd, ctx.config).generated;
-	const sync = await projectSync(ctx, opts);
+	const surface = await loadProjectSurface(ctx, opts);
+	const sync = syncOf(ctx, surface);
 	// `syncRejections` refused these; reaching here with one means it could not derive the set, so refuse now.
 	const errors = syncIssuesOf(sync.issues, 'error');
 	if (errors.length > 0) throw new Error(`sync: ${errors.map(syncIssueLine).join('\n')}`);
 	const { file, removed } = emitElectricSql(sync, generatedDir, { dryRun });
-	const routes = emitFeedRoutes(ctx, sync, generatedDir, opts);
+	const routes = emitFeedRoutes(ctx, sync, surface.api.relations, generatedDir, opts);
 	return {
 		sync,
 		report: {
