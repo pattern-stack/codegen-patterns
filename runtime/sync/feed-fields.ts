@@ -27,19 +27,32 @@ export const SMALL_ANSWER_BYTES = 256 * 1024;
 /** How long an answer keeps others waiting. After it the next one goes ahead too, so nothing that hangs holds up everybody. */
 export const TURN_LAPSES_MS = 30_000;
 
-/** Waits for a turn, and answers what gives it back. Throws when one of `callers` aborts first: it is then in nobody's way. */
-type TakesTurn = (callers: readonly AbortSignal[]) => Promise<() => void>;
+/** Waits for a turn of `person`'s, and answers what gives it back. Throws when one of `callers` aborts first: it is then in nobody's way. */
+type TakesTurn = (person: string, callers: readonly AbortSignal[]) => Promise<() => void>;
 
-/** Turns, one at a time and in the order they were asked for. */
+/**
+ * Turns, one at a time. Those who wait go round: one turn for each person, each person's own in the order they were asked for. So
+ * somebody who asks for forty big answers at once holds up themselves, and anybody else by one.
+ */
 export function createTurns(lapsesMs: number): TakesTurn {
-  const waiting: (() => void)[] = [];
+  /** Who waits, the next one first, each with what they wait for. Nobody is in it who waits for nothing. */
+  const waiting = new Map<string, (() => void)[]>();
   let taken = false;
-  const next = (): void => {
-    const first = waiting.shift();
-    if (first === undefined) taken = false;
-    else first();
+  /** `had` has had a turn, and goes behind everybody who waits by now. */
+  const next = (had: string): void => {
+    const more = waiting.get(had);
+    if (more !== undefined) {
+      waiting.delete(had);
+      waiting.set(had, more);
+    }
+    const [turn] = waiting;
+    if (turn === undefined) return void (taken = false);
+    const [person, [first, ...rest]] = turn;
+    if (rest.length > 0) waiting.set(person, rest);
+    else waiting.delete(person);
+    first!();
   };
-  return async (callers) => {
+  return async (person, callers) => {
     await new Promise<void>((ready, left) => {
       if (callers.some((caller) => caller.aborted)) return left(new Error('the caller has left'));
       if (!taken) {
@@ -55,11 +68,13 @@ export function createTurns(lapsesMs: number): TakesTurn {
       };
       const leave = (): void => {
         stopListening();
-        waiting.splice(waiting.indexOf(start), 1);
+        const others = waiting.get(person)!.filter((one) => one !== start);
+        if (others.length > 0) waiting.set(person, others);
+        else waiting.delete(person);
         left(new Error('the caller has left'));
       };
       for (const caller of callers) caller.addEventListener('abort', leave, { once: true });
-      waiting.push(start);
+      waiting.set(person, [...(waiting.get(person) ?? []), start]);
     });
     let over = false;
     // Once: a turn that lapsed is another's by now, and that one is not this one's to give back.
@@ -67,7 +82,7 @@ export function createTurns(lapsesMs: number): TakesTurn {
       if (over) return;
       over = true;
       clearTimeout(lapse);
-      next();
+      next(person);
     };
     const lapse = setTimeout(giveBack, lapsesMs);
     return giveBack;
@@ -188,7 +203,7 @@ export function createFeedFields({ feeds, db, turnLapsesMs = TURN_LAPSES_MS, sto
     const stopHeard = untilStopped(() => stopped.abort());
     const ends = [...callers, stopped.signal];
     try {
-      const whole: unknown = JSON.parse(await readWhole(answer.body, async () => void (giveBack = await takeTurn(ends))));
+      const whole: unknown = JSON.parse(await readWhole(answer.body, async () => void (giveBack = await takeTurn(person.userId, ends))));
       const rows = rowsIn(messagesOf(whole));
       const on = client(feed.id);
       // Before the values: a page that hears of a version has rows at least as new.

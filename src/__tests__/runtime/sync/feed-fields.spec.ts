@@ -435,11 +435,11 @@ describe('turns', () => {
 		return { went, as: (name: string) => (giveBack: () => void) => (went.push(name), giveBack) };
 	};
 
-	it('go in the order they were asked for', async () => {
+	it('of one person go in the order they were asked for', async () => {
 		const take = createTurns(10_000);
 		const { went, as } = order();
-		const a = await take([]).then(as('a'));
-		const [b, c] = [take([]).then(as('b')), take([]).then(as('c'))];
+		const a = await take('ada', []).then(as('a'));
+		const [b, c] = [take('ada', []).then(as('b')), take('ada', []).then(as('c'))];
 		await Bun.sleep(5);
 		expect(went).toEqual(['a']);
 		a();
@@ -448,29 +448,52 @@ describe('turns', () => {
 		expect(went).toEqual(['a', 'b', 'c']);
 	});
 
+	it('go round by person: whoever asks for many holds up somebody else by one', async () => {
+		const take = createTurns(10_000);
+		const { went, as } = order();
+		const first = await take('ada', []).then(as('ada 1'));
+		const page = new AbortController();
+		const all = [
+			take('ada', []).then(as('ada 2')),
+			take('ada', []).then(as('ada 3')),
+			take('ada', [page.signal]).then(as('ada 4'), () => () => {}),
+			take('bob', []).then(as('bob 1')),
+			take('cyd', [page.signal]).then(as('cyd 1'), () => () => {}),
+			take('bob', []).then(as('bob 2')),
+			take('dan', []).then(as('dan 1')),
+		];
+		// Who leaves keeps nobody's place, their own others' neither.
+		page.abort();
+		const done = all.map(async (turn) => (await turn)());
+		first();
+		await Promise.all(done);
+		expect(went).toEqual(['ada 1', 'bob 1', 'dan 1', 'ada 2', 'bob 2', 'ada 3']);
+		(await take('eve', []))();
+	});
+
 	it('whoever leaves is out of the queue at once, also one who had left before', async () => {
 		const take = createTurns(10_000);
 		const { went, as } = order();
-		const a = await take([]).then(as('a'));
+		const a = await take('ada', []).then(as('a'));
 		const page = new AbortController();
-		const b = take([new AbortController().signal, page.signal]).then(as('b'), () => void went.push('b left'));
-		const c = take([]).then(as('c'));
+		const b = take('ada', [new AbortController().signal, page.signal]).then(as('b'), () => void went.push('b left'));
+		const c = take('ada', []).then(as('c'));
 		page.abort();
 		await b;
-		await take([AbortSignal.abort()]).catch(() => void went.push('d left'));
+		await take('ada', [AbortSignal.abort()]).catch(() => void went.push('d left'));
 		expect(went).toEqual(['a', 'b left', 'd left']);
 		a();
 		(await c)();
 		expect(went).toEqual(['a', 'b left', 'd left', 'c']);
-		(await take([]))();
+		(await take('ada', []))();
 	});
 
 	it('one that takes too long lets the next go ahead, and counts once when it is done after all', async () => {
 		const take = createTurns(40);
 		const { went, as } = order();
-		const a = await take([]).then(as('a'));
-		const b = take([]).then(as('b'));
-		const c = take([]).then(as('c'));
+		const a = await take('ada', []).then(as('a'));
+		const b = take('ada', []).then(as('b'));
+		const c = take('ada', []).then(as('c'));
 		await b;
 		expect(went).toEqual(['a', 'b']);
 		// `a` is done now, and the turn is `b`'s: it isn't `c`'s yet.
@@ -499,6 +522,24 @@ describe('the server', () => {
 		expect(database.most).toBe(2);
 		go();
 		expect((await first).status).toBe(200);
+	});
+
+	it("somebody else's big answer goes before the rest of those one person has asked for", async () => {
+		const serveFeed = createFeedServer({ feeds: FEEDS, settings, db });
+		electricSays = (query) => answer(big({ a: 1, b: 11, c: 21, d: 31 }[query.get('handle')!]!));
+		const looked: string[] = [];
+		let go = () => {};
+		database.before = ([first]) => (looked.push(first!), first === id(1) ? new Promise<void>((resolve) => (go = resolve)) : Promise.resolve());
+		const asBob: Asking = { requester: { ...ada, userId: 'bob' }, again: async () => ({ requester: { ...ada, userId: 'bob' } }) };
+		const answers = [serveFeed(request('a'), asAda)];
+		expect(await soon(() => looked.length === 1)).toBe(true);
+		for (const [handle, asking] of [['b', asAda], ['c', asAda], ['d', asBob]] as const) {
+			answers.push(serveFeed(request(handle), asking));
+			await Bun.sleep(50);
+		}
+		go();
+		expect((await Promise.all(answers)).map(({ status }) => status)).toEqual([200, 200, 200, 200]);
+		expect(looked).toEqual([1, 31, 11, 21].map(id));
 	});
 
 	it('whoever is taken out while their answer waits for its turn or its values gets none of it, a first load too', async () => {
