@@ -161,7 +161,7 @@ export function followTasks(api: string, workspaceId: string, inPath: boolean, s
   A junction's feed sends its whole table, the fields you declared on it included.
 - Which rows a feed gives is the entity's own read scope. Don't filter a feed anywhere else: change the entity's YAML.
 - Somebody taken out of a workspace is refused as soon as the app's sign-in says so: at once when it looks the membership up on each request, not when it reads the
-  workspace out of a signed session. Look it up.
+  workspace out of a signed session. Look it up. A request that waits is asked about again before a change is sent; the rows a page already had stand for up to 20 seconds more.
 - `load: on_demand` lets the browser ask for a subset: quoted columns compared with `$n` parameters, and a plain list to
   sort by. A function or two columns compared is a 400.
 - **Don't write `load: on_demand` on a part, a kind of a base, or a base whose kind has an owner:** in the client's on-demand mode a row stays on the page after the row it follows is hidden. A junction's feed is always loaded whole.

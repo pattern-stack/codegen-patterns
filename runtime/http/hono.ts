@@ -247,6 +247,9 @@ interface Asked {
 }
 const ASKED = new WeakMap<Context, Asked>();
 
+/** Forgets what the look-up of a request answered, so that the next step that needs somebody looks them up anew: for one that has waited. */
+export const forgetWhoAsked = (c: Context): void => void ASKED.delete(c);
+
 type Answered = { readonly requester: RequesterContext } | { readonly error: unknown };
 
 const lookUp = (c: Context, port: RequesterPort | null, access: GrantResolver): Promise<Answered> =>

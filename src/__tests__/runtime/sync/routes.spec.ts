@@ -17,18 +17,20 @@ import { pgTable, uuid } from 'drizzle-orm/pg-core';
 import { Hono, type MiddlewareHandler } from 'hono';
 
 import { tableScope, UNSCOPED, type ScopeConfig } from '../../../../runtime/base-classes/scope-filters';
-import { tryGetRequester, withRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
+import { enterRequest, tryGetRequester, withRequester, type RequesterContext } from '../../../../runtime/base-classes/tenant-context';
 import { AUTH_USER_CONTEXT } from '../../../../runtime/constants/tokens';
 import { createGrantResolver } from '../../../../runtime/access/grant-resolver';
 import { ROLE_SOURCES } from '../../../../runtime/access/role-sources';
-import { requesterStep, useAddressCheck, useNestBodyLimit, useNestFallbacks } from '../../../../runtime/http/hono';
+import { requesterStep, useAddressCheck, useNestBodyLimit, useNestFallbacks, whoIsAsking } from '../../../../runtime/http/hono';
 import { consoleLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
 import { AccessModule } from '../../../../runtime/nest-access.module';
+import { LOOK_UP_HOLDS_MS } from '../../../../runtime/sync/feed-server';
 import { feedRoutes } from '../../../../runtime/sync/hono';
 import { KnownErrorsModule } from '../../../../runtime/nest-error-filter';
 import { AuthModule } from '../../../../runtime/subsystems/auth';
 import { FeedsModule } from '../../../../runtime/sync/nest';
 import type { Feeds } from '../../../../runtime/sync/open-feed';
+import type { RequesterPort } from '../../../../runtime/requester';
 import type { IUserContext } from '../../../../runtime/user-context';
 
 const NORTH = '11111111-1111-4111-8111-111111111111';
@@ -49,11 +51,16 @@ const feeds: Record<string, Feeds[string]> = { ...FEEDS };
 
 /** Who is a member of what, as the app's database has it. `down`: it can't be asked. */
 const database = { down: false, lookUps: 0, members: new Set<string>() };
-const everybody = [`ada ${NORTH}`, `ada ${SOUTH}`, `ben ${NORTH}`, `eve ${NORTH}`, `cal ${NORTH}`, 'ada none', 'ben none', '__system__ none'];
+const everybody = [`ada ${NORTH}`, `ada ${SOUTH}`, `ben ${NORTH}`, `eve ${NORTH}`, `cal ${NORTH}`, `dan ${NORTH}`, `fay ${NORTH}`, `gus ${NORTH}`, 'ada none', 'ben none', '__system__ none'];
 /** Whoever the sign-in names a role for. Everybody else has the app's default one. */
-const rolesOf: Record<string, { roles: string[] }> = { eve: { roles: ['guest'] }, cal: { roles: ['clerk'] } };
+const ROLES_OF: Record<string, { roles: string[] }> = { eve: { roles: ['guest'] }, cal: { roles: ['clerk'] } };
+let rolesOf = ROLES_OF;
+/** Whoever's session has gone over to another workspace, whichever the request names. */
+const sessionIn = new Map<string, string>();
 const reset = () => {
 	database.down = false;
+	rolesOf = ROLES_OF;
+	sessionIn.clear();
 	database.members = new Set(everybody);
 	for (const id of Object.keys(feeds)) delete feeds[id];
 	Object.assign(feeds, FEEDS);
@@ -69,7 +76,7 @@ async function lookUp(header: (name: string) => string | undefined): Promise<Req
 	await Bun.sleep(1);
 	database.lookUps += 1;
 	if (database.down) throw new Error('the database is down');
-	const tenantId = header('x-workspace');
+	const tenantId = sessionIn.get(userId) ?? header('x-workspace');
 	return database.members.has(`${userId} ${tenantId ?? 'none'}`) ? { userId, ...rolesOf[userId], ...(tenantId === undefined ? {} : { tenantId }) } : null;
 }
 const signIn = (user: string, workspace?: string): Record<string, string> => ({ authorization: `Bearer sign-in-of-${user}`, ...(workspace === undefined ? {} : { 'x-workspace': workspace }) });
@@ -77,11 +84,15 @@ const signIn = (user: string, workspace?: string): Record<string, string> => ({ 
 /** Electric, as far as a socket is concerned: an endless answer for a live request, else what it was sent. */
 const streams = { open: 0, opened: 0 };
 const asked: URL[] = [];
+/** The requests that wait until the test says what happened, by the cursor they were sent with. */
+const waits = new Map<string, { says(answer: Response): void; left: boolean }>();
 const electric = Bun.serve({
 	port: 0,
 	hostname: '127.0.0.1',
 	async fetch(request) {
 		asked.push(new URL(request.url));
+		const cursor = new URL(request.url).searchParams.get('cursor');
+		if (cursor !== null) return new Promise<Response>((says) => waits.set(cursor, { says, left: false }));
 		if (new URL(request.url).searchParams.get('live') !== 'true') return new Response(await request.text(), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=604800' } });
 		let beat: ReturnType<typeof setInterval>;
 		const body = new ReadableStream({
@@ -433,6 +444,80 @@ describe.each(Object.keys(TARGETS))('%s', (target) => {
 		expect(await soon(() => streams.open === 0)).toBe(true);
 	});
 
+	describe('a request that has waited is asked once more who it is from, just before its rows go out', () => {
+		/** What Electric says of a change. It goes on until it is let go of, so an answer that is refused has to do that. */
+		const change = (cursor: string) => {
+			const waiting = waits.get(cursor)!;
+			return new Response(new ReadableStream({
+				start: (c) => c.enqueue(new TextEncoder().encode('[{"headers":{"operation":"insert"},"value":{"title":"written after"}}')),
+				cancel: () => void (waiting.left = true),
+			}), { headers: { 'content-type': 'application/json', 'electric-has-data': 'true' } });
+		};
+		const nothing = () => new Response('[{"headers":{"control":"up-to-date"}}]', { headers: { 'content-type': 'application/json', 'electric-has-data': 'false' } });
+		const wait = async (user: string, cursor: string) => {
+			const { url, headers } = feed('notes', signIn(user, NORTH));
+			const own = new AbortController();
+			const answer = fetch(`${url}&live=true&cursor=${cursor}`, { headers, signal: own.signal });
+			expect(await soon(() => waits.has(cursor))).toBe(true);
+			return { cursor, answer, leave: () => own.abort() };
+		};
+		afterEach(() => waits.clear());
+		const old = () => Bun.sleep(LOOK_UP_HOLDS_MS + 50);
+		const refusalOf = async (answer: Promise<Response>) => {
+			const response = await answer;
+			const text = await response.text();
+			expect([response.headers.get('cache-control'), text.includes('written after')]).toEqual(['no-store', false]);
+			return [response.status, (JSON.parse(text) as { code?: string }).code ?? null];
+		};
+
+		it('taken out, a right taken away, gone to another workspace: refused, with no row, and Electric is let go of; whoever is still there gets the change', async () => {
+			const [ada, ben, dan, fay] = [await wait('ada', 'a'), await wait('ben', 'b'), await wait('dan', 'd'), await wait('fay', 'f')];
+			await old();
+			database.members.delete(`ada ${NORTH}`);
+			rolesOf = { ...ROLES_OF, ben: { roles: ['guest'] } };
+			database.members.add(`dan ${SOUTH}`);
+			sessionIn.set('dan', SOUTH);
+			for (const { cursor } of [ada, ben, dan, fay]) waits.get(cursor)!.says(change(cursor));
+			expect(await refusalOf(ada.answer)).toEqual(NOT_IN_IT);
+			expect(await refusalOf(ben.answer)).toEqual([403, 'not_granted']);
+			// Somebody still, so no refusal: they ask again, and what is opened then is the feed of the workspace they are in.
+			expect(await refusalOf(dan.answer)).toEqual([502, 'feed_unavailable']);
+			for (const { cursor } of [ada, ben, dan]) expect([cursor, await soon(() => waits.get(cursor)!.left)]).toEqual([cursor, true]);
+			const { status, body } = await fay.answer;
+			expect([status, new TextDecoder().decode((await body!.getReader().read()).value)]).toEqual([200, expect.stringContaining('written after')]);
+			expect(waits.get('f')!.left).toBe(false);
+			fay.leave();
+			expect(await soon(() => waits.get('f')!.left)).toBe(true);
+		});
+
+		it('costs one look-up, and none where the wait was in vain or the change came at once', async () => {
+			const before = database.lookUps;
+			const [soonTold, inVain, told] = [await wait('ada', 'now'), await wait('ben', 'in-vain'), await wait('fay', 'late')];
+			waits.get('now')!.says(change('now'));
+			expect((await soonTold.answer).status).toBe(200);
+			expect(database.lookUps - before).toBe(3);
+			await old();
+			// What they are refused for is said on their next request.
+			database.members.delete(`ben ${NORTH}`);
+			waits.get('in-vain')!.says(nothing());
+			expect(await (await inVain.answer).text()).toBe('[{"headers":{"control":"up-to-date"}}]');
+			expect(database.lookUps - before).toBe(3);
+			waits.get('late')!.says(change('late'));
+			expect((await told.answer).status).toBe(200);
+			expect(database.lookUps - before).toBe(4);
+			for (const one of [soonTold, told]) one.leave();
+		});
+
+		it('a look-up that fails then sends no row: what it answers is what it answers at the start of a request', async () => {
+			const gus = await wait('gus', 'g');
+			await old();
+			database.down = true;
+			waits.get('g')!.says(change('g'));
+			expect(await refusalOf(gus.answer)).toEqual(target === 'hono' ? [500, null] : NOBODY);
+			expect(await soon(() => waits.get('g')!.left)).toBe(true);
+		});
+	});
+
 	it('a database that is down is a 500 on Hono, and on Nest a request from nobody, as on every other route; never "you are not a member"', async () => {
 		const { url, headers } = feed('notes', signIn('ada', NORTH));
 		database.down = true;
@@ -476,6 +561,25 @@ describe('what the app decides for every route, a feed too', () => {
 			const res = await shape(app);
 			expect([res.status, await res.json()]).toEqual([401, { statusCode: 401, error: 'Unauthorized', code: 'unauthenticated', message: 'sign in to open a feed' }]);
 		} finally {
+			await app.stop();
+		}
+	});
+
+	it("on Nest a step of the app's own that says who it is stands, also for a request that has waited: the sign-in alone would name somebody else", async () => {
+		const nest = await NestFactory.create(module(), { logger: false });
+		// As an app does whose host names the workspace: the sign-in says who, this says where.
+		nest.use((_req: unknown, _res: unknown, next: () => void) => void enterRequest({ ...tryGetRequester()!, tenantId: NORTH }, next));
+		const app = await listening(nest);
+		try {
+			const before = database.lookUps;
+			const answer = fetch(`${app.url}/sync/shape?feed=notes&live=true&cursor=host`, { headers: signIn('ada') });
+			while (!waits.has('host')) await Bun.sleep(5);
+			await Bun.sleep(LOOK_UP_HOLDS_MS + 50);
+			waits.get('host')!.says(new Response('["a change"]', { headers: { 'content-type': 'application/json', 'electric-has-data': 'true' } }));
+			const { status } = await answer;
+			expect([status, database.lookUps - before]).toEqual([200, 1]);
+		} finally {
+			waits.clear();
 			await app.stop();
 		}
 	});
@@ -577,6 +681,24 @@ it("on Hono a feed's request starts fresh, whoever's context it arrived in: it i
 	}
 	expect(seen).toEqual([expect.objectContaining({ userId: 'ben' })]);
 	expect(seen[0]).not.toHaveProperty('actedBy');
+});
+
+it('on Hono a request that has waited is looked up anew also behind `whoIsAsking`, which keeps what it was told when the request came', async () => {
+	let member = true;
+	const port: RequesterPort = {
+		resolve: async () => (member ? { requester: { userId: 'ada', tenantId: NORTH } } : { refusal: { reason: 'not-a-member', detail: 'you are not in it', instead: 'ask for a place' } }),
+	};
+	const app = new Hono({ strict: false });
+	app.use('*', whoIsAsking(port, access));
+	app.route('/', feedRoutes({ feeds, settings }, requesterStep(port, access)));
+	const answer = Promise.resolve(app.request('/sync/shape?feed=notes&live=true&cursor=behind'));
+	while (!waits.has('behind')) await Bun.sleep(5);
+	await Bun.sleep(LOOK_UP_HOLDS_MS + 50);
+	member = false;
+	waits.get('behind')!.says(new Response('["a change"]', { headers: { 'content-type': 'application/json', 'electric-has-data': 'true' } }));
+	const { status } = await answer;
+	waits.clear();
+	expect(status).toBe(403);
 });
 
 it('an app whose settings could not serve a feed does not start', async () => {

@@ -146,7 +146,7 @@ const ANSWERS = /@(Controller)\b|\b(?:app|adapter|http|httpAdapter\??)\.(use)(?=
 
 /** What says who the request is from, for each file that answers one. On Nest it is always the one boundary. */
 const REQUESTS: Readonly<Record<string, Acts | { answers: string; because: string }>> = {
-  'runtime/nest-access.module.ts': { starts: 'use', sets: 'enterRequest(requester, () => next())' },
+  'runtime/nest-access.module.ts': { starts: 'use', sets: 'enterAsSignedIn(request, requester, next)' },
   'src/emitters/http/index.ts': { starts: 'use', sets: "whoIsAsking(app.system('requester'), app.system('access'))" },
   'runtime/http/hono.ts': { answers: 'use, use', because: 'refuses by address and caps the body: both only turn away, and `createApp` mounts them' },
   'runtime/sync/nest.ts': { answers: 'Controller, use', because: 'comes after the boundary; its middleware leaves a body unread, and the gateway asks its token' },

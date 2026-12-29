@@ -96,6 +96,23 @@ function createRequesterOf(access: GrantResolver, find: FindSignIn): (request: u
   };
 }
 
+/** Who the sign-in said each request is from, as the object the context held. */
+const SIGNED_IN = new WeakMap<object, RequesterContext>();
+
+/** Runs the rest of `request` as who the sign-in says it is from. */
+function enterAsSignedIn(request: object, requester: RequesterContext, next: Next): Promise<void> {
+  return enterRequest(requester, () => {
+    SIGNED_IN.set(request, tryGetRequester()!);
+    next();
+  });
+}
+
+/**
+ * Whether `request` runs as who the sign-in said, so that asking `REQUESTER_OF` again says who it is from by now. Not so when a step
+ * of the app's own has entered somebody since: the sign-in alone would name somebody else, or the same person in no tenant.
+ */
+export const isWhoTheSignInSaid = (request: object): boolean => SIGNED_IN.has(request) && SIGNED_IN.get(request) === tryGetRequester();
+
 type Next = (err?: unknown) => void;
 /** A request and its response, as far as Express's and Fastify's middleware agree. */
 type AnyRequest = { readonly url?: string; readonly headers?: { cookie?: string }; readonly rawHeaders?: readonly string[] };
@@ -169,7 +186,7 @@ function requestBoundary(requesterOf: ReturnType<typeof createRequesterOf>): { f
             // second answer, because a handler mounted in `main.ts` answered it.
             if (threw.length) response.once('close', () => foundNobody.get(request)?.forEach(logFailure));
           }
-          return withNoRequester(() => enterRequest(requester, () => next()));
+          return withNoRequester(() => enterAsSignedIn(request, requester, next));
         },
         (err: unknown) => withNoRequester(() => enterRequest(NOBODY, () => next(err))),
       );
@@ -183,7 +200,7 @@ function requestBoundary(requesterOf: ReturnType<typeof createRequesterOf>): { f
       void requesterOf(request).then(
         // Whole, and never over what is there: a step in between may have given nobody its host's tenant, which is not this
         // person's. And nobody keeps it, for a public route.
-        (requester) => (namesNobody(requester) ? next() : enterRequest(requester, () => next())),
+        (requester) => (namesNobody(requester) ? next() : enterAsSignedIn(request, requester, next)),
         next,
       );
     },

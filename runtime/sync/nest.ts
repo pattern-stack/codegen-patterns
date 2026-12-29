@@ -6,16 +6,17 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  All, Catch, Controller, Inject, Module, Req, Res, UnauthorizedException, UseFilters, UseGuards,
+  All, Catch, Controller, Inject, Module, Optional, Req, Res, UnauthorizedException, UseFilters, UseGuards,
   type ArgumentsHost, type DynamicModule, type ExceptionFilter,
 } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import { ApiExcludeController } from '@nestjs/swagger';
 
 import { tryGetRequester } from '../base-classes/tenant-context';
-import { DRIZZLE } from '../constants/tokens';
+import { DRIZZLE, REQUESTER_OF } from '../constants/tokens';
 import { errorBody } from '../errors';
 import { allowedOrigins, foreignPage } from '../http/origin';
+import { isWhoTheSignInSaid, type RequesterOf } from '../nest-access.module';
 import { SignedInGuard } from '../nest-signed-in.guard';
 import type { DrizzleClient } from '../types/drizzle';
 import { createFeedServer, hangUp, type FeedServer, type FeedSettings } from './feed-server';
@@ -51,12 +52,18 @@ export class NobodyFilter implements ExceptionFilter<UnauthorizedException> {
 @UseGuards(SignedInGuard)
 @Controller()
 export class FeedsController {
-  constructor(@Inject(FEED_SERVER) private readonly serveFeed: FeedServer) {}
+  constructor(
+    @Inject(FEED_SERVER) private readonly serveFeed: FeedServer,
+    // `AccessModule`'s, as the sign-in's look-up at the request's start is: without the one there is no other.
+    @Optional() @Inject(REQUESTER_OF) private readonly requesterOf?: RequesterOf,
+  ) {}
 
   /** For whoever is signed in, as every other route: who that is, is the request state the repositories read. */
   @All(SHAPE_PATH)
   async shape(@Req() req: ParsedRequest, @Res() res: ServerResponse): Promise<void> {
-    await send(wrongMethod(req.method) ?? (await this.serveFeed(webRequest(req), tryGetRequester(), hangUp(req.socket))), res);
+    const { requesterOf } = this;
+    const again = requesterOf && isWhoTheSignInSaid(req) ? async () => ({ requester: await requesterOf(req) }) : null;
+    await send(wrongMethod(req.method) ?? (await this.serveFeed(webRequest(req), { requester: tryGetRequester(), again }, hangUp(req.socket))), res);
   }
 }
 
@@ -97,9 +104,9 @@ export class FeedsModule {
 /** Another site's page reads no feed. A Hono app asks this in front of everything it serves; a Nest app here alone, for now. */
 const ownPagesOnly =
   (pages: readonly string[], serveFeed: FeedServer): FeedServer =>
-  async (request, requester, gone) => {
+  async (request, asking, gone) => {
     const foreign = foreignPage(request, pages);
-    return foreign === null ? serveFeed(request, requester, gone) : json(foreign.status, errorBody(foreign));
+    return foreign === null ? serveFeed(request, asking, gone) : json(foreign.status, errorBody(foreign));
   };
 
 /** A request's path and its query, by hand: this sees every request of the app, and `new URL` throws on some (`GET //`). */

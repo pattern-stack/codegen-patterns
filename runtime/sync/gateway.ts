@@ -44,13 +44,13 @@ const PROTOCOL_PARAMS = ['live', 'handle', 'offset', 'cursor', 'expired_handle',
 
 /**
  * How a request asks for an event stream, by its two names. Refused: one stays open for a minute, and who is reading is asked
- * once. A waiting request (`live=true`) ends with the next change, or after some 20 seconds with none.
+ * when it opens. A waiting request (`live=true`) ends with the next change, or after some 20 seconds with none.
  */
 const EVENT_STREAMS = ['live_sse', 'experimental_live_sse'] as const;
 
 /**
- * How long a waiting request may be without an answer. Who may read is asked when it comes, so this is also how long somebody
- * who was taken out since may still be sent the next change. Longer than the 20 seconds after which Electric answers by itself,
+ * How long a waiting request may be without an answer. It ends before a page is told anything, so this is also how long the rows of
+ * somebody who was taken out since may stand on their page. Longer than the 20 seconds after which Electric answers by itself,
  * so it ends only a request that Electric has forgotten. A first load has none: a big table may take longer to begin.
  */
 export const LONGEST_WAIT_MS = 30_000;
