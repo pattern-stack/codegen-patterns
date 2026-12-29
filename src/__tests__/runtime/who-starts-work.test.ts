@@ -71,7 +71,7 @@ const CENSUS: Readonly<Record<string, Acts | TouchesNoEntity>> = {
     sets: 'this.access.runAs(eventActor(event)',
   },
   'runtime/subsystems/events/event-bus.redis-backend.ts': {
-    starts: 'onModuleInit, error, error, message, subscribe',
+    starts: 'onModuleInit, message, error, subscribe',
     sets: 'this.access.runAs(eventActor(event)',
   },
   'runtime/subsystems/events/event-scheduler.ts': {

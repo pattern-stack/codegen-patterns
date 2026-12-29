@@ -37,6 +37,7 @@ const event = (metadata?: Record<string, unknown>): DomainEvent => ({
 /** The three-channel stand-in for Redis: what is published on one client reaches the listeners of the other. */
 const listeners = new Set<(channel: string, message: string) => void>();
 class FakeRedis {
+	readonly options = { host: 'unused', port: 6379, db: 0 };
 	on(what: string, listener: (channel: string, message: string) => void) {
 		if (what === 'message') listeners.add(listener);
 		return this;
@@ -45,6 +46,7 @@ class FakeRedis {
 		// As a socket delivers: outside the publisher's call.
 		await new Promise<void>((done) => setTimeout(() => (listeners.forEach((l) => l(channel, message)), done()), 0));
 	}
+	sendCommand() {}
 	async subscribe() {}
 	async unsubscribe() {}
 	disconnect() {

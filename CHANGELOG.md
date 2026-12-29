@@ -69,6 +69,24 @@ and what drizzle-kit changed before it stopped stays. `sum()` over a column that
 - A filter or a value named `__proto__` was dropped, so a search answered with every record. Hono and MCP now refuse it (Hono 4.13.0 or later: an older
   one drops the name too, so the app asks for that). Under Nest, Express's parser still drops the name before the app sees it.
 
+### The Redis event bus keeps its address and its messages out of the log
+
+#### Security
+
+- **`RedisEventBus` wrote the whole address of Redis to the log at every start, the password included**, since April 2026.
+  The line now names the host, the port and the database. If you run the Redis bus with a password in its address, look
+  at who can read those logs, and change the password. An app on the Postgres or the memory bus was never touched.
+- An address the client can't read ended the start with an error that repeated it. The error now says how to write one.
+- **What `publish` and `publishMany` throw when Redis refuses carried the refused command:** the user and the password, or the
+  whole event. An app that logged such an error, or didn't catch it, printed that. It carries only Redis's words now, with
+  `***` for the user.
+- A message that isn't valid JSON was quoted in part. The line now names its channel only.
+
+#### Changed
+
+- **An address with an `@` after its host is refused at the start.** A `/`, `?` or `#` in a user or password that isn't
+  percent-encoded puts it there. An `@` in the query (`?password=a@b`) is written `%40`.
+
 ### An import records what it changed, and only that (IMPORT-1)
 
 Spec: `docs/specs/IMPORT-1.md`; the author's view is "`natural_key: true`" in `consumer-skills/entities/yaml-reference.md`.
