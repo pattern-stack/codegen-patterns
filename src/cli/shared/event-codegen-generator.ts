@@ -18,6 +18,7 @@
  */
 
 import { camelCase, pascalCase } from '../../config/file-naming.js';
+import { TIME_VALUES } from '../../schema/field-time.js';
 import { writeRecorded } from '../../utils/written-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -210,7 +211,8 @@ const TS_TYPE_BY_FIELD: Record<Exclude<EventFieldType, 'array'>, string> = {
 	string: 'string',
 	number: 'number',
 	boolean: 'boolean',
-	date: 'Date',
+	date: TIME_VALUES.day.ts,
+	datetime: TIME_VALUES.moment.ts,
 	json: 'Record<string, unknown>',
 };
 
@@ -219,7 +221,8 @@ const ZOD_EXPR_BY_FIELD: Record<Exclude<EventFieldType, 'array'>, string> = {
 	string: 'z.string()',
 	number: 'z.number()',
 	boolean: 'z.boolean()',
-	date: 'z.coerce.date()',
+	date: TIME_VALUES.day.row,
+	datetime: TIME_VALUES.moment.row,
 	json: 'z.record(z.string(), z.unknown())',
 };
 

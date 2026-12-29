@@ -26,6 +26,8 @@ import { EntityDefinitionSchema } from '../../schema/entity-definition.schema';
 import { TIMEZONE_NOT_BOOLEAN_MESSAGE, behaviorWithTimezone } from '../../schema/field-timestamp';
 import { grantEverything } from '../../../test/_grant-everything';
 import { withEntities } from './_entity-lookup';
+import type { DefinitionSet } from '../derived/_inputs';
+import { backendLocalsFor } from '../derived/_render';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 const TZ = "{ withTimezone: true, mode: 'date' }";
@@ -112,6 +114,27 @@ describe('emission (entity.ejs.t)', () => {
 		});
 		expect(out).toContain(`createdAt: ${bareCol('created_at')}.notNull().defaultNow(),`);
 		expect(out).toContain(`deletedAt: ${tzCol('deleted_at')},`);
+	});
+});
+
+describe('the times a version has', () => {
+	it('are moments with the project knob off, as every time codegen adds is: they hold UTC', () => {
+		const set = {
+			entities: [
+				{ entity: { name: 'order', plural: 'orders' }, fields: { code: { type: 'string' } } },
+				{
+					entity: { name: 'order_version', plural: 'order_versions' },
+					fields: { memo: { type: 'string' } },
+					relationships: { order: { type: 'version_of', target: 'order', foreign_key: 'order_id', inverse: 'versions' } },
+				},
+			],
+			junctions: [],
+		} as unknown as DefinitionSet;
+		const locals = backendLocalsFor(set, 'order_version', { behaviorsTimezone: false }) as unknown as {
+			outputDtoFields: { name: string; time: string | null }[];
+		};
+		const times = locals.outputDtoFields.filter((f) => ['frozen_at', 'live_from', 'live_until'].includes(f.name));
+		expect(times.map((f) => f.time)).toEqual(['moment', 'moment', 'moment']);
 	});
 });
 

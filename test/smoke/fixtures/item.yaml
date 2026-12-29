@@ -25,6 +25,10 @@ fields:
     choices: [open, closed]
     default: open
 
+  # DATE-1: a Nest search by a day, which the `@nestjs/swagger` 7 type check reads.
+  due_on:
+    type: date
+
 behaviors:
   - timestamps
 
@@ -37,5 +41,5 @@ relationships:
 queries:
   - by: [record_id]
   - name: search
-    filters: [status]
+    filters: [status, due_on]
     search: name

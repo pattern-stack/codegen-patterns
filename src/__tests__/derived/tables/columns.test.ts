@@ -86,6 +86,24 @@ describe('deriveTableColumns', () => {
 		expect(deriveTableColumns(base)[0]).toMatchObject({ name: 'id', kind: 'uuid', generatedId: true, nullable: false });
 	});
 
+	it('a column says which time value it is', () => {
+		const by = Object.fromEntries(fields.map((f) => [f.name, fieldColumn(f).time]));
+		expect(by).toMatchObject({ due_on: 'day', seen_at: 'wallClock', title: null, meta: null });
+	});
+
+	it('a column codegen adds is a moment, also where it is stored with no zone', () => {
+		const cols = deriveTableColumns({
+			...base,
+			timestamps: { withTimezone: false },
+			softDelete: { withTimezone: false },
+			version: { withTimezone: false },
+		});
+		for (const name of ['created_at', 'updated_at', 'deleted_at', 'frozen_at', 'live_from', 'live_until']) {
+			expect(cols.find((c) => c.name === name), name).toMatchObject({ kind: 'instant', withTimezone: false, time: 'moment' });
+		}
+		expect(cols.filter((c) => c.kind !== 'instant').every((c) => c.time === null)).toBe(true);
+	});
+
 	it('field kinds, defaults and rules', () => {
 		const by = Object.fromEntries(fields.map((f) => [f.name, fieldColumn(f)]));
 		expect(by.title).toMatchObject({ kind: 'string', maxLength: 80, nullable: false });

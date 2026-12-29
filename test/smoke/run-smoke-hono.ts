@@ -355,7 +355,7 @@ function withTrpc(tmpDir: string): void {
 	}
 	run(`${CLI} project update --force --skip-skills --skip-subsystems`, tmpDir);
 	run('bun add @trpc/server@11 @trpc/client@11', tmpDir);
-	for (const f of ['src/generated/trpc.ts', 'src/shared/trpc.ts', 'src/shared/days.ts']) {
+	for (const f of ['src/generated/trpc.ts', 'src/shared/trpc.ts']) {
 		if (!fs.existsSync(path.join(tmpDir, f))) fail(`generate.trpc should bring ${f}`);
 	}
 	typecheck(tmpDir, 'the Hono project with tRPC');

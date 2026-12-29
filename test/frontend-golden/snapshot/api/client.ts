@@ -67,8 +67,8 @@ export function toListQueryString(query?: ListQuery): string {
 export type DatePaths = readonly (readonly string[])[];
 
 /**
- * Turns the text at each path into a `Date`, in place. A day (`2026-01-31`) is its midnight in UTC. A path that isn't
- * in the answer, or ends in null, is left as it is.
+ * Turns the text at each path into a `Date`, in place. The paths are moments: a day (`2026-01-31`) is no moment, so no
+ * path names one and it stays its text. A path that isn't in the answer, or ends in null, is left as it is.
  */
 export function reviveDates(answer: unknown, paths: DatePaths): void {
 	for (const path of paths) revive(answer, path);

@@ -39,9 +39,9 @@ export function outputIsTheRow(): void {
 }
 
 export function fieldsKeepTheirRules(): void {
-	// A date is a `Date` where it goes in and where it comes out (#771, #942), and a declared `valid_from` is sent.
-	assert<Equal<CreateEmploymentDto['validFrom'], Date>>();
-	assert<Equal<Employment['validFrom'], Date>>();
+	// A day is its text where it goes in and where it comes out (#771, #942, DATE-1), and a declared `valid_from` is sent.
+	assert<Equal<CreateEmploymentDto['validFrom'], string>>();
+	assert<Equal<Employment['validFrom'], string>>();
 	// `nullable: false` with a default: never null in the row, and optional in the create (#943).
 	assert<Equal<Employment['status'], 'active' | 'ended'>>();
 	assert<Equal<CreateEmploymentDto['status'], 'active' | 'ended' | undefined>>();
@@ -51,7 +51,7 @@ export function fieldsKeepTheirRules(): void {
 
 /** The page's own file (links.md), between a tenant's row and one user's. */
 export async function aScopedLink(): Promise<void> {
-	assert<Equal<CreatePersonOrganizationDto['validFrom'], Date>>();
+	assert<Equal<CreatePersonOrganizationDto['validFrom'], string>>();
 	assert<Equal<PersonOrganization['isActive'], boolean>>();
 	assert<Equal<PersonOrganization['userId'], string>>();
 	// Who made it and for which tenant come from the requester, never from a body.

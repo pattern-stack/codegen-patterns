@@ -19,6 +19,7 @@ import { customFieldsFilterSchema } from '../../../runtime/http/custom-fields';
 import { buildPage, listQuerySchema, MAX_PAGE_SIZE, MCP_DEFAULT_PAGE_SIZE, resolveListQuery, type ListQuery } from '../../../runtime/http/pagination';
 import { MCP_TOOLS, mcpWayIn, NOT_OFFERED, type McpApp, type McpEntity } from '../../../runtime/mcp';
 import { workspaceRequired, type RequesterPort } from '../../../runtime/requester';
+import { requestDay, requestMoment } from '../../../runtime/http/request';
 import { inputJsonSchema } from '../../../runtime/shared/openapi';
 import { servedWayIn } from './_way-in';
 
@@ -37,14 +38,12 @@ beforeEach(() => {
   ran = [];
 });
 
-/** A filter on a day, as `FILTER_KINDS` prints it. */
-const DateFilter = z.union([z.iso.date(), z.iso.datetime({ offset: true })], 'expected a date').pipe(z.coerce.date());
-const Values = z.object({ title: z.string().min(1).max(40), dueOn: z.coerce.date<string | Date>().nullish(), priority: z.enum(['low', 'high']).default('low') });
+const Values = z.object({ title: z.string().min(1).max(40), dueOn: requestDay.nullish(), priority: z.enum(['low', 'high']).default('low') });
 /** An update applies no default (ZOD-1). */
 const Changes = Values.extend({ priority: z.enum(['low', 'high']) }).partial();
 
 function commandsOf(entity: string) {
-  const row = (input: object) => ({ id: ID, title: 'roof', dueOn: new Date('2027-03-12'), opensAt: new Date('2027-03-12T09:30:00.000Z'), ...input });
+  const row = (input: object) => ({ id: ID, title: 'roof', dueOn: '2027-03-12', opensAt: new Date('2027-03-12T09:30:00.000Z'), ...input });
   const define = <S extends z.ZodType>(name: string, effect: 'read' | 'idempotent' | 'side-effect', input: S, result: (input: z.output<S>) => unknown) =>
     defineCommand({
       name: `${entity} ${name}`,
@@ -65,7 +64,7 @@ function commandsOf(entity: string) {
     findWithFields: define('find-with-fields', 'read', z.object({ id: z.guid() }), () => row({ fields: { colour: 'red' } })),
     list: define('list', 'read', listQuerySchema({ include: z.string().optional() }), page),
     listWithFields: define('list-with-fields', 'read', z.object({}), () => [row({})]),
-    search: define('search', 'read', listQuerySchema({ priority: z.enum(['low', 'high']).optional(), dueOn: DateFilter.optional(), search: z.string().optional() }), page),
+    search: define('search', 'read', listQuerySchema({ priority: z.enum(['low', 'high']).optional(), dueOn: requestDay.optional(), search: z.string().optional() }), page),
     filterOnly: define('search', 'read', listQuerySchema({ title: z.string().optional() }), page),
     create: define('create', 'side-effect', Values, (values) => row(values)),
     update: define('update', 'idempotent', Changes.extend({ id: z.guid() }), (values) => row(values)),
@@ -96,7 +95,6 @@ const APP: McpApp<unknown> = {
         find_by_id: [{ name: 'steps', entity: 'step', fields: 'all', list: true, comes_with: [{ name: 'label', entity: 'label', fields: ['id'], may_be_empty: true }] }],
       },
       includes: { find_by_id: ['notes', 'notes.author'], list: ['notes'] },
-      table: 'projects',
       operations: { find_by_id: project.find, list: project.list, search: project.search, create: project.create, update: project.update, delete: project.delete },
       apis,
     },
@@ -109,14 +107,13 @@ const APP: McpApp<unknown> = {
         list: [{ name: 'project', entity: 'project', fields: ['id', 'title'] }],
       },
       includes: { list: ['project'], find_by_id: ['project'] },
-      table: 'notes',
       operations: { find_by_id: note.find, find_by_id_with_fields: note.findWithFields, list: note.list, list_with_fields: note.listWithFields, create: note.crash },
       apis,
     },
     // Read only, and searched by its filters alone.
-    label: { fields: FIELDS, includes: {}, table: 'labels', operations: { find_by_id: label.find, list: label.list, search: label.filterOnly }, apis },
+    label: { fields: FIELDS, includes: {}, operations: { find_by_id: label.find, list: label.list, search: label.filterOnly }, apis },
     // A base: its kinds are asked for by their own names.
-    message: { kinds: ['email', 'sms'], fields: FIELDS, includes: {}, table: 'messages', operations: { find_by_id: message.find, list: message.list }, apis },
+    message: { kinds: ['email', 'sms'], fields: FIELDS, includes: {}, operations: { find_by_id: message.find, list: message.list }, apis },
   },
   handWritten: [
     {
@@ -131,7 +128,6 @@ const APP: McpApp<unknown> = {
       apis,
     },
   ],
-  days: { projects: { days: ['dueOn'], relations: {} }, notes: { days: ['dueOn'], relations: {} } },
   pageSize: { default: MCP_DEFAULT_PAGE_SIZE, max: MAX_PAGE_SIZE },
   server: { name: 'Projects', version: '1.2.0' },
   jsonSchema: (schema) => inputJsonSchema(schema, 'draft-2020-12'),
@@ -256,7 +252,7 @@ describe('what each tool runs', () => {
     await call('update_record', { entity: 'project', id: ID, values: { title: 'new' } });
     expect((await call('delete_record', { entity: 'project', id: ID })).answer).toEqual({ id: ID, now: 'there is no project with this id that you can see' });
     expect(ran.map(({ command, input }) => [command, input])).toEqual([
-      ['project create', { title: 'roof', dueOn: new Date('2027-04-01'), priority: 'low' }],
+      ['project create', { title: 'roof', dueOn: '2027-04-01', priority: 'low' }],
       ['project update', { id: ID, title: 'new' }],
       ['project delete', { id: ID }],
     ]);
@@ -376,8 +372,8 @@ const ROUTE = 'The id of an existing vault (GET /vaults lists them). The example
 const Stock = z.object({
   projectId: z.guid().meta({ description: ROUTE.replaceAll('vault', 'project') }),
   vaultId: z.guid().nullable().optional().meta({ description: ROUTE }),
-  openedAt: z.coerce.date<string | Date>().nullable().optional(),
-  signedOn: z.coerce.date<string | Date>().optional(),
+  openedAt: requestMoment.nullable().optional(),
+  signedOn: requestDay.optional(),
   state: z.enum(['new', 'used', 'lost']).optional(),
 }).meta({ example: { projectId: ID, vaultId: ID, state: 'new' } });
 const stock = {
@@ -390,7 +386,7 @@ const stock = {
       active: z.union([z.boolean(), z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0'] })], 'expected true or false').optional(),
       title: z.string().optional(),
       state: z.enum(['new', 'used', 'lost']).optional(),
-      dueOn: DateFilter.optional(),
+      dueOn: requestDay.optional(),
       projectId: z.guid().optional(),
       price: z.coerce.string<string | number>().regex(/^-?\d+(\.\d+)?$/, 'expected a number').optional(),
     }),
@@ -420,7 +416,6 @@ const STOCK: McpApp<unknown> = {
       found_fields: ['id', 'title'],
       base_fields: ['signedOn'],
       includes: {},
-      table: 'stocks',
       operations: { find_by_id: project.find, list: project.list, search: stock.search, create: defineCommand({ ...project.create, input: Stock }) },
       apis,
     },
@@ -443,7 +438,7 @@ describe('an entity as the generator writes one', () => {
       [{ size: 'big' }, 'expected a whole number'],
       [{ size: 5.5 }, 'expected a whole number'],
       [{ active: 'no' }, 'expected true or false'],
-      [{ dueOn: 'tomorrow' }, 'expected a date'],
+      [{ dueOn: 'tomorrow' }, 'expected a day, as 2027-03-12'],
       [{ price: 'cheap' }, 'expected a number'],
     ];
     for (const [filters, message] of wrong) {
@@ -486,31 +481,31 @@ describe('an entity as the generator writes one', () => {
     expect(ran.length).toBe(1);
   });
 
-  it('refuses a date in a create or an update that would only be guessed at, showing how to write it', async () => {
+  it('refuses in a create or an update what the body schema refuses, saying which field and how to write it', async () => {
     const client = await connected({ ...STOCK, entities: { ...STOCK.entities, stock: { ...STOCK.entities.stock!, operations: { ...STOCK.entities.stock!.operations, update: defineCommand({ ...project.update, input: Stock.partial().extend({ id: z.guid() }) }) } } } });
     const write = async (values: Record<string, unknown>) => {
       const said = [await call('create_record', { entity: 'stock', values: { projectId: ID, ...values } }, client), await call('update_record', { entity: 'stock', id: ID, values }, client)];
       expect(said[0]).toEqual(said[1]!);
       return said[0]!.answer;
     };
-    const day = 'write a day, as 2027-03-12';
-    const moment = 'write a moment with its offset, as 2027-03-12T09:30:00Z, or null to leave it empty';
-    for (const [values, shown, instead] of [
-      [{ signedOn: null }, 'null', day],
-      [{ signedOn: '03/04/2027' }, '"03/04/2027"', day],
-      [{ signedOn: '1' }, '"1"', day],
-      [{ signedOn: '2027-03-12T00:00:00Z' }, '"2027-03-12T00:00:00Z"', day],
-      [{ openedAt: '2027-03-12' }, '"2027-03-12"', moment],
-      [{ openedAt: '2027-03-12T09:30:00' }, '"2027-03-12T09:30:00"', moment],
-      [{ openedAt: 0 }, '0', moment],
+    const day = 'expected a day, as 2027-03-12';
+    const moment = 'expected a moment with its zone, as 2027-03-12T09:30:00Z';
+    for (const [values, message] of [
+      [{ signedOn: null }, day],
+      [{ signedOn: '03/04/2027' }, day],
+      [{ signedOn: '1' }, day],
+      [{ signedOn: '2027-03-12T00:00:00Z' }, day],
+      [{ openedAt: '2027-03-12' }, moment],
+      [{ openedAt: '2027-03-12T09:30:00' }, moment],
+      [{ openedAt: 0 }, moment],
     ] as const) {
-      expect(await write(values)).toEqual({ reason: 'wrong-date', detail: `'${Object.keys(values)[0]}' of stock can't be ${shown}`, instead });
+      expect(await write(values)).toMatchObject({ reason: 'invalid-input', issues: [{ path: Object.keys(values)[0]!, message }] });
     }
     expect(ran).toEqual([]);
     for (const values of [{ signedOn: '2027-03-12' }, { openedAt: '2027-03-12T11:30:00+02:00' }, { openedAt: null }]) {
       expect((await call('create_record', { entity: 'stock', values: { projectId: ID, ...values } }, client)).refused).toBe(false);
     }
-    expect(ran.map((r) => r.input)).toMatchObject([{ signedOn: new Date('2027-03-12') }, { openedAt: new Date('2027-03-12T09:30:00Z') }, { openedAt: null }]);
+    expect(ran.map((r) => r.input)).toMatchObject([{ signedOn: '2027-03-12' }, { openedAt: new Date('2027-03-12T09:30:00Z') }, { openedAt: null }]);
   });
 
   it("describes each filter by the command's own schema", async () => {
@@ -520,7 +515,7 @@ describe('an entity as the generator writes one', () => {
       active: { type: ['boolean', 'string'] },
       title: { type: 'string', minLength: 1 },
       state: { type: 'string', enum: ['new', 'used'] },
-      dueOn: { anyOf: [{ type: 'string', format: 'date' }, { type: 'string', format: 'date-time' }] },
+      dueOn: { type: 'string', format: 'date' },
       projectId: { description: 'The id of one project. find_records lists them.', type: 'string', format: 'uuid' },
       price: { type: 'string', pattern: '^-?\\d+(\\.\\d+)?$' },
     });
@@ -556,6 +551,7 @@ const Line = z.strictObject({
   kind: z.enum(['goods', 'fee', 'lost']),
   vaultId: z.guid().nullable().optional().meta({ description: ROUTE }),
   projectId: z.guid().optional().meta({ description: ROUTE.replaceAll('vault', 'project') }),
+  boughtOn: requestDay.nullable().optional(),
 }).meta({ example: { text: 'bread', kind: 'goods', vaultId: ID, projectId: ID }, description: 'One thing bought.' });
 const Receipt = z.strictObject({ shop: z.string(), lines: z.array(Line).max(100).optional(), marks: z.array(Line).max(100).optional() }).meta({
   example: { shop: 'bakery', lines: [{ text: 'bread', kind: 'goods', vaultId: ID, projectId: ID }] },
@@ -567,6 +563,7 @@ const lineFields: McpEntity<unknown>['fields'] = [
   { name: 'vaultId', type: 'id', may_be_empty: true },
   { name: 'projectId', type: 'id', points_at: 'project' },
   { name: 'receiptId', type: 'id', points_at: 'receipt' },
+  { name: 'boughtOn', type: 'date', may_be_empty: true },
 ];
 const PARTS: McpApp<unknown> = {
   ...APP,
@@ -575,11 +572,10 @@ const PARTS: McpApp<unknown> = {
       fields: [{ name: 'id', type: 'id' }, { name: 'shop', type: 'text' }],
       takes_parts: [{ name: 'lines', entity: 'line', at_most: 100 }, { name: 'marks', entity: 'line', at_most: 100 }],
       includes: {},
-      table: 'receipts',
       operations: { find_by_id: project.find, create: defineCommand({ ...project.create, input: Receipt }) },
       apis,
     },
-    line: { fields: lineFields, includes: {}, table: 'lines', operations: { find_by_id: project.find, create: defineCommand({ ...project.create, input: Line }) }, apis },
+    line: { fields: lineFields, includes: {}, operations: { find_by_id: project.find, create: defineCommand({ ...project.create, input: Line }) }, apis },
     project: APP.entities.project!,
   },
 };
@@ -607,7 +603,7 @@ describe('a list of parts in a create (PART-4)', () => {
   });
 
   it('refuses a name no part has, with the row it is in, and nothing runs', async () => {
-    expect(await create({ shop: 's', lines: [line, { ...line, colour: 'red' }] })).toEqual({ reason: 'unknown-value', detail: "lines.1: line has no value 'colour'", instead: 'use only these: text, kind, vaultId, projectId' });
+    expect(await create({ shop: 's', lines: [line, { ...line, colour: 'red' }] })).toEqual({ reason: 'unknown-value', detail: "lines.1: line has no value 'colour'", instead: 'use only these: text, kind, vaultId, projectId, boughtOn' });
     expect(ran).toEqual([]);
   });
 
@@ -615,6 +611,16 @@ describe('a list of parts in a create (PART-4)', () => {
     expect(await create({ shop: 's', lines: [line, line, { text: 'x', kind: 'lost' }] })).toEqual({ reason: 'no-such-choice', detail: `lines.2.kind: 'kind' of line can't be "lost"`, instead: 'use one of: goods, fee' });
     expect(await create({ shop: 's', lines: [line], marks: [{ text: 'x' }] })).toEqual({ reason: 'missing-choice', detail: "marks.0.kind: line needs 'kind'", instead: 'use one of: goods, fee' });
     expect(ran).toEqual([]);
+  });
+
+  it('refuses a day in a row that is written another way, at its place, and nothing runs (DATE-1)', async () => {
+    for (const boughtOn of ['03/04/2027', '2027-02-30', '2027-03-12T00:00:00Z', 1]) {
+      const answer = await create({ shop: 's', lines: [{ ...line, boughtOn: '2027-03-12' }, { ...line, boughtOn }] });
+      expect([boughtOn, answer.reason, answer.issues]).toEqual([boughtOn, 'invalid-input', [expect.objectContaining({ path: 'lines.1.boughtOn', message: 'expected a day, as 2027-03-12' })]] as never);
+    }
+    expect(ran).toEqual([]);
+    const { items } = (await described('receipt')).create_record.values.properties.lines!;
+    expect(JSON.stringify(items.properties.boughtOn)).toContain('"format":"date"');
   });
 
   it('answers with one refusal, the first, in the order of the lists', async () => {
@@ -655,7 +661,7 @@ describe('custom fields that people have added (FIELDS-2)', () => {
     search: recorded('search', listQuerySchema({ fields: customFieldsFilterSchema.optional() }), page),
     custom_fields: recorded('custom-fields', z.object({}), () => added),
   };
-  const app = { ...APP, entities: { ...APP.entities, task: { fields: FIELDS, includes: {}, table: 'tasks', operations, apis } } } as McpApp<unknown>;
+  const app = { ...APP, entities: { ...APP.entities, task: { fields: FIELDS, includes: {}, operations, apis } } } as McpApp<unknown>;
   const ask = async (args: Record<string, unknown>) => call('find_records', { entity: 'task', ...args }, await connected(app));
 
   it('a page is sorted by one, whose key goes on as it was written', async () => {

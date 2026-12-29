@@ -32,7 +32,7 @@ interface Answer {
   readonly reason: string;
   readonly detail: string;
   readonly instead: string;
-  readonly issues: readonly { path: string }[];
+  readonly issues: readonly { path: string; message: string }[];
 }
 
 interface Related {
@@ -277,10 +277,17 @@ export async function mcpCheck(url: string): Promise<void> {
     await asAda.refused('sort-order-alone', 'find_records', { entity: 'widget', sort_order: 'asc' });
     await asAda.refused('nothing-to-change', 'update_record', { entity: 'widget', id: some.id, values: {} });
 
-    // A date in a write is written as one, never guessed at.
-    for (const more of [{ madeOn: '03/04/2027' }, { madeOn: '2027-03-12T00:00:00Z' }, { openedAt: '2027-03-12' }]) {
-      await asAda.refused('wrong-date', 'create_record', { entity: 'widget', values: { title: 'x', size: 1, active: true, ...more } });
-      await asAda.refused('wrong-date', 'update_record', { entity: 'widget', id: some.id, values: more });
+    // A date in a write is written as one, never guessed at: the body's schema refuses it, by the field. A time on a wall
+    // is called one, and takes no offset (DATE-1).
+    same((await asAda.call('describe_entities', { entity: 'widget' })).fields.find((f) => f.name === 'ringsAt')?.type, 'datetime_without_zone', 'what a time on a wall is called');
+    for (const more of [{ madeOn: '03/04/2027' }, { madeOn: '2027-03-12T00:00:00Z' }, { openedAt: '2027-03-12' }, { ringsAt: '2027-03-12T09:30:00+01:00' }]) {
+      for (const [tool, args] of [
+        ['create_record', { entity: 'widget', values: { title: 'x', size: 1, active: true, ...more } }],
+        ['update_record', { entity: 'widget', id: some.id, values: more }],
+      ] as const) {
+        const { issues } = await asAda.refused('invalid-input', tool, args);
+        same(issues.map((i) => i.path), Object.keys(more), 'which field it was');
+      }
     }
 
     // A page has fewer fields than a record, and the description says which.
@@ -338,11 +345,11 @@ export async function mcpCheck(url: string): Promise<void> {
     };
     same(takes.takes_parts, [{ name: 'notes', entity: 'note', at_most: 100 }], 'the lists a draft takes');
     const { description, items } = takes.values.properties.notes;
-    same([description, Object.keys(items.properties).sort(), items.required], ['Its note records, saved with it: all or nothing, at most 100. describe_entities says what each field means.', ['code', 'text'], ['text']], 'and what a row of one takes');
+    same([description, Object.keys(items.properties).sort(), items.required], ['Its note records, saved with it: all or nothing, at most 100. describe_entities says what each field means.', ['code', 'readOn', 'text'], ['text']], 'and what a row of one takes');
     const saved = async () => [(await asAda.call('find_records', { entity: 'draft' })).total, (await asAda.call('find_records', { entity: 'note' })).total];
     const before = await saved();
-    const { record: noted } = await asAda.call('create_record', { entity: 'draft', values: { title: 'with notes', notes: [{ text: 'one', code: 'a' }, { text: 'two' }] } });
-    same((noted['notes'] as Row[]).map((n) => [n['text'], n['draftId']]), [['one', noted.id], ['two', noted.id]], 'a draft and its notes, in the order sent');
+    const { record: noted } = await asAda.call('create_record', { entity: 'draft', values: { title: 'with notes', notes: [{ text: 'one', code: 'a' }, { text: 'two', readOn: '2027-03-12' }] } });
+    same((noted['notes'] as Row[]).map((n) => [n['text'], n['draftId'], n['readOn']]), [['one', noted.id, null], ['two', noted.id, '2027-03-12']], 'a draft and its notes, in the order sent');
     const after = await saved();
     same(after, [before[0]! + 1, before[1]! + 2], 'both notes were saved');
     // Refused by the database, by the schema and by the tool itself: each says which row.
@@ -350,6 +357,8 @@ export async function mcpCheck(url: string): Promise<void> {
     assert(JSON.stringify(twice).includes('notes.1'), `which note was taken already: ${JSON.stringify(twice)}`);
     same((await asAda.refused('invalid-input', 'create_record', { entity: 'draft', values: { title: 'refused', notes: [{ text: 'one' }, {}] } })).issues[0]?.path, 'notes.1.text', 'which note lacks its text');
     same((await asAda.refused('unknown-value', 'create_record', { entity: 'draft', values: { title: 'refused', notes: [{ text: 'one' }, { text: 'two', colour: 'red' }] } })).detail, "notes.1: note has no value 'colour'", 'which note has a name of its own');
+    const misread = await asAda.refused('invalid-input', 'create_record', { entity: 'draft', values: { title: 'refused', notes: [{ text: 'one', readOn: '2027-04-03' }, { text: 'two', readOn: '03/04/2027' }] } });
+    same(misread.issues.map((i) => [i.path, i.message]), [['notes.1.readOn', 'expected a day, as 2027-03-12']], "which note's day is not written as one");
     same(await saved(), after, 'a refused note leaves nothing');
 
     // Nobody signed in gets 401 and no row, whatever they ask; another's workspace is 403.

@@ -308,7 +308,7 @@ Then push. With nothing left to drop, drizzle-kit has no renames to ask about. W
 ### Its API changes
 
 `GET /<links>` returns a page (`items`, `total`, …), not a bare array; an unknown id is a 404, not `null`; find-by-id adds
-each end's `reference`; a date is a `Date` (`"2026-01-15T00:00:00.000Z"` as JSON). It also gains `POST`, `PATCH` and
+each end's `reference`; a `date` is its text (`"2026-01-15"`), a `datetime` a `Date`. It also gains `POST`, `PATCH` and
 `DELETE`; `generate: { writes: false }` turns those off and does not bring the old reads back. A scoped link's reads need a
 requester, and it has permissions to grant (above). In code, the table's export is its `plural:` as written
 (`person_organizations`, not `personOrganizations`), and no enum is exported: a list of choices is read from its column

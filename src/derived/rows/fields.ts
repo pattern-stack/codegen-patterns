@@ -11,7 +11,6 @@ import type { ColumnFact, ColumnKind, ColumnOrigin } from '../tables/types.js';
 import type { DateKind, RowField } from './types.js';
 
 export function dateKind(kind: ColumnKind, withTimezone: boolean | null): DateKind | null {
-	if (kind === 'date') return 'day';
 	if (kind !== 'instant') return null;
 	if (withTimezone === null) throw new Error('[codegen] rows: a moment that does not say whether it has a time zone.');
 	return withTimezone ? 'timestamptz' : 'timestamp';

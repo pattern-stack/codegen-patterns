@@ -49,7 +49,7 @@ const EXPECTED: Record<keyof typeof FIELDS, [string, string, string]> = {
 	price: ['numeric', "numeric('price').default('9.5')", 'string'],
 	active: ['boolean', "boolean('active').default(true)", 'boolean'],
 	owner_id: ['uuid', "uuid('owner_id').notNull()", 'string'],
-	born_on: ['date', "date('born_on', { mode: 'date' }).defaultNow()", 'Date'],
+	born_on: ['date', "date('born_on', { mode: 'string' }).defaultNow()", 'string'],
 	seen_at: ['timestamp', "timestamp('seen_at', { withTimezone: true, mode: 'date' })", 'Date'],
 	naive_at: ['timestamp', "timestamp('naive_at').notNull()", 'Date'],
 	meta: ['jsonb', 'jsonb(\'meta\').default({"a":1})', 'unknown'],
@@ -82,6 +82,11 @@ describe('deriveFieldFacts', () => {
 		expect(byName.tags).toMatchObject({ isArray: true, elementType: 'string', hasDefault: true, default: ['x', 'y'] });
 		expect(byName.naive_at).toMatchObject({ withTimezone: false, nullable: false });
 		expect(byName.seen_at).toMatchObject({ withTimezone: true, nullable: true });
+		// Which of the three time values a field is; no other type is one.
+		expect(byName.born_on).toMatchObject({ time: 'day' });
+		expect(byName.seen_at).toMatchObject({ time: 'moment' });
+		expect(byName.naive_at).toMatchObject({ time: 'wallClock' });
+		expect(byName.title).toMatchObject({ time: null });
 		expect(byName.title).toMatchObject({ withTimezone: null, minLength: null, maxLength: null });
 		expect(byName.code).toMatchObject({ maxLength: 8, required: true });
 		expect(byName.status).toMatchObject({ hasChoices: true, choices: ['open', 'closed'] });

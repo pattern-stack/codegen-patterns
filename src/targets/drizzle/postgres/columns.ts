@@ -10,6 +10,7 @@
 
 import type { FieldFacts } from '../../../derived/columns/types.js';
 import type { ColumnRenderer, RenderedColumn } from '../../columns.js';
+import { NOW, TIME_VALUES } from '../../../schema/field-time.js';
 
 /** A field's element type → its Drizzle column builder. */
 const DRIZZLE_TYPE_MAP: Readonly<Record<string, string>> = {
@@ -38,8 +39,7 @@ export const DRIZZLE_IMPORT_MAP: Readonly<Record<string, string>> = {
 
 /**
  * A field's element type → the TypeScript type Drizzle's select model gives its column. `decimal` is `string`: pg
- * `numeric` comes back as a string (precision preservation). `date` is `Date` because the builder is written with
- * `mode: 'date'` (`buildDrizzleChain`).
+ * `numeric` comes back as a string (precision preservation). The three time values are `TIME_VALUES`' (DATE-1).
  */
 const TS_TYPE_MAP: Readonly<Record<string, string>> = {
 	string: 'string',
@@ -47,8 +47,6 @@ const TS_TYPE_MAP: Readonly<Record<string, string>> = {
 	decimal: 'string',
 	boolean: 'boolean',
 	uuid: 'string',
-	date: 'Date',
-	datetime: 'Date',
 	json: 'unknown',
 };
 
@@ -81,7 +79,7 @@ export function renderColumnDefault(value: unknown, drizzleType: string): string
 	if (
 		(drizzleType === 'timestamp' || drizzleType === 'date') &&
 		typeof value === 'string' &&
-		/^(now|now\(\)|current_timestamp)$/i.test(value)
+		NOW.test(value)
 	) {
 		return '.defaultNow()';
 	}
@@ -111,9 +109,7 @@ function drizzleTypeOf(f: FieldFacts): string {
 
 /** A Drizzle column chain for a field. */
 function buildDrizzleChain(f: FieldFacts, drizzleType: string): string {
-	// Drizzle's `date('x')` returns the PgDateString builder by default
-	// (data type: string). Force the Date-typed variant so DTO Zod
-	// schemas using z.coerce.date() align with the entity type.
+	// A day is its text (DATE-1): `mode: 'string'` is written out so the TS type does not lean on Drizzle's default.
 	// `datetime` is timestamptz unless `timezone: false` (#796, `field-timestamp.ts`);
 	// its `mode: 'date'` is written out so the TS type does not lean on Drizzle's default.
 	let chain: string;
@@ -122,7 +118,7 @@ function buildDrizzleChain(f: FieldFacts, drizzleType: string): string {
 	} else if (drizzleType === 'varchar') {
 		chain = varcharColumn(f.name, f.maxLength);
 	} else if (drizzleType === 'date') {
-		chain = `${drizzleType}('${f.name}', { mode: 'date' })`;
+		chain = `${drizzleType}('${f.name}', { mode: 'string' })`;
 	} else if (f.type === 'datetime') {
 		chain = timestampColumn(f.name, f.withTimezone === true);
 	} else {
@@ -177,7 +173,9 @@ export function timestampColumn(column: string, withTimezone: boolean): string {
 function tsTypeOf(f: FieldFacts): string {
 	const elementTsType = f.hasChoices
 		? (f.choices ?? []).map(quoteLiteral).join(' | ')
-		: TS_TYPE_MAP[f.elementType] || 'unknown';
+		: f.time
+			? TIME_VALUES[f.time].ts
+			: TS_TYPE_MAP[f.elementType] || 'unknown';
 	if (!f.isArray) return elementTsType;
 	return f.hasChoices ? `(${elementTsType})[]` : `${elementTsType}[]`;
 }

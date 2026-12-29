@@ -60,7 +60,9 @@ export interface OpenAPIObject {
  * document (`openapi-3.0`), or the plain dialect an MCP client reads
  * (`draft-2020-12`, MCP-1). A JSON value: a date has no JSON form, so it is
  * written as the string a client sends (`format: date-time`), and the
- * per-document `$schema` key is dropped.
+ * per-document `$schema` key is dropped. A schema whose meta has `sentAs` is
+ * shown as that form and its description, and nothing else: it takes more
+ * than a client should send, or says it in too many words (DATE-1).
  */
 export function inputJsonSchema(schema: z.ZodType, target: 'openapi-3.0' | 'draft-2020-12'): Record<string, unknown> {
   const { $schema: _dialect, ...component } = z.toJSONSchema(schema, {
@@ -68,12 +70,24 @@ export function inputJsonSchema(schema: z.ZodType, target: 'openapi-3.0' | 'draf
     io: 'input',
     unrepresentable: 'any',
     override: ({ zodSchema, jsonSchema }) => {
-      if (zodSchema._zod.def.type === 'date') {
+      if (jsonSchema.sentAs !== undefined) {
+        showAs(jsonSchema as Record<string, unknown>, jsonSchema.sentAs as Record<string, unknown>);
+      } else if (zodSchema._zod.def.type === 'date') {
         Object.assign(jsonSchema, { type: 'string', format: 'date-time' });
+      } else if (jsonSchema.format === 'date') {
+        // A row's day is `z.iso.date()`, whose 200-character pattern says nothing `format` doesn't.
+        delete jsonSchema.pattern;
       }
     },
   }) as Record<string, unknown>;
   return component;
+}
+
+/** `schema` in place, as `form` and its description alone. Whether it may be `null` is said around it, by Zod. */
+function showAs(schema: Record<string, unknown>, form: Record<string, unknown>): void {
+  const { description } = schema;
+  for (const key of Object.keys(schema)) delete schema[key];
+  Object.assign(schema, form, description === undefined ? {} : { description });
 }
 
 export class OpenApiRegistry {

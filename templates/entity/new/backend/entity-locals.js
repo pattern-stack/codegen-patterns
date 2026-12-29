@@ -5,6 +5,8 @@
  * all variables required by the backend template set.
  */
 
+import * as requestSchemas from '../../../../runtime/http/request.js';
+import { TIME_VALUES, timeValueOf } from '../../../../src/schema/field-time.js';
 import { rowFor } from '../../../../src/utils/keyed-row.js';
 import { nestDecorators, openApiOperations, openApiPath, openApiPathSpec } from '../../../_shared/openapi-operations.mjs';
 import { wholeRowAnswers } from '../../../_shared/output.mjs';
@@ -397,37 +399,51 @@ const pluralize = (s) => pluralizePkg.plural(s);
 // Zod type mapping
 // ============================================================================
 
-const ZOD_TYPE_MAP = {
-  string: 'z.string()',
-  integer: 'z.number().int()',
+/** A value a write and a read take by the same schema. */
+const same = (schema) => ({ request: schema, row: schema });
+
+/** The Zod schema of each type, by `time` where it has one: `request` for what a write sends, `row` for what a row holds. */
+const VALUE_SCHEMAS = {
+  string: same('z.string()'),
+  integer: same('z.number().int()'),
   // PG numeric is returned by Drizzle as a string (precision preservation);
   // z.coerce.string() accepts either JSON string or number and coerces to string
   // so the DTO type aligns with the entity type. Do arithmetic at the consumer
   // via Number(value) or a BigNumber library.
   // A coercion says what a caller may send: its input is `unknown` otherwise, and a typed client (tRPC) would take anything.
-  decimal: 'z.coerce.string<string | number>()',
-  boolean: 'z.boolean()',
-  uuid: 'z.guid()',
-  date: 'z.coerce.date<string | Date>()',
-  datetime: 'z.coerce.date<string | Date>()',
+  decimal: same('z.coerce.string<string | number>()'),
+  boolean: same('z.boolean()'),
+  uuid: same('z.guid()'),
+  day: { request: TIME_VALUES.day.request, row: TIME_VALUES.day.row },
+  moment: { request: TIME_VALUES.moment.request, row: TIME_VALUES.moment.row },
+  wallClock: { request: TIME_VALUES.wallClock.request, row: TIME_VALUES.wallClock.row },
   // jsonb has no schema guarantees and routinely holds arrays, objects, or
   // scalars — z.unknown() preserves that. Use z.record(...) shaping in refine
   // code at the consumer if stricter validation is needed.
-  json: 'z.unknown()',
+  json: same('z.unknown()'),
 };
 
 /**
  * The Zod schema of a field's VALUE, before nullability/optionality: the enum
- * of its choices or its scalar's schema, wrapped in `z.array()` for an array
- * type. The one place processFields and both DTO chains read it from. Zod is
+ * of its choices or its type's schema, wrapped in `z.array()` for an array
+ * type. The one place processFields and every DTO chain read it from. Zod is
  * shared by every target (TGT-0): it reads the field's facts, never a target's
  * column text.
  */
-function zodValueFor({ type, hasChoices, choices }) {
-  const element = hasChoices
+function zodValueFor({ type, time, hasChoices, choices }, side) {
+  const element = arrayElementType(type);
+  // A time field with no time value would be taken for any text.
+  if (!time && timeValueOf({ type: element })) throw new Error(`[codegen] a ${element} field came without its time value.`);
+  const value = hasChoices
     ? `z.enum([${choices.map(quoteLiteral).join(', ')}])`
-    : (ZOD_TYPE_MAP[arrayElementType(type)] || 'z.unknown()');
-  return isArrayType(type) ? `z.array(${element})` : element;
+    : (VALUE_SCHEMAS[time ?? element]?.[side] ?? 'z.unknown()');
+  return isArrayType(type) ? `z.array(${value})` : value;
+}
+
+/** The exports of `runtime/http/request.ts` these printed schemas start with, sorted: what the file printing them imports. */
+function requestImportsOf(schemas) {
+  const heads = schemas.map((schema) => /^\w+/.exec(schema)?.[0]);
+  return [...new Set(heads.filter((name) => Object.hasOwn(requestSchemas, name)))].sort();
 }
 
 // Fields injected by external_id_tracking behavior — only behavior-managed when
@@ -519,8 +535,10 @@ export function processFields(fields, { entityName, enumResolver, columns }) {
       camelName: f.camelName,
       type: f.type,
       drizzleType,
-      zodType: zodValueFor(f),
+      zodType: zodValueFor(f, 'request'),
       tsType,
+      // Which time value it is (DATE-1), or null.
+      time: f.time,
       nullable: f.nullable,
       required: f.required,
       hasDefault: f.hasDefault,
@@ -1114,7 +1132,7 @@ function createChainAppliesDefault(field) {
  * range (DDL-1). Create and update both start from it; reads are not re-checked.
  */
 function zodWriteValue(field) {
-  return zodValueFor(field) + zodLengthChecks(field) + zodRangeChecks(field);
+  return zodValueFor(field, 'request') + zodLengthChecks(field) + zodRangeChecks(field);
 }
 
 /**
@@ -1158,9 +1176,8 @@ function zodChainForUpdate(field) {
  * Derive Zod chain for a field in output DTO context
  */
 function zodChainForOutput(field) {
-  const { type, nullable, hasChoices, choices } = field;
-  const base = zodValueFor({ type, hasChoices, choices });
-  return nullable ? base + '.nullable()' : base;
+  const base = zodValueFor(field, 'row');
+  return field.nullable ? base + '.nullable()' : base;
 }
 
 // ============================================================================
@@ -1268,11 +1285,11 @@ function processSearchQueries(apiSurface, queriesBlock, columns, entityName, ent
   // the column's type with an error, a 500: so a row refuses what its column can't hold.
   // `document` is what the API document says of the same key (HTTP-1), beside the chain that reads it; `tsType` is what the
   // service takes.
-  // A day, or a moment with its offset: never what `new Date` makes of any other text ('1' is a day in 2001).
-  const time = {
-    tsType: () => 'Date',
-    chain: () => "z.union([z.iso.date(), z.iso.datetime({ offset: true })], 'expected a date').pipe(z.coerce.date())",
-    document: () => ({ type: 'string', format: 'date-time' }),
+  // The three time values are filtered as a body sends them (`request` names the schema's export), so a day is no
+  // moment and a moment no day. The document's form of each is the schema's own.
+  const timeKind = (value) => {
+    const { ts, request } = TIME_VALUES[value];
+    return { tsType: () => ts, request, chain: () => request, document: () => requestSchemas[request].meta().sentAs };
   };
   const FILTER_KINDS = {
     uuid: { tsType: () => 'string', chain: () => 'z.guid()', document: () => ({ type: 'string', format: 'uuid' }) },
@@ -1298,14 +1315,16 @@ function processSearchQueries(apiSurface, queriesBlock, columns, entityName, ent
       chain: () => "z.coerce.string<string | number>().regex(/^-?\\d+(\\.\\d+)?$/, 'expected a number')",
       document: () => ({ type: 'number' }),
     },
-    date: time,
-    instant: time,
+    day: timeKind('day'),
+    moment: timeKind('moment'),
+    wallClock: timeKind('wallClock'),
   };
   const filterRow = (f) => rowFor(`'${entityName}' search filter '${f.camelName}': type`, FILTER_KINDS, f.kind);
   const resolvedFilters = filters.map((name) => {
     const column = columns.find((c) => c.prop === camelCase(name));
     if (!column) throw new Error(`'${entityName}': its search filters by '${name}', and '${entityName}' has no such column.`);
-    const f = { name, camelName: column.prop, kind: column.isArray ? `${column.kind}[]` : column.kind, choices: column.choices };
+    const kind = column.isArray ? `${column.kind}[]` : (column.time ?? column.kind);
+    const f = { name, camelName: column.prop, kind, choices: column.choices };
     return { ...f, tsType: filterRow(f).tsType(f) };
   });
   const filtersSchemaFields = [
@@ -1328,6 +1347,7 @@ function processSearchQueries(apiSurface, queriesBlock, columns, entityName, ent
     ],
     customFields,
     filtersSchemaFields,
+    requestImports: [...new Set(resolvedFilters.map((f) => filterRow(f).request).filter(Boolean))].sort(),
     searchField,
     searchFieldCamel: searchField ? camelCase(searchField) : null,
     useCaseClassName: `Search${entityNamePluralPascal}UseCase`,
@@ -2016,7 +2036,10 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const versionColumnFields =
     versionRelationship === null
       ? []
-      : processFields(versionFields(projectBehaviorsTimezone), { entityName, enumResolver: null, columns });
+      : // A time codegen adds is a moment, stored with a zone or not: it holds UTC.
+        processFields(versionFields(projectBehaviorsTimezone), { entityName, enumResolver: null, columns }).map((f) =>
+          f.time === null ? f : { ...f, time: 'moment' },
+        );
 
   // Process declarative queries
   // Filter out search-named entries — they're handled by
@@ -2356,10 +2379,10 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const columnFactsOf = (def) =>
     entityTableColumns({ definition: def, definitionOf, tenancyColumn: projectTenancyColumn, behaviorsTimezone: projectBehaviorsTimezone });
   const tableColumnFacts = columnFactsOf(definition);
-  // Every column of the row a write returns, by name: a family child's is flat, its base's columns included. What a typed
+  // Every column of the row a write returns, by name, and its `time`: a family child's is flat, its base's columns included. What a typed
   // event's payload may read (LAYER-3).
   const baseColumnFacts = family.child ? columnFactsOf(definitionOf(family.child.baseName, `'${entityName}' inherits '${family.child.baseName}'`)) : [];
-  const rowColumns = new Set([...tableColumnFacts, ...baseColumnFacts].map((c) => c.name));
+  const rowColumns = new Map([...tableColumnFacts, ...baseColumnFacts].map((c) => [c.name, c.time]));
   // The columns no answer holds and no caller sorts by (HTTP-1): this table's, and for a family child its base's too.
   const hidden = { own: hiddenColumns(tableColumnFacts), base: hiddenColumns(baseColumnFacts) };
   const tableColumns = tableColumnFacts.map((c) => ({ column: c.name, prop: c.prop }));
@@ -3230,6 +3253,17 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     createAppliesDefault: createChainAppliesDefault(f),
   }));
 
+  // What the DTO files import from the request module. A child's create extends its base's schema, so it needs no
+  // `requestSchema`; an update prints chains only for a child's fields and for a create's defaulted ones.
+  const createChains = [...createFkFields, ...createDtoFieldsWithZod].map((f) => f.zodChainCreate);
+  const updateChains = family.child
+    ? [...createFkFields, ...createDtoFieldsWithZod].map((f) => f.zodChainUpdate)
+    : createDtoFieldsWithZod.filter((f) => f.createAppliesDefault).map((f) => f.zodChainUpdate);
+  const dtoRequestImports = {
+    create: [...(family.child ? [] : ['requestSchema']), ...requestImportsOf(createChains)].sort(),
+    update: requestImportsOf(updateChains),
+  };
+
   // The output DTO has the columns that leave the server (`outputColumns`), the list the entity's live feed reads too:
   // the declared ones here, and which of its behaviors' the template adds. A field a behavior also makes is the behavior's.
   const outputFacts = outputColumns(tableColumnFacts);
@@ -3639,6 +3673,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     // Field data
     processedFields: nonFkFields,
     createDtoFields: createDtoFieldsWithZod,
+    dtoRequestImports,
     dtoExamples,
     createParts,
     maxPartsPerList: MAX_PARTS_PER_LIST,

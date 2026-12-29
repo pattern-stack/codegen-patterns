@@ -9,7 +9,7 @@ export const DealOutputSchema = z.object({
   name: z.string(),
   amount: z.coerce.string<string | number>().nullable(),
   stage: z.enum(['prospecting', 'qualification', 'proposal', 'negotiation', 'closed_won', 'closed_lost']),
-  closeDate: z.coerce.date<string | Date>().nullable(),
+  closeDate: z.iso.date().nullable(),
   probability: z.number().int().nullable(),
   // external_id_tracking behavior — external_id is the public cross-entity join
   // key (a referenced entity exposes it so consumers can join), so it rides the

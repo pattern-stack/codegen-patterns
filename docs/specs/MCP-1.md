@@ -40,8 +40,7 @@ export function mcpHandler(app: App): WayInHandler;
 - **A sort puts the records with no value first in `desc`, the default, and last in `asc`:** it is the list's own order (Postgres's), so the tool says it rather than changing it.
 - **Refused, never ignored,** each naming what there is: a filter, a `sort_by`, an include or a value the entity does not have (since HTTP-1 the command refuses each itself; the tool
   checks first because its words are for a model); an empty filter (`null` or `''`: the command would look for records whose text is empty); a choice the field does not have, or a required one left out, before the command, whose own words list every choice, a hidden kind's
-  too; `sort_order` with no `sort_by`; a search of a kind sorted by its base's field; an update of nothing; `filters` or `query` with no search; `query` where only filters are taken; `include` beside them; a date in a create or an update that is not written as one (a day as
-  `2027-03-12`, a moment with its offset, `null` only where the field may be empty: a body's schema guesses at the rest, and this check goes when it doesn't); a page size over the limit; a parameter the tool does not have. A filter's value of the wrong kind (a day that isn't one, `5.5` for a whole number) is the command's own refusal, by the search's schema (`FILTER_KINDS`).
+  too; `sort_order` with no `sort_by`; a search of a kind sorted by its base's field; an update of nothing; `filters` or `query` with no search; `query` where only filters are taken; `include` beside them; a page size over the limit; a parameter the tool does not have. A filter's value of the wrong kind (a day that isn't one, `5.5` for a whole number) is the command's own refusal, by the search's schema (`FILTER_KINDS`).
 - **A create's lists of parts (PART-4)** are in the entity's `takes_parts`. Their rows are told and checked with the part's fields, and a refusal names the row (`lines.1`).
 - **`describe_entities`** with no entity: each one's tools, what it is a part or a kind of, and a base's kinds with "ask for the kind itself". With one: its fields, and what each tool takes for it.
   What `values` and `filters` take is the command's own Zod schema, through the OpenAPI registry's conversion (`inputJsonSchema`), so it can't differ from what the call accepts. The filters are what a search takes
@@ -59,7 +58,7 @@ export function mcpHandler(app: App): WayInHandler;
   as the read over the API leaves it out. Nothing comes with a kind read by its own name (it is read flat), nor with a `get_record` that reads custom fields
   (it reads the plain row, and adds `fields`). A part that is a kind has its own table's columns only, so its entry lists them. An entity with nothing has no
   key. Asking for an include can make a reference the whole row; `comes_with` is what comes without asking.
-- **A day with no time** (`type: date`) is described as a `date` and sent as `2027-03-12`, by TRPC-1's `runtime/days.ts`. A `datetime` is a moment.
+- **A day with no time** (`type: date`) is described as a `date` and sent as `2027-03-12`, which since DATE-1 is what the row holds. A `datetime` is a moment.
 - **Results** carry `structuredContent` and the same as text. **Refusals** are `isError: true` with `{ reason, detail, instead }` and the fields at fault. `detail` is the wording that names no table and no constraint (`ConstraintViolation.detail`), but for a broken `checks:` rule, which
   it names without its table, since the name is all there is to act on; REST's body is as it was. A crash is logged and says only that it failed, and that part
   of a change may have been made only when it was a write.

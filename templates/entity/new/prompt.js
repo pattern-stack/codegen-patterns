@@ -299,7 +299,7 @@ export default {
         // `paths.events_dir` — the directory the CLI's event codegen reads (PATH-0).
         ...topLevelEventPayloads(path.resolve(process.cwd(), getProjectConfig().paths.events_dir)),
       ]),
-      columns: new Set(backendLocals.rowColumns),
+      columns: new Map(backendLocals.rowColumns),
     });
 
     // Mode-resolved runtime import specifiers (ADR-037), one table shared with

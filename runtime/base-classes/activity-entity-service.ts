@@ -11,7 +11,7 @@ import { BaseService, type IBaseRepository } from './base-service';
 import { declareLibraryReads } from './read-surface';
 
 export interface IActivityEntityRepository<TEntity> extends IBaseRepository<TEntity> {
-  findByDateRange(start: Date, end: Date): Promise<TEntity[]>;
+  findByDateRange(start: Date | string, end: Date | string): Promise<TEntity[]>;
   findByUserId(userId: string): Promise<TEntity[]>;
   findBySubjectId(subjectId: string): Promise<TEntity[]>;
   findRecentBySubjectId(subjectId: string, limit?: number): Promise<TEntity[]>;
@@ -24,7 +24,7 @@ export abstract class ActivityEntityService<
   /**
    * Find activities within a date range (inclusive).
    */
-  async findByDateRange(start: Date, end: Date): Promise<TEntity[]> {
+  async findByDateRange(start: Date | string, end: Date | string): Promise<TEntity[]> {
     this.requireRead();
     return this.repository.findByDateRange(start, end);
   }

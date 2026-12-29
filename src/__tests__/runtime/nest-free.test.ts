@@ -60,7 +60,6 @@ const ENTRIES = [
   // AUTH-2: the routes that connect an outside account.
   'http/connect.ts',
   'trpc.ts',
-  'days.ts',
   'mcp.ts',
   // SYNC-0: a caller's rule for an Electric feed.
   'sync/feed-rule.ts',

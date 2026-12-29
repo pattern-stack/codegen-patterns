@@ -40,7 +40,7 @@ export const deals = pgTable(
     name: varchar('name', { length: 255 }).notNull(),
     amount: numeric('amount'),
     stage: text('stage', { enum: ['prospecting', 'qualification', 'proposal', 'negotiation', 'closed_won', 'closed_lost'] }).notNull(),
-    closeDate: date('close_date', { mode: 'date' }),
+    closeDate: date('close_date', { mode: 'string' }),
     probability: integer('probability'),
     // external_id_tracking behavior
     externalId: varchar('external_id'),

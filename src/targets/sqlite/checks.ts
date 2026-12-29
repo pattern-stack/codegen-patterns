@@ -2,11 +2,11 @@
  * The CHECKs SQLite writes its own way. Two of them:
  *
  * The ones it needs where Postgres enforces through a type (TGT-2a): SQLite has no enum type and ignores a TEXT
- * length, so an enum column and a `max_length` column each get one (the enum's is the one every database gets,
+ * length or date type, so an enum column, a `max_length` column and a day each get one (the enum's is the one every database gets,
  * `../../derived/constraints/choices.ts`). Database-level, not Drizzle's: the drizzle/sqlite
  * table (`check(…)`) and the DDL (`CHECK (…)`) both render these facts, from this one owner.
  *
- * Names are `<table>_<column>_in` and `<table>_<column>_len`; neither collides with the RFC-0006 `_check` /
+ * Names are `<table>_<column>_in`, `<table>_<column>_len` and `<table>_<column>_date`; none collides with the RFC-0006 `_check` /
  * `_match_check` names.
  *
  * And a decimal's range (`sqliteRangeCheck`, DDL-1): a decimal is TEXT here, so an uncast `<= 100` would compare text and
@@ -41,6 +41,11 @@ export function sqliteStorageChecks(table: string, columns: readonly ColumnFact[
 				name: `${table}_${c.name}_len`,
 				expression: [{ text: 'length(' }, { column: c.name, prop: c.prop }, { text: `) <= ${c.maxLength}` }],
 			});
+		}
+		// DATE-1: `date()` gives back the day it was given only for a real one. `is`, because a check that is NULL passes.
+		if (c.time === 'day' && !c.isArray) {
+			const column = { column: c.name, prop: c.prop };
+			checks.push({ name: `${table}_${c.name}_date`, expression: [column, { text: ' is date(' }, column, { text: ')' }] });
 		}
 	}
 	return checks;

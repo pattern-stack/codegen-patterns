@@ -134,4 +134,18 @@ describe('a SQLite project, generated', () => {
 		expect((row as { id: string }).id).toMatch(/^[0-9a-f-]{36}$/);
 		expect(await db.select().from(tenants).all()).toEqual([row]);
 	});
+
+	// DATE-1: SQLite keeps a day as TEXT and takes anything into it, so the table has to say what a day is.
+	it('SQLite refuses what is not a day', () => {
+		const db = new Database(':memory:');
+		db.exec(ddl);
+		const put = (closeDate: unknown) =>
+			db.run('INSERT INTO deals (id, owner_id, account_id, name, stage, close_date) VALUES (?, ?, ?, ?, ?, ?)', [crypto.randomUUID(), 'o', 'a', 'n', 'proposal', closeDate as string]);
+		for (const day of ['2027-03-12', '2028-02-29', null]) expect(() => put(day)).not.toThrow();
+		for (const not of ['soon', '', '2027-02-30', '2027-13-01', '2027-3-12', '03/04/2027', '2027-03-12T00:00:00Z', 20270312]) {
+			expect(() => put(not), String(not)).toThrow('deals_close_date_date');
+		}
+		// SQLite refuses the word `now` in its own words: a CHECK may not ask the clock.
+		expect(() => put('now')).toThrow('non-deterministic');
+	});
 });

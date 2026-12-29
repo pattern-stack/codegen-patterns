@@ -1,11 +1,11 @@
 /**
- * Holds that a date is a `Date` of one moment, however it arrives: over REST (a list, one record, a related row and a
- * part nested in it, a write's answer) and from a feed, for all three kinds: a moment with a time zone, one without
- * (which is UTC) and a day (its midnight in UTC). The process is five hours off UTC, where `new Date` of a text with no
- * zone gives another moment. A feed's columns arrive under the row's property names.
+ * Holds that a day is its text and a moment is a `Date`, however they arrive: over REST (a list, one record, a related
+ * row and a part nested in it, a write's answer), in what a write sends, and from a feed. The moments are of two kinds,
+ * with a time zone and without (which is UTC). The process is five hours off UTC, where `new Date` of a text with no zone
+ * gives another moment, and `new Date` of a day shows the day before. A feed's columns arrive under the row's property
+ * names.
  *
- * The server's answers are the generated routes' and Electric's own texts: over REST a day is a `Date`'s JSON, its
- * midnight in UTC.
+ * The server's answers are the generated routes' and Electric's own texts: a day is `2026-01-31` in both.
  */
 import { Window } from 'happy-dom';
 
@@ -19,15 +19,18 @@ for (const name of ['document', 'navigator', 'localStorage', 'HTMLElement', 'Ele
 Object.defineProperty(globalThis, 'window', { value: page, configurable: true, writable: true });
 
 // ---- The server. REST answers in JSON's text, the feed in Postgres's.
-const rest = { id: '1', name: 'one', renewsOn: '2026-01-31T00:00:00.000Z', checkedAt: '2026-01-31T23:30:00.500Z', createdAt: '2026-01-31T23:30:00.500Z' };
+const rest = { id: '1', name: 'one', renewsOn: '2026-01-31', checkedAt: '2026-01-31T23:30:00.500Z', createdAt: '2026-01-31T23:30:00.500Z' };
 const fed = { id: '1', name: 'one', address_line_2: 'Unit 2', renews_on: '2026-01-31', checked_at: '2026-01-31 23:30:00.5', created_at: '2026-01-31 23:30:00.5+00', updated_at: '2026-02-01 05:00:00.5+05:30' };
-const parent = { id: '2', name: 'two', renewsOn: '2026-03-01T00:00:00.000Z' };
-const note = { id: 'n', accountId: '1', body: '2026-01-31', notedOn: '2026-04-01T00:00:00.000Z' };
+const parent = { id: '2', name: 'two', renewsOn: '2026-03-01', checkedAt: '2026-03-01T08:00:00.000Z' };
+const note = { id: 'n', accountId: '1', body: '2026-01-31', notedOn: '2026-04-01' };
 const answers: Record<string, unknown> = {
 	'GET /api/accounts': { items: [{ ...rest, parentAccount: parent }, { ...rest, id: '3', renewsOn: null, parentAccount: null }], page: 1, pageCount: 1, total: 2, pageSize: 50, nextCursor: null },
 	'GET /api/accounts/1': { ...rest, parentAccount: parent, notes: [note] },
 	'PATCH /api/accounts/1': rest,
 };
+
+/** The bodies of the writes, as sent. */
+const sent: string[] = [];
 
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
 	const url = new URL(input instanceof Request ? input.url : String(input), 'http://app.test');
@@ -45,6 +48,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 			},
 		});
 	}
+	if (init?.method === 'PATCH') sent.push(String(init.body));
 	const answer = answers[`${init?.method ?? 'GET'} ${url.pathname}`];
 	return answer ? Response.json(answer) : new Response(null, { status: 404 });
 }) as typeof fetch;
@@ -59,35 +63,41 @@ function holds(what: string, got: unknown, expected: string | null): void {
 	if (read !== expected) throw new Error(`${what} should be ${expected === null ? 'null' : `the date ${expected}`}, and is ${got instanceof Date ? '' : `the ${typeof got} `}${String(read)}`);
 }
 const MOMENT = '2026-01-31T23:30:00.500Z';
-const DAY = '2026-01-31T00:00:00.000Z';
+const DAY = '2026-01-31';
+/** A day is the text itself: no `Date` in any time zone. */
+function text(what: string, got: unknown, expected: string | null): void {
+	if (got !== expected) throw new Error(`${what} should be the text ${expected}, and is ${got instanceof Date ? `the Date ${got.toISOString()}` : String(got)}`);
+}
 
 const list = await accountApi.list();
 const [first, second] = list.items;
-holds("a list row's day", first?.renewsOn, DAY);
+text("a list row's day", first?.renewsOn, DAY);
 holds("a list row's moment with no zone", first?.checkedAt, MOMENT);
 holds("a list row's moment with a zone", first?.createdAt, MOMENT);
-holds('the day of the row a list row refers to', first?.parentAccount?.renewsOn, '2026-03-01T00:00:00.000Z');
-holds('a day that is null', second?.renewsOn, null);
+text('the day of the row a list row refers to', first?.parentAccount?.renewsOn, '2026-03-01');
+holds('the moment of the row a list row refers to', first?.parentAccount?.checkedAt, '2026-03-01T08:00:00.000Z');
+text('a day that is null', second?.renewsOn, null);
 holds('a related row that is null', second?.parentAccount, null);
-holds('a day in the second page read by `listAll`', (await accountApi.listAll())[0]?.renewsOn, DAY);
+text('a day in the second page read by `listAll`', (await accountApi.listAll())[0]?.renewsOn, DAY);
 
 const one = await accountApi.get('1');
 holds("one record's moment", one.checkedAt, MOMENT);
-holds("one record's related row's day", one.parentAccount?.renewsOn, '2026-03-01T00:00:00.000Z');
-holds("a part's day", one.notes[0]?.notedOn, '2026-04-01T00:00:00.000Z');
+text("one record's related row's day", one.parentAccount?.renewsOn, '2026-03-01');
+text("a part's day", one.notes[0]?.notedOn, '2026-04-01');
 holds('a text that looks like a date, and is none', one.notes[0]?.body, '2026-01-31');
 
-const written = await accountApi.update('1', { renewsOn: new Date(DAY) });
-holds("a write's day", written.renewsOn, DAY);
+const written = await accountApi.update('1', { renewsOn: DAY });
+text('what a write sends of a day', sent.at(-1) ?? null, JSON.stringify({ renewsOn: DAY }));
+text("a write's day", written.renewsOn, DAY);
 holds("a write's moment", written.createdAt, MOMENT);
 
 await accountCollection.preload();
 const row = accountCollection.get('1');
 if (row?.addressLine_2 !== 'Unit 2') throw new Error(`a feed's column should arrive as the row's property \`addressLine_2\`: ${JSON.stringify(row)}`);
-holds("a feed's day", row?.renewsOn, DAY);
+text("a feed's day", row?.renewsOn, DAY);
 holds("a feed's moment with no zone", row?.checkedAt, MOMENT);
 holds("a feed's moment with a zone", row?.createdAt, MOMENT);
 holds("a feed's moment with a zone that isn't UTC", row?.updatedAt, '2026-01-31T23:30:00.500Z');
 
-console.log('dates OK: a day and a moment, with a zone or without, are one `Date` over REST and from a feed, five hours off UTC');
+console.log('dates OK: a day is its text and a moment one `Date`, with a zone or without, over REST, in a write and from a feed, five hours off UTC');
 process.exit(0);

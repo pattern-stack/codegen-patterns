@@ -10,6 +10,7 @@
  */
 
 import { camelCase } from '../../config/file-naming.js';
+import type { TimeValue } from '../../schema/field-time.js';
 import type { PublishedEvent } from '../api/types.js';
 
 /** What supplies one payload field. */
@@ -30,7 +31,7 @@ export interface PayloadField {
 }
 
 /** An event's declared payload, by snake_case field. */
-export type DeclaredPayload = Readonly<Record<string, { nullable?: boolean }>>;
+export type DeclaredPayload = Readonly<Record<string, { type: string; nullable?: boolean }>>;
 
 export interface WritePayloadInput {
 	entity: string;
@@ -39,9 +40,21 @@ export interface WritePayloadInput {
 	/** The event's type: `contact_created`. */
 	event: string;
 	payload: DeclaredPayload;
-	/** Every column of the row the write returns: a family child's flat row has its base's too. */
-	columns: ReadonlySet<string>;
+	columns: RowColumns;
 }
+
+/** Every column of the row a write returns (a family child's flat row has its base's too), and its `time`. */
+export type RowColumns = ReadonlyMap<string, TimeValue | null>;
+
+/**
+ * What an event's field over a time column says (DATE-1): the row supplies its value, so a day is not declared a
+ * moment, nor a moment a day. `takes`: the types that can hold it.
+ */
+const OVER_A_TIME: Readonly<Record<TimeValue, { holds: string; takes: readonly string[]; write: string }>> = {
+	day: { holds: 'a day', takes: ['date', 'string'], write: '`type: date` (or `string`)' },
+	moment: { holds: 'a moment', takes: ['datetime'], write: '`type: datetime`' },
+	wallClock: { holds: 'a time on a wall', takes: ['datetime'], write: '`type: datetime`' },
+};
 
 /**
  * The fields that say who, not what, and the writes whose requester is that person: a row without the column takes the
@@ -52,10 +65,25 @@ const ACTOR_FIELDS: Readonly<Record<string, readonly PublishedEvent['write'][]>>
 	updated_by: ['created', 'updated', 'deleted'],
 };
 
+/** A field the row's own column supplies, refused where its declared type can't hold the column's time. */
+function fromColumn(field: string, input: WritePayloadInput): PayloadSource {
+	const { entity, event, columns } = input;
+	const time = columns.get(field);
+	const type = input.payload[field]?.type ?? '';
+	if (time && !OVER_A_TIME[time].takes.includes(type)) {
+		const { holds, write } = OVER_A_TIME[time];
+		throw new Error(
+			`[codegen] '${entity}' emits '${event}', whose field '${field}' is \`type: ${type}\` over ${entity}'s '${field}' ` +
+				`column, which holds ${holds}. Write ${write} for '${field}' in the event.`,
+		);
+	}
+	return { from: 'column', property: camelCase(field) };
+}
+
 function sourceOf(field: string, nullable: boolean, input: WritePayloadInput): PayloadSource {
 	const { entity, write, event, columns } = input;
 	if (camelCase(field) === `${camelCase(entity)}Id`) return { from: 'id' };
-	if (columns.has(field)) return { from: 'column', property: camelCase(field) };
+	if (columns.has(field)) return fromColumn(field, input);
 	if (Object.hasOwn(ACTOR_FIELDS, field) && ACTOR_FIELDS[field]!.includes(write)) return { from: 'actor', nullable };
 	if (nullable) return { from: 'nothing' };
 	throw new Error(
@@ -80,7 +108,10 @@ export function entityEventPayloads(
 	events: readonly { name: string; body?: Readonly<Record<string, unknown>> | null }[] | null | undefined,
 ): Map<string, DeclaredPayload> {
 	return new Map(
-		(events ?? []).map((e) => [e.name, Object.fromEntries(Object.keys(e.body ?? {}).map((field) => [field, { nullable: false }]))]),
+		(events ?? []).map((e) => [
+			e.name,
+			Object.fromEntries(Object.entries(e.body ?? {}).map(([field, type]) => [field, { type: String(type), nullable: false }])),
+		]),
 	);
 }
 
@@ -90,7 +121,7 @@ export function deriveWriteEventPayloads(input: {
 	publishes: readonly PublishedEvent[];
 	/** Every declared event's payload, by type. */
 	declared: ReadonlyMap<string, DeclaredPayload>;
-	columns: ReadonlySet<string>;
+	columns: RowColumns;
 }): Record<string, PayloadField[]> {
 	const { entity, publishes, declared, columns } = input;
 	return Object.fromEntries(

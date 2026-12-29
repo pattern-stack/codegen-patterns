@@ -46,7 +46,7 @@ Nothing in your YAML changes.
 - **A PATCH never fills a default.** That was already so on Zod 3 (0.34.x ignored a default under `.optional()`), and
   0.35.0 keeps it on Zod 4 (ZOD-1a). Leaving a field out leaves it as it is.
 - **`/docs-json`** is built by Zod 4's `z.toJSONSchema` (OpenAPI 3.0 target). It has the same paths and schema names;
-  the JSON details differ. A date is `type: string, format: date-time`, as it was before.
+  the JSON details differ. A date is `type: string, format: date-time`, as it was before (since DATE-1 a `type: date` field is `format: date`).
 
 ## 4. Code you wrote against the generated schemas
 

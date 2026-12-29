@@ -553,7 +553,7 @@ const ANY_VALUE: Readonly<Record<string, (column: PgColumn) => string>> = {
   PgNumeric: () => `0`,
   PgBoolean: () => `false`,
   PgTimestamp: () => `'epoch'`,
-  PgDate: () => `'epoch'`,
+  PgDateString: () => `'epoch'`,
   PgJsonb: () => `'{}'`,
 };
 
@@ -561,6 +561,8 @@ const textLiteral = (value: string): SQL => sql.raw(`'${value.replaceAll(`'`, `'
 
 /** The literal for a derived column of `source`'s type. */
 export function anyValueOf(column: PgColumn): SQL {
+  // A list column (`string_array`) has its element's class: of any element type, the empty list.
+  if ((column as { dimensions?: number }).dimensions) return sql.raw(`'{}'`);
   const literal = ANY_VALUE[column.columnType];
   if (literal === undefined) {
     throw new Error(`no value is known for a column of type ${column.columnType} (${column.name}). Known: ${Object.keys(ANY_VALUE).join(', ')}.`);

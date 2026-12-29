@@ -9,8 +9,9 @@ import { exampleOf } from '<%= openApiImport %>';
 <% } -%>
 <% if (familyChild) { -%>
 import { <%= familyChild.baseCreateSchema %> } from '<%= familyChild.baseCreateImportPath %>';
-<% } else { -%>
-import { requestSchema } from '<%= requestImport %>';
+<% } -%>
+<% if (dtoRequestImports.create.length > 0) { -%>
+import { <%= dtoRequestImports.create.join(', ') %> } from '<%= requestImport %>';
 <% } -%>
 <% if (customFieldStore) { -%>
 import { customFieldsInputSchema } from '<%= customFieldsBodyImport %>';

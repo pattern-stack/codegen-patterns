@@ -35,7 +35,10 @@ const _inputs = _cmds.map(_input);
 const _publicRows = (answers.picks && _cmds.some((c) => isInheritanceChild ? c.kind !== 'delete' : ['create', 'update', 'list_with_fields', 'find_by_id_with_fields'].includes(c.kind)))
   // PART-4: a create that takes parts answers through `public<Entity>`, whatever the owner itself keeps back.
   || (createAnswers.picks && _cmds.some((c) => c.kind === 'create'));
-const _requestNames = ['noQuerySchema', 'requestSchema'].filter((name) => _inputs.some((i) => i.startsWith(name)));
+const _requestNames = [
+  ...['noQuerySchema', 'requestSchema'].filter((name) => _inputs.some((i) => i.startsWith(name))),
+  ...(_search ? searchQuery.requestImports : []),
+].sort();
 _%>
 /**
  * <%= classNames.entity %>'s commands (H-1): each of its use cases as every way in calls it (HTTP, MCP tools, a CLI),

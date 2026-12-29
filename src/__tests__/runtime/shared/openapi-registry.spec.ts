@@ -12,6 +12,8 @@ import {
   OpenApiRegistry,
   DuplicateSchemaError,
 } from '../../../../runtime/shared/openapi';
+import { inputJsonSchema } from '../../../../runtime/shared/openapi/registry';
+import { requestDay, requestMoment, requestWallClock } from '../../../../runtime/http/request';
 
 describe('OpenApiRegistry', () => {
   let registry: OpenApiRegistry;
@@ -113,5 +115,65 @@ describe('OpenApiRegistry', () => {
     const doc = await registry.build({ title: 'T', version: '1.0.0' });
     expect(Object.keys(doc.components.schemas)).toEqual(['ErrorResponseDto']);
     expect(doc.paths).toEqual({});
+  });
+});
+
+describe('a day in an answer', () => {
+  it('is `format: date`, as in a body, with no pattern', () => {
+    const row = z.object({ day: z.iso.date(), days: z.array(z.iso.date().nullable()) });
+    expect(inputJsonSchema(row, 'openapi-3.0').properties).toEqual({
+      day: { type: 'string', format: 'date' },
+      days: { type: 'array', items: { type: 'string', format: 'date', nullable: true } },
+    });
+  });
+});
+
+describe('the document shows one form of each time type', () => {
+  const FORMS = [
+    ['day', requestDay, { type: 'string', format: 'date' }],
+    ['moment', requestMoment, { type: 'string', format: 'date-time' }],
+    ['wallClock', requestWallClock, { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?Z?)?$' }],
+  ] as const;
+
+  for (const [name, schema, form] of FORMS) {
+    const body = z.object({
+      required: schema,
+      nullable: schema.nullable(),
+      optional: schema.nullable().optional(),
+      described: schema.describe('When it is due.'),
+      both: schema.nullable().describe('When it ran out.'),
+      refined: schema.refine(() => true),
+    });
+    const properties = (target: 'openapi-3.0' | 'draft-2020-12') =>
+      (inputJsonSchema(body, target) as { properties: Record<string, unknown> }).properties;
+
+    it(`${name}, in the OpenAPI document`, () => {
+      expect(properties('openapi-3.0')).toEqual({
+        required: form,
+        nullable: { ...form, nullable: true },
+        optional: { ...form, nullable: true },
+        described: { ...form, description: 'When it is due.' },
+        both: { ...form, nullable: true, description: 'When it ran out.' },
+        refined: form,
+      });
+    });
+
+    it(`${name}, in the dialect an MCP client reads`, () => {
+      expect(properties('draft-2020-12')).toEqual({
+        required: form,
+        nullable: { anyOf: [form, { type: 'null' }] },
+        optional: { anyOf: [form, { type: 'null' }] },
+        described: { ...form, description: 'When it is due.' },
+        both: { anyOf: [form, { type: 'null' }], description: 'When it ran out.' },
+        refined: form,
+      });
+    });
+  }
+
+  it('the wall-clock pattern is what the schema takes', () => {
+    const pattern = new RegExp((inputJsonSchema(requestWallClock, 'openapi-3.0') as { pattern: string }).pattern);
+    for (const sent of ['2027-03-12T09:30', '2027-03-12T09:30:00', '2027-03-12T09:30:00.5', '2027-03-12T09:30:00Z', '2027-03-12T09:30Z', '2027-03-12T09:30:00+02:00']) {
+      expect(pattern.test(sent), sent).toBe(requestWallClock.safeParse(sent).success);
+    }
   });
 });

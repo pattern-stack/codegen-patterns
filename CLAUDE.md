@@ -990,8 +990,8 @@ error.
   (`runtime/http/hono.ts`) mounts every one the same way, under the workspace's prefix and at the root.
 - **tRPC** (TRPC-1): `<generated>/trpc.ts`, a procedure per command; `runtime/trpc.ts` is the only code that knows tRPC.
   Input types come from the command's schema (`defineCommand` keeps it), so a generated DTO's coercion names what a caller
-  may send (`z.coerce.date<string | Date>()`). A `type: date` field is sent as `2027-03-12` (`runtime/days.ts`, by the map
-  `deriveDays` gives). `just test-smoke-hono` holds it with a real client: each call and refusal beside REST's.
+  may send (`requestMoment`: `string | Date`; `requestDay`: `string`). A `type: date` value is `2027-03-12` in the row
+  already (DATE-1), so a way in sends a row as it is. `just test-smoke-hono` holds it with a real client: each call and refusal beside REST's.
 - **MCP** (MCP-1): `<generated>/mcp.ts` is data; `runtime/mcp.ts` is the only code that knows MCP. Six tools take the entity as
   a parameter and each runs one command (`MCP_TOOLS`; a kind no tool runs is in `NOT_OFFERED`). A name the entity doesn't
   have is refused, never ignored. The words are a golden (`test/mcp-golden/`). `description:` on an entity or a field is

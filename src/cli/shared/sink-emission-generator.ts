@@ -86,6 +86,7 @@
 import { integrationImportFor, subsystemCoreImport, subsystemsImport, type RuntimeMode } from "./runtime-import";
 import type { TargetWiring as Wiring } from "../../targets/apps.js";
 import { emittedStem } from '../../config/file-naming.js';
+import type { TimeValue } from '../../schema/field-time.js';
 
 // ============================================================================
 // Input
@@ -100,6 +101,8 @@ export interface SinkCopyThroughField {
   /** nullable-aware TS type (`string`, `string | null`, `Date`, …). Carried for
    *  parity with the repo template; the sink body itself does not re-type it. */
   tsType: string;
+  /** The column's `time` (DATE-1). The sink checks each `day` it writes. */
+  time: TimeValue | null;
 }
 
 /** One external FK join-key on the integration write surface. Mirrors
@@ -312,11 +315,29 @@ function buildFindViewLines(input: SinkEmitInput): string[] {
   return lines;
 }
 
-/** The upsert call: `buildWrite`'s object, and for a user-tracked entity the owner the record left out (USER-1). */
+/** The days the write holds (DATE-1): the sink asks `assertDays` of each. */
+function writtenDays(input: SinkEmitInput): string[] {
+  return input.copyThroughFields.filter((f) => f.time === "day").map((f) => f.camelName);
+}
+
+/**
+ * The upsert call: `buildWrite`'s object, its days checked (DATE-1), and for a user-tracked entity the owner the record
+ * left out (USER-1).
+ */
 function buildUpsertLines(input: SinkEmitInput): string {
-  if (!input.ownerFromRun) return `const proj = await this.repo.integrationUpsertOne(this.buildWrite(record), this.provider, tx);`;
+  const days = writtenDays(input);
+  const check = days.length > 0 ? [`assertDays(write, [${days.map((d) => `'${d}'`).join(", ")}]);`] : [];
+  if (!input.ownerFromRun) {
+    if (check.length === 0) return `const proj = await this.repo.integrationUpsertOne(this.buildWrite(record), this.provider, tx);`;
+    return [
+      `const write = this.buildWrite(record);`,
+      ...check,
+      `const proj = await this.repo.integrationUpsertOne(write, this.provider, tx);`,
+    ].join("\n    ");
+  }
   return [
     `const write = this.buildWrite(record);`,
+    ...check,
     `// A record that names no owner belongs to the user this run is for. A run for nobody passes 'system', which the`,
     `// repository refuses by name: such a record has to name its owner.`,
     `const owned = { ...write, userId: write.userId === undefined ? userId : write.userId };`,
@@ -397,8 +418,12 @@ export function generateSinkBase(input: SinkEmitInput): string {
     `// SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.\n` +
     `//   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.`;
 
+  const integrationEntry = integrationImportFor(input.wiring ?? "nest", input.mode ?? "package");
+  // A sink with no day has no call and no import.
+  const daysImport = writtenDays(input).length > 0 ? `\nimport { assertDays } from '${integrationEntry}';` : "";
+
   return `${banner}
-import type { DrizzleTx, IIntegrationSink } from '${integrationImportFor(input.wiring ?? "nest", input.mode ?? "package")}';
+import type { DrizzleTx, IIntegrationSink } from '${integrationEntry}';${daysImport}
 import {
   ${n.repoClass},
   type ${n.projectionType},

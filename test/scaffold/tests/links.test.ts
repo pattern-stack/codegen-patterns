@@ -89,7 +89,7 @@ d('links as entities (PART-3)', () => {
 			contactId: ada.id,
 			accountId: acme.id,
 			type: 'employed_by',
-			validFrom: new Date('2026-01-15'),
+			validFrom: '2026-01-15',
 		});
 		expect(row.status).toBe('active');
 		await getTestDb().execute(
@@ -103,9 +103,9 @@ d('links as entities (PART-3)', () => {
 
 	test('LK-3: a second period is a second row; the natural key updates the first', async () => {
 		const employments = new EmploymentRepository(getTestDb());
-		const first = { contactId: ada.id, accountId: acme.id, type: 'employed_by', validFrom: new Date('2020-01-01') };
+		const first = { contactId: ada.id, accountId: acme.id, type: 'employed_by', validFrom: '2020-01-01' };
 		const a = await employments.upsertByNaturalKey({ ...first, title: 'Engineer' });
-		const b = await employments.upsertByNaturalKey({ ...first, validFrom: new Date('2025-01-01'), title: 'Director' });
+		const b = await employments.upsertByNaturalKey({ ...first, validFrom: '2025-01-01', title: 'Director' });
 		const again = await employments.upsertByNaturalKey({ ...first, title: 'Senior engineer', status: 'ended' });
 		expect([a.created, b.created, again.created]).toEqual([true, true, false]);
 		expect(again.row.id).toBe(a.row.id);
@@ -168,7 +168,7 @@ d('links as entities (PART-3)', () => {
 			expect(await rowsOf(sql`select valid_from::text as day from employments`)).toEqual([{ day: '2026-01-15' }]);
 			const output = EmploymentOutputSchema.safeParse(row);
 			expect(output.error?.issues ?? []).toEqual([]);
-			expect(output.data.validFrom).toEqual(new Date('2026-01-15T00:00:00.000Z'));
+			expect(output.data.validFrom).toBe('2026-01-15');
 		});
 	});
 });

@@ -40,6 +40,6 @@ test('the package, until package.json lists it, in --json and in text', () => {
 
 test('with the runtime vendored, the runtime files too', () => {
 	expect(needs(entityNew('vendored', { dependencies: { '@trpc/server': '^11' } }, '--json'))).toEqual([
-		'tRPC needs its runtime (trpc.ts, days.ts). Run `codegen project update`.',
+		'tRPC needs its runtime (trpc.ts). Run `codegen project update`.',
 	]);
 }, 60_000);

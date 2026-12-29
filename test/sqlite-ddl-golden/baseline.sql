@@ -136,7 +136,8 @@ CREATE TABLE IF NOT EXISTS "deals" (
   "updated_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   "deleted_at" TEXT,
   CONSTRAINT "deals_name_len" CHECK (length("name") <= 255),
-  CONSTRAINT "deals_stage_in" CHECK ("stage" IN ('prospecting', 'qualification', 'proposal', 'negotiation', 'closed_won', 'closed_lost'))
+  CONSTRAINT "deals_stage_in" CHECK ("stage" IN ('prospecting', 'qualification', 'proposal', 'negotiation', 'closed_won', 'closed_lost')),
+  CONSTRAINT "deals_close_date_date" CHECK ("close_date" is date("close_date"))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "uq_deals_provider_external_id" ON "deals" ("provider", "external_id");
 CREATE INDEX IF NOT EXISTS "deals_owner_id_idx" ON "deals" ("owner_id");
@@ -271,7 +272,8 @@ CREATE TABLE IF NOT EXISTS "opportunities" (
   "expected_close_date" TEXT,
   "closed_at" TEXT,
   CONSTRAINT "opportunities_name_len" CHECK (length("name") <= 255),
-  CONSTRAINT "opportunities_currency_len" CHECK (length("currency") <= 3)
+  CONSTRAINT "opportunities_currency_len" CHECK (length("currency") <= 3),
+  CONSTRAINT "opportunities_expected_close_date_date" CHECK ("expected_close_date" is date("expected_close_date"))
 );
 CREATE INDEX IF NOT EXISTS "opportunities_tenant_id_idx" ON "opportunities" ("tenant_id");
 CREATE INDEX IF NOT EXISTS "opportunities_organization_id_idx" ON "opportunities" ("organization_id");

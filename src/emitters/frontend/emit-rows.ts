@@ -14,6 +14,7 @@ import { datePaths, deriveProjectRows, type ProjectRows, type RowField, type Row
 import { resolveSync } from '../../derived/sync/mode';
 import { isEncrypted } from '../../../runtime/base-classes/encrypted.js';
 import type { ColumnKind } from '../../derived/tables/types.js';
+import { TIME_VALUES } from '../../schema/field-time.js';
 import type { EntityRegistryEntry, FrontendEmitContext } from './types';
 import { entityRoutes, flatChild, withBanner, writeFile, type FlatChild, type WriteFile } from './emit-utils';
 import type { ClientGraph } from './graph-model';
@@ -60,8 +61,8 @@ const TS_TYPE: Readonly<Record<ColumnKind, (choices: readonly string[] | null) =
 	integer: () => 'number',
 	decimal: () => 'string',
 	boolean: () => 'boolean',
-	date: () => 'Date',
-	instant: () => 'Date',
+	date: () => TIME_VALUES.day.ts,
+	instant: () => TIME_VALUES.moment.ts,
 	json: () => 'unknown',
 	enum: (choices) => (choices && choices.length > 0 ? union(choices) : 'string'),
 };

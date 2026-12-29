@@ -5,6 +5,9 @@
 # wall-clock `timestamp without time zone`. The suite
 # (`tests/timestamptz.test.ts`) runs the process at America/New_York and the
 # database session at Asia/Kolkata, so a naive column cannot pass by accident.
+# DATE-1 (`tests/calendar-date.test.ts`): `booked_for` with a finder, `remind_on` with a literal default, and a
+# reference to the appointment this one follows, to read a day through a relation. That reference copies the followed
+# row's `remind_on` (`match:`), so a key over a day is written on Postgres.
 entity:
   name: appointment
   plural: appointments
@@ -24,6 +27,30 @@ fields:
     type: datetime
     timezone: false
 
+  booked_for:
+    type: date
+
+  remind_on:
+    type: date
+    default: '2027-05-04'
+    nullable: false
+
+  follows_id:
+    type: uuid
+    nullable: true
+    foreign_key: appointments.id
+
 behaviors:
   - timestamps
   - soft_delete
+
+queries:
+  - by: [booked_for]
+
+relationships:
+  follows:
+    type: belongs_to
+    target: appointment
+    foreign_key: follows_id
+    match:
+      followed_remind_on: remind_on

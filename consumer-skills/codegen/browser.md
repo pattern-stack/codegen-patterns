@@ -120,6 +120,10 @@ A live entity's hooks say `Task`; a REST entity's say `TaskCached`, so ask `task
 With `custom_fields:` each row and shape but `Reference` has `fields: CustomFields`; a declared `shapes.summary` must list
 `fields` for `TaskSummary` and `TaskCached` to have it (the `entities` skill's custom-fields.md).
 
-**A date is a `Date`,** over REST and from a feed, and a write takes one. A time with no zone (`timezone: false`) is
-read as UTC, and a `date` is its midnight in UTC: read it with the `getUTC…` methods. A decimal is a string. What you
-add to a read with `include` is in no type, and its dates stay the text the server sent.
+**A day is its text, a moment is a `Date`,** over REST and from a feed. A `date` is `'2027-03-12'` in the row, in a
+write's answer and in what you send, so an `<input type="date">` value goes as it is. A `datetime` is a `Date`, and a write
+takes one; a time with no zone (`timezone: false`) is read as UTC, and written from its UTC fields. So from an
+`<input type="datetime-local">` over such a field write `input.value ? new Date(`${input.value}Z`) : null`, which stores
+the time as typed (`new Date(input.value)` stores it moved by the visitor's offset). Format a day with `timeZone: 'UTC'`: `new
+Date('2027-03-12')` is midnight UTC, the 11th in New York. A decimal is a string. What you add to a read with `include`
+is in no type, and its dates stay the text the server sent.

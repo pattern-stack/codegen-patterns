@@ -46,7 +46,7 @@ const MESSAGE_SINK_INPUT = {
   provider: 'salesforce',
   copyThroughFields: [
     // body: non-null string — bare copy-through in write
-    { camelName: 'body', tsType: 'string' },
+    { camelName: 'body', tsType: 'string', time: null },
     // reactions omitted: json fields are excluded from the write surface.
     // They appear only in viewCopyThroughFields (the projection keeps them).
   ],
@@ -54,9 +54,9 @@ const MESSAGE_SINK_INPUT = {
   // from write. reactions (json/unknown) is write-excluded but view-included per #490.
   // conversationExternalId is write-excluded (integration.sink.exclude_fields) but view-included.
   viewCopyThroughFields: [
-    { camelName: 'body', tsType: 'string' },
-    { camelName: 'reactions', tsType: 'unknown' },
-    { camelName: 'conversationExternalId', tsType: 'string | null' },
+    { camelName: 'body', tsType: 'string', time: null },
+    { camelName: 'reactions', tsType: 'unknown', time: null },
+    { camelName: 'conversationExternalId', tsType: 'string | null', time: null },
   ],
   fkExternalKeys: [],
   localFkWrites: [],

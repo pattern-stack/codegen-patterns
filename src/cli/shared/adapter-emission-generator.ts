@@ -43,6 +43,7 @@ import {
 import { dirname, join } from "node:path";
 import { generating, SCAFFOLD_SENTINEL, writeGeneratedFile, writeGeneratedFileIfChanged } from "../../utils/generated-file";
 import { relativeImport } from "../../utils/import-path.js";
+import { TIME_VALUES, timeValueOf } from "../../schema/field-time.js";
 import { adapterScaffoldFile, providerFactoryFile } from "../../config/integration-layout.js";
 import { type ActiveProviderDefinition, isActiveProvider, parseImportRef, type ProviderDefinition } from "../../schema/provider-definition.schema";
 import type { LoadedProvider } from "../../parser/validate-providers";
@@ -1418,6 +1419,7 @@ export function buildSinkInput(
     .map(([name, f]) => ({
       camelName: camelCase(name),
       tsType: tsTypeFor(f.type, fieldColumnNullable(f)),
+      time: timeValueOf(f),
     }));
 
   // copyThroughFields — WRITE-SURFACE copy-through (excludeSet applied).
@@ -1431,6 +1433,7 @@ export function buildSinkInput(
     .map(([name, f]) => ({
       camelName: camelCase(name),
       tsType: tsTypeFor(f.type, fieldColumnNullable(f)),
+      time: timeValueOf(f),
     }));
 
   // FK external keys — `<relationKey>ExternalId`, the key named by `relationKeyName`, the derivation the template's
@@ -1483,6 +1486,7 @@ export function buildSinkInput(
         tsType: foreignKeyColumnNullable(rel.nullable, fields[foreignKey])
           ? "string | null"
           : "string",
+        time: null,
       };
     });
 
@@ -1527,8 +1531,8 @@ const TS_TYPE_FOR_SINK: Record<string, string> = {
   decimal: "string",
   boolean: "boolean",
   uuid: "string",
-  date: "Date",
-  datetime: "Date",
+  date: TIME_VALUES.day.ts,
+  datetime: TIME_VALUES.moment.ts,
   json: "unknown",
   // A Postgres text[] column (#281) — the entity's `string[]`, so the sink's
   // copy-through member matches the projection it is diffed against.

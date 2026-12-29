@@ -12,7 +12,8 @@ const STORED_KINDS = {
 	string: 'string',
 	number: 'decimal',
 	boolean: 'boolean',
-	date: 'instant',
+	date: 'date',
+	datetime: 'instant',
 	json: 'json',
 	array: 'json',
 } as const satisfies Readonly<Record<string, StoredKind>>;

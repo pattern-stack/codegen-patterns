@@ -1076,6 +1076,7 @@ export class MessageSink extends MessageSinkBase {
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
 import type { DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
+import { assertDays } from '@pattern-stack/codegen/runtime/subsystems/integration/core';
 import {
   OpportunityRepository,
   type OpportunityIntegrationProjection,
@@ -1092,6 +1093,7 @@ export function defaultOpportunityBuildWrite(record: OpportunityIntegrationProje
       // copy-through fields (one line per \`fields:\` entry):
       name: record.name,
       amount: record.amount,
+      closeDate: record.closeDate,
   };
 }
 
@@ -1104,6 +1106,7 @@ export function defaultOpportunityToCanonicalView(row: OpportunityIntegrationPro
       externalId: row.externalId,
       name: row.name,
       amount: row.amount,
+      closeDate: row.closeDate,
   };
   return view;
 }
@@ -1138,7 +1141,9 @@ export abstract class OpportunitySinkBase<TCanonical = OpportunityIntegrationPro
     if (provider !== this.provider) {
       throw new Error(\`OpportunitySink: bound provider '\${this.provider}' != run provider '\${provider}'\`);
     }
-    const proj = await this.repo.integrationUpsertOne(this.buildWrite(record), this.provider, tx);
+    const write = this.buildWrite(record);
+    assertDays(write, ['closeDate']);
+    const proj = await this.repo.integrationUpsertOne(write, this.provider, tx);
     return { id: proj.id, saved: record };
   }
 
@@ -3476,6 +3481,7 @@ export class MessageSink extends MessageSinkBase {
 // SEAM #3/#4 (typed-json narrow / null-coerce on widen): override \`toCanonicalView\`.
 //   The bare passthrough preserves null (diff-soundness); coerce only on canonical widen.
 import type { DrizzleTx, IIntegrationSink } from '@pattern-stack/codegen/subsystems';
+import { assertDays } from '@pattern-stack/codegen/subsystems';
 import {
   OpportunityRepository,
   type OpportunityIntegrationProjection,
@@ -3492,6 +3498,7 @@ export function defaultOpportunityBuildWrite(record: OpportunityIntegrationProje
       // copy-through fields (one line per \`fields:\` entry):
       name: record.name,
       amount: record.amount,
+      closeDate: record.closeDate,
   };
 }
 
@@ -3504,6 +3511,7 @@ export function defaultOpportunityToCanonicalView(row: OpportunityIntegrationPro
       externalId: row.externalId,
       name: row.name,
       amount: row.amount,
+      closeDate: row.closeDate,
   };
   return view;
 }
@@ -3538,7 +3546,9 @@ export abstract class OpportunitySinkBase<TCanonical = OpportunityIntegrationPro
     if (provider !== this.provider) {
       throw new Error(\`OpportunitySink: bound provider '\${this.provider}' != run provider '\${provider}'\`);
     }
-    const proj = await this.repo.integrationUpsertOne(this.buildWrite(record), this.provider, tx);
+    const write = this.buildWrite(record);
+    assertDays(write, ['closeDate']);
+    const proj = await this.repo.integrationUpsertOne(write, this.provider, tx);
     return { id: proj.id, saved: record };
   }
 

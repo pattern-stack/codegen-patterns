@@ -70,10 +70,11 @@ describe('the row types', () => {
 		expect([...files.values()].join('\n')).not.toMatch(/Schema\b|schema:/);
 	});
 
-	it('is a `type`, never an `interface`, with a choice as its values and a date as a `Date`', () => {
+	it('is a `type`, never an `interface`, with a choice as its values, a day as its text and a moment as a `Date`', () => {
 		expect([...files].filter(([path, text]) => path.startsWith('rows/') && text.includes('interface'))).toEqual([]);
 		expect(type('rows/account.ts', 'Account')).toContain("status: 'active' | 'churned';");
-		expect(type('rows/account.ts', 'Account')).toContain('renewsOn: Date | null;');
+		expect(type('rows/account.ts', 'Account')).toContain('renewsOn: string | null;');
+		expect(type('rows/account.ts', 'Account')).toContain('checkedAt: Date | null;');
 	});
 
 	it('gives a list the references and no part, and one record both', () => {
@@ -166,15 +167,26 @@ describe('the row types', () => {
 describe('the dates', () => {
 	it('hands each REST call the paths of the shape it reads, nested ones too', () => {
 		const api = file('api/account.ts');
-		expect(api).toContain("['items', '*', 'parentAccount', 'renewsOn'],");
-		expect(api).toContain("['notes', '*', 'notedOn'],");
+		expect(api).toContain("['items', '*', 'parentAccount', 'checkedAt'],");
+		// A day is its text: no path names one, so nothing turns it into a `Date`.
+		expect(api).not.toMatch(/'(renewsOn|notedOn)'\]/);
 		expect(api).toContain('`/accounts/${id}`, undefined, DETAIL_DATES');
 	});
 
 	it("reads from a feed the kinds its table has, and no other", () => {
-		expect(file('collections/account.ts')).toContain('timestamptz: zonedDate,\n\t\t\ttimestamp: zonelessDate,\n\t\t\tdate: dayDate,');
+		expect(file('collections/account.ts')).toContain('timestamptz: zonedDate,\n\t\t\ttimestamp: zonelessDate,\n\t\t}');
+		expect(file('collections/account.ts')).not.toContain('date:');
 		// A child's table has none of its base's columns, and this one no date of its own.
 		expect(file('collections/email.ts')).not.toContain('parser');
+	});
+
+	it('names no parser for a table with a day and no moment, and no path to its day', () => {
+		expect(type('rows/account-note.ts', 'AccountNote')).toContain('notedOn: string | null;');
+		expect(file('collections/account-note.ts')).not.toContain('parser');
+		// Its answers nest the account's reference, whose moment is read; its own day is in no path.
+		expect(file('api/account-note.ts')).toContain("['items', '*', 'account', 'checkedAt'],");
+		expect(file('api/account-note.ts')).not.toContain("'notedOn'],");
+		expect(file('sync/live.ts')).not.toContain('dayDate');
 	});
 
 	it('prints neither a date path nor a parser for an entity with no date', () => {
@@ -201,8 +213,9 @@ describe('the dates', () => {
 	it("reads a link's dates from its feed", () => {
 		// Its `fields:` are the last thing in the file.
 		const out = emitWith({ 'junctions/opportunity_tag.yaml': '  due_on:\n    type: date\n  seen_at:\n    type: datetime\n    timezone: false' });
-		expect(out.get('rows/opportunity-tag.ts')).toContain('dueOn: Date');
-		expect(out.get('collections/opportunity-tag.ts')).toContain('timestamptz: zonedDate,\n\t\t\ttimestamp: zonelessDate,\n\t\t\tdate: dayDate,');
+		expect(out.get('rows/opportunity-tag.ts')).toContain('dueOn: string');
+		expect(out.get('collections/opportunity-tag.ts')).toContain('timestamptz: zonedDate,\n\t\t\ttimestamp: zonelessDate,\n\t\t}');
+		expect(out.get('collections/opportunity-tag.ts')).not.toContain('date:');
 	});
 });
 

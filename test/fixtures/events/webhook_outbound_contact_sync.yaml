@@ -11,4 +11,4 @@ payload:
     type: string
     description: "create | update | delete"
   occurred_at:
-    type: date
+    type: datetime

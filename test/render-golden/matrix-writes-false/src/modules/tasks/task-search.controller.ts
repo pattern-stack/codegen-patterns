@@ -36,7 +36,7 @@ export class TaskSearchController {
   @ApiQuery({ name: 'cursor', required: false, type: 'string', description: 'Opaque keyset cursor (accepted; v1 paginates by offset).' })
   @ApiQuery({ name: 'sort_by', required: false, type: 'string', description: "A column of the answer to sort by (default 'id')." })
   @ApiQuery({ name: 'sort_order', required: false, enum: ['asc', 'desc'], description: "Sort direction (default 'desc')." })
-  @ApiQuery({ name: 'projectId', required: false, type: 'string', format: 'uuid', description: 'Only rows whose projectId is this.' })
+  @ApiQuery({ name: 'projectId', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Only rows whose projectId is this.' })
   @ApiQuery({ name: 'search', required: false, type: 'string', description: 'Only rows whose title contains this, in any case.' })
   @ApiResponse({
     status: 200,

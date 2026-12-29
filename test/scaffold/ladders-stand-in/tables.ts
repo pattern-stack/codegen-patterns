@@ -58,7 +58,7 @@ export function ladderTables(tenantColumn: TenantColumn) {
     textValue: text('text_value'),
     numberValue: numeric('number_value'),
     booleanValue: boolean('boolean_value'),
-    dateValue: date('date_value', { mode: 'date' }),
+    dateValue: date('date_value', { mode: 'string' }),
     timeValue: timestamp('time_value', { withTimezone: true, mode: 'date' }),
   });
   const ladder_tier_conditions = pgTable('ladder_tier_conditions', { ...node('tier'), asks: text('asks').notNull(), tierId: uuid('tier_id').notNull() });

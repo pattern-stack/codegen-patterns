@@ -987,7 +987,7 @@ describe('vendoredRuntimeFiles', () => {
 	test('pattern-stack drops the Nest files; nest keeps the whole closure', () => {
 		// SET-1: the settings loader is every project's: the database file and drizzle.config.ts read the URL through it.
 		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime)).toContain('settings.ts');
-		expect(otherWiringVendoredFiles('nest').map((v) => v.runtime)).toEqual(['commands.ts', 'http/hono.ts', 'http/api-page.ts', 'http/connect.ts', 'trpc.ts', 'days.ts', 'mcp.ts', ...SYNC_LAYERS.hono.runtimeFiles, 'sync/nest.ts']);
+		expect(otherWiringVendoredFiles('nest').map((v) => v.runtime)).toEqual(['commands.ts', 'http/hono.ts', 'http/api-page.ts', 'http/connect.ts', 'trpc.ts', 'mcp.ts', ...SYNC_LAYERS.hono.runtimeFiles, 'sync/nest.ts']);
 		expect(vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime)).toContain('settings.ts');
 		const plain = vendoredRuntimeFiles('pattern-stack').map((v) => v.runtime);
 		expect(plain).not.toContain('nest-logger.ts');
@@ -1005,7 +1005,7 @@ describe('vendoredRuntimeFiles', () => {
 		expect(plain).not.toContain('http/hono.ts');
 		// TRPC-1: and the tRPC view, only with `generate.trpc`.
 		expect(plain).not.toContain('trpc.ts');
-		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 13 - SYNC_LAYERS.hono.runtimeFiles.length - 1);
+		expect(plain.length).toBe(VENDORED_RUNTIME_FILES.length - 12 - SYNC_LAYERS.hono.runtimeFiles.length - 1);
 		// SYNC-2: the feeds' files come only with feeds, each target's with its own routes.
 		expect(plain.filter((f) => f.startsWith('sync/'))).toEqual(['sync/setting-checks.ts', 'sync/feed-rule.ts']);
 		expect(vendoredRuntimeFiles('nest').map((v) => v.runtime).filter((f) => f.startsWith('sync/'))).toEqual(['sync/setting-checks.ts', 'sync/feed-rule.ts']);
@@ -1018,12 +1018,12 @@ describe('vendoredRuntimeFiles', () => {
 		expect(hono).toContain('http/api-page.ts');
 		expect(hono.length).toBe(plain.length + 2);
 		const trpc = vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono, { waysIn: ['rest', 'trpc'] }).map((v) => v.runtime);
-		expect(trpc.filter((f) => !hono.includes(f))).toEqual(['trpc.ts', 'days.ts']);
-		// MCP-1: and the MCP view with `generate.mcp`; the days file comes with either.
+		expect(trpc.filter((f) => !hono.includes(f))).toEqual(['trpc.ts']);
+		// MCP-1: and the MCP view with `generate.mcp`.
 		const mcp = vendoredRuntimeFiles('pattern-stack', HTTP_LAYERS.hono, { waysIn: ['rest', 'mcp'] }).map((v) => v.runtime);
-		expect(mcp.filter((f) => !hono.includes(f))).toEqual(['days.ts', 'mcp.ts']);
+		expect(mcp.filter((f) => !hono.includes(f))).toEqual(['mcp.ts']);
 		// Turned off again, both are another way in's files, which `project update` removes.
-		expect(otherWiringVendoredFiles('pattern-stack', HTTP_LAYERS.hono, { waysIn: ['rest'] }).map((v) => v.runtime)).toEqual(expect.arrayContaining(['trpc.ts', 'days.ts']));
+		expect(otherWiringVendoredFiles('pattern-stack', HTTP_LAYERS.hono, { waysIn: ['rest'] }).map((v) => v.runtime)).toEqual(expect.arrayContaining(['trpc.ts']));
 	});
 
 	test('each closure is whole: what a vendored file imports beside it is vendored there', () => {

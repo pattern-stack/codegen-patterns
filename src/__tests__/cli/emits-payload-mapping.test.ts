@@ -57,7 +57,7 @@ beforeAll(() => {
 	for (const [name, text] of Object.entries(ENTITIES)) fs.writeFileSync(path.join(dir, `entities/${name}.yaml`), text);
 	fs.mkdirSync(path.join(dir, 'events'));
 	for (const type of ORDER_EVENTS) {
-		const payload = 'payload:\n  created_at: { type: date }\n  tenant_id: { type: uuid, nullable: true }\n';
+		const payload = 'payload:\n  created_at: { type: datetime }\n  tenant_id: { type: uuid, nullable: true }\n';
 		fs.writeFileSync(path.join(dir, `events/${type}.yaml`), `type: ${type}\ndirection: change\naggregate: order\n${payload}`);
 	}
 	grantEverything(dir);

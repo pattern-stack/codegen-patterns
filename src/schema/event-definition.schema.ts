@@ -11,7 +11,7 @@ import { z } from "./zod";
  *
  * Payload field types intentionally narrower than entity field types:
  * events are a wire format, not a database schema. `decimal`, `entity_ref`,
- * `string_array`, `enum` make no sense in an event payload.
+ * `string_array`, `enum` make no sense in an event payload. `date` is a day and `datetime` a moment (DATE-1).
  */
 
 // ============================================================================
@@ -41,6 +41,7 @@ export const EVENT_FIELD_TYPES = [
 	"number",
 	"boolean",
 	"date",
+	"datetime",
 	"json",
 	"array",
 ] as const;
@@ -58,6 +59,7 @@ export const EVENT_ARRAY_ITEM_TYPES = [
 	"number",
 	"boolean",
 	"date",
+	"datetime",
 ] as const;
 export type EventArrayItemType = (typeof EVENT_ARRAY_ITEM_TYPES)[number];
 

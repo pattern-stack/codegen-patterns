@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { deriveDays } from '../../../derived/api/days';
 import { loadProjectApiContext } from '../../../derived/api/project';
 import { planComposition } from '../../../emitters/composition/emit-composition';
 import type { WayIn } from '../../../schema/expose';
@@ -99,31 +98,5 @@ describe('the generated tRPC router', () => {
 		for (const plural of ['call', 'then', 'apply']) {
 			expect(() => generated([entity('thing', plural)])).toThrow(new RegExp(`entity 'thing' would be '${plural}\\.`));
 		}
-	});
-});
-
-describe('where a result holds a day with no time', () => {
-	it('is each table with one, and each relation that leads to one', () => {
-		expect(deriveDays(relationsOf(SET))).toEqual({
-			projects: { days: ['dueOn'], relations: {} },
-			work_orders: { days: [], relations: { project: 'projects' } },
-		});
-	});
-
-	it('a day no field declares is one too: the column a match: copies from its target', () => {
-		const shift = entity('shift', 'shifts', { fields: '  works_on:\n    type: date\n    required: true\n' });
-		const slot = entity('slot', 'slots', {
-			rest: 'relationships:\n  shift:\n    type: belongs_to\n    target: shift\n    foreign_key: shift_id\n    match: { shift_day: works_on }\n',
-		});
-		const days = deriveDays(relationsOf([shift, slot]));
-		expect(days.shifts!.days).toEqual(['worksOn']);
-		expect(days.slots).toEqual({ days: ['shiftDay'], relations: { shift: 'shifts' } });
-	});
-
-	it("a family child's row carries its base's", () => {
-		const document = 'entity:\n  name: document\n  plural: documents\ndiscriminator: kind\nfields:\n  kind:\n    type: enum\n    required: true\n    choices: [memo]\n  signed_on:\n    type: date\n';
-		const days = deriveDays(relationsOf([document, entity('memo', 'memos', { fields: '  sent_on:\n    type: date\n', rest: 'inherits: document\n' })]));
-		expect(days.memos!.days).toEqual(['signedOn', 'sentOn']);
-		expect(days.documents!.days).toEqual(['signedOn']);
 	});
 });

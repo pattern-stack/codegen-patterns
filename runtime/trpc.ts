@@ -98,17 +98,14 @@ function crashed(cause: unknown): never {
   throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', cause });
 }
 
-/** A result as it is sent, where that is not simply its JSON: a command over rows that hold a day (`runtime/days.ts`). */
-type Written = (result: unknown) => unknown;
-
 /**
  * Runs a command as every way in does. A refusal is thrown as tRPC's error, a crash as `crashed`. `T` stays the
- * command's own result: tRPC types a `Date` as the string it is sent as, whichever of the two spellings that is.
+ * command's own result: tRPC types a `Date` as the string it is sent as.
  */
-async function run<Apis, I, T>(command: Command<Apis, I, T>, apis: Apis, input: unknown, written?: Written): Promise<T> {
+async function run<Apis, I, T>(command: Command<Apis, I, T>, apis: Apis, input: unknown): Promise<T> {
   const outcome: Outcome<T> = await invokeCommand(command, apis, input ?? {}, {}).catch(crashed);
   if (!outcome.ok) throw trpcError(outcome.refusal);
-  return written ? (written(outcome.result) as T) : outcome.result;
+  return outcome.result;
 }
 
 /** The input as it came: its type is the schema's, and its check is `invokeCommand`'s alone. */
@@ -116,17 +113,17 @@ const asSent = <S extends z.ZodType>() => (raw: unknown) => raw as Sent<S>;
 
 /**
  * A `read` command as a query. `name` is the command it means (`expectCommand`), `apis` finds what it runs on in the
- * composed app, and `written` says how its result is sent.
+ * composed app.
  */
-export function query<App, Apis, S extends z.ZodType, T>(name: string, command: TypedCommand<Apis, S, T>, apis: (app: App) => Apis, written?: Written) {
+export function query<App, Apis, S extends z.ZodType, T>(name: string, command: TypedCommand<Apis, S, T>, apis: (app: App) => Apis) {
   expectCommand(name, command);
-  return t.procedure.input(asSent<S>()).query(({ ctx, input }) => run(command, apis(ctx.app as App), input, written));
+  return t.procedure.input(asSent<S>()).query(({ ctx, input }) => run(command, apis(ctx.app as App), input));
 }
 
 /** Any other command as a mutation. */
-export function mutation<App, Apis, S extends z.ZodType, T>(name: string, command: TypedCommand<Apis, S, T>, apis: (app: App) => Apis, written?: Written) {
+export function mutation<App, Apis, S extends z.ZodType, T>(name: string, command: TypedCommand<Apis, S, T>, apis: (app: App) => Apis) {
   expectCommand(name, command);
-  return t.procedure.input(asSent<S>()).mutation(({ ctx, input }) => run(command, apis(ctx.app as App), input, written));
+  return t.procedure.input(asSent<S>()).mutation(({ ctx, input }) => run(command, apis(ctx.app as App), input));
 }
 
 /**

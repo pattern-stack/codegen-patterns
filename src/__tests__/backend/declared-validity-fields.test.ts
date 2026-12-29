@@ -51,7 +51,7 @@ describe('a declared validity field is in the write DTOs', () => {
 		const create = await load('tariffs/dto/create-tariff.dto.ts', 'CreateTariffSchema');
 		expect(create.parse({ label: 'a', validFrom: '2026-01-15' })).toEqual({
 			label: 'a',
-			validFrom: new Date('2026-01-15'),
+			validFrom: '2026-01-15',
 			isActive: true,
 		});
 		expect(create.safeParse({ label: 'a' }).success).toBe(false);
@@ -63,7 +63,7 @@ describe('a declared validity field is in the write DTOs', () => {
 
 	it('update: each can be sent alone, and an omitted one is left as it is', async () => {
 		const update = await load('tariffs/dto/update-tariff.dto.ts', 'UpdateTariffSchema');
-		expect(update.parse({ validTo: '2026-06-30' })).toEqual({ validTo: new Date('2026-06-30') });
+		expect(update.parse({ validTo: '2026-06-30' })).toEqual({ validTo: '2026-06-30' });
 		expect(update.parse({ isActive: false })).toEqual({ isActive: false });
 		expect(update.parse({})).toEqual({});
 	});

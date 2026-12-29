@@ -29,7 +29,7 @@ export interface DealIntegrationWrite {
   readonly name: string;
   readonly amount: string | null;
   readonly stage: 'prospecting' | 'qualification' | 'proposal' | 'negotiation' | 'closed_won' | 'closed_lost';
-  readonly closeDate: Date | null;
+  readonly closeDate: string | null;
   readonly probability: number | null;
   readonly ownerId?: string | null;
   readonly closedById?: string | null;
@@ -49,7 +49,7 @@ export interface DealIntegrationProjection {
   readonly name: string;
   readonly amount: string | null;
   readonly stage: 'prospecting' | 'qualification' | 'proposal' | 'negotiation' | 'closed_won' | 'closed_lost';
-  readonly closeDate: Date | null;
+  readonly closeDate: string | null;
   readonly probability: number | null;
   readonly ownerId: string;
   readonly closedById: string | null;

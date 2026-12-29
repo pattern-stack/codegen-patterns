@@ -29,7 +29,7 @@ type ClientType = (typeof CLIENT_TYPES)[number];
 /** A tenant's own fields: which keys there are is in its database, so a type says only what kinds of value there can be. */
 const CUSTOM_FIELD_TYPES = `
 /**
- * The custom fields of a record, by key. One with no value isn't there. A number is text, a moment too, an option is its key
+ * The custom fields of a record, by key. One with no value isn't there. A number is text, a day and a moment too, an option is its key
  * and several are a list of keys.
  */
 export type CustomFields = globalThis.Record<string, string | boolean | string[] | undefined>;
@@ -109,8 +109,8 @@ export function toListQueryString(query?: ListQuery): string {
 export type DatePaths = readonly (readonly string[])[];
 
 /**
- * Turns the text at each path into a \`Date\`, in place. A day (\`2026-01-31\`) is its midnight in UTC. A path that isn't
- * in the answer, or ends in null, is left as it is.
+ * Turns the text at each path into a \`Date\`, in place. The paths are moments: a day (\`2026-01-31\`) is no moment, so no
+ * path names one and it stays its text. A path that isn't in the answer, or ends in null, is left as it is.
  */
 export function reviveDates(answer: unknown, paths: DatePaths): void {
 \tfor (const path of paths) revive(answer, path);

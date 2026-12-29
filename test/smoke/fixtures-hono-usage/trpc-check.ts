@@ -25,10 +25,12 @@ type Client = ReturnType<typeof createTRPCClient<AppRouter>>;
 
 /** What a client is promised, held by `tsc` (never called). */
 export async function types(trpc: Client): Promise<void> {
-  // A field with a default may be left out; a result has it. A date is taken as a string or a Date, and arrives a string.
+  // A field with a default may be left out; a result has it. A date is a string, going in and coming out.
   const draft = await trpc.drafts.create.mutate({ title: 'a', dueOn: '2027-03-12' });
   const written: { id: string; title: string; priority: 'low' | 'high'; dueOn: string | null; opensAt: string | null; createdAt: string } = draft;
-  await trpc.drafts.create.mutate({ title: written.title, dueOn: new Date(0), priority: 'high' });
+  await trpc.drafts.create.mutate({ title: written.title, dueOn: '2027-03-13', priority: 'high' });
+  // @ts-expect-error: a date is its text, so a `Date` is not one (DATE-1).
+  await trpc.drafts.create.mutate({ title: 'a', dueOn: new Date(0) });
   const page = await trpc.accounts.list.query({ page: 1, sort_by: 'name' });
   const names: string[] = page.items.map((account) => account.name);
   // Every field of a list's input is optional, so there may be none at all.
@@ -66,7 +68,7 @@ export async function types(trpc: Client): Promise<void> {
   await trpc.drafts.create.mutate({ priority: 'low' });
   // @ts-expect-error: whose row it is comes from who is asking, never from the caller.
   await trpc.drafts.create.mutate({ title: 'a', userId: written.id });
-  // @ts-expect-error: a date is a string or a Date, not a number.
+  // @ts-expect-error: a date is a string, not a number.
   await trpc.drafts.create.mutate({ title: 'a', dueOn: 12 });
   // @ts-expect-error: `urgent` is not one of the choices.
   await trpc.drafts.create.mutate({ title: 'a', priority: 'urgent' });
@@ -391,7 +393,8 @@ export async function trpcCheck(url: string): Promise<void> {
     await refused('BAD_REQUEST', asAda.drafts.search.query({ dueOn: 'soon' }), rest('GET', '/drafts/search?dueOn=soon', { who: ada, workspace: north }), 'a day that is not one');
     same(await found({ id: draft.id }), [draft.id], 'the draft with an id');
     await refused('BAD_REQUEST', asAda.drafts.search.query({ id: 'mine' }), rest('GET', '/drafts/search?id=mine', { who: ada, workspace: north }), 'an id that is not one');
-    same(await found({ createdAt: '2001-01-01' }), [], 'the drafts made at a moment');
+    same(await found({ createdAt: '2001-01-01T00:00:00Z' }), [], 'the drafts made at a moment');
+    await refused('BAD_REQUEST', asAda.drafts.search.query({ createdAt: '2001-01-01' }), rest('GET', '/drafts/search?createdAt=2001-01-01', { who: ada, workspace: north }), 'a day is no moment');
     await refused('BAD_REQUEST', asAda.drafts.search.query({ createdAt: 'soon' }), rest('GET', '/drafts/search?createdAt=soon', { who: ada, workspace: north }), 'a moment that is not one');
     await asAda.drafts.delete.mutate({ id: pinned.id });
     await refused('UNAUTHORIZED', as().drafts.list.query(), rest('GET', '/drafts'), "one person's rows, with nobody signed in");
@@ -435,6 +438,8 @@ export async function trpcCheck(url: string): Promise<void> {
     const taken = await rest('POST', '/drafts', { who: ada, workspace: north, body: { title: 'none', notes: [{ text: 'x', code: 'N2' }, { text: 'y' }, { text: 'z', code: 'N2' }] } });
     const { code, fields } = taken.body as { code: string; fields: string };
     same([taken.status, code, fields.startsWith('notes.2.')], [409, 'unique_violation', true], `a taken value on the third note: ${fields}`);
+    const misread = await rest('POST', '/drafts', { who: ada, workspace: north, body: { title: 'none', notes: [{ text: 'x', readOn: '2027-04-03' }, { text: 'y', readOn: '03/04/2027' }] } });
+    same([misread.status, (misread.body as { issues: { path: string }[] }).issues.map((i) => i.path)], [400, ['notes.1.readOn']], "the second note's day is not written as one");
     same(await counted(), before, 'nothing of a draft with a refused note is stored');
 
     await customFields(asAda, as(ben, south), as(cleo, north), { ada, ben, cleo, north, south }, rest, refused);

@@ -173,8 +173,19 @@ const NEST_PRINTERS = {
 		i.block
 			? `  @ApiOperation({\n    summary: ${lit(i.summary)},\n    operationId: ${lit(i.operationId)},\n  })`
 			: `  @ApiOperation({ summary: ${lit(i.summary)}, operationId: ${lit(i.operationId)} })`,
-	query: (i) =>
-		`  @ApiQuery({ name: ${lit(i.name)}, required: false, ${i.enum ? `enum: [${i.enum.map(lit).join(', ')}]` : `type: ${lit(i.type)}`}${i.format ? `, format: ${lit(i.format)}` : ''}${i.example !== undefined ? `, example: ${i.example}` : ''}, description: ${i.descriptionLiteral} })`,
+	query: (i) => {
+		// `@nestjs/swagger` 7 types no `format` or `pattern` beside `type:`, so such a parameter says them in a `schema`, as
+		// `openApiPathSpec` does and as Nest's own document has it.
+		const value = i.enum ? `enum: [${i.enum.map(lit).join(', ')}]` : `type: ${lit(i.type)}`;
+		const facts = [
+			value,
+			...(i.format ? [`format: ${lit(i.format)}`] : []),
+			...(i.pattern ? [`pattern: ${lit(i.pattern)}`] : []),
+			...(i.example !== undefined ? [`example: ${i.example}`] : []),
+		].join(', ');
+		const said = i.format || i.pattern ? `schema: { ${facts} }` : facts;
+		return `  @ApiQuery({ name: ${lit(i.name)}, required: false, ${said}, description: ${i.descriptionLiteral} })`;
+	},
 	include: (i) =>
 		[
 			'  @ApiQuery({',
@@ -235,6 +246,7 @@ export function openApiPathSpec(operation) {
 				schema: {
 					...(i.enum ? { type: 'string', enum: i.enum } : { type: i.type }),
 					...(i.format ? { format: i.format } : {}),
+					...(i.pattern ? { pattern: i.pattern } : {}),
 					...(i.example !== undefined && i.example !== null ? { example: i.example } : {}),
 				},
 				description: literalValue(i.descriptionLiteral),

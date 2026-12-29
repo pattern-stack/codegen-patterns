@@ -1,7 +1,7 @@
 # Hono parity (H-1c): one YAML, generated as both the Nest target and pattern-stack + Hono, each request answered the
 # same way. A unique name (409 unique_violation), an enum, a search, and an include allowlist on both reads (a 200 with
 # `?include=contacts`, a 400 for anything else). `contacts` references it (409 still_referenced on delete). Two ranges (a
-# 400) and a rule across two columns (422 check_violation, DDL-1).
+# 400) and a rule across two columns (422 check_violation, DDL-1). A time on a wall, a moment that is never null and a day (DATE-1).
 entity:
   name: account
   plural: accounts
@@ -26,6 +26,17 @@ fields:
     type: decimal
     min: 0
     max: 100
+  opens_at:
+    type: datetime
+    timezone: false
+  signed_at:
+    type: datetime
+    nullable: false
+    default: now
+  opened_on:
+    type: date
+    nullable: false
+    default: now
 
 checks:
   - name: accounts_inactive_has_no_seats
@@ -53,5 +64,5 @@ behaviors:
 
 queries:
   - name: search
-    filters: [status]
+    filters: [status, created_at, opens_at, opened_on]
     search: name

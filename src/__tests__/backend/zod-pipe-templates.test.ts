@@ -19,8 +19,12 @@ import { describe, it, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ejs from 'ejs';
+import { z } from 'zod';
+import * as requestSchemas from '../../../runtime/http/request';
 import { buildBackendLocals } from '../../../templates/entity/new/backend/entity-locals.js';
 import { withEntities } from './_entity-lookup';
+import type { DefinitionSet } from '../derived/_inputs';
+import { backendLocalsFor } from '../derived/_render';
 
 const TEMPLATE_ROOT = resolve(
   import.meta.dir,
@@ -103,5 +107,87 @@ describe('backend zod validation pipe — controller', () => {
     expect(output).toContain('ListContactsQuerySchema');
     expect(output).not.toContain('CreateContactSchema');
     expect(output).not.toContain('UpdateContactSchema');
+  });
+});
+
+/** The schema a generated DTO file declares, run: its imports are given by the names it asks for. */
+function runDto(source: string, name: string, given: Record<string, unknown> = {}): z.ZodType {
+  const asked = [...source.matchAll(/^import \{ ([^}]*) \} from/gm)].flatMap((m) => m[1]!.split(', '));
+  const scope: Record<string, unknown> = { z, ...requestSchemas, ...given };
+  const body = source.replace(/^import .*$/gm, '').replace(/^export type .*$/gm, '').replace(/^export /gm, '');
+  const js = new Bun.Transpiler({ loader: 'ts' }).transformSync(`${body}\nexport default ${name};`).replace('export default', 'return');
+  for (const imported of asked) expect(scope, `imports '${imported}'`).toHaveProperty(imported);
+  const names = ['z', ...asked.filter((n) => n !== 'z')];
+  return new Function(...names, js)(...names.map((n) => scope[n])) as z.ZodType;
+}
+
+/** The names a file imports from the request module. */
+const requestNames = (source: string): string[] =>
+  /import \{ ([^}]*) \} from '@shared\/http\/request';/.exec(source)?.[1]!.split(', ') ?? [];
+
+const times = {
+  ...baseEntity,
+  fields: {
+    email: { type: 'string', required: true },
+    opens_at: { type: 'datetime', required: true },
+    due_on: { type: 'date', required: true },
+    closes_at: { type: 'datetime' },
+    rings_at: { type: 'datetime', timezone: false },
+  },
+};
+
+describe('a create and an update take each time type by its own rule, and import what they print', () => {
+  const locals = buildBackendLocals(times, withEntities());
+  const create = render('dto/create.ejs.t', locals);
+  const update = render('dto/update.ejs.t', locals);
+  const createSchema = runDto(create, 'CreateContactSchema');
+  const updateSchema = runDto(update, 'UpdateContactSchema', { CreateContactSchema: createSchema });
+  const good = { email: 'a@b.c', opensAt: '2027-03-12T09:30:00+01:00', dueOn: '2027-03-12' };
+
+  it('a create imports the four it prints, once each, sorted', () => {
+    expect(requestNames(create)).toEqual(['requestDay', 'requestMoment', 'requestSchema', 'requestWallClock']);
+  });
+
+  it('an update that prints no chain of its own imports none', () => {
+    expect(requestNames(update)).toEqual([]);
+  });
+
+  it('a day is its text; a moment names its zone; a time on a wall has none; a required one is never null', () => {
+    expect(createSchema.parse(good)).toMatchObject({ opensAt: new Date('2027-03-12T08:30:00.000Z'), dueOn: '2027-03-12' });
+    expect(createSchema.parse({ ...good, ringsAt: '2027-03-12T09:30', closesAt: null })).toMatchObject({
+      ringsAt: new Date('2027-03-12T09:30:00.000Z'),
+      closesAt: null,
+    });
+    for (const bad of [
+      { opensAt: null },
+      { dueOn: null },
+      { dueOn: '12/03/2027' },
+      { dueOn: '2027-02-30' },
+      { dueOn: '2027-03-12T00:00:00Z' },
+      { opensAt: '2027-03-12T09:30:00' },
+      { opensAt: '2027-03-12' },
+      { closesAt: 1772236800000 },
+      { ringsAt: '2027-03-12T09:30:00+01:00' },
+    ]) {
+      expect(createSchema.safeParse({ ...good, ...bad }).success, JSON.stringify(bad)).toBe(false);
+      expect(updateSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('a family child’s update prints its chains, so it imports them', () => {
+    const set = {
+      entities: [
+        {
+          entity: { name: 'note', plural: 'notes' },
+          discriminator: 'kind',
+          fields: { kind: { type: 'enum', choices: ['alarm'], required: true }, seen_at: { type: 'datetime' } },
+        },
+        { entity: { name: 'alarm', plural: 'alarms' }, inherits: 'note', fields: { rings_at: { type: 'datetime', timezone: false } } },
+      ],
+      junctions: [],
+    } as unknown as DefinitionSet;
+    const child = backendLocalsFor(set, 'alarm') as unknown as Record<string, unknown>;
+    expect(requestNames(render('dto/create.ejs.t', child))).toEqual(['requestWallClock']);
+    expect(requestNames(render('dto/update.ejs.t', child))).toEqual(['requestWallClock']);
   });
 });
