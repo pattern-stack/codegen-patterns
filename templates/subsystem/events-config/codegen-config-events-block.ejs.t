@@ -18,7 +18,7 @@ events:
   # `TypedEventBus.publish` throws `MissingTenantIdError` when nobody names
   # one. `entity new` refuses `false` once an entity is `tenant_scoped`.
   # Enabling post-install requires a reinstall
-  # (`subsystem install events --force`) plus an Atlas migration.
+  # (`subsystem install events --force`) plus a migration.
   multi_tenant: <%= multiTenant %>
 
   # ── Backend-specific extensions (typed per backend) ──

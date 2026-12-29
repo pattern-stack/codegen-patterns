@@ -131,7 +131,7 @@ should prefer `TypedEventBus`.
 
 Flip `events.multi_tenant: true` in `codegen.config.yaml`, then re-run
 `subsystem install events --force` to re-emit the schema with a `tenant_id`
-column, and cut an Atlas migration (see [Atlas migration workflow](../CONSUMER-SETUP.md#atlas-migration-workflow)).
+column, and write a [migration](../CONSUMER-SETUP.md#migrations).
 Also pass `multiTenant: true` to `EventsModule.forRoot(...)` so
 `TypedEventBus.publish` enforces the column at publish time:
 
@@ -144,13 +144,13 @@ When `multiTenant: true` and `opts.metadata.tenantId` is missing from a
 type. Explicit `null` is permitted for tenant-less background events.
 
 The first-class routing columns that land on `domain_events` (reviewed in the
-Atlas diff) are `pool`, `direction`, `tier` (always emitted; `'domain'` |
+new migration) are `pool`, `direction`, `tier` (always emitted; `'domain'` |
 `'audit'`, defaulting to `'domain'`), and — when `multi_tenant: true` —
 `tenant_id`, plus the supporting indexes and the
 `domain_events_tier_routing_check` constraint. `tier` is always present
 regardless of the tenancy flag; only `tenant_id` is conditional. No runtime
 toggle exists for enabling tenancy after initial install; always pair the
-config flip with a scaffold re-run and an Atlas migration.
+config flip with a scaffold re-run and a migration.
 
 ### Entity `emits:` integration
 

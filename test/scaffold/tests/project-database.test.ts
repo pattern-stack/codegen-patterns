@@ -432,7 +432,7 @@ d('codegen project database', () => {
     expect(p.codegen('project database --check --json').out).toContain('"ok": false');
     await p.migrate();
     const check = p.codegen(`project database --check --database-url ${p.url}`, { DATABASE_URL: '' });
-    expect(check.out).toContain('Every table and key is as generated (');
+    expect(check.out).toContain('As generated (');
     expect(check.code).toBe(0);
   }, 120_000);
 
@@ -531,6 +531,35 @@ relationships:
     p.generate({ note: NOTE });
     await p.migrate();
     expect(p.codegen('project database --check').out).toContain('still empties tenant_id too');
+  }, 180_000);
+
+  test('set_null added to a table with rows, database.sql as a migration of its own: drizzle-kit migrate does it all', async () => {
+    const p = await project('null_custom', { customer: CUSTOMER, order: ORDER, note: NOTE.split('relationships:')[0]! });
+    const kit = (args: string) => {
+      const r = p.exec(['bunx', '--no-install', 'drizzle-kit', ...args.split(' ')]);
+      expect([r.code, r.out]).toEqual([0, expect.any(String)]);
+      return r.out;
+    };
+    const change = () => {
+      kit('generate');
+      kit('migrate');
+    };
+    change();
+    await p.client.query(rows.replace(', order_id)', ')').replace(`, '${id(2)}');`, ');'));
+
+    p.generate({ note: NOTE });
+    change();
+    kit('generate --custom --name database_steps');
+    const file = readFileSync(path.join(p.dir, 'src/generated/database.sql'), 'utf8');
+    const last = readdirSync(path.join(p.dir, 'drizzle')).filter((f) => !f.startsWith('.')).sort().at(-1)!;
+    writeFileSync(path.join(p.dir, 'drizzle', last, 'migration.sql'), file);
+    kit('migrate');
+    expect(p.codegen('project database --check').code).toBe(0);
+    // Run again by hand, as a second paste or `psql -f` would.
+    await p.client.query(file);
+    expect(kit('generate')).toContain('No schema changes');
+    await p.client.query(`UPDATE notes SET order_id = '${id(2)}'`);
+    expect(await emptied(p.client)).toEqual([{ order_id: null, tenant_id: TENANT }]);
   }, 180_000);
 
   test('a column that may be a renamed one is a person\'s to answer: said, and nothing pushed', async () => {

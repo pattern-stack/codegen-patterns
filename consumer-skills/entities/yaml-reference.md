@@ -241,7 +241,7 @@ Type notes:
   below) and the time columns a junction emits itself (which follow the project's
   `behaviors.timezone`). `timezone: false` (datetime only) keeps a wall-clock `timestamp without time zone`
   column, read through the `Date`'s UTC fields. A generated frontend reads it as UTC (the `codegen` skill,
-  Rows and dates). Upgrading with `drizzle-kit push`: set the database's default
+  Rows and dates). Upgrading with a push (`codegen project database --push`): set the database's default
   TimeZone to UTC first, or generate a migration instead. Casts such as `::date` and `date_trunc` on a
   timestamptz follow the session TimeZone; pin it.
 - `string` — `text`, or `varchar(n)` with `max_length: n` (and `.max(n)` on the create /

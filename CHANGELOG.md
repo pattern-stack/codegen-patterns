@@ -46,6 +46,13 @@ anybody with the permission reached every row. Code that reads them all, such as
 loop, says so with `withAllTenants`. A reference to it may now be `null`. `entity new` stops when it can't tell which entity it
 is. In an app with tenants it also warns of every entity that all of them read and that doesn't write `tenant_scoped`: write `true`,
 or `false` when that is meant, as on identity's `user.yaml`. `project access --check` fails until each has said. No migration. What to write is in the entities skill, "The tenant's own table".
+### Migrations are drizzle-kit's
+
+The guides no longer use Atlas: an app migrates with `drizzle-kit generate` and `drizzle-kit migrate`
+([Migrations](docs/CONSUMER-SETUP.md#migrations)). Nothing in the generated schema changed, and it doesn't care which tool
+reads it. For an app whose migrations are in another tool: `drizzle-kit pull --init` writes a database down as drizzle-kit's
+first migration ([From a pushed database](docs/consumer/drizzle.md#from-a-pushed-database)). Read what the next `generate`
+writes: a table in the database that no schema file names gets a `DROP TABLE`.
 
 ### MCP tells a client more
 

@@ -75,7 +75,7 @@ so one that raises would leave every other unanswered: a table is found with `to
   output goes to a file, and exit 0 with neither `statements` nor `no_changes` is a stop.
 - **`--push` is for a development database.** Where the rows matter: `drizzle-kit generate`, `drizzle-kit migrate`, then `--apply`. drizzle-kit runs a migration in one transaction, so one that a row refuses is undone whole (tried: the
   same upgrade, the same value out of range, the foreign keys afterwards exactly those from before). An app that has only ever pushed runs `drizzle-kit pull --init` first, which writes the database down as a migration that has
-  already run (tried: the next `generate` finds nothing to do). The guide, the upgrade notes and the message of a failed push say so.
+  already run. The next `generate` finds nothing to do only for a simple schema: with a range, a check, a partial index, events or jobs it drops and re-creates them (the guide says how to read that). The guide, the upgrade notes and the message of a failed push say so.
 - **The URL is `drizzle.config.ts`'s,** for all of them, and drizzle-kit gets the environment the config is read in: the shell's, then `.env` as the app reads it (a `$` in a password stays one). The push's URL is the owner's, and another would check one database after pushing to another. `--database-url` is for `--check` and `--apply` elsewhere.
 
 **One function asks the `ready` conditions:** `databaseGaps(query, steps)` in `runtime/database-steps.ts`, with no Nest in it. The command, the boot line and the tests call it. It is one `SELECT ARRAY[…]` over the catalog (a column each
@@ -122,8 +122,7 @@ Tried on Postgres 16 with drizzle-kit 1.0.0-rc.4, by a second push: the schema u
 - **`codegen dev up` and Studio's push** call the same function as `--push`. (CLI-2 let the app start over a database its push had failed on; this revises that.) `dev up` gives it the URL of the database it started (it pushed to whatever the shell had, #693), refuses a `drizzle.config.ts` that names another one, and doesn't start the app after a push that failed.
 - **Every bare `drizzle-kit push` that codegen prints or documents becomes `codegen project database --push`:** what `project init` prints, the comment in the `drizzle.config.ts` it writes, `CONSUMER-SETUP.md`, the dev skills, and the
   harnesses. There are no scripts to extend: `project init` writes no backend `package.json`.
-- **Atlas and `drizzle-kit migrate`** are the app's own to run, so nothing can hook them. The file's SQL goes in a migration of its own (`atlas migrate new`, or `drizzle-kit generate --custom`), after the one that adds the key. Tried
-  with Atlas: it sees no difference between the two forms, and the next diff is empty. A dump keeps the column list. The deploy runs `--check` after migrating.
+- **`drizzle-kit migrate`** is the app's own to run, so nothing can hook it. The file's SQL goes in a migration of its own (`drizzle-kit generate --custom`), after the one that adds the key. drizzle-kit sees no difference between the two forms, and the next `generate` finds nothing. A dump keeps the column list. The deploy runs `--check` after migrating.
 - **The app says so when it boots,** an error line naming each key and the command: `[database] not as generated: note.order (…). Run: codegen project database --push, or --apply after a migration`.
   - It never stops the boot: a deploy may start the app before the file, and the database may be down. It isn't awaited. A database that can't be reached is a debug line; one that answered with an error is an error line,
     "could not check the database: …".

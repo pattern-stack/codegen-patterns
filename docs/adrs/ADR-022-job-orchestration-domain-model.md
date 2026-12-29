@@ -454,6 +454,9 @@ Runtime code reads `row.tenantId: string | null` in both modes. The `JOBS_MULTI_
 
 ### Atlas migration workflow
 
+> **Revision, 2026-12-27.** An app migrates with `drizzle-kit generate` and `drizzle-kit migrate`, not Atlas. What
+> this section says about Atlas no longer holds; see `docs/CONSUMER-SETUP.md` § Migrations.
+
 All job-related schemas are emitted as Drizzle `pgTable` declarations. Atlas consumes the Drizzle schema via the existing Atlas + Drizzle integration (see consumer-setup doc addendum — to be written in Phase 1). Consumers run `atlas migrate diff` to generate migrations, `atlas migrate apply` to apply. codegen-patterns ships the schema; it does not ship raw SQL migrations.
 
 This supersedes the older `drizzle-kit push` recommendation in `docs/CONSUMER-SETUP.md` — that section will be updated to reflect the Atlas workflow as part of Phase 1.
