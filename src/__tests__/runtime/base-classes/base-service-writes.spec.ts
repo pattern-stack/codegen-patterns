@@ -29,7 +29,7 @@ const ADA: Contact = { id: 'c1', name: 'Ada' };
 const OPENED = { opened: true };
 
 /** Every call, in order, with the handle it ran on; and what happened to the transaction the repository opened. */
-function harness(over: { row?: Contact | null; failBus?: boolean; typed?: readonly WriteEvent[]; lifecycle?: boolean; bus?: boolean } = {}) {
+function harness(over: { row?: Contact | null; failBus?: boolean; typed?: readonly WriteEvent[]; lifecycle?: boolean; bus?: boolean; isTenantItself?: boolean } = {}) {
 	const row = over.row === undefined ? ADA : over.row;
 	const calls: { call: string; tx: unknown }[] = [];
 	const events: DomainEvent[] = [];
@@ -49,7 +49,9 @@ function harness(over: { row?: Contact | null; failBus?: boolean; typed?: readon
 		update: async (_id, input, tx) => (on('update', tx), row && { ...row, ...input }),
 		delete: async (_id, tx) => (on('delete', tx), row),
 		findForWrite: async (_id, _input, tx) => (on('findForWrite', tx), row),
-		tenantOf: (written) => (written as { tenantId?: string }).tenantId,
+		// The tenant's own table answers a row's id.
+		tenantOf: (written) => (over.isTenantItself ? written.id : (written as { tenantId?: string }).tenantId),
+		isTenantItself: over.isTenantItself ?? false,
 		isEncrypted: () => false,
 		transaction: async (fn) => {
 			transactions.push('open');
@@ -218,6 +220,20 @@ describe('whose event it is, under `events.multi_tenant: true`', () => {
 
 	it('a row of an entity with no tenant, there: the caller’s', async () => {
 		expect(await tenantsOf({ userId: 'admin', tenantId: 't1' }, untenanted, true)).toEqual([['contact.created', 't1'], ['contact_created', 't1']]);
+	});
+
+	// TEN-2: a row of the tenant's own table is a tenant, so the caller's is never its own when it is new.
+	it.each([
+		['a member of another household', { userId: 'u1', tenantId: 't1' }, false],
+		['a person in none yet', { userId: 'u1', roles: [] }, false],
+		['somebody in no tenant', { userId: 'u1', tenantId: null }, false],
+		['the app itself', systemActor(undefined), false],
+		['nobody at all, in a script', null, false],
+		['an admin over every tenant', { userId: 'admin', tenantId: 't1' }, true],
+	] as Array<[string, RequesterContext | null, boolean]>)('a new household, made by %s: its own', async (_who, requester, all) => {
+		const h = harness({ typed: ['created'], isTenantItself: true });
+		expect(await tenantsOf(requester, untenanted, all, { h })).toEqual([['contact.created', 'c1'], ['contact_created', 'c1']]);
+		expect(h.typed.map(({ actorId }) => actorId)).toEqual(h.typed.map(() => requester?.userId ?? null));
 	});
 
 	it('anywhere else, the caller’s, which is the row’s', async () => {

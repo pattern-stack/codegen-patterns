@@ -158,6 +158,7 @@ import { foreignKeyColumnNullable } from '../../../../src/schema/field-nullabili
 import { behaviorWithTimezone } from '../../../../src/schema/field-timestamp.js';
 import { SYNC_MODES } from '../../../../src/schema/sync.js';
 import { resolveTenancy } from '../../../../src/schema/tenancy.js';
+import { TENANT_ENTITY_COLUMN } from '../../../../src/schema/tenant-entity.js';
 import { fieldsWithUserColumn, userColumnOf } from '../../../../src/schema/user-column.js';
 import { parentKeyOf } from '../../../../src/derived/integration/parent-keys.js';
 import { asksForFeed } from '../../../../src/derived/sync/mode.js';
@@ -2213,14 +2214,10 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // The write half's input (S4): a child's base — the natural-key upsert it writes through. The derivation
   // (`apiSurface.repository.methods` / `.service.methods`) decides which writes exist; nothing here does.
   const inheritanceBase = inheritanceBaseOf(definition, entityLookup?.definitions ? entityLookup.definitions() : []);
-  // The scope a child's repository declares: its tenant column (the base's, carried as a copy), plus
-  // the base's lifecycle scope. A plain entity's is its own `tenantScoped`.
-  const scopeTenantColumn = tenantScoped ? tenancy.prop : isChild && inheritedChild.tenant ? inheritedChild.tenant.prop : null;
-  const scopeTenantScoped = scopeTenantColumn !== null;
   // REL-1's scope derivation over the whole set (`scopeOfEntity`, `src/emitters/relations/scope.ts`): the shapes'
   // reference nullability reads it, and so does a part's owner scope below.
   const scopeInput = {
-    // Asked for a family base only, whose children it lists. Unguarded: "no lookup" must not read as "no children".
+    // A family base's children, and which entity is the tenant itself (TEN-2). Unguarded: "no lookup" must not read as neither.
     definitions: () => entityLookup.definitions(),
     definitionOf: (name) => (name === entityName ? definition : entityLookup?.definition ? entityLookup.definition(name) : null),
     pluralOf: (name) => {
@@ -2228,6 +2225,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       return block ? entityModuleNaming(block, modulesDir).plural : undefined;
     },
     tenancyColumn: projectTenancyColumn,
+    tablePrefix: projectTablePrefix,
   };
   // RFC-0006 §2.3 / PART-2: the rows this entity's rows follow — a child's base (`baseScope`), a part's owner
   // (`ownerScope`), a base's children's owners (`children`, FAM-2). The relations manifest prints each once, in this
@@ -2235,11 +2233,17 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // that cannot be dropped).
   // Locals built by hand (a unit test) carry no lookup, and have nothing to follow.
   const ownScope = entityLookup ? scopeOfEntity(entityName, scopeInput) : null;
+  // The column a repository's tenant filter is on, from the same scope the manifest prints: the entity's own tenant column, a
+  // child's copy of its base's, or the `id` of the tenant's own table (TEN-2).
+  const scopeTenantColumn = entityLookup ? (ownScope?.tenantColumn ?? null) : tenantScoped ? tenancy.prop : null;
+  const scopeTenantScoped = scopeTenantColumn !== null;
+  const isTheTenant = scopeTenantColumn === TENANT_ENTITY_COLUMN;
   const followedScopes = ownScope?.baseScope || ownScope?.ownerScope || ownScope?.children
     ? {
         scopeConst: scopeConstName(entityNamePlural),
         baseScope: !!ownScope.baseScope,
         ownerScope: !!ownScope.ownerScope,
+        ownerIsTheTenant: ownScope.ownerScope?.scope.tenantColumn === TENANT_ENTITY_COLUMN,
         children: !!ownScope.children,
       }
     : null;
@@ -2266,6 +2270,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // The columns a child carries from its base, right after `id`: the kind (the
   // base's own pgEnum, fixed by DEFAULT + CHECK) and the tenant column (NOT
   // NULL). Both are copies the base row owns, pinned by the two composite FKs.
+  // A base that is the tenant itself has no tenant column to copy (TEN-2).
   const inheritedKeyColumns = [];
   if (isChild) {
     // The base's own database enum, typed down to this kind; or, when its kinds are text, this kind and no other, so
@@ -3724,6 +3729,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     versionOperation,
     scopeHasUserAxis,
     scopeTenantColumn,
+    isTheTenant,
 
     // Declarative queries
     processedQueries,

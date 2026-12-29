@@ -15,7 +15,7 @@ import type { PgTable } from 'drizzle-orm/pg-core';
 import type { DrizzleTx } from '../types/drizzle';
 import { BaseRepository } from './base-repository';
 import { assertBaseOnlyKind, EmptyKeyError } from './inheritance';
-import { ownerOfNew, tableScope, tenantAxisPredicate, USER_KEY, type TableScope } from './scope-filters';
+import { isTenantItself, ownerOfNew, tableScope, tenantAxisPredicate, USER_KEY, type TableScope } from './scope-filters';
 import { column } from './table-columns';
 import { CrossTenantWriteError, tryGetRequester } from './tenant-context';
 import type {
@@ -418,7 +418,8 @@ export abstract class IntegratedEntityRepository<
       owner,
       self: tableScope(this.tableRef, this.scopeConfigFor()),
       identity: (on) => {
-        if (on.tenantScoped && tryGetRequester()?.tenantScope === 'all') {
+        // The tenant itself is one row over all tenants, so there its external id names one (TEN-2).
+        if (on.tenantScoped && !isTenantItself(on) && tryGetRequester()?.tenantScope === 'all') {
           throw new CrossTenantWriteError(
             owner,
             'a parent cannot be named by its external id inside withAllTenants(): with the tenant filter dropped, ' +

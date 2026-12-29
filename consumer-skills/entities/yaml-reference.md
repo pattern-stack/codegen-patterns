@@ -114,6 +114,28 @@ tenant_scoped: { nullable: true }          # some rows belong to no tenant
   `updated_at`, `deleted_at`, `user_id`, `provider`, `external_id`, `provider_metadata`, including the ones
   `pattern: Integrated` implies). The error names the entity, the column and what owns it.
 - **Not listed in `fields:` of a unique entry.** The tenant column is prefixed automatically; listing it is an error.
+- **In an app with tenants, a table every tenant reads says so:** `tenant_scoped: false`. `entity new` warns of an entity that writes neither, and
+  `project access --check` and `entity validate --strict` fail on it. Not of a part, which follows its owner, nor of one with `user_tracking`.
+
+### The tenant's own table
+
+The entity your tenant column points at (`household`, for `household_id`) is the tenant itself. Codegen finds it from the key, a
+`belongs_to`, a `part_of` or a field's `foreign_key: households.id`, so write one on at least one `tenant_scoped` entity. **A requester
+reads and changes only the row that is their own tenant, whatever their role;** another tenant's is a 404. Its kinds and its parts
+follow it. `codegen project access` says which entity it is, or that the tenant is outside the app.
+
+- **`entity new` stops when it can't tell:** two entities under one tenant column, a key onto another column than `id`, or an entity named
+  as the column is (`household` for `household_id`) with no key onto it. The tenant's entity can't be `tenant_scoped` or a kind.
+- **When the warning above names your `household`,** no key says it is the tenant: check that `tenancy.column` is the column your entities use,
+  and that one of them has the `belongs_to`.
+- **Anybody with the `create` permission can make one,** with a tenant or without. It is a 404 to them until a request names it as its tenant.
+- **Code that reads several of them says so:** `withAllTenants(() => households.findByIds(ids))`. It can't change them that way,
+  nor write a part of one that has no tenant column: act in each with `withTenantScope(id, fn)`.
+- **A key onto it that isn't the tenant column** (`to_household_id`) reads back as `null` when it names another tenant, and is typed so.
+- **It can't point at a row of its own** (`main_account_id` on `household`), and that is refused: it has no tenant column, so no key can
+  hold the two together. Say it on the other row (`is_main` on `account`), or write `cross_tenant: true`, and it can name any tenant's.
+- **A unique on it holds over all tenants.** With a unique `slug`, a create answered with 409 tells that another tenant has that value.
+- `custom_fields:` and `eav: true` are refused on it for now. Put them on a part of it.
 
 ## `fields:` — columns
 
@@ -461,7 +483,8 @@ relationships:
   though the owner's YAML never mentions the part. Do not also declare a `has_many` onto the part over the same key.
 - **The rules across files** (`entity validate`, `entity new`): one `part_of` per entity, an owner that exists and
   is not the part, no cycle (parts can have parts), the owner's `context:` (write the same value, or none on both),
-  and the owner's tenancy: a part is `tenant_scoped` exactly when its owner is, on the same column. A cycle through a
+  and the owner's tenancy: a part is `tenant_scoped` exactly when its owner is, on the same column (a part of the tenant itself may
+  be either: it is read only with its tenant). A cycle through a
   family is one too: a child's owner can't be a part of that child's base, nor a base a part of its own child.
   `inverse:` is a name the owner doesn't have yet: not a relationship or role of it, and not a column, its base's
   columns and the ones codegen adds (`createdAt`, `tenantId`, `deletedAt`) included.

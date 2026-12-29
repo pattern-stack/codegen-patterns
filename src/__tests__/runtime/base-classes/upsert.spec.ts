@@ -403,15 +403,16 @@ describe('upsertRows: refusals', () => {
 		});
 		expect(plain.reads).toEqual([]);
 		// Matched any other way, the read misses the row, and another kind under this key is reported as another user's row.
+		// And only among the caller's own, or the answer would say what kind another user's row is.
 		expect(base.reads.map(render)).toEqual([
-			'(("things"."kind" <> $1) and ((("things"."code" = $2) and (("things"."alias" is null)) and ("things"."level" = $3))))',
+			'(("things"."kind" <> $1) and ((("things"."code" = $2) and (("things"."alias" is null)) and ("things"."level" = $3))) and ("things"."user_id" = $4))',
 		]);
 	});
 
 	it('a date key left out went in as today, not as the moment `now()` is', async () => {
 		const { repo, reads } = setup({ userTracking: true, discriminator: 'kind' }, () => []);
 		await as(() => thrown(repo.upsert([{ kind: 'memo' }], { conflictTarget: ['day'] })));
-		expect(reads.map(render)).toEqual(['(("things"."kind" <> $1) and ("things"."day" = cast(now() as date)))']);
+		expect(reads.map(render)).toEqual(['(("things"."kind" <> $1) and ("things"."day" = cast(now() as date)) and ("things"."user_id" = $2))']);
 	});
 
 	it('a kind left out is the one the column gives it: that is what the refusal names, and what the read compares', async () => {
@@ -420,7 +421,7 @@ describe('upsertRows: refusals', () => {
 			return { error: await as(() => thrown(repo.upsert([{ code: 'a' }]))), read: dialect.sqlToQuery(reads[0]!) };
 		};
 		const mine = await refused([{ id: 'x' }]);
-		expect(mine.read).toMatchObject({ sql: '(("things"."sort" <> $1) and ("things"."code" = $2))', params: ['memo', 'a'] });
+		expect(mine.read).toMatchObject({ sql: '(("things"."sort" <> $1) and ("things"."code" = $2) and ("things"."user_id" = $3))', params: ['memo', 'a', 'u'] });
 		expect(mine.error).toBeInstanceOf(KindMismatchError);
 		expect(mine.error.expectedKind).toBe('memo');
 		expect((await refused([])).error).toBeInstanceOf(OutOfScopeWriteError);

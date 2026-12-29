@@ -297,11 +297,12 @@ function linkEntityFile(projectDir: string, req: RelationshipRequest): Relations
 
 	const config = configOrDefaults(loadProjectConfig(realProjectDir(projectDir)));
 	const projectColumn = config.tenancy.column;
+	const tablePrefix = config.tables.prefix;
 	for (const end of [req.from, req.to]) requireEntityFile(projectDir, end);
 	const definitions = readEntities(projectDir);
 	const [fromRows, toRows] = [req.from, req.to].map((end) => {
 		try {
-			return whoseRows(end, { definitions, tenancyColumn: projectColumn });
+			return whoseRows(end, { definitions, tenancyColumn: projectColumn, tablePrefix });
 		} catch (err) {
 			// The end's own YAML is at fault (an owner that isn't there, a tenant column of another type): say which.
 			throw new RelationshipRequestError(`'${end}' can't be linked yet: ${err instanceof Error ? err.message : String(err)}`);

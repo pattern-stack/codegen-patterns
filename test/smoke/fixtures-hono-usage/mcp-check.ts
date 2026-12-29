@@ -313,6 +313,7 @@ export async function mcpCheck(url: string): Promise<void> {
     await asAda.refused('not-found', 'update_record', { entity: 'project', id: garden.id, values: { title: 'mine' } });
     await asAda.refused('not-found', 'delete_record', { entity: 'project', id: garden.id });
     same((await asBen.call('get_record', { entity: 'project', id: garden.id })).record['title'], 'garden', "the other workspace's project is still there");
+    await anotherWorkspaceOverMcp(asAda, asBen, south, garden.id);
 
     // One person's rows, and a day is a day.
     const draft = (await asAda.call('create_record', { entity: 'draft', values: { title: 'mine', dueOn: '2027-03-12', opensAt: '2027-03-12T09:30:00.000Z' } })).record;
@@ -421,6 +422,18 @@ export async function mcpCheck(url: string): Promise<void> {
     await new Promise((resolve) => server.close(resolve));
     await app.stop();
   }
+}
+
+type AsMcp = {
+  call: (name: string, args?: Record<string, unknown>) => Promise<Answer>;
+  refused: (reason: string, name: string, args: Record<string, unknown>) => Promise<Answer>;
+};
+
+/** TEN-2: a search from north finds nothing of south's, and south's id among the values writes nothing there. */
+async function anotherWorkspaceOverMcp(asAda: AsMcp, asBen: AsMcp, south: string, garden: string): Promise<void> {
+  same((await asAda.call('find_records', { entity: 'project', query: 'garden' })).records, [], "a search in north finds nothing of south's");
+  await asAda.refused('unknown-value', 'create_record', { entity: 'project', values: { title: 'lamp', workspaceId: south } });
+  same((await asBen.call('find_records', { entity: 'project' })).records.map((r) => [r.id, r['title']]), [[garden, 'garden']], "south's rows are as they were");
 }
 
 if (import.meta.main) {

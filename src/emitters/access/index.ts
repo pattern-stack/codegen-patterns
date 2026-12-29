@@ -6,7 +6,7 @@
 
 import path from 'node:path';
 
-import type { AccessLink, Permission, PermissionCatalog, ProjectAccess, Tick } from '../../derived/access/types.js';
+import type { AccessLink, AccessTenant, Permission, PermissionCatalog, ProjectAccess, Tick } from '../../derived/access/types.js';
 import { CODEGEN_BANNER, writeGeneratedFile } from '../../utils/generated-file.js';
 
 export const PERMISSIONS_FILE = 'permissions.ts';
@@ -15,6 +15,12 @@ export const ACCESS_DOC_FILE = 'ACCESS.md';
 /** `ROLE_GRANTS`' check: every role, each over permissions the catalog has. */
 const ROLE_GRANTS_TYPE =
 	'globalThis.Readonly<\n\tglobalThis.Record<Role, globalThis.Readonly<globalThis.Partial<globalThis.Record<Permission, readonly string[]>>>>\n>';
+
+/** Which entity is the tenant (TEN-2): its rows are out of reach of every role but their own tenant's. */
+const tenantLine = ({ entity, because }: AccessTenant): string =>
+	entity === null
+		? `The tenant is outside the app: ${because}.`
+		: `The tenant is \`${entity}\` (\`${because}\` points at it): whatever their role, a requester reads and changes only the one that is their tenant.`;
 
 const literal = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
@@ -224,7 +230,7 @@ export function formatAccessTable(access: ProjectAccess): string[] {
 			for (const e of group.entities) lines.push(`    ${e.entity}: ${e.methods.join(', ')}`);
 		}
 	}
-	if (access.notices.length > 0) lines.push('', ...access.notices);
+	lines.push('', tenantLine(access.tenant), ...access.notices);
 	return lines;
 }
 
@@ -255,7 +261,7 @@ export function renderAccessMarkdown(access: ProjectAccess): string {
 		'blocks of `codegen.config.yaml` (the roles and their grants). `codegen project access` prints the same table.',
 		'',
 	];
-	out.push(...access.notices.flatMap((l) => [l, '']));
+	out.push(...access.notices.flatMap((l) => [l, '']), tenantLine(access.tenant), '');
 
 	if (roles.length > 0) {
 		out.push('## Roles', '');

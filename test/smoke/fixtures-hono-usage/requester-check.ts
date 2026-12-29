@@ -222,10 +222,85 @@ export async function requesterCheck(url: string): Promise<void> {
     assert(paths['/workspaces']?.post?.operationId === 'workspaceCreate', `the document has the workspace commands: ${Object.keys(paths).join(', ')}`);
     assert(paths['/memberships']?.get !== undefined && paths['/users/me']?.get !== undefined, `the document has the member list and /users/me: ${Object.keys(paths).join(', ')}`);
     assert(paths['/projects']?.get?.operationId === 'listProjects', "the document has the entities' operations");
+
+    await theWorkspaceItself(app, call, { ada, ben, north, south, garden, dee: await person('dee') });
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await app.stop();
   }
+}
+
+/**
+ * The workspace is the tenant (TEN-2): a new person's first minute, as `CONSUMER-SETUP.md` has it, somebody in two
+ * workspaces, and Ada trying south's own row. No way in reads or writes a workspace by its id, so the row is tried
+ * through the service and the repository an app's own route would call.
+ */
+async function theWorkspaceItself(
+  app: ReturnType<typeof composeApp>,
+  call: (method: string, path: string, asking?: Asking) => Promise<Answer>,
+  { ada, ben, north, south, garden, dee }: Record<'ada' | 'ben' | 'north' | 'south' | 'garden' | 'dee', string>,
+): Promise<void> {
+  const ok = async <T>(status: number, method: string, path: string, asking: Asking): Promise<T> => {
+    const answer = await call(method, path, asking);
+    assert(answer.status === status, `${method} ${path} is ${status}: ${JSON.stringify(answer)}`);
+    return answer.body as T;
+  };
+  type Mine = Array<{ workspace: { id: string; name: string }; role: string }>;
+  const listed = async (who: string) => (await ok<Mine>(200, 'GET', '/workspaces/mine', { who })).map((m) => [m.workspace.name, m.role]).sort();
+  const projects = async (who: string, workspace: string, path = '/projects') =>
+    (await ok<{ items: Array<{ title: string }> }>(200, 'GET', path, { who, workspace })).items.map((p) => p.title).sort();
+
+  // The first minute.
+  same(await listed(dee), [], 'somebody new is in no workspace');
+  const made = await ok<{ workspace: { id: string }; role: string }>(201, 'POST', '/workspaces', { who: dee, body: { name: 'smiths', slug: 'smiths' } });
+  const own = made.workspace.id;
+  same(await projects(dee, own), [], 'a new workspace is empty');
+  await ok(201, 'POST', '/projects', { who: dee, workspace: own, body: { title: 'shed' } });
+  same(await projects(dee, own), ['shed'], 'and is read by the next request that names it');
+  same(await listed(dee), [['smiths', 'owner']], 'the one they made');
+  const taken = await call('POST', '/workspaces', { who: dee, body: { name: 'south', slug: 'south' } });
+  assert(taken.status === 409, `a slug another workspace has is 409: ${JSON.stringify(taken)}`);
+
+  // In two: each request reads the one it names, and the list names both.
+  await ok(201, 'POST', '/memberships', { who: ben, workspace: south, body: { userId: dee, role: 'member' } });
+  same(await projects(dee, own), ['shed'], "their own request reads their own");
+  same(await projects(dee, south), ['garden'], "a request naming south reads south's");
+  same(await listed(dee), [['smiths', 'owner'], ['south', 'member']], 'the list names both');
+
+  // Ada, of north, and south's own row. No route reads or writes one by its id.
+  const asAda = <T>(fn: () => T | Promise<T>) => app.system('requester').runAs({ principalId: ada, workspaceId: north }, fn);
+  const asBen = <T>(fn: () => T | Promise<T>) => app.system('requester').runAs({ principalId: ben, workspaceId: south }, fn);
+  const { service } = app.module('identity').workspace;
+  const repository = app.module('identity').repositories.workspace;
+  const before = await asBen(() => repository.findById(south));
+  assert(before?.name === 'south', `Ben reads south: ${JSON.stringify(before)}`);
+  for (const method of ['GET', 'PATCH', 'DELETE']) {
+    await ok(404, method, `/workspaces/${south}`, { who: ada, workspace: north, body: method === 'PATCH' ? { name: 'taken' } : undefined });
+  }
+  // `workspace.read` is nobody's (identity's note), so the service refuses a read of any workspace, one's own too.
+  const reads: Array<() => Promise<unknown>> = [() => service.findById(south), () => service.get(south), () => service.page(), () => service.findBySlug('south')];
+  for (const read of reads) {
+    same(await asAda(read).then(() => 'answered', (err: { code?: string }) => err.code), 'not_granted', 'a read through the service');
+  }
+  // The repository is what a route of the app's own reads and writes through, whatever it grants.
+  same(await asAda(() => repository.findById(south)), null, "get: south isn't there");
+  same((await asAda(() => repository.list())).map((w) => w.id), [north], "list: north's alone");
+  same(await asAda(() => repository.findBySlug('south')), null, "search: not by south's slug");
+  same(await asAda(() => repository.update(south, { name: 'taken' })), null, 'update: no row');
+  same(await asAda(() => repository.delete(south)), null, 'delete: no row');
+  same(await asBen(() => repository.findById(south)), before, 'south is as it was');
+
+  // Another workspace's id in a body is refused, and nothing is written.
+  for (const [path, body] of [
+    ['/projects', { title: 'lamp', workspaceId: south }],
+    ['/workspaces', { name: 'attic', slug: 'attic', id: south }],
+  ] as const) {
+    const sent = await call('POST', path, { who: ada, workspace: north, body });
+    assert(sent.status === 400 && JSON.stringify(sent.body).includes('unrecognized_keys'), `POST ${path} with south's id is 400: ${JSON.stringify(sent)}`);
+  }
+  same(await asBen(() => repository.findById(south)), before, 'south is still as it was');
+  same(await projects(ben, south), ['garden'], "and so are south's rows");
+  assert((await call('GET', `/projects/${garden}`, { who: ben, workspace: south })).status === 200, 'Ben still has his project');
 }
 
 type Call = (method: string, path: string, asking?: Asking) => Promise<Answer>;

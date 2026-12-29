@@ -9,5 +9,5 @@ behaviors: [timestamps, soft_delete]
 defines_custom_fields: { options: field_option }
 
 fields:
-  tenant_id: { type: uuid, required: true }
+  household_id: { type: uuid, required: true }
   label: { type: string, required: true }

@@ -64,11 +64,11 @@ tenancy:
   column: ${IDENTITY_TENANT_COLUMN}
 `;
 
-/** The entity YAMLs (under `dir`, recursively) that declare `tenant_scoped:`. */
+/** The entity YAMLs (under `dir`, recursively) whose rows are a tenant's. `tenant_scoped: false` has no tenant column to keep. */
 function tenantScopedYamls(dir: string): string[] {
 	if (!fs.existsSync(dir)) return [];
 	return fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(
-		(f) => /\.ya?ml$/.test(f) && /^tenant_scoped:/m.test(fs.readFileSync(path.join(dir, f), 'utf8')),
+		(f) => /\.ya?ml$/.test(f) && /^tenant_scoped:(?!\s*false\b)/m.test(fs.readFileSync(path.join(dir, f), 'utf8')),
 	);
 }
 

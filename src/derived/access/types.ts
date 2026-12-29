@@ -168,11 +168,12 @@ export interface AccessContext {
  *   by accident"), or a project with permissions and no `access:` block.
  * - `event_tenant`: the app's events don't say whose they are, and an entity's rows belong to a tenant.
  * - `synced_fields`: a sync saves custom fields as the app itself, and the role `system` may not save one.
+ * - `tenant_unsaid`: every tenant reads an entity's rows, and it doesn't write `tenant_scoped` to say whether that is meant (TEN-2).
  * - `kind_unasked`: a capability's own method that changes a base's rows, where each row's kind has to be asked for.
  * - `unused`: a declaration that reaches nothing: a `contexts:` entry no entity is in.
  */
 export interface AccessIssue {
-	rule: 'reference' | 'coverage' | 'event_tenant' | 'kind_unasked' | 'synced_fields' | 'unused';
+	rule: 'reference' | 'coverage' | 'event_tenant' | 'kind_unasked' | 'synced_fields' | 'tenant_unsaid' | 'unused';
 	/** What generation does with it: `error` stops `entity new`, `warning` is printed. Its rule's row says which. */
 	severity: 'error' | 'warning';
 	/** Where: `access.roles.member.grants[1]`, `entity task: permissions[0]`, `contexts.wrok`, or an entity's name. */
@@ -291,7 +292,15 @@ export interface OutsideActions {
 }
 
 /** The whole derivation: what `codegen project access --json` prints. */
+/** The tenant (TEN-2): the entity whose rows are each their own tenant's, or `null` when the tenant is outside the app. */
+export interface AccessTenant {
+	entity: string | null;
+	/** The key that says so (`task.relationships.household`), or why it is outside, in words. */
+	because: string;
+}
+
 export interface ProjectAccess {
+	tenant: AccessTenant;
 	/** The built-in actions, from `ACTIONS`. */
 	actions: { name: string; about: string; writes: boolean }[];
 	catalog: PermissionCatalog;

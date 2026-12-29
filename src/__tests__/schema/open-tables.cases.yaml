@@ -1,0 +1,549 @@
+# The YAML shapes an attack on the household lock tried (TEN-2): how a table of an app with tenants can come to be open to them all.
+# `column` is `tenancy.column` (absent: the default), `prefix` is `tables.prefix`. Of each: which entity is the tenant (`outside`: none here), or
+# why generation is refused, and the entities the author is asked about (`tenant_unsaid`). Read by `open-tables.test.ts`.
+00-control:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+01-hasmany-only-tenant_id:
+  column: tenant_id
+  tenant: outside
+  asked: [household]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } }, relationships: { tasks: { type: has_many, target: task, foreign_key: tenant_id } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true } } }
+01b-hasmany-only-household_id:
+  column: household_id
+  refused: tenant_entity_unsaid
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } }, relationships: { tasks: { type: has_many, target: task, foreign_key: household_id } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true } } }
+02-plain-uuid-tenant_id:
+  column: tenant_id
+  tenant: outside
+  asked: [household]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true } } }
+02b-plain-uuid-declared:
+  column: tenant_id
+  tenant: outside
+  asked: [household]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true }, tenant_id: { type: uuid, required: true } } }
+02c-plain-uuid-household_id:
+  column: household_id
+  refused: tenant_entity_unsaid
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true } } }
+02d-column-other-name:
+  column: home_id
+  tenant: outside
+  asked: [household]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true }, home_id: { type: uuid, required: true } } }
+03-fk-table-wrong:
+  column: household_id
+  tenant: outside
+  asked: [household]
+  entities:
+    - { entity: { name: household, plural: households, table: app_households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true }, household_id: { type: uuid, required: true, foreign_key: households.id } } }
+03b-fk-table-right:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households, table: app_households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true }, household_id: { type: uuid, required: true, foreign_key: app_households.id } } }
+03c-fk-prefix-wrong:
+  column: household_id
+  prefix: app_
+  tenant: outside
+  asked: [household]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true }, household_id: { type: uuid, required: true, foreign_key: households.id } } }
+03d-fk-prefix-right:
+  column: household_id
+  prefix: app_
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true }, household_id: { type: uuid, required: true, foreign_key: app_households.id } } }
+04-column-matches-nothing:
+  column: tenant_id
+  tenant: outside
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, fields: { title: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+04b-one-scoped-other:
+  column: tenant_id
+  tenant: outside
+  asked: [household]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+04c-default-column:
+  tenant: outside
+  asked: [household]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+04d-nobody-scoped-column-set:
+  column: household_id
+  tenant: household
+  asked: [task]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+04e-silent-member:
+  column: household_id
+  tenant: household
+  asked: [member]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: member, plural: members }, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+05-second-column:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: note, plural: notes }, tenant_scoped: { column: org_id }, fields: { body: { type: string, required: true } } }
+05b-org-has-many:
+  column: household_id
+  refused: tenant_entity_unsaid
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: org, plural: orgs }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: note, plural: notes }, tenant_scoped: { column: org_id }, fields: { body: { type: string, required: true } } }
+05c-org-key:
+  column: household_id
+  refused: tenant_entity_two_answers
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: org, plural: orgs }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: note, plural: notes }, tenant_scoped: { column: org_id }, fields: { body: { type: string, required: true } }, relationships: { org: { type: belongs_to, target: org, foreign_key: org_id } } }
+07-other-rel-name:
+  column: tenant_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true } }, relationships: { home: { type: belongs_to, target: household, foreign_key: tenant_id } } }
+08-plural:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: homes }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true }, household_id: { type: uuid, required: true, foreign_key: homes.id } } }
+08b-plural-wrong:
+  column: household_id
+  tenant: outside
+  asked: [household]
+  entities:
+    - { entity: { name: household, plural: homes }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { title: { type: string, required: true }, household_id: { type: uuid, required: true, foreign_key: households.id } } }
+10-ref-to-scoped:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: comment, plural: comments }, fields: { name: { type: string, required: true } }, relationships: { task: { type: belongs_to, target: task, foreign_key: task_id } } }
+11-hasmany-photo:
+  column: household_id
+  tenant: household
+  asked: [photo]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } }, relationships: { photos: { type: has_many, target: photo, foreign_key: household_id } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: photo, plural: photos }, fields: { name: { type: string, required: true }, household_id: { type: uuid, required: true } } }
+12-plain-photo:
+  column: household_id
+  tenant: household
+  asked: [photo]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: photo, plural: photos }, fields: { name: { type: string, required: true }, household_id: { type: uuid, required: true } } }
+12b-plain-photo-other-col:
+  column: household_id
+  tenant: household
+  asked: [photo]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: photo, plural: photos }, fields: { name: { type: string, required: true }, owner_household_id: { type: uuid, required: true } } }
+12c-photo-fk-wrong-table:
+  column: household_id
+  tenant: household
+  asked: [photo]
+  entities:
+    - { entity: { name: household, plural: households, table: app_households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: photo, plural: photos }, fields: { name: { type: string, required: true }, household_id: { type: uuid, required: true, foreign_key: households.id } } }
+13a-fk-schema:
+  column: household_id
+  tenant: outside
+  asked: [household]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true }, household_id: { type: uuid, required: true, foreign_key: public.households.id } } }
+13b-fk-singular:
+  column: household_id
+  tenant: outside
+  asked: [household]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true }, household_id: { type: uuid, required: true, foreign_key: household.id } } }
+13c-fk-nocol:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true }, household_id: { type: uuid, required: true, foreign_key: households } } }
+13d-target-plural:
+  column: household_id
+  tenant: outside
+  asked: [household]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: households, foreign_key: household_id } } }
+14-hasone:
+  column: household_id
+  tenant: household
+  asked: [setting]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } }, relationships: { settings: { type: has_one, target: setting, foreign_key: household_id } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: setting, plural: settings }, fields: { name: { type: string, required: true }, household_id: { type: uuid, required: true } } }
+20-household-part:
+  column: household_id
+  tenant: household
+  asked: [building]
+  entities:
+    - { entity: { name: building, plural: buildings }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } }, relationships: { building: { type: part_of, target: building, foreign_key: building_id, inverse: households } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+20b-household-part-silent-building:
+  column: household_id
+  tenant: household
+  asked: [building, floor]
+  entities:
+    - { entity: { name: building, plural: buildings }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } }, relationships: { building: { type: part_of, target: building, foreign_key: building_id, inverse: households } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: floor, plural: floors }, fields: { name: { type: string, required: true } }, relationships: { building: { type: belongs_to, target: building, foreign_key: building_id } } }
+21-rooms:
+  column: household_id
+  tenant: household
+  asked: [scratch, gauge]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: room, plural: rooms }, fields: { name: { type: string, required: true } }, relationships: { household: { type: part_of, target: household, foreign_key: household_id, inverse: rooms } } }
+    - { entity: { name: shelf, plural: shelves }, fields: { name: { type: string, required: true } }, relationships: { room: { type: part_of, target: room, foreign_key: room_id, inverse: shelves } } }
+    - { entity: { name: scratch, plural: scratches }, fields: { name: { type: string, required: true } }, relationships: { room: { type: belongs_to, target: room, foreign_key: room_id } } }
+    - { entity: { name: gauge, plural: gauges }, fields: { name: { type: string, required: true } }, relationships: { shelf: { type: belongs_to, target: shelf, foreign_key: shelf_id } } }
+21b-rooms-clean:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: room, plural: rooms }, fields: { name: { type: string, required: true } }, relationships: { household: { type: part_of, target: household, foreign_key: household_id, inverse: rooms } } }
+    - { entity: { name: shelf, plural: shelves }, fields: { name: { type: string, required: true } }, relationships: { room: { type: part_of, target: room, foreign_key: room_id, inverse: shelves } } }
+21c-ref-room-crosstenant:
+  column: household_id
+  tenant: household
+  asked: [scratch]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: room, plural: rooms }, fields: { name: { type: string, required: true } }, relationships: { household: { type: part_of, target: household, foreign_key: household_id, inverse: rooms } } }
+    - { entity: { name: scratch, plural: scratches }, fields: { name: { type: string, required: true } }, relationships: { room: { type: belongs_to, target: room, foreign_key: room_id, cross_tenant: true } } }
+21d-hasmany-from-room:
+  column: household_id
+  tenant: household
+  asked: [sensor]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: room, plural: rooms }, fields: { name: { type: string, required: true } }, relationships: { household: { type: part_of, target: household, foreign_key: household_id, inverse: rooms }, sensors: { type: has_many, target: sensor, foreign_key: room_id } } }
+    - { entity: { name: sensor, plural: sensors }, fields: { name: { type: string, required: true }, room_id: { type: uuid, required: true } } }
+22-household-kind:
+  column: household_id
+  refused: tenant_entity_kind
+  entities:
+    - { entity: { name: party, plural: partys }, discriminator: kind, fields: { name: { type: string, required: true }, kind: { type: enum, choices: [ household, firm ], required: true } } }
+    - { entity: { name: household, plural: households }, inherits: party, fields: { motto: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+22b-household-kind-hasmany:
+  column: tenant_id
+  tenant: outside
+  asked: [party]
+  entities:
+    - { entity: { name: party, plural: partys }, discriminator: kind, fields: { name: { type: string, required: true }, kind: { type: enum, choices: [ household, firm ], required: true } } }
+    - { entity: { name: household, plural: households }, inherits: party, fields: { motto: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { party: { type: belongs_to, target: party, foreign_key: party_id } } }
+22c-party-tenant:
+  column: party_id
+  tenant: party
+  asked: [gift]
+  entities:
+    - { entity: { name: party, plural: partys }, discriminator: kind, fields: { name: { type: string, required: true }, kind: { type: enum, choices: [ household, firm ], required: true } } }
+    - { entity: { name: household, plural: households }, inherits: party, fields: { motto: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { party: { type: belongs_to, target: party, foreign_key: party_id } } }
+    - { entity: { name: gift, plural: gifts }, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+22d-kind-fieldfk:
+  column: party_id
+  tenant: party
+  asked: [gift]
+  entities:
+    - { entity: { name: party, plural: partys }, discriminator: kind, fields: { name: { type: string, required: true }, kind: { type: enum, choices: [ household, firm ], required: true } } }
+    - { entity: { name: household, plural: households }, inherits: party, fields: { motto: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { party: { type: belongs_to, target: party, foreign_key: party_id } } }
+    - { entity: { name: gift, plural: gifts }, fields: { name: { type: string, required: true }, household_id: { type: uuid, required: true, foreign_key: households.id } } }
+22e-kind-key-over-tenant-col:
+  column: party_id
+  refused: tenant_entity_kind
+  entities:
+    - { entity: { name: party, plural: partys }, discriminator: kind, fields: { name: { type: string, required: true }, kind: { type: enum, choices: [ household, firm ], required: true } } }
+    - { entity: { name: household, plural: households }, inherits: party, fields: { motto: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: party_id } } }
+23-junction-only:
+  column: tenant_id
+  tenant: outside
+  asked: [household, person]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: person, plural: people }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } } }
+23b-junction-only-household_id:
+  column: household_id
+  tenant: household
+  asked: [person]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: person, plural: people }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+23c-junction-nobody-scoped:
+  column: household_id
+  refused: tenant_entity_unsaid
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: person, plural: people }, fields: { name: { type: string, required: true } } }
+23d-junction-task-person:
+  column: household_id
+  tenant: household
+  asked: [person]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: person, plural: people }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+24-lease-steals:
+  column: tenant_id
+  tenant: person
+  asked: [household, lease]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: person, plural: people }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: lease, plural: leases }, fields: { name: { type: string, required: true } }, relationships: { tenant: { type: belongs_to, target: person, foreign_key: tenant_id } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } } }
+24b-external-first:
+  column: tenant_id
+  tenant: outside
+  asked: [household, member]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true }, tenant_id: { type: uuid, required: true, foreign_key: auth_orgs.id } } }
+    - { entity: { name: member, plural: members }, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: tenant_id } } }
+25-false-holder:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: false, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: note, plural: notes }, tenant_scoped: true, fields: { name: { type: string, required: true } } }
+26-scoped-diff-col-key:
+  column: tenant_id
+  tenant: outside
+  asked: [household]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: note, plural: notes }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+40-role-one-silent:
+  column: household_id
+  tenant: household
+  asked: [visit]
+  entities:
+    - { entity: { name: household, plural: households, patterns: [ Actor ], config: { Actor: { kind: individual } } }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: visit, plural: visits, patterns: [ Activity, Communication ] }, fields: { title: { type: string, required: true }, occurred_at: { type: datetime, required: true } }, roles: { host: { target: household, cardinality: one, column: host_household_id } } }
+40b-role-many-silent:
+  column: household_id
+  tenant: household
+  asked: [visit]
+  entities:
+    - { entity: { name: household, plural: households, patterns: [ Actor ], config: { Actor: { kind: individual } } }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: visit, plural: visits, patterns: [ Activity, Communication ] }, fields: { title: { type: string, required: true }, occurred_at: { type: datetime, required: true } }, roles: { guests: { target: household, cardinality: many, via: visit_household } } }
+40c-role-is-tenant:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households, patterns: [ Actor ], config: { Actor: { kind: individual } } }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: visit, plural: visits, patterns: [ Activity, Communication ] }, tenant_scoped: true, fields: { title: { type: string, required: true }, occurred_at: { type: datetime, required: true } }, roles: { host: { target: household, cardinality: one, column: household_id } } }
+42-xtenant-second:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: gift, plural: gifts }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { to_household: { type: belongs_to, target: household, foreign_key: to_household_id } } }
+43-column-false:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: false, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: note, plural: notes }, tenant_scoped: false, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+44-context:
+  column: tenant_id
+  tenant: outside
+  asked: [home_household]
+  entities:
+    - { entity: { name: home_household, plural: home_households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } } }
+45-scoped-tenant:
+  column: household_id
+  refused: tenant_entity_unsaid
+  entities:
+    - { entity: { name: household, plural: households }, tenant_scoped: true, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } } }
+46-hasmany-from-scoped:
+  column: household_id
+  tenant: household
+  asked: [comment]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id }, comments: { type: has_many, target: comment, foreign_key: task_id } } }
+    - { entity: { name: comment, plural: comments }, fields: { name: { type: string, required: true }, task_id: { type: uuid, required: true } } }
+47-kind-of-scoped:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: doc, plural: docs }, tenant_scoped: true, discriminator: kind, fields: { name: { type: string, required: true }, kind: { type: enum, choices: [ memo, letter ], required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: memo, plural: memos }, inherits: doc, fields: { motto: { type: string, required: true } } }
+    - { entity: { name: comment, plural: comments }, fields: { name: { type: string, required: true } }, relationships: { memo: { type: belongs_to, target: memo, foreign_key: memo_id } } }
+48-version-of-household:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: household_version, plural: household_versions }, fields: { name: { type: string, required: true } }, relationships: { household: { type: version_of, target: household, foreign_key: household_id, inverse: versions } } }
+50-outside-one-hop-parent:
+  column: tenant_id
+  tenant: outside
+  asked: [household, member]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: member, plural: members }, fields: { name: { type: string, required: true } }, relationships: { home: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { member: { type: belongs_to, target: member, foreign_key: member_id, cross_tenant: true } } }
+51-room-child-family:
+  column: household_id
+  tenant: household
+  asked: [box]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: spot, plural: spots }, discriminator: kind, fields: { name: { type: string, required: true }, kind: { type: enum, choices: [ attic, porch ], required: true } }, relationships: { household: { type: part_of, target: household, foreign_key: household_id, inverse: spots } } }
+    - { entity: { name: attic, plural: attics }, inherits: spot, fields: { motto: { type: string, required: true } } }
+    - { entity: { name: box, plural: boxes }, fields: { name: { type: string, required: true } }, relationships: { attic: { type: belongs_to, target: attic, foreign_key: attic_id } } }
+60-semantic:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: gift, plural: gifts }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { to_household: { type: belongs_to, target: household, foreign_key: to_household_id } } }
+    - { entity: { name: room, plural: rooms }, fields: { name: { type: string, required: true } }, relationships: { household: { type: part_of, target: household, foreign_key: household_id, inverse: rooms } } }
+61-gift-late:
+  column: tenant_id
+  tenant: outside
+  asked: [household]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } } }
+    - { entity: { name: gift, plural: gifts }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { to_household: { type: belongs_to, target: household, foreign_key: to_household_id } } }
+    - { entity: { name: room, plural: rooms }, fields: { name: { type: string, required: true } }, relationships: { household: { type: part_of, target: household, foreign_key: household_id, inverse: rooms } } }
+62-house-false:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, tenant_scoped: false, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+62b-house-false-hasmany:
+  column: tenant_id
+  tenant: outside
+  entities:
+    - { entity: { name: household, plural: households }, tenant_scoped: false, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } } }
+70-identity-like:
+  column: workspace_id
+  tenant: workspace
+  asked: [note, photo]
+  entities:
+    - { entity: { name: workspace, plural: workspaces }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: membership, plural: memberships }, tenant_scoped: false, fields: { name: { type: string, required: true } }, relationships: { workspace: { type: belongs_to, target: workspace, foreign_key: workspace_id } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } } }
+    - { entity: { name: note, plural: notes }, fields: { name: { type: string, required: true }, workspace_id: { type: uuid, required: true } } }
+    - { entity: { name: photo, plural: photos }, fields: { name: { type: string, required: true } } }
+71-two-tables-prefix:
+  column: household_id
+  prefix: app_
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households, table: homes }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+72-nullable:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id, nullable: true } } }
+73-junction-room:
+  column: household_id
+  tenant: household
+  asked: [person]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+    - { entity: { name: room, plural: rooms }, fields: { name: { type: string, required: true } }, relationships: { household: { type: part_of, target: household, foreign_key: household_id, inverse: rooms } } }
+    - { entity: { name: person, plural: people }, fields: { name: { type: string, required: true } } }
+74-second-key-type:
+  column: household_id
+  tenant: household
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: { column: home_id }, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: home_id } } }
+    - { entity: { name: note, plural: notes }, tenant_scoped: true, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }
+75-q2-other-col-silent:
+  column: tenant_id
+  tenant: outside
+  asked: [household, member]
+  entities:
+    - { entity: { name: household, plural: households }, fields: { name: { type: string, required: true } } }
+    - { entity: { name: task, plural: tasks }, tenant_scoped: true, fields: { name: { type: string, required: true } } }
+    - { entity: { name: member, plural: members }, fields: { name: { type: string, required: true } }, relationships: { household: { type: belongs_to, target: household, foreign_key: household_id } } }

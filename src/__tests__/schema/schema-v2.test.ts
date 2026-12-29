@@ -105,8 +105,10 @@ describe('pattern / patterns / config', () => {
 
 	// TEN-1 (#585) §4.1's flag, which REL-2 consumes: it is what tells the relation
 	// graph that a hop into this entity must carry the tenant predicate.
-	it('defaults `tenant_scoped` to false and accepts an explicit true', () => {
-		expect(EntityDefinitionSchema.parse({ ...base }).tenant_scoped).toBe(false);
+	// No default (TEN-2): `false` is an answer, and saying nothing is not one.
+	it('keeps an unsaid `tenant_scoped` unsaid, and accepts an explicit true and false', () => {
+		expect(EntityDefinitionSchema.parse({ ...base }).tenant_scoped).toBeUndefined();
+		expect(EntityDefinitionSchema.parse({ ...base, tenant_scoped: false }).tenant_scoped).toBe(false);
 		expect(
 			EntityDefinitionSchema.parse({ ...base, tenant_scoped: true }).tenant_scoped,
 		).toBe(true);

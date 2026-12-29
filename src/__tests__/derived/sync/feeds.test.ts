@@ -135,6 +135,13 @@ describe('a feed’s facts', () => {
 		expect(sync.feeds.find((f) => f.id === 'images')!.columns).toEqual(['id', 'kind', 'organization_id', 'name']);
 	});
 
+	it('name the `id` of the tenant itself, which its rule filters on (TEN-2)', async () => {
+		const task = entity('task', E, { tenant_scoped: true, relationships: { household: { type: 'belongs_to', target: 'household', foreign_key: 'household_id' } } });
+		const { feeds, issues } = await syncOf([entity('household', E), task], { tenancy: { column: 'household_id' } });
+		expect(issues).toEqual([]);
+		expect(Object.fromEntries(feeds.map((f) => [f.id, f.tenantColumn]))).toEqual({ households: 'id', tasks: 'household_id' });
+	});
+
 	it('leave out the tenant column codegen adds, on a child as on its base, though the rule reads it', async () => {
 		const sync = await syncOf([baseOf('file', ['image'], E, { tenant_scoped: true }), kindOf('image', 'file', E)]);
 		expect(Object.fromEntries(sync.feeds.map((f) => [f.id, [f.tenantColumn, f.columns]]))).toEqual({

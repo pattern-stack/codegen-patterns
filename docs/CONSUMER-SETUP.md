@@ -314,8 +314,8 @@ export const principalSource: PrincipalSource = {
 };
 ```
 
-Put your own row in `users`, and make a workspace with `POST /workspaces`: whoever makes it is its owner. A request names its workspace in the
-`X-Workspace` header (`identity.workspace_from`), and the user's membership there decides their role.
+Put your own row in `users`. From there, see [a new person's first minute](#with-identity-hono). In your own code, change who is in a workspace
+through the `workspaces` module's service only: the generated `MembershipRepository` checks no right and reaches every workspace.
 
 `POST /workspaces` takes `{ "name": "…", "slug": "…" }`. A second person joins like this: Bob signs in, reads his id at `GET /users/me` and
 tells Ann, and Ann sends `POST /memberships` with `{ "userId": "…", "role": "member" }`. **That does not ask Bob:** whoever knows a user's id
@@ -1303,6 +1303,315 @@ const answer = await http.request('/accounts', { headers: { host: 'localhost', '
 - **`overrideProvider` replaces what `AppModule` binds, and does nothing when it binds none.** Then give the testing module the provider itself:
   `createTestingModule({ imports: [AppModule], providers: [{ provide: AUTH_USER_CONTEXT, useValue: testSignIn }] })`.
 - With identity on Hono, `createApp` takes no `requester`: send what your `principal-source.ts` reads.
+
+## A new person's first minute
+
+Somebody signs in and is in no household. They make one and become its first member. Their next request names it, and reads it.
+
+The household is the [tenant](../consumer-skills/entities/yaml-reference.md#the-tenants-own-table): each person reads and changes only the
+one their request names. You can model households yourself, or have identity do it with workspaces.
+
+### Your own `household` and `member`
+
+The two entities:
+
+`entities/household.yaml`:
+
+```yaml
+# What a member's own table points at is the tenant (TEN-2): a person reads and changes the one household their request names.
+entity:
+  name: household
+  plural: households
+  context: home
+
+fields:
+  name: { type: string, required: true, max_length: 255 }
+  slug: { type: string, required: true, max_length: 63 }
+
+unique_indexes:
+  - fields: [slug] # over every household: a taken one is a 409
+    natural_key: true
+
+behaviors:
+  - timestamps
+  - soft_delete
+
+queries:
+  - name: search
+    filters: [slug]
+    search: name
+```
+
+`entities/member.yaml`:
+
+```yaml
+# Who is in a household (TEN-2). `user_id` is the id your sign-in answers with.
+entity:
+  name: member
+  plural: members
+  context: home
+
+tenant_scoped: true
+
+fields:
+  user_id: { type: uuid, required: true }
+  role: { type: enum, choices: [owner, member], required: true }
+
+relationships:
+  household:
+    type: belongs_to
+    target: household
+    foreign_key: household_id
+
+unique_indexes:
+  - fields: [user_id] # once in a household
+
+queries:
+  - by: [user_id]
+```
+
+`member` points at the household and says `tenant_scoped: true`: each household sees its own members. An entity whose rows are
+meant to be everybody's says `tenant_scoped: false`, or `entity new` warns of it.
+
+In `codegen.config.yaml`, name the column, and add these two roles to the ones you have:
+
+`codegen.config.yaml`:
+
+```yaml
+tenancy:
+  column: household_id
+access:
+  roles:
+    newcomer:
+      about: Is signed in, and their request names no household of theirs.
+      grants:
+        - { entity: household, actions: [read] }
+        - { entity: member, actions: [read] }
+    founder:
+      about: Is making a household, for as long as that takes. No sign-in answers with it.
+      grants:
+        - { entity: household, actions: [create] }
+        - { entity: member, actions: [create] }
+```
+
+- **`member.role` is a role's name.** Give your `owner` and `member` roles what their people may do with these two entities: at least `read` of
+  each. Give `create`, `update` and `delete` of `member` to `owner` alone. Whoever holds them can make somebody an owner.
+- **Give `household.create` to nobody else.** The generated `POST /households` makes a household with no member, and then nobody can name it.
+- **A taken `slug` is a 409.** The slug is unique over all households, so the answer tells that another household has it.
+
+Then your code. It goes in `src/households/`, beside a `src/session.ts` of yours: `userOf(header)` returns the id of whoever signed in, or
+`null`. The imports are for `runtime: vendored`. With `runtime: package`, write `@pattern-stack/codegen/runtime/…` for `../shared/…`.
+
+**The sign-in checks that the person is a member of the household the request names.** The library can't check it: anybody can send any id.
+
+`src/households/my-households.ts`:
+
+```ts
+import type { CreateHouseholdDto } from '../modules/home/households/dto/create-household.dto';
+import type { Household } from '../modules/home/households/household.entity';
+import type { HouseholdService } from '../modules/home/households/household.service';
+import type { MemberService } from '../modules/home/members/member.service';
+import { userOf } from '../session'; // yours: the id of whoever signed in, or null
+import type { GrantResolver } from '../shared/access/index';
+import { namesUser, NOBODY, requireRequester, withAllTenants, type RequesterContext } from '../shared/base-classes/tenant-context';
+import { personRequired } from '../shared/requester';
+import type { DrizzleClient } from '../shared/types/drizzle';
+
+export class MyHouseholds {
+  constructor(
+    private readonly db: DrizzleClient,
+    private readonly access: GrantResolver,
+    private readonly households: HouseholdService,
+    private readonly members: MemberService,
+  ) {}
+
+  /** Your sign-in's answer: who sent this request, and in which household. */
+  async asking(header: (name: string) => string | undefined): Promise<RequesterContext> {
+    const userId = await userOf(header);
+    if (userId === null) return NOBODY;
+    // Anybody can write any id in the header. Only a member of that household gets it as their tenant.
+    const member = (await this.membershipsOf(userId)).find((m) => m.householdId === header('x-household'));
+    if (member === undefined) return { userId, roles: ['newcomer'] };
+    return { userId, tenantId: member.householdId, roles: [member.role] };
+  }
+
+  /** Makes a household, with whoever asks as its first member. Both rows are saved, or neither is. */
+  async start(input: CreateHouseholdDto): Promise<Household> {
+    const userId = whoAsks();
+    const founder = { userId, roles: ['founder'] };
+    return this.db.transaction(async (tx) => {
+      const household = await this.access.runAs(founder, () => this.households.create(input, tx));
+      const inside = { ...founder, tenantId: household.id };
+      await this.access.runAs(inside, () => this.members.create({ userId, role: 'owner' }, tx));
+      return household;
+    });
+  }
+
+  /** Every household whoever asks is a member of. */
+  async mine(): Promise<Household[]> {
+    const ids = (await this.membershipsOf(whoAsks())).map((m) => m.householdId);
+    return withAllTenants(() => this.households.findByIds(ids));
+  }
+
+  /** Read over all households: which ones they are in is the question. */
+  private membershipsOf(userId: string) {
+    return withAllTenants(() => this.members.findByUserId(userId));
+  }
+}
+
+function whoAsks(): string {
+  const requester = requireRequester();
+  if (!namesUser(requester)) throw personRequired();
+  return requester.userId;
+}
+```
+
+On Nest, add this file, then put `MyHouseholdsModule` in `AppModule`'s imports and `{ provide: AUTH_USER_CONTEXT, useClass: SignIn }` in its
+providers:
+
+`src/households/nest.ts`:
+
+```ts
+import { Body, Controller, Get, Inject, Injectable, Module, Post, UseGuards } from '@nestjs/common';
+import { CreateHouseholdSchema, type CreateHouseholdDto } from '../modules/home/households/dto/create-household.dto';
+import { HouseholdService } from '../modules/home/households/household.service';
+import { HouseholdsModule } from '../modules/home/households/households.module';
+import { MemberService } from '../modules/home/members/member.service';
+import { MembersModule } from '../modules/home/members/members.module';
+import { ACCESS, DRIZZLE } from '../shared/constants/tokens';
+import { SignedInGuard } from '../shared/nest-signed-in.guard';
+import { ZodValidationPipe } from '../shared/pipes/zod-validation.pipe';
+import type { IUserContext } from '../shared/user-context';
+import { MyHouseholds } from './my-households';
+
+/** Who is asking. Bind it in AppModule's providers. */
+@Injectable()
+export class SignIn implements IUserContext {
+  constructor(@Inject(MyHouseholds) private readonly my: MyHouseholds) {}
+
+  resolveRequester(req: unknown) {
+    const { headers } = req as { headers: Record<string, string | undefined> };
+    return this.my.asking((name) => headers[name]);
+  }
+
+  async getCurrentUserId(req: unknown) {
+    return (await this.resolveRequester(req)).userId ?? '';
+  }
+}
+
+@UseGuards(SignedInGuard)
+@Controller('my/households')
+export class MyHouseholdsController {
+  constructor(@Inject(MyHouseholds) private readonly my: MyHouseholds) {}
+
+  @Post()
+  start(@Body(new ZodValidationPipe(CreateHouseholdSchema)) input: CreateHouseholdDto) {
+    return this.my.start(input);
+  }
+
+  @Get()
+  mine() {
+    return this.my.mine();
+  }
+}
+
+@Module({
+  imports: [HouseholdsModule, MembersModule],
+  controllers: [MyHouseholdsController],
+  providers: [
+    {
+      provide: MyHouseholds,
+      inject: [DRIZZLE, ACCESS, HouseholdService, MemberService],
+      useFactory: (...deps: ConstructorParameters<typeof MyHouseholds>) => new MyHouseholds(...deps),
+    },
+  ],
+  exports: [MyHouseholds],
+})
+export class MyHouseholdsModule {}
+```
+
+On [Hono](#an-http-server-on-hono), add this file, and call `appWithHouseholds` in `main.ts` where it calls `createApp`:
+
+`src/households/hono.ts`:
+
+```ts
+import type { Hono } from 'hono';
+import { defineCommand } from '@pattern-stack/wiring/commands';
+import type { App } from '../generated/commands';
+import { createApp, type CreateAppOptions } from '../generated/http';
+import { CreateHouseholdSchema } from '../modules/home/households/dto/create-household.dto';
+import { attempt } from '../shared/commands';
+import { jsonBody, nestJson, requesterStep, runRouted } from '../shared/http/hono';
+import type { RequesterPort } from '../shared/requester';
+import { MyHouseholds } from './my-households';
+
+const START = defineCommand({
+  name: 'my household start',
+  summary: 'Make a household, with yourself as its first member',
+  effect: 'side-effect',
+  input: CreateHouseholdSchema,
+  run: (my: MyHouseholds, input) => attempt(() => my.start(input)),
+});
+
+/** `createApp`, with your sign-in and the two routes. Serve it in `main.ts`, in the place of `createApp`. */
+export function appWithHouseholds(app: App, options: Omit<CreateAppOptions, 'requester'>): Hono {
+  const { household, member } = app.module('home');
+  const access = app.system('access');
+  const my = new MyHouseholds(app.system('database').db, access, household.service, member.service);
+  const requester: RequesterPort = {
+    resolve: async (request) => ({ requester: await my.asking((name) => request.header(name)) }),
+  };
+  const http = createApp(app, { ...options, requester });
+  const signedIn = requesterStep(requester, access);
+  http.get('/my/households', signedIn, async (c) => nestJson(c, await my.mine(), 200));
+  http.post('/my/households', signedIn, async (c) => {
+    const read = await jsonBody(c);
+    return read.ok ? runRouted(c, START, my, { sent: read.body }, 201) : read.response;
+  });
+  return http;
+}
+```
+
+What a client then sends, in order:
+
+`first-minute.ts`:
+
+```ts
+/** What the page sends in somebody's first minute. `signIn` is the header your sign-in reads. */
+export async function firstMinute(api: string, signIn: Record<string, string>) {
+  const send = async (path: string, headers = {}, init: RequestInit = {}) => {
+    const answer = await fetch(api + path, { ...init, headers: { ...signIn, ...headers } });
+    if (!answer.ok) throw new Error(`${path}: ${answer.status} ${await answer.text()}`);
+    return answer.json();
+  };
+
+  const none = await send('/my/households'); // []
+  const made = await send(
+    '/my/households',
+    { 'content-type': 'application/json' },
+    { method: 'POST', body: JSON.stringify({ name: 'The Smiths', slug: 'smiths' }) },
+  );
+  const inside = { 'x-household': made.id }; // every request from now on
+  const household = await send(`/households/${made.id}`, inside);
+  const members = await send('/members', inside); // you, the owner
+  const mine = await send('/my/households'); // the one you made
+  return { none, made, household, members, mine };
+}
+```
+
+### With identity (Hono)
+
+[Identity](#who-is-asking) has the workspaces and memberships, and checks on every request that the person is a member of the workspace
+it names. You write none of the above.
+
+1. `GET /workspaces/mine` answers `[]`.
+2. `POST /workspaces` with `{ "name": "The Smiths", "slug": "smiths" }` makes one, with the person as its owner. A slug another workspace has is
+   a 409 here too.
+3. Every request from then on names it in the `X-Workspace` header. With `identity.workspace_from: path`, the path starts `/w/<id>` instead:
+   `/w/<id>/projects`. `/workspaces` and `/workspaces/mine` stay as they are.
+4. `GET /workspaces/mine` lists it, with their role. A person in two workspaces sees both there, and each request reads the one it names.
+
+The membership there decides their role.
 
 ## `codegen.config.yaml`
 

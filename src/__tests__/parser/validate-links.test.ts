@@ -18,7 +18,7 @@ import { validateVersions } from '../../parser/validate-versions';
 import { EntityDefinitionSchema } from '../../schema/entity-definition.schema';
 
 type Doc = Record<string, any>;
-const TENANCY = { tenancyColumn: 'tenant_id' };
+const TENANCY = { tenancyColumn: 'tenant_id', tablePrefix: '' };
 const parsed = (def: Doc) =>
 	transformToEntity({ success: true, definition: EntityDefinitionSchema.parse({ fields: {}, ...def }), filePath: `${def.entity.name}.yaml` }, '');
 const entity = (name: string, extra: Doc = {}): Doc => ({ entity: { name, plural: `${name}s` }, ...extra });

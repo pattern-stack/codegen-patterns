@@ -78,6 +78,8 @@ function ctxOf(raws: unknown[], junctions: unknown[] = []): RelationsEmitContext
 		entities: registry(defs),
 		definitions: new Map(defs.map((d) => [d.entity.name, d])),
 		junctions: junctions.map((j) => JunctionDefinitionSchema.parse(j)),
+		tenancyColumn: 'tenant_id',
+		tablePrefix: '',
 	};
 }
 

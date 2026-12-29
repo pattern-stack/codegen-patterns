@@ -466,7 +466,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 
 <% if (_child) { -%>
   // Behaviors of a joined-table child (RFC-0006 §2.3). The child declares none of the lifecycle behaviors
-  // (R5): its tenant column is a copy of the base's, pinned by a composite FK<% if (followedScopes?.baseScope) { %>, and its row is in scope only
+  // (R5): <% if (isTheTenant) { %>its id is the base's, which is the tenant itself<% } else { %>its tenant column is a copy of the base's, pinned by a composite FK<% } %><% if (followedScopes?.baseScope) { %>, and its row is in scope only
   // while its base row is (`baseScope`)<% } %>.
 <% } else { -%>
   // Behaviors declared in YAML -> generated as config object
@@ -476,6 +476,9 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     softDelete: <%= !!hasSoftDelete %>,
     userTracking: <%= !!hasUserTracking %>,
     tenantScoped: <%= !!scopeTenantScoped %>,
+<% if (isTheTenant) { -%>
+    // TEN-2: a row here is a tenant itself, so its own id says whose it is.
+<% } -%>
 <% if (scopeTenantScoped) { -%>
     tenantColumn: '<%= scopeTenantColumn %>',
 <% } -%>
@@ -486,7 +489,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
     baseScope: <%= followedScopes.scopeConst %>.baseScope,
 <% } -%>
 <% if (followedScopes?.ownerScope) { -%>
-    // PART-2: in scope only while the owner's row is (the owner's own scope, its tenant axis pinned by the key).
+    // PART-2: in scope only while the owner's row is (the owner's own scope<% if (!followedScopes.ownerIsTheTenant) { %>, its tenant axis pinned by the key<% } %>).
     ownerScope: <%= followedScopes.scopeConst %>.ownerScope,
 <% } -%>
 <% if (followedScopes?.children) { -%>
@@ -515,7 +518,7 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <% } -%>
 <% if (_uniqueKeys.length > 0) { -%>
 
-  // What `upsertMany` may conflict on (UPSERT-1): this table's uniques, by their columns<% if (scopeTenantScoped) { %>, the tenant's left out<% } %>.
+  // What `upsertMany` may conflict on (UPSERT-1): this table's uniques, by their columns<% if (scopeTenantScoped && !isTheTenant) { %>, the tenant's left out<% } %>.
   protected override readonly uniqueKeys = [
 <%_ _uniqueKeys.forEach((u) => { _%>
     <%- _key(u) %>,

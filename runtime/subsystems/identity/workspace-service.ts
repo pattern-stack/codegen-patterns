@@ -13,7 +13,7 @@
  */
 import { requireAnyOf } from '../../access/access';
 import { TENANT_LEVEL } from '../../access/names';
-import { namesNobody, namesUser, requireRequester } from '../../base-classes/tenant-context';
+import { namesNobody, namesUser, requireRequester, withAllTenants } from '../../base-classes/tenant-context';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors';
 import { constraintViolationOf } from '../../db-constraint-errors';
 import { nobodySignedIn, personRequired, workspaceRequired } from '../../requester';
@@ -124,12 +124,14 @@ export class WorkspaceService<TUser = unknown, TOwn = unknown> {
     return { workspace, role: 'owner' as const };
   }
 
-  /** Every workspace the requester belongs to, with its role there. */
+  /**
+   * Every workspace the requester belongs to, with its role there. A workspace is read by its own members only while it is
+   * the one the request names (TEN-2), so this reads across them, by the ids of the requester's own memberships.
+   */
   async listMine(): Promise<Array<{ workspace: WorkspaceRecord; role: string }>> {
     const memberships = await this.deps.memberships.findByUserId(principal());
-    const workspaces = new Map(
-      (await this.deps.workspaces.findByIds(memberships.map((m) => m.workspaceId))).map((w) => [w.id, w]),
-    );
+    const mine = memberships.map((m) => m.workspaceId);
+    const workspaces = new Map((await withAllTenants(() => this.deps.workspaces.findByIds(mine))).map((w) => [w.id, w]));
     return memberships.flatMap((m) => {
       const workspace = workspaces.get(m.workspaceId);
       return workspace ? [{ workspace, role: m.role }] : [];

@@ -27,6 +27,7 @@ export const MEETINGS_SCOPE = tableScope(schema.meetings, { tenantScoped: true, 
 export const MEMBERS_SCOPE = tableScope(schema.members, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
 export const NOTES_SCOPE = tableScope(schema.notes, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
 export const ORDERS_SCOPE = tableScope(schema.orders, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
+export const TENANTS_SCOPE = tableScope(schema.tenants, { tenantScoped: true, tenantColumn: 'id', softDelete: false, userTracking: false });
 export const WAREHOUSES_SCOPE = tableScope(schema.warehouses, { tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false });
 
 /** price_list_version is a version of price_list: what freezes with it, and what a new draft copies. */
@@ -71,7 +72,7 @@ export const SCOPES = {
 	price_list_lines: tableScope(schema.price_list_lines, UNSCOPED),
 	price_list_versions: tableScope(schema.price_list_versions, UNSCOPED),
 	price_lists: tableScope(schema.price_lists, UNSCOPED),
-	tenants: tableScope(schema.tenants, UNSCOPED),
+	tenants: TENANTS_SCOPE,
 	users: tableScope(schema.users, UNSCOPED),
 	warehouses: WAREHOUSES_SCOPE,
 } as const satisfies Partial<Record<keyof typeof schema, ScopeConfig>>;

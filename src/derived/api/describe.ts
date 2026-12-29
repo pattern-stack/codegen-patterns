@@ -61,7 +61,7 @@ const FIELD_TYPES: Readonly<Record<ColumnKind, McpFieldType>> = {
 };
 
 export function describeEntities(relations: RelationsEmitContext, exposed: (definition: EntityDefinition) => boolean): Map<string, EntityDescription> {
-	const { definitions, tenancyColumn } = relations;
+	const { definitions, tenancyColumn, tablePrefix } = relations;
 	const all = [...definitions.values()];
 	const definitionOf: DefinitionOf = (name, why) => {
 		const found = definitions.get(name);
@@ -99,7 +99,7 @@ export function describeEntities(relations: RelationsEmitContext, exposed: (defi
 	/** Only what an answer holds, and a caller can sort by, is a field to them (HTTP-1). */
 	const shownColumns = (definition: EntityDefinition): ColumnFact[] => outputColumns(columnsOf(definition));
 
-	const scopes = { definitions: () => all, definitionOf: (name: string) => definitions.get(name), pluralOf: (name: string) => definitions.get(name)?.entity.plural, tenancyColumn };
+	const scopes = { definitions: () => all, definitionOf: (name: string) => definitions.get(name), pluralOf: (name: string) => definitions.get(name)?.entity.plural, tenancyColumn, tablePrefix };
 	/** An entity's shapes, from the function its reads are printed from. */
 	const shapesOf = (definition: EntityDefinition): EntityShapes => {
 		const columns = columnsOf(definition);

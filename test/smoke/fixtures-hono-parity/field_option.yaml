@@ -7,7 +7,7 @@ entity:
 tenant_scoped: true
 
 fields:
-  tenant_id: { type: uuid, required: true }
+  household_id: { type: uuid, required: true }
   label: { type: string, required: true }
 
 relationships:

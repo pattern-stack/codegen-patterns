@@ -22,8 +22,13 @@ import { customFields } from './custom-fields';
 
 /** Who sends a request: the API key it carries (`PEOPLE`), or null for nobody. Ann, unless a step says. */
 export type Who = keyof typeof PEOPLE | null;
+/** Somebody signed in to the app's own households, and the household their request names (TEN-2, `households.ts`). */
+export interface Resident {
+	readonly user: string;
+	readonly household?: string;
+}
 /** `cookie` is the request's `Cookie` header. */
-export type Send = (step: string, method: string, path: string, body?: { json: unknown } | { raw: string; type?: string | null }, as?: Who, cookie?: string) => Promise<Answer>;
+export type Send = (step: string, method: string, path: string, body?: { json: unknown } | { raw: string; type?: string | null }, as?: Who | Resident, cookie?: string) => Promise<Answer>;
 
 const [A, B] = ['aaaaaaaa-0000-4000-8000-00000000000a', 'bbbbbbbb-0000-4000-8000-00000000000b'];
 const [ANN, BOB] = ['11111111-0000-4000-8000-000000000001', '22222222-0000-4000-8000-000000000002'];
@@ -62,14 +67,14 @@ export interface AppDatabase {
 
 const MISSING = '00000000-0000-4000-8000-000000000000';
 
-const idOf = (answer: Answer, what: string): string => {
+export const idOf = (answer: Answer, what: string): string => {
 	const id = (answer.body as { id?: unknown } | null)?.id;
 	if (typeof id !== 'string') throw new Error(`requests: ${what} answered no id: ${JSON.stringify(answer)}`);
 	return id;
 };
 
 /** Two apps that both answer 500 agree, so a refusal new to both is held to its status too. */
-const answers = (status: number, answer: Answer, step: string): void => {
+export const answers = (status: number, answer: Answer, step: string): void => {
 	if (answer.status !== status) throw new Error(`requests: '${step}' answered ${answer.status}: ${JSON.stringify(answer.body)}`);
 };
 
@@ -93,8 +98,8 @@ const documents = ({ body }: Answer): void => {
 };
 
 /** Who is asking (ACCESS-2b-2), on every kind of route: the same answer on both targets, and never another's rows. */
-async function whoIsAsking(send: Send, { sql }: AppDatabase): Promise<void> {
-	await sql(`INSERT INTO tickets (tenant_id, title) VALUES ('${A}', 'in A'), ('${B}', 'in B')`);
+async function whoIsAsking(send: Send, { recorded, sql }: AppDatabase): Promise<void> {
+	await sql(`INSERT INTO tickets (household_id, title) VALUES ('${A}', 'in A'), ('${B}', 'in B')`);
 	await sql(`INSERT INTO memos (user_id, title) VALUES ('${ANN}', 'of Ann'), ('${BOB}', 'of Bob')`);
 	const titles = (answer: Answer) => (answer.body as { items: { title: string }[] }).items.map((row) => row.title).join();
 	const held = async (step: string, path: string, as: Who, status: number, said: string) => {
@@ -134,6 +139,12 @@ async function whoIsAsking(send: Send, { sql }: AppDatabase): Promise<void> {
 	}
 	const created = 'create a ticket in no workspace';
 	answers(400, await send(created, 'POST', '/tickets', { json: { title: 'x' } }, 'ann in no workspace'), created);
+	// The tenant's own table asks for no tenant: whoever may create one makes one, and its event is the new one's (TEN-2).
+	const founded = 'create a household in no workspace';
+	const household = await send(founded, 'POST', '/households', { json: { name: 'Nobody home', slug: 'nobody-home' } }, 'a key with no person and no workspace');
+	answers(201, household, founded);
+	const [event] = await recorded('events: a household made in no workspace', ['household.created']);
+	if (event!.tenant_id !== idOf(household, founded)) throw new Error(`requests: the event of '${founded}' is in ${String(event!.tenant_id)}`);
 }
 
 /**

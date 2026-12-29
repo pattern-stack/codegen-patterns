@@ -46,6 +46,7 @@ function ruleOf(value: Doc) {
 		definitionOf: () => parsed.data,
 		pluralOf: () => 'field_values',
 		tenancyColumn: 'tenant_id',
+		tablePrefix: '',
 	});
 	return feedRule(tableScope(field_values, { ...UNSCOPED, ...scope } as ScopeConfig), { userId: 'user-1', tenantId: TENANT_A }, 'FieldValues');
 }

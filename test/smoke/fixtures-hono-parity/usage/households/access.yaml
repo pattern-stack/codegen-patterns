@@ -1,0 +1,14 @@
+tenancy:
+  column: household_id
+access:
+  roles:
+    newcomer:
+      about: Is signed in, and their request names no household of theirs.
+      grants:
+        - { entity: household, actions: [read] }
+        - { entity: member, actions: [read] }
+    founder:
+      about: Is making a household, for as long as that takes. No sign-in answers with it.
+      grants:
+        - { entity: household, actions: [create] }
+        - { entity: member, actions: [create] }

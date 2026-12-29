@@ -288,6 +288,8 @@ export async function trpcCheck(url: string): Promise<void> {
     same([await titles(asAda), await titles(as(ben, south))], [['roof'], ['garden']], "each workspace's projects");
     await refused('NOT_FOUND', asAda.projects.find.query({ id: garden.id }), rest('GET', `/projects/${garden.id}`, { who: ada, workspace: north }), "the other workspace's project");
 
+    await anotherWorkspaceOverTrpc(asAda, as(ben, south), south, garden.id);
+
     // One person's rows: nobody signed in gets none of them, and nobody else does either. A day is a day.
     const draft = await asAda.drafts.create.mutate({ title: 'mine', dueOn: '2027-03-12', opensAt: '2027-03-12T09:30:00.000Z' });
     same([draft.priority, draft.dueOn, draft.opensAt], ['low', '2027-03-12', '2027-03-12T09:30:00.000Z'], 'a default, a day and a moment');
@@ -355,6 +357,17 @@ export async function trpcCheck(url: string): Promise<void> {
     await new Promise((resolve) => server.close(resolve));
     await app.stop();
   }
+}
+
+/** TEN-2: what Ada, of north, can't do to south's rows, and what south's id in her input doesn't do. */
+async function anotherWorkspaceOverTrpc(asAda: Client, asBen: Client, south: string, garden: string): Promise<void> {
+  const code = (call: Promise<unknown>) => call.then(() => 'answered', (err: TRPCClientError<AppRouter>) => err.data?.code);
+  same((await asAda.projects.search.query({ search: 'garden' })).items, [], "a search in north finds nothing of south's");
+  same(await code(asAda.projects.update.mutate({ id: garden, title: 'taken' })), 'NOT_FOUND', "an update of south's project");
+  same(await code(asAda.projects.delete.mutate({ id: garden })), 'NOT_FOUND', "a delete of south's project");
+  same(await code(asAda.projects.create.mutate({ title: 'lamp', workspaceId: south } as never)), 'BAD_REQUEST', "a project sent with south's id");
+  same(await code(asAda.workspaces.create.mutate({ name: 'attic', slug: 'trpc-attic', id: south } as never)), 'BAD_REQUEST', "a workspace sent with south's id");
+  same((await asBen.projects.list.query()).items.map((p) => [p.id, p.title]), [[garden, 'garden']], "south's rows are as they were");
 }
 
 if (import.meta.main) {

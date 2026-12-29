@@ -35,8 +35,9 @@ import { validateIndexNames } from '../../parser/validate-index-names.js';
 import { validateLinks } from '../../parser/validate-links.js';
 import { validateParts } from '../../parser/validate-parts.js';
 import { validateReferences } from '../../parser/validate-references.js';
-import { validateTenancy } from '../../parser/validate-tenancy.js';
+import { validateTenancy, type TenancyCheck } from '../../parser/validate-tenancy.js';
 import { validateVersions } from '../../parser/validate-versions.js';
+import type { TenancyProject } from '../../schema/tenant-entity.js';
 import { TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
 import { finderIssues } from '../../derived/api/entity.js';
 import { projectSyncMode } from '../../derived/sync/index.js';
@@ -207,6 +208,22 @@ export function definitionSetRejections(
 	return rejections;
 }
 
+/** The set's tenancy, asked once a run: the raw definitions it is read from, the project's two names, and `validateTenancy`'s answer. */
+interface ProjectTenancy extends TenancyCheck {
+	readonly definitions: ReturnType<typeof loadEntitiesFromYaml>['successes'];
+	readonly project: TenancyProject;
+}
+
+function projectTenancy(ctx: Context): ProjectTenancy {
+	const { entities: entitiesDir, nonEntityDirs } = projectLayout(ctx.cwd, ctx.config);
+	const definitions = loadEntitiesFromYaml(listEntityYamls(entitiesDir, nonEntityDirs)).successes;
+	const project = {
+		tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column,
+		tablePrefix: TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix,
+	};
+	return { ...validateTenancy(definitions, project), definitions, project };
+}
+
 /**
  * What the entities' YAMLs say wrong of each other, over the whole set. The barrels, the relations manifest and the database's
  * keys read the WHOLE directory, so one of these in ANY entity is a run-level rejection (the #666 posture), not one target's.
@@ -215,27 +232,25 @@ export function modelRejections(
 	ctx: Context,
 	entities: ParsedEntity[],
 	junctions: ReturnType<typeof loadJunctionSet>['junctions'],
+	{ tenant, tenancy, issues: tenancyIssues, definitions, project }: ProjectTenancy,
 ): { rejections: RunRejection[]; warnings: string[] } {
-	const { entities: entitiesDir, nonEntityDirs } = projectLayout(ctx.cwd, ctx.config);
-	const tenancyColumn = TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column;
-	// The raw definitions: `ParsedEntity` carries neither the columns nor the custom-field keys.
-	const sources = loadEntitiesFromYaml(listEntityYamls(entitiesDir, nonEntityDirs)).successes;
+	const { entities: entitiesDir } = projectLayout(ctx.cwd, ctx.config);
+	const { tenancyColumn } = project;
 	const issues: readonly AnalysisIssue[] = [
 		// RFC-0006 (#875): joined-table inheritance, R1–R10 and M1–M5.
 		...validateInheritance(entities, { tenancyColumn, syncMode: projectSyncMode(ctx.config) }),
-		// #791, #868: every hop filters on the tenant column, so one that can't be resolved stops the run.
-		...validateTenancy(entities, { tenancyColumn }),
+		// #791, #868: every hop filters on the tenant column, so one that can't be resolved stops the run. So does not knowing which
+		// entity is the tenant itself (TEN-2). One that names it without saying whose its rows are is the access step's to warn of.
+		...tenancyIssues.filter((issue) => issue.severity === 'error'),
 		// ADR-048 / PART-1: a part's owner edge, P1–P8.
-		...validateParts(entities, { tenancyColumn, definitions: sources.map((s) => s.definition) }),
+		...validateParts(entities, { ...tenancy, definitions: definitions.map((s) => s.definition) }),
 		// VERSION-1: a version against its owner and everything under it. Its tree is in every repository under it.
 		...validateVersions(entities, { junctions, tenancyColumn }),
 		// KEY-1: whether a reference can be held to its row's tenant. The unique it needs is on the target's table.
-		...validateReferences(entities, { tenancyColumn }),
+		// While nobody can tell which entity is the tenant, its advice could contradict that question.
+		...(tenant.kind === 'refused' ? [] : validateReferences(entities, tenancy)),
 		// EAV-1: a custom-field value table left open gives away what the owners' and the definitions' YAMLs say is somebody's.
-		...validateCustomFields(sources, {
-			tenancyColumn,
-			tablePrefix: TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix,
-		}),
+		...validateCustomFields(definitions, project),
 		// DDL-1: index names are the database's, not a table's, so two entities anywhere in the set can't share one.
 		...validateIndexNames(entities, { tenancyColumn, target: targetPairRow(configOrDefaults(ctx.config).target) }),
 	];
@@ -260,7 +275,7 @@ export async function entitySetRejections(ctx: Context): Promise<{ patterns: Run
 	// The rules between the entities read every definition, and what the patterns add to it.
 	if (patterns.length > 0 || definitions.length > 0) return { patterns, model: definitions };
 	const { entities } = loadEntities(entitiesDir, { tablePrefix: TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix, nonEntityDirs });
-	return { patterns, model: modelRejections(ctx, entities, loadJunctionSet(junctionsDirFor(ctx.cwd)).junctions).rejections };
+	return { patterns, model: modelRejections(ctx, entities, loadJunctionSet(junctionsDirFor(ctx.cwd)).junctions, projectTenancy(ctx)).rejections };
 }
 
 /**
@@ -319,9 +334,10 @@ export async function preflightEntityTargets(
 	// `emits:` and `roles:` checks below read it: a counterpart those checks reject must stop the run before
 	// hygen writes the child, not crash hygen on the base after the child is written. `allEntitiesForEmits`
 	// holds only entities that already parsed, so a counterpart is valid by construction.
-	const tenancyColumn = TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column;
 	const alreadyValidated = new Set(validated.map((v) => v.name));
-	for (const name of inheritanceCounterparts(allEntitiesForEmits, alreadyValidated, tenancyColumn)) {
+	// TEN-2: the tenant's own entity is asked for first, because a render of one that names it renders it too.
+	const tenancy = projectTenancy(ctx);
+	for (const name of inheritanceCounterparts(allEntitiesForEmits, alreadyValidated, tenancy.tenancy)) {
 		const counterpart = allEntitiesForEmits.find((e) => e.name === name);
 		if (counterpart === undefined) continue;
 		validated.push({ file: counterpart.sourcePath, name });
@@ -438,7 +454,7 @@ export async function preflightEntityTargets(
 		),
 	);
 
-	const model = modelRejections(ctx, allEntitiesForEmits, junctionSet.junctions);
+	const model = modelRejections(ctx, allEntitiesForEmits, junctionSet.junctions, tenancy);
 	runRejections.push(...model.rejections);
 	const modelWarnings = [...model.warnings];
 
@@ -469,7 +485,7 @@ export async function preflightEntityTargets(
 
 	// PART-3: a link against its two ends, whose scopes it reads, so this needs a set that passed every check above.
 	if (runRejections.length === 0) {
-		const issues = validateLinks(allEntitiesForEmits, { tenancyColumn: TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column });
+		const issues = validateLinks(allEntitiesForEmits, tenancy.project);
 		runRejections.push(...issueRejections(issues));
 		modelWarnings.push(...issues.filter((issue) => issue.severity === 'warning').map((issue) => issue.message));
 	}
@@ -520,7 +536,7 @@ export async function preflightEntityTargets(
 		changed = false;
 		for (let i = validated.length - 1; i >= 0; i--) {
 			const v = validated[i]!;
-			const blockers = inheritanceCounterparts(allEntitiesForEmits, new Set([v.name]), tenancyColumn).filter((c) => rejectedNames.has(c));
+			const blockers = inheritanceCounterparts(allEntitiesForEmits, new Set([v.name]), tenancy.tenancy).filter((c) => rejectedNames.has(c));
 			if (blockers.length === 0) continue;
 			const named = blockers.map((b) => `'${b}'`).join(', ');
 			invalid.push({

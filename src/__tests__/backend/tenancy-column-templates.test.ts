@@ -15,6 +15,7 @@ import { resolve } from 'node:path';
 import ejs from 'ejs';
 import { buildBackendLocals } from '../../../templates/entity/new/backend/entity-locals.js';
 import { buildSinkInput } from '../../cli/shared/adapter-emission-generator';
+import { entityLookupFrom } from '../../../templates/_shared/entity-naming.mjs';
 import { withEntities } from './_entity-lookup';
 
 function template(rel: string): string {
@@ -301,5 +302,31 @@ describe('#791 — unique: true on an adopted tenant column', () => {
 		const out = renderEntity(localsFor(oneRowPerTenant(true)));
 		expect(out.match(/index\('deals_organization_id_idx'\)/g)).toHaveLength(1);
 		expect(out).toContain("unique('deals_organization_id_uniq')");
+	});
+});
+
+describe('a reference to the tenant itself (TEN-2), beside one to a tenant’s row (KEY-1)', () => {
+	const named = (name: string, more: Record<string, unknown> = {}) => ({
+		entity: { name, plural: `${name}s`, pattern: 'Base' },
+		fields: { name: { type: 'string', required: true } },
+		relationships: {},
+		behaviors: [],
+		...more,
+	});
+	const to = (target: string, foreign_key = `${target}_id`) => ({ type: 'belongs_to', target, foreign_key });
+	const account = named('account', { tenant_scoped: true, relationships: { household: to('household') } });
+	const gift = named('gift', {
+		tenant_scoped: true,
+		relationships: { household: to('household'), to_household: to('household', 'to_household_id'), account: to('account') },
+	});
+
+	it('prints a plain key onto the tenant, over the tenant column and over another; only the one onto a tenant’s row carries the tenant', () => {
+		const set = [named('household'), account, gift];
+		const base = { ...withEntities({ tenancyColumn: 'household_id' }), entityLookup: entityLookupFrom(set.map((d) => d.entity), { definitions: set }) };
+		const out = renderEntity(buildBackendLocals(gift, base)).replace(/\s+/g, ' ');
+		expect(out).toMatch(/ householdId: uuid\('household_id'\)[^,]*\.references\(\(\): AnyPgColumn => households\.id/);
+		expect(out).toMatch(/ toHouseholdId: uuid\('to_household_id'\)[^,]*\.references\(\(\): AnyPgColumn => households\.id/);
+		const composite = [...out.matchAll(/foreignKey\(\{.*?foreignColumns: \[(.*?)\]/g)].map((m) => m[1]);
+		expect(composite).toEqual(['accounts.id, accounts.householdId']);
 	});
 });

@@ -217,7 +217,7 @@ it('the refusal and the warnings it shows are the generator’s own, word for wo
 	const parsed = [...set, ...links].map((doc) =>
 		transformToEntity({ success: true, definition: EntityDefinitionSchema.parse(doc), filePath: `${doc.entity.name}.yaml` }, ''),
 	);
-	const tenancy = { tenancyColumn: 'tenant_id' };
+	const tenancy = { tenancyColumn: 'tenant_id', tablePrefix: '', tenantEntity: null };
 	const said = [...validateReferences(parsed, tenancy), ...validateLinks(parsed, tenancy)];
 	const shown = [...PAGE.matchAll(/(?:^> .*\n)+/gm)].map((m) => m[0].replace(/^> /gm, '').trim().replace(/\s+/g, ' '));
 	expect(shown).toEqual(said.map((i) => i.message));

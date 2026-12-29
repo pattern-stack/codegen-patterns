@@ -95,6 +95,7 @@ describe('the frontend graph follows tenancy.column (#791)', () => {
 			definitions: ctx.definitions ?? new Map(),
 			junctions: [],
 			tenancyColumn: 'organization_id',
+			tablePrefix: '',
 		});
 		const scope = backend.tables
 			.find((t) => t.table === 'contacts')

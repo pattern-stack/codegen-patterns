@@ -262,7 +262,7 @@ describe("the jobs system's worker flag is the declared JOBS_WORKER setting (rev
 		expect(plan(jobsInput()).get('/generated/jobs-system.ts')).toContain("worker: settings.jobs.worker === 'true',");
 		const withoutSettings = () =>
 			planComposition({
-				relations: { entities: [], definitions: new Map(), junctions: [], tenancyColumn: 'tenant_id' },
+				relations: { entities: [], definitions: new Map(), junctions: [], tenancyColumn: 'tenant_id', tablePrefix: '' },
 				modulesDir: `${ROOT}/modules`,
 				generatedDir: `${ROOT}/generated`,
 				drizzleTypeImport: '@shared/types/drizzle',

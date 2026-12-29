@@ -271,9 +271,13 @@ contexts.wrok: no entity is in the context 'wrok', so a grant on it covers nothi
 work. Put an entity in it (`context: wrok`), or remove the entry.
 ```
 
+`tenant_unsaid` (TEN-2): an entity of an app with tenants whose rows no tenant, owner or user holds, and that doesn't write `tenant_scoped`, so every tenant reads its
+rows. Both answers end it: `tenant_scoped: true` and `tenant_scoped: false`. No grant can close it, because a grant is per entity and not
+per row. The page also says which entity is the tenant, or that it is outside the app (`tenant` in the payload).
+
 ### What each command does with a problem
 
-| | `reference`, `coverage`, `event_tenant`, `kind_unasked` (`error`) | `synced_fields`, `unused` (`warning`) |
+| | `reference`, `coverage`, `event_tenant`, `kind_unasked` (`error`) | `synced_fields`, `tenant_unsaid`, `unused` (`warning`) |
 |---|---|---|
 | `entity new`, `junction new` | The pre-flight refuses the run, `--dry-run` and `entity validate` too (CLI-2 §2). Nothing is written. | One warning line for all of them; the run goes on. |
 | `codegen project access` | Printed; exit 0. | Printed; exit 0. |

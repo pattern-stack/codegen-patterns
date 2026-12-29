@@ -23,6 +23,7 @@ import { deriveShownByWriting } from './shown-by-writing.js';
 import { SYSTEM_ROLE } from '../../../runtime/access/names.js';
 import { EAV_FIELD_VALUE_ENTITY } from '../wiring/classes.js';
 import { resolveAccessTable } from './table.js';
+import { deriveAccessTenant } from './tenant.js';
 import type { AccessIssue, OutsideActions, ProjectAccess } from './types.js';
 
 export * from './types.js';
@@ -86,8 +87,10 @@ export function deriveProjectAccess(input: DeriveProjectAccessInput): ProjectAcc
 					),
 				]
 			: [];
+	const { tenant, issues: tenantIssues } = deriveAccessTenant(input.relations);
 	const own = ownWorkIssues({ ...input.ownWork, roles: input.config?.access ? Object.keys(input.config.access.roles) : null, definitions });
 	return {
+		tenant,
 		actions: ACTION_NAMES.map((name) => ({ name, about: ACTIONS[name].about, writes: ACTIONS[name].writes })),
 		catalog,
 		table,
@@ -96,7 +99,7 @@ export function deriveProjectAccess(input: DeriveProjectAccessInput): ProjectAcc
 		shownByWriting: deriveShownByWriting(input.surface, catalog, table),
 		outside: [...input.outside],
 		feeds: input.feeds.map(({ id, readPermissions }) => ({ id, read: waysOf(readPermissions) })),
-		issues: [...catalogIssues, ...tableIssues, ...own, ...syncedFields],
+		issues: [...catalogIssues, ...tableIssues, ...tenantIssues, ...own, ...syncedFields],
 		notices: table.configured
 			? []
 			: ['No `access:` block in codegen.config.yaml: no roles are declared, so no permission is granted to anyone.'],

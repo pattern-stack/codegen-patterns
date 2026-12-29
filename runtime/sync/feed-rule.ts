@@ -142,7 +142,8 @@ function asks(p: Printing, key: 'softDelete' | 'userTracking' | 'tenantScoped'):
  * turn. Nothing when that scope asks nothing of a row, as in `scopeFilter`.
  *
  * The scope of a base or an owner says nothing of its tenant: a composite key pins it to this row's own, which is asked.
- * So no tenant is printed in its subquery. A link's ends say theirs, because no key pins them.
+ * So no tenant is printed in its subquery. A link's ends say theirs, because no key pins them, and so does an owner that
+ * is the tenant itself (TEN-2): its `id` is asked, which is all that says whose a part with no tenant column is.
  */
 function follows(p: Printing, key: string, followed: BaseScope | OwnerScope | LinkEnd): readonly string[] {
   const there: Printing = { ...p, table: followed.table, scope: followed.scope };

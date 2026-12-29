@@ -32,6 +32,7 @@ export function projectRows(ctx: FrontendEmitContext): ProjectRows | null {
 				definitions: ctx.definitions,
 				junctions: ctx.junctions ?? [],
 				tenancyColumn: ctx.config.tenancyColumn,
+				tablePrefix: ctx.config.tablePrefix,
 				behaviorsTimezone: ctx.config.behaviorsTimezone,
 			})
 		: null;

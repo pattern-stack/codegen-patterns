@@ -32,7 +32,7 @@ import { commandsDisabledBy, exposure, waysInOf } from '../derived/api/exposure.
 import { pascalCase } from '../derived/api/names.js';
 import { customFieldColumnTwice, customFieldTableNames } from '../derived/tables/custom-fields.js';
 import { EAV_FIELD_VALUE_ENTITY } from '../derived/wiring/classes.js';
-import { hasUserAxis, scopeOfEntity, type ScopeConfigLiteral } from '../emitters/relations/scope.js';
+import { hasTenantAxis, hasUserAxis, scopeOfEntity, type ScopeConfigLiteral } from '../emitters/relations/scope.js';
 import { resolvedBehaviorNames } from '../patterns/implied-behaviors.js';
 import { deriveRoleRelationships } from '../roles/derive.js';
 import { customFieldSetOf, namedKeyColumns } from '../schema/custom-fields.js';
@@ -41,6 +41,7 @@ import { inheritanceChildrenOf, inheritsOf, matchPairsOf } from '../schema/inher
 import { partsOf, tenantSayersOf } from '../schema/parts.js';
 import { holdsKey, onDeleteOf, ownsTarget, type RelationshipOnDelete } from '../schema/relationship-kinds.js';
 import { isTenantScoped, memberTenantColumn, tenantColumnNotNullIssue } from '../schema/tenancy.js';
+import { placeInTenant, tenantEntityOf, type TenancyProject } from '../schema/tenant-entity.js';
 import { wayInRow } from '../targets/ways-in.js';
 
 export interface CustomFieldsSource {
@@ -48,12 +49,8 @@ export interface CustomFieldsSource {
 	filePath?: string;
 }
 
-export interface ValidateCustomFieldsOptions {
-	/** The project's `tenancy.column`, resolved by the caller through `TenancyConfigSchema`. */
-	tenancyColumn: string;
-	/** The project's `tables.prefix`, resolved by the caller through `TablesConfigSchema`: a field's `foreign_key:` names a SQL table. */
-	tablePrefix: string;
-}
+/** The project's `tenancy.column` and `tables.prefix`, resolved by the caller. */
+export type ValidateCustomFieldsOptions = TenancyProject;
 
 /** Who one entity's rows belong to, or why that can't be worked out. */
 type Whose = { readonly name: string } & (
@@ -80,17 +77,32 @@ const quoted = (names: readonly string[]): string => names.map((n) => `'${n}'`).
 
 export function validateCustomFields(sources: readonly CustomFieldsSource[], options: ValidateCustomFieldsOptions): AnalysisIssue[] {
 	const byName = new Map(sources.map(({ definition }) => [definition.entity.name, definition]));
+	const tenant = tenantIn(byName, options);
+	// First and alone: the advice below is to make the owner `tenant_scoped`, which this one can't be.
+	const onTheTenant = sources.filter(({ definition: d }) => (d.eav === true || d.custom_fields !== undefined) && isTheTenants(d, byName, tenant));
+	if (onTheTenant.length > 0) {
+		return onTheTenant.map(({ definition: d, filePath }) => ({
+			severity: 'error',
+			type: 'custom_fields_on_the_tenant',
+			entity: d.entity.name,
+			message:
+				`'${d.entity.name}' is the tenant itself, and it can't have custom fields yet: a create would save their values as those of the tenant it was made from, not of the new one. ` +
+				`Take '${d.eav === true ? 'eav: true' : 'custom_fields'}' off it, or put the custom fields on a part of it.`,
+			...(filePath === undefined ? {} : { path: filePath }),
+		}));
+	}
 	const scopeInput = {
 		definitions: () => byName.values(),
 		definitionOf: (name: string) => byName.get(name),
 		pluralOf: (name: string) => byName.get(name)?.entity.plural,
 		tenancyColumn: options.tenancyColumn,
+		tablePrefix: options.tablePrefix,
 	};
 	/** The scope the manifest gives it, so a base's and an owner's count. One that can't be worked out is never taken for none. */
 	const whose = (name: string): Whose => {
 		try {
 			const scope = scopeOfEntity(name, scopeInput);
-			return { name, tenant: scope?.tenantScoped === true, user: hasUserAxis(scope), onlyUsers: everyRowAUsers(scope) };
+			return { name, tenant: hasTenantAxis(scope), user: hasUserAxis(scope), onlyUsers: everyRowAUsers(scope) };
 		} catch (err) {
 			return { name, unknown: (err as Error).message };
 		}
@@ -112,7 +124,7 @@ export function validateCustomFields(sources: readonly CustomFieldsSource[], opt
 		const why = cantTellWhose(name, holds, () => whose(name));
 		// One mistake, one message: the key it holds is refused already, and closing the table wouldn't mend that.
 		if (why.reasons.length === 0 || (why.onlyTheTenant && lacksTheTenantOfAKey(value, byName, options))) return [];
-		const tenantOn = lackingTheTenantOf(name, byName);
+		const tenantOn = lackingTheTenantOf(name, byName, tenant);
 		const { written, removed } = waysTo(name, byName);
 		return [
 			openTable(value, why, tenantOn),
@@ -144,7 +156,7 @@ export function validateCustomFields(sources: readonly CustomFieldsSource[], opt
 			writing,
 			removing,
 			dragging: dragged.filter(aWayInRemoves).map((d) => d.entity.name),
-			tenantOn: [...new Set(needing.flatMap((n) => lackingTheTenantOf(n, byName)))].sort(),
+			tenantOn: [...new Set(needing.flatMap((n) => lackingTheTenantOf(n, byName, tenant)))].sort(),
 		});
 	};
 
@@ -158,6 +170,16 @@ export function validateCustomFields(sources: readonly CustomFieldsSource[], opt
 	});
 	return [...open, ...customFieldSetIssues(sources, options)];
 }
+
+/** The tenant's own entity (TEN-2); `null` when the tenant is outside the app, or can't be told, which `validateTenancy` refuses. */
+function tenantIn(byName: ByName, project: TenancyProject): string | null {
+	const tenant = tenantEntityOf(byName.values(), project);
+	return tenant.kind === 'entity' ? tenant.name : null;
+}
+
+/** Whether an entity is the tenant itself, or a kind of it, which shares its row. Its rows are each their own tenant's, by `id`. */
+const isTheTenants = (d: EntityDefinition, byName: ByName, tenant: string | null): boolean =>
+	placeInTenant(d.entity.name, tenant, (name) => byName.get(name)) === 'itself';
 
 /** Whether a way in, or the commands table, writes the entity. Every one of them runs its commands, and a feed only reads. */
 const aWayInWrites = ({ entity, generate }: EntityDefinition): boolean =>
@@ -261,7 +283,7 @@ function lacksTheTenantOfAKey(definition: EntityDefinition, byName: ByName, { te
 }
 
 /** The entities that have to say `tenant_scoped` for `name` to have a tenant, and don't. */
-function lackingTheTenantOf(name: string, byName: ByName): string[] {
+function lackingTheTenantOf(name: string, byName: ByName, tenant: string | null): string[] {
 	return tenantSayersOf(
 		name,
 		[...byName.values()].map((d) => ({
@@ -269,6 +291,7 @@ function lackingTheTenantOf(name: string, byName: ByName): string[] {
 			base: inheritsOf(d)?.base ?? null,
 			owners: Object.values(d.relationships ?? {}).flatMap((rel) => (ownsTarget(rel) ? [rel.target] : [])),
 		})),
+		tenant,
 	).filter((n) => !isTenantScoped(byName.get(n)?.tenant_scoped));
 }
 
@@ -493,6 +516,7 @@ function customFieldSetIssues(sources: readonly CustomFieldsSource[], options: V
 	const definitionOf: ByName = new Map(all.map((d) => [d.entity.name, d]));
 	const baseOf = (def: EntityDefinition): EntityDefinition | undefined => definitionOf.get(inheritsOf(def)?.base ?? '');
 	const tenantOf = (def: EntityDefinition) => tenantColumnOf(def, definitionOf, options.tenancyColumn);
+	const tenantItself = tenantIn(definitionOf, options);
 	const definitionsAreTenanted = tenantOf(set.definitions) !== null;
 	/** Each entity a key carries the tenant of, with the first entity whose custom fields do. */
 	const keyed = new Map<string, string>();
@@ -511,7 +535,7 @@ function customFieldSetIssues(sources: readonly CustomFieldsSource[], options: V
 						`Make '${name}' tenant_scoped, or '${definitions}' shared.`,
 				);
 			}
-			for (const target of targets.filter((t) => tenantOf(t) !== null)) {
+			for (const target of targets.filter((t) => tenantOf(t) !== null || isTheTenants(t, definitionOf, tenantItself))) {
 				refuse(name, `'${name}' is shared by every tenant, so its custom fields can't point at '${target.entity.name}', which is a tenant's.`);
 			}
 		}

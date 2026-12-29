@@ -431,4 +431,13 @@ describe('JunctionIntegrationRepository with scoped ends (LINK-1)', () => {
     ).rejects.toThrow(/a link has no tenant of its own to name/);
     expect(sent).toEqual([]);
   });
+
+  it('nor when an end has no tenant column and is a part of the tenant (TEN-2)', async () => {
+    const { repo, sent } = recording();
+    const itself = { tenantScoped: true, tenantColumn: 'id', softDelete: false, userTracking: false } as const;
+    const part = { tenantScoped: false, softDelete: false, userTracking: false, ownerScope: { table: contacts, key: 'tenantId', scope: itself } } as const;
+    Object.assign(repo, { behaviors: { ...(repo as unknown as { behaviors: object }).behaviors, ends: [{ table: orgs, key: 'opportunityId', scope: part }] } });
+    await expect(asT1(() => withAllTenants(() => repo.create({ opportunityId: 'o-1', contactId: 'c-1' })))).rejects.toThrow(/a link has no tenant of its own to name/);
+    expect(sent).toEqual([]);
+  });
 });

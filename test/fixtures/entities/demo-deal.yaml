@@ -4,6 +4,8 @@ entity:
   plural: deals
   pattern: Integrated
 
+tenant_scoped: false  # every tenant reads it (TEN-2)
+
 fields:
   name:
     type: string

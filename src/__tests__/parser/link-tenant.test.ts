@@ -11,9 +11,10 @@ import { validateParts } from '../../parser/validate-parts';
 import { validateReferences } from '../../parser/validate-references';
 import { validateTenancy } from '../../parser/validate-tenancy';
 import { validateVersions } from '../../parser/validate-versions';
+import { EntityDefinitionSchema } from '../../schema/entity-definition.schema';
 import { definitionsOf, parseRaw, type RawYaml } from './inheritance-family';
 
-const TENANCY = { tenancyColumn: 'tenant_id' };
+const TENANCY = { tenancyColumn: 'tenant_id', tablePrefix: '', tenantEntity: null };
 const TENANT = { tenant_scoped: true } as const;
 
 const entity = (name: string, more: Partial<RawYaml> = {}): RawYaml => ({ entity: { name, plural: `${name}s` }, fields: {}, ...more }) as RawYaml;
@@ -32,7 +33,8 @@ function issuesOf(set: RawYaml[]): AnalysisIssue[] {
 	const entities = set.map((raw) => parseRaw(raw));
 	return [
 		...validateInheritance(entities, { ...TENANCY, syncMode: 'api' }),
-		...validateTenancy(entities, TENANCY),
+		// The question to a table that is shared (`tenant_unsaid`) is a warning of its own, and not this file's.
+		...validateTenancy(set.map((raw) => ({ definition: EntityDefinitionSchema.parse(raw) })), TENANCY).issues.filter((i) => i.type !== 'tenant_unsaid'),
 		...validateParts(entities, { ...TENANCY, definitions: definitionsOf(set) }),
 		...validateVersions(entities, { junctions: [], ...TENANCY }),
 		...validateReferences(entities, TENANCY),

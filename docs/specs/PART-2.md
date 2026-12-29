@@ -67,7 +67,8 @@ ownerScope?: {
   family child) and `ownerScope` (an owner that is itself a part; P3 allows chains). A line of a stage of a soft-deleted
   work order is out of scope two levels down, with no second rule.
 - **No tenant axis inside.** The part's tenant column is pinned to its owner's by the composite key (PART-1's tenant
-  pin, P5), as a family child's is to its base's. So the `EXISTS` does not filter on tenant again.
+  pin, P5), as a family child's is to its base's. So the `EXISTS` does not filter on tenant again. One owner keeps its axis: the
+  tenant itself (TEN-2), which is scoped by its own `id` and has no tenant column a key could pin.
 - **Emitted only when the owner can drop a row.** That means the owner has `soft_delete`, `user_tracking`, a
   `baseScope` or an `ownerScope`. A part of a tenant-only or unscoped owner emits nothing new. Its manifest, repository
   and SQL are byte-identical to today's, as for `baseScope` (the rule is `isUnscopedConfig` on the owner's scope with

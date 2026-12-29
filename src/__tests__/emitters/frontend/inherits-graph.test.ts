@@ -60,6 +60,7 @@ describe('inherits on the client graph — the descriptor (A12, second half)', (
 		definitions: ctx.definitions ?? new Map(),
 		junctions: ctx.junctions ?? [],
 		tenancyColumn: ctx.config.tenancyColumn,
+		tablePrefix: ctx.config.tablePrefix,
 	});
 
 	it('carries the child-to-base edge, never optional, and the base-to-child edges', () => {

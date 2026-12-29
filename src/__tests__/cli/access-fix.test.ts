@@ -694,7 +694,7 @@ describe('events that do not say whose they are, in an app with tenants', () => 
 
 	it.each(['grant', 'nobody'] as Way[])('beside an ungranted entity and no `system` role, by %s: one paste settles all three', async (way) => {
 		const config = `${PACKAGE}events:\n  multi_tenant: false\naccess:\n  roles:\n    member:\n      about: Works.\n      grants:\n        - { entity: task, actions: [read, create, update, delete] }\n`;
-		const entities = { ...task, invoice: ENTITY('invoice') };
+		const entities = { ...task, invoice: ENTITY('invoice', 'tenant_scoped: true\n') };
 		const { fix } = await derive(config, entities);
 		expect(fix!.text).toContain('Grant them, declare the role, and turn events.multi_tenant on.');
 		const after = await derive(paste(config, fix!.text, way), entities);

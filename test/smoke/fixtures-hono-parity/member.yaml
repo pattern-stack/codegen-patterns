@@ -1,0 +1,23 @@
+# Who is in a household (TEN-2). `user_id` is the id your sign-in answers with.
+entity:
+  name: member
+  plural: members
+  context: home
+
+tenant_scoped: true
+
+fields:
+  user_id: { type: uuid, required: true }
+  role: { type: enum, choices: [owner, member], required: true }
+
+relationships:
+  household:
+    type: belongs_to
+    target: household
+    foreign_key: household_id
+
+unique_indexes:
+  - fields: [user_id] # once in a household
+
+queries:
+  - by: [user_id]

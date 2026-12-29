@@ -103,3 +103,5 @@ What a read also shows (the check is on the entity asked for)
     document: its base's columns
   task.read
     project: the project, as a reference
+
+The tenant is outside the app: no entity is 'tenant_scoped'.

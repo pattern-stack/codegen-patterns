@@ -5,6 +5,8 @@
 Who can do what in this app. Derived from the entity YAML (the permissions) and the `access:` and `contexts:`
 blocks of `codegen.config.yaml` (the roles and their grants). `codegen project access` prints the same table.
 
+The tenant is `tenant` (`deal_state.fields.tenant_id` points at it): whatever their role, a requester reads and changes only the one that is their tenant.
+
 ## Roles
 
 | Role | About | Includes |

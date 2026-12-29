@@ -173,6 +173,7 @@ export function buildClientGraph(ctx: FrontendEmitContext): ClientGraph {
 		definitions,
 		junctions: junctionDefs,
 		tenancyColumn: ctx.config.tenancyColumn,
+		tablePrefix: ctx.config.tablePrefix,
 	});
 
 	const byPlural = new Map(entities.map((e) => [e.plural, e]));

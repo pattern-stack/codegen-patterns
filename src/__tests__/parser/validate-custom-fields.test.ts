@@ -63,6 +63,9 @@ const refersTo = (raw: Raw, target: string, over: Raw = {}): Raw => ({
 const baseOf = (name: string, kind: string | string[], over: Raw = {}): Raw =>
 	entity(name, { discriminator: 'kind', fields: { kind: { type: 'enum', choices: [kind].flat(), required: true } }, ...over });
 
+/** The tenant itself (TEN-2), and what says so. A part of it has no tenant column, and its rows are still each one tenant's. */
+const theTenant = (): Raw[] => [entity('tenant'), refersTo(entity('task', TENANT), 'tenant')];
+
 const sourcesOf = (set: Raw[]) =>
 	set.map((raw) => {
 		const parsed = safeValidateEntityDefinition(raw);
@@ -110,6 +113,7 @@ const CASES: Record<string, { set: Raw[]; result: string; names: string[] }> = {
 		result: USERS,
 		names: ['lead'],
 	},
+	'a lead that is a part of the tenant itself': { set: [...theTenant(), partOf(lead(), 'tenant'), definitions()], result: TENANTS, names: ['lead'] },
 	'definitions with a tenant, on a lead every tenant shares': { set: [lead(), definitions(TENANT)], result: TENANTS, names: ['field_definition'] },
 	'definitions that are a kind of a base with a tenant': {
 		set: [lead(), baseOf('setting', 'field_definition', TENANT), definitions({ inherits: 'setting' })],
@@ -281,6 +285,7 @@ const DEFINITION_WAYS: Record<string, { over: Raw; refused: boolean }> = {
 const SERVED: Record<string, { set: Raw[]; names: string[] }> = {
 	'a lead with a tenant, its values closed': { set: [lead(TENANT), values(CLOSED)], names: ['lead'] },
 	'a lead with a tenant and a user': { set: [lead({ ...TENANT, ...USER }), values(CLOSED)], names: ['lead'] },
+	'a lead that is a part of the tenant itself': { set: [...theTenant(), partOf(lead(), 'tenant'), values(CLOSED)], names: ['lead'] },
 	'values with a tenant, and no entity with custom fields': { set: [values(TENANT)], names: ['field_value'] },
 	'values with a tenant, in a table of another name': { set: [values(TENANT, 'attribute_value')], names: ['attribute_value'] },
 	"nobody's": { set: [lead(), values()], names: [] },
@@ -586,14 +591,14 @@ describe('what it says of the definitions', () => {
 });
 
 describe('what a message says to write is written, and every rule that reads a tenant passes', () => {
-	const RULES = { tenancyColumn: 'tenant_id' };
+	const RULES = { tenancyColumn: 'tenant_id', tenantEntity: null };
 	const PREFIX = 'app_';
-	/** The issues of all of them, as `entity validate` runs them, for a project whose tables have a prefix. */
+	/** What all of them refuse, as `entity validate` runs them, for a project whose tables have a prefix. The question to a shared table (`tenant_unsaid`) is a warning of its own. */
 	const refused = (set: Raw[]): string[] => {
 		const entities = sourcesOf(set).map(({ definition, filePath }) => transformToEntity({ success: true, definition, filePath }, PREFIX));
 		return [
 			...validateInheritance(entities, { ...RULES, syncMode: 'api' }),
-			...validateTenancy(entities, RULES),
+			...validateTenancy(sourcesOf(set), { ...RULES, tablePrefix: PREFIX }).issues.filter((i) => i.type !== 'tenant_unsaid'),
 			...validateParts(entities, { ...RULES, definitions: sourcesOf(set).map((s) => s.definition) }),
 			...validateVersions(entities, { junctions: [], ...RULES }),
 			...validateReferences(entities, RULES),

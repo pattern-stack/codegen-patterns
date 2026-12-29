@@ -117,13 +117,15 @@ export type ScopeConfig = TenantAxis & {
  * whole scope without its tenant axis — the part's tenant column is pinned to the
  * owner's by the composite key (PART-1's tenant pin) — so it carries the owner's
  * own `baseScope` / `ownerScope`, and a chain is one nested `EXISTS` per level.
+ * An owner that is the tenant itself keeps its axis: nothing pins a part's key to
+ * it but the axis on its `id` (TEN-2).
  */
 export interface OwnerScope {
   /** The owner's table, as exported from the generated schema. */
   table: PgTable;
   /** The part's key column's property key, e.g. `'workOrderId'`. */
   key: string;
-  /** The owner's scope, its tenant axis off. */
+  /** The owner's scope, its tenant axis off unless it is the tenant itself. */
   scope: ScopeConfig;
 }
 
@@ -177,11 +179,34 @@ export type TenantAxis =
       tenantScoped: true;
       /**
        * The tenant column's property key on the table — `'tenantId'` for the
-       * `tenant_id` column, `'organizationId'` for `organization_id`.
+       * `tenant_id` column, `'organizationId'` for `organization_id`. `'id'` on
+       * the tenant's own table and only there ({@link isTenantItself}).
        */
       tenantColumn: string;
     }
   | { tenantScoped: false; tenantColumn?: undefined };
+
+/**
+ * Whether a scope's table is the tenant itself (TEN-2): the entity every tenant column points at, whose rows ARE the
+ * tenants. Its tenant column is its own `id`, which no other entity may declare. The predicate reads it as any other
+ * column. What differs is a write: an insert makes a new tenant and names none, and its uniques hold over all tenants.
+ */
+export function isTenantItself(cfg: TenantAxis): boolean {
+  return cfg.tenantScoped && cfg.tenantColumn === 'id';
+}
+
+/**
+ * Whether a row's tenant is said only by a row above it (TEN-2): a part of the tenant, at any depth, that has no tenant
+ * column. Its own `tenantScoped` is false and it is still one tenant's. Any other owner's scope has its axis off, because
+ * the part has the tenant column too.
+ */
+export function isUnderTheTenant(cfg: ScopeConfig): boolean {
+  if (cfg.tenantScoped) return false;
+  for (let above = cfg.ownerScope ?? cfg.baseScope?.scope.ownerScope; above !== undefined; above = above.scope.ownerScope) {
+    if (above.scope.tenantScoped) return true;
+  }
+  return false;
+}
 
 /** A config with nothing on — no predicate, no `where` emitted for it. */
 export function isUnscoped(cfg: ScopeConfig): boolean {

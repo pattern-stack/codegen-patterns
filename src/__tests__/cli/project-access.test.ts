@@ -14,7 +14,7 @@ import { Cli } from 'clipanion';
 
 import projectNoun from '../../cli/commands/project.js';
 import { loadContext } from '../../cli/shared/context.js';
-import { AccessIssuesError, accessWarningLine, regenerateAccess } from '../../cli/shared/project-access.js';
+import { AccessIssuesError, accessWarningLines, regenerateAccess } from '../../cli/shared/project-access.js';
 import { ISSUE_RULES } from '../../derived/access/index.js';
 import { setJsonMode } from '../../cli/ui/json.js';
 import type { AccessIssue, ProjectAccess } from '../../derived/access/index.js';
@@ -160,13 +160,24 @@ describe('project access', () => {
 
 describe("a warning's one line", () => {
 	test('says what goes wrong, for every rule that warns', () => {
-		const line = (rule: AccessIssue['rule'], at: string) => accessWarningLine([{ rule, at, message: '', severity: 'warning' }]);
+		const line = (rule: AccessIssue['rule'], at: string) => accessWarningLines([{ rule, at, message: '', severity: 'warning' }]).join('\n');
 		expect(line('unused', 'contexts.work')).toBe(
 			'access: 1 warning: contexts.work (a declaration that reaches nothing). `codegen project access` says how to fix each; `--check` fails on them.',
 		);
 		for (const [rule, { severity }] of Object.entries(ISSUE_RULES)) {
 			if (severity === 'warning') expect(line(rule as AccessIssue['rule'], 'here')).not.toContain(rule);
 		}
+	});
+
+	test('the tables every tenant reads have a line of their own, the last, however many there are', () => {
+		const open = (entity: string): AccessIssue => ({ rule: 'tenant_unsaid', at: `entity ${entity}: tenant_scoped`, message: '', severity: 'warning' });
+		const lines = accessWarningLines([open('household'), { rule: 'unused', at: 'contexts.work', message: '', severity: 'warning' }, open('task')]);
+		expect(lines).toHaveLength(2);
+		expect(lines[0]).toStartWith('access: 1 warning: contexts.work (');
+		expect(lines[1]).toBe(
+			"access: every tenant reads every row of 'household', 'task', and nothing says that is meant. Write 'tenant_scoped: true' or 'tenant_scoped: false' on each. " +
+				'`codegen project access` says more of each; `--check` fails until then.',
+		);
 	});
 });
 
@@ -201,7 +212,7 @@ describe('the `entity new` post-step', () => {
 	});
 
 	test('a permission no role is granted stops both files, and the error has the lines to paste', async () => {
-		expect(ISSUE_RULES).toEqual({ reference: { severity: 'error' }, coverage: { severity: 'error' }, event_tenant: { severity: 'error' }, kind_unasked: { severity: 'error' }, synced_fields: { severity: 'warning' }, unused: { severity: 'warning' } });
+		expect(ISSUE_RULES).toEqual({ reference: { severity: 'error' }, coverage: { severity: 'error' }, event_tenant: { severity: 'error' }, kind_unasked: { severity: 'error' }, synced_fields: { severity: 'warning' }, tenant_unsaid: { severity: 'warning' }, unused: { severity: 'warning' } });
 		const root = mkProject(withoutInvoiceDelete);
 		const ctx = await loadContext({ cwd: root, skipDetection: true });
 		const refused = await regenerateAccess({ ctx }).catch((err: unknown) => err as AccessIssuesError);

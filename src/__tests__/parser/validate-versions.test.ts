@@ -188,7 +188,7 @@ describe('the tree under a version', () => {
 
 describe('rendering one entity renders what its tree makes stale', () => {
 	it('a version, or a part, brings everything under it: whether a repository refuses is printed in it', () => {
-		const counterparts = (name: string) => inheritanceCounterparts(set(), new Set([name]), 'tenant_id');
+		const counterparts = (name: string) => inheritanceCounterparts(set(), new Set([name]), { tenancyColumn: 'tenant_id', tenantEntity: null });
 		expect(counterparts('form_version')).toEqual(expect.arrayContaining(['form', 'question', 'section', 'rule', 'range_rule']));
 		expect(counterparts('question')).toEqual(expect.arrayContaining(['form_version', 'rule', 'range_rule']));
 		expect(counterparts('author')).toEqual([]);

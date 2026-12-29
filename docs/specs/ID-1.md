@@ -77,10 +77,15 @@ the `identity` module):
 |---|---|---|
 | `user` | `email` (unique), `display_name` | `api: false`, `generate: { commands: false }`; `shapes: { reference: [display_name] }`, what a workspace's people see of each other. Created by the app (and by sign-in, next release) |
 | `workspace` | `name`, `slug` (unique) | `api: false`, `generate: { writes: false, commands: false }`: written only by the workspace operations |
-| `membership` | `workspace` and `user` (`belongs_to`, `on_delete: restrict`), `role` (enum), `invited_by` | `api: false`, `writes: false`, `commands: false`; unique `(workspace_id, user_id)`; queries by the pair, by user, by workspace; `permissions: [list_members]` |
+| `membership` | `workspace` and `user` (`belongs_to`, `on_delete: restrict`), `role` (enum), `invited_by` | `api: false`, `writes: false`, `commands: false`; unique `(workspace_id, user_id)`; queries by the pair, by user, by workspace; `permissions: [list_members]`. `tenant_scoped: false` (TEN-2) |
+
+**The workspace is the tenant itself (TEN-2)**, found from membership's key once an entity of the app's is `tenant_scoped`: whoever reads
+workspaces gets the one the request is in, and code that reads several says so with `withAllTenants`. Memberships are no workspace's
+own rows: the requester's workspace is found by reading them, before there is one, so the YAML says `tenant_scoped: false`.
 
 None of the three gets generated commands (`generate.commands: false`, the derivation's one switch,
-`commandsDisabledBy`): a generic `membership list` would read every workspace's memberships. Their only commands are
+`commandsDisabledBy`): a generic `membership list` would read every workspace's memberships. The generated `MembershipRepository` reaches them all,
+and checks no right: an app's own code asks `WorkspaceService`, never the repository. Their only commands are
 the hand-written, rights-checked ones (the follow-up on the command layer). Membership's references are `restrict`:
 a cascade from a user or workspace delete would remove memberships with no invalidation.
 
@@ -212,7 +217,7 @@ hand-written ones in identity's own list (`workspaceCommandsFor`), next to the g
   the rights table reads that as a membership role. No HTTP request gets there (this resolver always says `roles`), but
   server code that builds the requester by hand can, so use `requesterFor`. ACCESS-3 removes the table.
 - **The tenant column is set only when none is in use.** The install writes `tenancy.column: workspace_id` only when
-  the project has no `tenancy:` block and no `tenant_scoped` entity. Otherwise it keeps the column in use and says
+  the project has no `tenancy:` block and no `tenant_scoped` entity (`tenant_scoped: false` is none). Otherwise it keeps the column in use and says
   so, because renaming it would drop and re-add every tenant column.
 - **The listener lives in `events/pg-notify.ts`** (the jobs engine moved it there). The `onConnect` and `onDrop` hooks
   are on it, and the identity install vendors it with the events protocol type it imports. A project with identity

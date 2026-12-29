@@ -2,6 +2,8 @@ entity:
   name: email_thread
   plural: email_threads
 
+tenant_scoped: false  # every tenant reads it (TEN-2)
+
 fields:
   topic:
     type: string

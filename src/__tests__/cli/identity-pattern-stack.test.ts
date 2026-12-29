@@ -88,6 +88,14 @@ describe('subsystem install identity', () => {
 		expect(result.notes.join()).toContain("tenancy.column is 'tenant_id'");
 	});
 
+	it('an entity that says it is no tenant\'s (`tenant_scoped: false`) has no tenant column to keep (TEN-2)', async () => {
+		const cwd = project(TARGET);
+		fs.mkdirSync(path.join(cwd, 'entities'));
+		fs.writeFileSync(path.join(cwd, 'entities/country.yaml'), 'entity:\n  name: country\n  plural: countries\ntenant_scoped: false\n');
+		await installIdentity(contextOf(cwd), { force: false, dryRun: false, configPath: path.join(cwd, 'codegen.config.yaml') });
+		expect(fs.readFileSync(path.join(cwd, 'codegen.config.yaml'), 'utf8')).toContain('  column: workspace_id\n');
+	});
+
 	it("keeps a project's own tenancy column, and says the workspace points through it", async () => {
 		const cwd = project(`${TARGET}tenancy:\n  column: org_id\n`);
 		const ctx = contextOf(cwd);

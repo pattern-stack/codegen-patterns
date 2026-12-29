@@ -67,7 +67,7 @@ export interface TenancyEntityInput {
 	/** The `behaviors:` list, as declared (a name or `{ name, options }`). */
 	behaviors?: BehaviorConfig[] | null;
 	tenant_scoped?: TenantScopedDeclaration;
-	fields?: Record<string, ({ type?: string } & FieldNullabilityDeclaration) | null | undefined> | null;
+	fields?: Record<string, ({ type?: string; foreign_key?: string } & FieldNullabilityDeclaration) | null | undefined> | null;
 	relationships?: Record<
 		string,
 		{ type?: string; foreign_key?: string; nullable?: boolean | null } | null | undefined

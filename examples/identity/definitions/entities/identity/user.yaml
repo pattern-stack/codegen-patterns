@@ -6,6 +6,9 @@ entity:
   plural: users
   context: identity
 
+# A person is in no one workspace, so no tenant holds this row. Nothing generated reads or writes it for a request (`api: false`).
+tenant_scoped: false
+
 fields:
   email:
     type: string

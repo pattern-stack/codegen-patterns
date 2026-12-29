@@ -33,7 +33,7 @@ import type { DrizzleTx } from '../types/drizzle';
 import { entitySnapshot, diffSnapshots, diffWithCustomFields, buildLifecycleEvent, buildChangeEvents } from './lifecycle-events';
 import { madeRowId, rememberMadeRow } from './made-rows';
 import { assertGeneratedReadsOwned, assertInheritedReadsAsk, declareLibraryReads, GENERATED_READS, overrideBetween, refuseOlderGeneratedCode } from './read-surface';
-import { aboutUntenantedRow, tryGetRequester, withTenantScope } from './tenant-context';
+import { aboutRowOf, aboutUntenantedRow, tryGetRequester } from './tenant-context';
 
 // ============================================================================
 // IBaseRepository interface
@@ -67,6 +67,8 @@ export interface IBaseRepository<TEntity> {
   findForWrite(id: string, input: Partial<TEntity>, tx?: unknown): Promise<TEntity | null>;
   /** The tenant a row belongs to; `undefined` on an entity that has none. */
   tenantOf(row: TEntity): string | null | undefined;
+  /** Whether the rows are the tenants themselves (TEN-2), so that a new one is in no requester's tenant. */
+  readonly isTenantItself: boolean;
   /** Whether a key of a row is an encrypted column, which no event carries. */
   isEncrypted(key: string): boolean;
   /** Runs `fn` in a transaction the repository opens, with its handle. */
@@ -483,7 +485,8 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
   /**
    * Publish in the tenant the row is in. A bus takes an event's tenant from the requester, and everywhere but inside
    * `withAllTenants()` that is the row's own. There a create names its row's owner itself, which may be any tenant, so its
-   * events (the whole row, and the jobs they start) would land in the caller's.
+   * events (the whole row, and the jobs they start) would land in the caller's. Nor is a row of the tenant's own table in
+   * the caller's: a new household is a tenant of its own, whichever one its creator is in, or none (TEN-2).
    *
    * A row of an entity with no tenant belongs to none, so with nobody naming one its events are the null partition's
    * (`aboutUntenantedRow`). A row that has a tenant, written by a requester who names none, publishes as they are: the
@@ -491,11 +494,11 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
    */
   private inTenantOf(row: TEntity, publish: () => Promise<void>): Promise<void> {
     const requester = tryGetRequester();
-    const everyTenant = requester?.tenantScope === 'all';
-    if (!everyTenant && requester?.tenantId !== undefined) return publish();
+    const rowsOwn = requester?.tenantScope === 'all' || this.repository.isTenantItself;
+    if (!rowsOwn && requester?.tenantId !== undefined) return publish();
     const tenantId = this.repository.tenantOf(row);
     if (tenantId === undefined) return aboutUntenantedRow(publish);
-    return everyTenant ? withTenantScope(tenantId, publish) : publish();
+    return rowsOwn ? aboutRowOf(tenantId, publish) : publish();
   }
 
   /** The id an event about `row` carries: the row's own. A junction, whose key is its pair, overrides it. */

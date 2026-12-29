@@ -38,6 +38,7 @@ function familyContext(): RelationsEmitContext {
 		definitions: new Map(defs.map((d) => [d.entity.name, d])),
 		junctions: [],
 		tenancyColumn: 'tenant_id',
+		tablePrefix: '',
 	};
 }
 
@@ -86,7 +87,7 @@ describe('inherits — two edges per child (RFC-0006 §3.1)', () => {
 		const e = edge(ctx, 'transcript_communication_parts', 'communicationPart');
 		expect(e.targetScope?.softDelete).toBe(true);
 		// `hopCanDropTarget` alone would say the hop can drop its target…
-		expect(hopCanDropTarget(null, e.targetScope)).toBe(true);
+		expect(hopCanDropTarget(null, e.targetScope, 'id')).toBe(true);
 		// …the child's own scope (`baseScope`) already requires the base row, so the edge is not nullable.
 		expect(e.optional).toBe(false);
 	});
@@ -107,7 +108,7 @@ describe('inherits — two edges per child (RFC-0006 §3.1)', () => {
 
 	it('a `belongs_to` into a child whose base is soft-deleted can drop the row for any source', () => {
 		const e = buildRelationGraph(ctx).tableScopes.find((s) => s.table === 'transcript_communication_parts')!;
-		expect(hopCanDropTarget({ tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false }, e.scope)).toBe(true);
+		expect(hopCanDropTarget({ tenantScoped: true, tenantColumn: 'tenantId', softDelete: false, userTracking: false }, e.scope, 'partId')).toBe(true);
 	});
 });
 
@@ -154,7 +155,7 @@ describe('inherits — the child`s scope (RFC-0006 §2.3)', () => {
 	});
 
 	it('a child scoped without its base is an error — an absent input is never read as unscoped', () => {
-		expect(() => entityScope(def('meeting'), 'tenant_id')).toThrow(/inherits 'communication' but its base was not supplied/);
+		expect(() => entityScope(def('meeting'), 'tenant_id', null)).toThrow(/inherits 'communication' but its base was not supplied/);
 	});
 
 	it('a child whose base is missing from the entity set cannot have its scope derived', () => {
@@ -195,6 +196,7 @@ describe('the relation key of a family edge has one owner (digit segments)', () 
 			definitions: new Map([base, child].map((d) => [d.entity.name, d])),
 			junctions: [],
 			tenancyColumn: 'tenant_id',
+			tablePrefix: '',
 		};
 		const graph = buildRelationGraph(ctx);
 		const keyOn = (table: string) => graph.tables.find((t) => t.table === table)!.edges.map((e) => e.key);
@@ -248,6 +250,7 @@ describe('inherits — a user_tracking base (RFC-0006 §2.3)', () => {
 			definitions: new Map([base, child].map((d) => [d.entity.name, d])),
 			junctions: [],
 			tenancyColumn: 'tenant_id',
+			tablePrefix: '',
 		};
 		const graph = buildRelationGraph(ctx);
 		const scope = graph.tableScopes.find((s) => s.table === 'memos')?.scope;

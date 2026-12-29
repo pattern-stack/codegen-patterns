@@ -13,7 +13,7 @@ import { RELATIONSHIP_KINDS, RELATIONSHIP_TYPES, holdsKey, onDeleteOf, ownsTarge
 import { keyPairsOf, partsOf } from '../../schema/parts';
 import { definitionsOf, parseRaw, schemaIssues, type RawYaml } from './inheritance-family';
 
-const OPTS = { tenancyColumn: 'tenant_id' } as const;
+const OPTS = { tenancyColumn: 'tenant_id', tenantEntity: null } as const;
 
 function order(over: (raw: RawYaml) => void = () => {}): RawYaml {
 	const raw: RawYaml = {

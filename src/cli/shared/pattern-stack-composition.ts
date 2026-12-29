@@ -8,7 +8,7 @@ import path from 'node:path';
 
 import { CODEGEN_BANNER } from '../../utils/generated-file.js';
 import { integrationsRoot } from '../../config/integration-layout.js';
-import { IdentityConfigSchema, TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
+import { IdentityConfigSchema, TablesConfigSchema, TenancyConfigSchema } from '../../schema/codegen-config.schema.js';
 import { principalSourceFile } from './identity-install.js';
 import { ROLES } from '../../../runtime/subsystems/identity/names.js';
 import type { Context } from './context.js';
@@ -343,8 +343,8 @@ export function emptyPatternStackComposition(
 	waysIn: readonly WayIn[] = projectWaysIn({ target: { wiring: 'pattern-stack', http: http ?? 'none' }, generate: {} }),
 ): CompositionFile[] {
 	return emitComposition({
-		// No entity, no junction; the tenancy column is the schema's default, as a config without `tenancy:` reads it.
-		relations: { entities: [], definitions: new Map(), junctions: [], tenancyColumn: TenancyConfigSchema.parse({}).column },
+		// No entity, no junction; the tenancy column and the table prefix are the schema's defaults, as a config without them reads.
+		relations: { entities: [], definitions: new Map(), junctions: [], tenancyColumn: TenancyConfigSchema.parse({}).column, tablePrefix: TablesConfigSchema.parse({}).prefix },
 		modulesDir: dirs.modulesDir,
 		generatedDir: dirs.generatedDir,
 		...emitterOptions(mode),
