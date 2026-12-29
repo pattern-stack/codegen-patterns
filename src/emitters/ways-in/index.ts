@@ -52,6 +52,8 @@ export interface WayInInput {
 	readonly openApiImport: string;
 	/** The import specifier of the pagination contract. */
 	readonly paginationImport: string;
+	/** The import specifier of the file that exports `workspaceSource`, or null without identity. */
+	readonly workspaceImport: string | null;
 	readonly entities: readonly WayInEntity[];
 	readonly handWritten: readonly WayInHandWritten[];
 }

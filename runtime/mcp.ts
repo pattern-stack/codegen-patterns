@@ -20,7 +20,7 @@ import { attempt, invalidInput, invokeCommand } from './commands';
 import { logCrash } from './database-steps';
 import { pageWithDays, withDays, type DayMap } from './days';
 import { createLogger } from './logger';
-import type { WayInHandler } from './requester';
+import { WORKSPACE_REQUIRED, type WayInHandler } from './requester';
 
 const logger = createLogger('mcp');
 
@@ -50,6 +50,9 @@ export interface McpField {
   /** What it means, when the YAML says (`description:`). */
   readonly about?: string;
   readonly one_of?: readonly string[];
+  /** The lowest and the highest number it takes, where the YAML says (`min:`, `max:`). */
+  readonly min?: number;
+  readonly max?: number;
   /** It holds a list of them. */
   readonly list?: true;
   readonly may_be_empty?: true;
@@ -114,6 +117,8 @@ export interface McpApp<App> {
   readonly pageSize: { readonly default: number; readonly max: number };
   /** What the server calls itself: the project's `openapi.title` and `openapi.version`. */
   readonly server: { readonly name: string; readonly version: string };
+  /** How a request names the workspace it acts in, with identity (its workspace source's own words). */
+  readonly workspace?: string;
   /** A command's input as JSON Schema: the OpenAPI registry's own conversion, so both documents say the same. */
   readonly jsonSchema: (schema: z.ZodType) => Readonly<Record<string, unknown>>;
 }
@@ -179,6 +184,16 @@ const WRITTEN: Readonly<Partial<Record<McpFieldType, { readonly as: string; read
   date: { as: 'a day, as 2027-03-12', accepts: (value) => z.iso.date().safeParse(value).success },
   datetime: { as: 'a moment with its offset, as 2027-03-12T09:30:00Z', accepts: (value) => z.iso.datetime({ offset: true }).safeParse(value).success },
 };
+
+/**
+ * An outcome as somebody behind a connection can use it. A request that names no workspace is told to name one, and no tool
+ * can: whoever set the connection up says it once, for every call.
+ */
+function forConnection(mcp: McpApp<unknown>, outcome: Outcome<unknown>): Outcome<unknown> {
+  if (outcome.ok || outcome.refusal.data?.['code'] !== WORKSPACE_REQUIRED) return outcome;
+  const instead = `no tool names it, and one connection works in one workspace: where this connection is set up, ${mcp.workspace ?? 'name the workspace'}, then connect again`;
+  return { ok: false, refusal: { ...outcome.refusal, detail: 'this needs a workspace, and this connection names none', instead } };
+}
 
 /** One entity as the tools call it. */
 class Target {
@@ -301,7 +316,7 @@ class Target {
 
   /** Runs one of its commands, as every way in does. */
   async run(kind: McpCommandKind | keyof typeof NOT_OFFERED, input: Json): Promise<Outcome<unknown>> {
-    return invokeCommand(this.entity.operations[kind]!, this.entity.apis(this.app), input, {});
+    return forConnection(this.mcp, await invokeCommand(this.entity.operations[kind]!, this.entity.apis(this.app), input, {}));
   }
 
   /** A record as it is sent: a day with no time as `2027-03-12`. */
@@ -637,7 +652,7 @@ function handWrittenTool(mcp: McpApp<unknown>, app: unknown, { tool: name, comma
         if (strange.length > 0) {
           return refused(refuse('unknown-parameter', `${name} takes no '${strange.join("', '")}'`, `use only what its input schema lists: ${list(Object.keys(properties(inputSchema)))}`).refusal);
         }
-        return answered(await invokeCommand(command, apis(app), args, {}), (value) => ({ result: value ?? null }));
+        return answered(forConnection(mcp, await invokeCommand(command, apis(app), args, {})), (value) => ({ result: value ?? null }));
       },
     },
   ];

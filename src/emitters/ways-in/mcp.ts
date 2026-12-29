@@ -33,6 +33,8 @@ function field(f: McpField): string {
 		`type: ${quoted(f.type)}`,
 		...(f.about === undefined ? [] : [`about: ${quoted(f.about)}`]),
 		...(f.one_of === undefined ? [] : [`one_of: ${strings(f.one_of)}`]),
+		...(f.min === undefined ? [] : [`min: ${f.min}`]),
+		...(f.max === undefined ? [] : [`max: ${f.max}`]),
 		...(f.list ? ['list: true'] : []),
 		...(f.may_be_empty ? ['may_be_empty: true'] : []),
 		...(f.points_at === undefined ? [] : [`points_at: ${quoted(f.points_at)}`]),
@@ -115,7 +117,7 @@ import { MAX_PAGE_SIZE, MCP_DEFAULT_PAGE_SIZE } from '${input.paginationImport}'
 import type { WayInHandler } from '${input.requesterImport}';
 import { openapiConfig } from './app-config';
 import ${lists.length > 0 ? `{ ${[...lists, 'type App'].join(', ')} }` : 'type { App }'} from '${input.commandsImport}';
-${input.entities.map((e) => `import { ${e.commandsConst} } from '${e.commandsImport}';\n`).join('')}
+${input.workspaceImport === null ? '' : `import { workspaceSource } from '${input.workspaceImport}';\n`}${input.entities.map((e) => `import { ${e.commandsConst} } from '${e.commandsImport}';\n`).join('')}
 export const MCP_ENTITIES: Readonly<globalThis.Record<string, McpEntity<App>>> = {
 ${input.entities.map(entity).join('')}};
 
@@ -136,7 +138,7 @@ export function mcpHandler(app: App): WayInHandler {
       days: DAYS,
       pageSize: { default: MCP_DEFAULT_PAGE_SIZE, max: MAX_PAGE_SIZE },
       server: { name: openapiConfig.title, version: openapiConfig.version },
-      jsonSchema: (schema) => inputJsonSchema(schema, 'draft-2020-12'),
+${input.workspaceImport === null ? '' : '      workspace: workspaceSource.instead,\n'}      jsonSchema: (schema) => inputJsonSchema(schema, 'draft-2020-12'),
     },
     app,
   );

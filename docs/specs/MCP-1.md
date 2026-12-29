@@ -46,7 +46,8 @@ export function mcpHandler(app: App): WayInHandler;
   What `values` and `filters` take is the command's own Zod schema, through the OpenAPI registry's conversion (`inputJsonSchema`), so it can't differ from what the call accepts. The filters are what a search takes
   that a list does not, so no second list of them exists. A pattern beside a format is left out: the format says it in a word. A key's description says whose id it is, never the REST route the OpenAPI document names, and the
   example leaves the placeholder ids out.
-- **The fields** are what `outputColumns` leaves of `entityTableColumns`' (`src/derived/api/describe.ts`): the columns an answer holds (HTTP-1), by the functions the tables, the answers and the feeds use; a kind's include its base's. The includes are the compiled allowlist's.
+- **The fields** are what `outputColumns` leaves of `entityTableColumns`' (`src/derived/api/describe.ts`): the columns an answer holds (HTTP-1), by the functions the tables, the answers and the feeds use; a kind's include its base's. A number's declared `min` and `max` are in its
+  field: a decimal is text in the command's schema, whose range JSON Schema can't say. The includes are the compiled allowlist's.
 - **What an entity or a field means** comes from the YAML: an optional `description:` on both, one or two sentences, 300 characters at most (`src/schema/description.ts`, whose `descriptionOf` is its one reader). Every
   request and response body's schema carries it, so the OpenAPI document prints it on both targets; `describe_entities` gives it once, as `about`. A missing one is left out, never made up. A kind's copy of its base's column
   takes the base's words. `entity new` prints one warning, not an error, naming the entities a way in would tell a client about that have none (`undescribed` in `--json`; `WAYS_IN`'s `describes` says which ways in tell). A junction's

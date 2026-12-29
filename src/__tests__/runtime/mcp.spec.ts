@@ -17,7 +17,7 @@ import { attempt } from '../../../runtime/commands';
 import { NotFoundError } from '../../../runtime/errors';
 import { buildPage, listQuerySchema, MAX_PAGE_SIZE, MCP_DEFAULT_PAGE_SIZE, resolveListQuery, type ListQuery } from '../../../runtime/http/pagination';
 import { MCP_TOOLS, mcpWayIn, NOT_OFFERED, type McpApp, type McpEntity } from '../../../runtime/mcp';
-import type { RequesterPort } from '../../../runtime/requester';
+import { workspaceRequired, type RequesterPort } from '../../../runtime/requester';
 import { inputJsonSchema } from '../../../runtime/shared/openapi';
 import { servedWayIn } from './_way-in';
 
@@ -267,6 +267,39 @@ describe('what each tool runs', () => {
     expect((await call('archive_project', { projectId: ID }, client)).answer).toEqual({ result: [ID] });
     expect((await call('archive_project', { projectId: 'x' }, client)).answer.reason).toBe('invalid-input');
     expect((await call('archive_project', { projectId: ID, force: true }, client)).answer).toMatchObject({ reason: 'unknown-parameter', instead: 'use only what its input schema lists: projectId' });
+  });
+});
+
+describe('a connection that names no workspace', () => {
+  const summary = 'x';
+  const needsOne = defineCommand({ name: 'project list', summary, effect: 'read', input: listQuerySchema({}), run: () => attempt(async () => Promise.reject(workspaceRequired())) });
+  const mine = defineCommand({ name: 'mine', summary, effect: 'read', input: z.object({}), run: () => attempt(async () => Promise.reject(workspaceRequired("put it in the path"))) });
+  const app = (workspace?: string): McpApp<unknown> => ({
+    ...APP,
+    entities: { project: { ...APP.entities.project!, operations: { list: needsOne } } },
+    handWritten: [{ tool: 'mine', command: mine, apis }],
+    ...(workspace === undefined ? {} : { workspace }),
+  });
+
+  it('is told where one is named, by an entity tool and by a hand-written one: no tool takes it', async () => {
+    const client = await connected(app("send the workspace's id in the X-Workspace header"));
+    for (const [name, args] of [['find_records', { entity: 'project' }], ['mine', {}]] as const) {
+      const { refused, answer } = await call(name, args, client);
+      expect([name, refused, answer]).toEqual([
+        name,
+        true,
+        {
+          reason: 'bad-request',
+          detail: 'this needs a workspace, and this connection names none',
+          instead: "no tool names it, and one connection works in one workspace: where this connection is set up, send the workspace's id in the X-Workspace header, then connect again",
+        },
+      ]);
+    }
+  });
+
+  it('is told so without the how, in an app whose own sign-in decides it', async () => {
+    const { answer } = await call('find_records', { entity: 'project' }, await connected(app()));
+    expect(answer.instead).toContain('where this connection is set up, name the workspace, then connect again');
   });
 });
 

@@ -235,9 +235,23 @@ describe('through each way in that runs a command (Hono)', () => {
 			if (!connected) return refused ?? { status: 0, body: 'not connected' };
 			const said = (await client.callTool({ name: 'do_it', arguments: { operation } })).structuredContent as { reason: string; detail: string };
 			if (said.reason === 'failed') return CRASH;
-			// Its tools answer in words: the refusal's, which are the body's message.
-			const [known] = [UNAUTHENTICATED, WORKSPACE_REQUIRED, PERSON_REQUIRED].filter(({ body }) => body.message === said.detail);
+			// Its tools answer in words, with no status: the refusal's, which are the body's message. Any others come back as they are, under 0.
+			const [known] = [UNAUTHENTICATED, PERSON_REQUIRED].filter(({ body }) => body.message === said.detail);
 			return known ?? { status: 0, body: said };
+		},
+	};
+
+	/** A request can name its workspace, a tool can't: over MCP it is said where the connection is set up, so its words are its own. */
+	const NO_WORKSPACE: Readonly<Record<string, { status: number; body: unknown }>> = {
+		REST: WORKSPACE_REQUIRED,
+		tRPC: WORKSPACE_REQUIRED,
+		MCP: {
+			status: 0,
+			body: {
+				reason: 'bad-request',
+				detail: 'this needs a workspace, and this connection names none',
+				instead: 'no tool names it, and one connection works in one workspace: where this connection is set up, name the workspace, then connect again',
+			},
 		},
 	};
 
@@ -245,7 +259,7 @@ describe('through each way in that runs a command (Hono)', () => {
 		const ask = (operation: string, as?: string, app = served(port)) => WAYS[way]!(app, operation, as);
 
 		it('says what is missing: the workspace, or a person', async () => {
-			expect(await ask('tenant', 'ada')).toEqual(WORKSPACE_REQUIRED);
+			expect(await ask('tenant', 'ada')).toEqual(NO_WORKSPACE[way]!);
 			expect(await ask('user', 'key in t')).toEqual(PERSON_REQUIRED);
 			expect(await ask('create', 'key in t')).toEqual(PERSON_REQUIRED);
 		});

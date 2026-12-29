@@ -152,6 +152,7 @@ describe('a hand-written command as a tool', () => {
 			requesterImport: '@shared/requester',
 			openApiImport: '@shared/openapi',
 			paginationImport: '@shared/http/page',
+			workspaceImport: null,
 			entities: [],
 			handWritten: [{ listConst: 'extras', apis: "app.module('extras')", offered: names.map((name, index) => ({ index, command: `extra ${index}`, name, effect: 'read' })) }],
 		} satisfies WayInInput);
@@ -203,6 +204,14 @@ describe('what an entity is described as', () => {
 		expect(field('tags', 'project')).toMatchObject({ type: 'text', list: true });
 		expect(field('invoiceId', 'line')).toEqual({ name: 'invoiceId', type: 'id', points_at: 'invoice' });
 		expect(described.get('line')!.partOf).toBe('invoice');
+	});
+
+	it('says how low and how high a number may be, where the YAML does', () => {
+		const fields = '  fee:\n    type: decimal\n    min: 0.5\n    max: 99.95\n  seats:\n    type: integer\n    min: 0\n  rate:\n    type: decimal\n';
+		const text = generated([entity('booking', 'bookings', { fields })]).get('mcp.ts')!;
+		expect(text).toContain("{ name: 'fee', type: 'decimal', min: 0.5, max: 99.95, may_be_empty: true },");
+		expect(text).toContain("{ name: 'seats', type: 'integer', min: 0, may_be_empty: true },");
+		expect(text).toContain("{ name: 'rate', type: 'decimal', may_be_empty: true },");
 	});
 
 	it('says what an entity and its fields mean where the YAML does, and nothing where it does not', () => {

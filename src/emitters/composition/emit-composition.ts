@@ -822,6 +822,7 @@ export function commandNamed(name: string): AppCommand | undefined {
 				requesterImport: input.runtimeImport('requester'),
 				openApiImport: input.openApiImport,
 				paginationImport: input.runtimeImport('http/pagination'),
+				workspaceImport: identityPlan ? `./${REQUESTER_SYSTEM_FILE.replace(/\.ts$/, '')}` : null,
 				entities,
 				handWritten: handWritten.map((h) => ({ listConst: h.listConst, apis: h.apis, offered: h.offeredTo(way) })).filter((h) => h.offered.length > 0),
 			}),
