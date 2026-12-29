@@ -4,3 +4,14 @@
  */
 export const LEGS = ['scaffold', 'apps'] as const;
 export type Leg = (typeof LEGS)[number];
+
+/** What the leg `apps` runs, in this order, each on databases of its own. A smoke that takes `--postgres` belongs here. */
+export const APP_GATES: readonly { says: string; script: string; minutes?: number }[] = [
+  // PW-3a: a pattern-stack wiring project (no @nestjs) booted with @pattern-stack/wiring, CRUD through its composed use cases.
+  { says: 'Pattern-stack wiring: compose + CRUD on Postgres', script: 'run-smoke-pattern-stack.ts' },
+  // H-1b: a pattern-stack + Hono project's request script: each status and body as Nest sends it.
+  { says: 'Hono: routes over the commands on Postgres', script: 'run-smoke-hono.ts' },
+  // H-1c: the same YAML as the Nest target and as pattern-stack + Hono: every answer and the OpenAPI document compared, held to
+  // the named known differences. A limit, so that a gate that hangs fails instead of holding the job until its own.
+  { says: 'Hono parity: the Nest target and the Hono app, one request script', script: 'run-parity-hono.ts', minutes: 15 },
+];

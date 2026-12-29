@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LEGS } from '../../../test/scaffold/integration-legs';
+import { APP_GATES, LEGS } from '../../../test/scaffold/integration-legs';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 
@@ -27,12 +27,21 @@ const JOBS = WORKFLOW.jobs;
 const runs = (job: Job) => job.steps.flatMap((s) => (s.run === undefined ? [] : [s.run]));
 
 /** The justfile as `just` reads it: each recipe's dependencies, an argument kept beside its name (`test-unit 1/4`), and its lines. */
-const { stdout: dump } = spawnSync('just', ['--justfile', path.join(REPO, 'justfile'), '--dump', '--dump-format', 'json'], { encoding: 'utf8' });
+const { stdout: dump, status: dumped, stderr: dumpSaid } = spawnSync('just', ['--justfile', path.join(REPO, 'justfile'), '--dump', '--dump-format', 'json'], { encoding: 'utf8' });
+if (dumped !== 0 || !dump.trimEnd().endsWith('}')) throw new Error(`just --dump came back unfinished: exit ${dumped}, ${dump.length} characters. ${dumpSaid}`);
 const { recipes } = JSON.parse(dump) as {
 	recipes: Record<string, { dependencies: { recipe: string; arguments: string[] }[]; body: (string | unknown[])[][] }>;
 };
 const RECIPES = new Map(Object.entries(recipes).map(([name, r]) => [name, r.dependencies.map((d) => [d.recipe, ...d.arguments].join(' '))]));
-const lines = (name: string) => recipes[name]!.body.map((line) => line.map((text) => (typeof text === 'string' ? text : '{{…}}')).join(''));
+const allLines = (name: string) => recipes[name]!.body.map((line) => line.map((text) => (typeof text === 'string' ? text : '{{…}}')).join(''));
+/** Without the comments: a gate's line that is commented out runs nothing. */
+const lines = (name: string) => allLines(name).filter((line) => !/^\s*@?#(?!!)/.test(line));
+/**
+ * Lines whose red `just` never sees: it goes on after one that begins with `-`, and takes the exit of a pipe's or a `;` list's
+ * last command. `||` is for the two recipes named, which are red all the same: `[ … ] || (install)`, and `each`'s own count.
+ */
+const FORGIVES = /^@?-|\|\||;|(^|[^|])\|([^|]|$)|&\s*$/;
+const MAY_SAY_OR: Record<string, RegExp> = { 'test-studio': /^\[ -d "[^"]+" \] \|\| \(cd "[^"]+" && bun install\)$/ };
 /** The two checks: the recipe that is all its parts, the prefix of a part, the job that runs them and the job `main` asks for. */
 const CHECKS = [
 	{ all: 'test-all', prefix: 'test-part-', matrix: 'part', gate: 'test' },
@@ -101,20 +110,28 @@ describe('each check runs in parts, and CI runs every one', () => {
 		const times = (name: string) => inParts.filter((dep) => dep === name).length;
 		expect(gates.filter((name) => times(name) !== (name in ELSEWHERE ? 0 : 1))).toEqual([]);
 		expect(Object.keys(ELSEWHERE).filter((name) => !RECIPES.has(name))).toEqual([]);
-		// A gate that can't fail: `just` goes on after a line that begins with `-`, however it ended. And one that runs nothing.
+		// A gate that can't fail, and one that runs nothing.
 		const run = [...gates, ...PARTS].filter((name) => !(name in ELSEWHERE));
-		expect(run.filter((name) => lines(name).some((line) => /^@?-|\|\|\s*(true|:)/.test(line)))).toEqual([]);
-		expect(run.filter((name) => !RECIPES.get(name)!.length && lines(name).every((line) => /^\s*(#|$)/.test(line)))).toEqual([]);
+		expect(run.filter((name) => lines(name).some((line) => FORGIVES.test(line) && !MAY_SAY_OR[name]?.test(line)))).toEqual([]);
+		expect(run.filter((name) => !RECIPES.get(name)!.length && lines(name).every((line) => /^\s*$/.test(line)))).toEqual([]);
 	});
 
 	test('every file and leg that needs Docker is in one part', () => {
 		const said = [...RECIPES.keys()].flatMap((name) => (inParts.includes(name) || PARTS.includes(name) ? lines(name) : [])).join('\n');
-		const files = fs.readdirSync(path.join(REPO, 'test/integration')).filter((file) => /\.(test|spec)\.ts$/.test(file));
+		// What bun takes for a test file, in a folder below too.
+		const files = (fs.readdirSync(path.join(REPO, 'test/integration'), { recursive: true }) as string[]).filter((file) => /[._](test|spec)\.[cm]?[jt]sx?$/.test(file));
 		expect(files.length).toBeGreaterThan(5);
 		const times = (text: string) => said.split(text).length - 1;
 		expect(files.filter((file) => times(`/test/integration/${file}"`) !== 1)).toEqual([]);
 		expect(times('run-integration.ts')).toBe(LEGS.length);
 		expect(LEGS.filter((leg) => !new RegExp(`run-integration\\.ts --only ${leg}$`, 'm').test(said))).toEqual([]);
+	});
+
+	test('the leg `apps` runs every smoke that takes a Postgres, each once', () => {
+		const smokes = fs.readdirSync(path.join(REPO, 'test/smoke')).filter((file) => /^run-.*\.ts$/.test(file));
+		const takes = smokes.filter((file) => fs.readFileSync(path.join(REPO, 'test/smoke', file), 'utf8').includes("'--postgres'"));
+		expect(takes.length).toBeGreaterThan(2);
+		expect(APP_GATES.map(({ script }) => script).sort()).toEqual(takes.sort());
 	});
 
 	test('a part that needs Docker builds the two packages first: no other part does it for it', () => {
