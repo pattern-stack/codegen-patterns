@@ -661,21 +661,23 @@ test('a synced row that a delete at the source really deletes, held by a referen
 	expect((JSON.parse(json.stdout) as { warnings: string[] }).warnings).toContainEqual(expect.stringContaining(why));
 }, 60_000);
 
-test('a synced row all tenants share, whose delete takes the rows of others, is one warning (SYNC-DELETE-1)', async () => {
+test('a row all tenants share, whose delete takes the rows of others, is one warning where only a sync deletes it, and one refusal where a person can (SYNC-DELETE-1, KEY-1)', async () => {
 	const under = (target: string) => `${TITLE}relationships:\n  ${target}: { type: belongs_to, target: ${target}, foreign_key: ${target}_id, on_delete: cascade }\n`;
-	const dir = make({
-		files: {
-			'entities/account.yaml': entity('account', 'accounts', TITLE, '  pattern: Integrated\n'),
-			'entities/folder.yaml': entity('folder', 'folders', under('account')),
-			'entities/note.yaml': entity('note', 'notes', `tenant_scoped: true\n${under('folder')}`),
-		},
-	});
-	const why = 'the rows of other tenants go with it: account (note through folder).';
-	const [validate, dry] = await Promise.all([codegen(dir, 'entity', 'validate'), codegen(dir, 'entity', 'new', '--all', '--dry-run')]);
-	for (const { code, out } of [validate, dry]) {
-		expect(code).toBe(0);
-		expect(out.split(why).length).toBe(2);
-	}
+	const run = async (shared: string) => {
+		const dir = make({
+			files: {
+				'entities/account.yaml': entity('account', 'accounts', `${shared}${TITLE}`, '  pattern: Integrated\n'),
+				'entities/folder.yaml': entity('folder', 'folders', `${shared}${under('account')}`),
+				'entities/note.yaml': entity('note', 'notes', `tenant_scoped: true\n${under('folder')}`),
+			},
+		});
+		return await Promise.all([codegen(dir, 'entity', 'validate'), codegen(dir, 'entity', 'new', '--all', '--dry-run')]);
+	};
+	const warning = 'the rows of other tenants go with it: account (note through folder).';
+	const refusal = "and a delete at its source: note through folder; 'folder' (REST, tRPC, MCP, the commands table): note.";
+	const times = (out: string) => [warning, refusal].map((why) => out.split(why).length - 1);
+	for (const { code, out } of await run('generate: { writes: false }\n')) expect([code, ...times(out)]).toEqual([0, 1, 0]);
+	for (const { code, out } of await run('')) expect([code, ...times(out)]).toEqual([1, 0, 1]);
 }, 60_000);
 
 test('a reference nothing holds to its tenant is a warning: every command says it, and only --strict fails on it', async () => {

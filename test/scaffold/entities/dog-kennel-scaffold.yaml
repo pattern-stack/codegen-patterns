@@ -8,6 +8,10 @@ inherits:
   base: kennel
   as: dog
 
+# As its base: deleting a dog's kennel deletes the base row, and the leases with it.
+generate:
+  writes: false
+
 fields:
   breed:
     type: string

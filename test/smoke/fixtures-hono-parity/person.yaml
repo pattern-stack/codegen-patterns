@@ -8,6 +8,9 @@ entity:
 
 seen_through: resident
 
+# In several households, so no tenant's: really deleted by one, a person would take their `resident` rows in the others along (KEY-1).
+behaviors: [soft_delete]
+
 fields:
   display_name: { type: string, nullable: true, max_length: 255 }
 

@@ -323,6 +323,7 @@ on. It isn't read again by itself (unless every record of the run failed). So:
 - **An entity that all tenants share (not `tenant_scoped`) is deleted by whichever tenant's sync hears of it first,** and
   every `on_delete: cascade` takes the other tenants' rows along: `entity new` and `entity validate` warn of it, naming
   whose. Write `restrict` or `set_null` on the reference, or `soft_delete` or `delete: tombstone` on the shared entity.
+  Where a person can delete it too, they refuse the model instead (the entities skill, "What happens when the parent is deleted").
 
 **A row the source deleted comes back** when the source has it again: the same id, one `_edited` event whose
 `changedFields` names `deletedAt`, `updated` in the log. A hard delete leaves nothing to bring back: the source's next

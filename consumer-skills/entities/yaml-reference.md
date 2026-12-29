@@ -527,6 +527,22 @@ neither does SQL or `db.insert()` written by hand.
   a card on a board points at a member. If the members go first, a `restrict` (or `no_action`) reference from the card
   refuses the project's delete, and which goes first depends on the order the keys were created in. Give such a reference
   `set_null`, or `cascade` if it is required and the row means nothing without its parent.
+- **A row that every tenant shares takes no tenant's rows with it.** `vendor` isn't `tenant_scoped`, and a tenant's
+  `price_line` cascades from it: one person's delete of a vendor would delete every tenant's price lines. `entity new` and
+  `entity validate` refuse that, however far down the rows are, when REST, tRPC, MCP or the commands table deletes a vendor.
+  Granting nobody the permission doesn't change it. If a vendor is one tenant's, write `tenant_scoped: true` on it. If not:
+
+  | Write | And a delete of a vendor |
+  |---|---|
+  | `on_delete: restrict` on the reference | is refused with a 409 while any tenant's row points at it |
+  | `on_delete: set_null`, `nullable: true` | empties the reference in every tenant's rows; generation warns of it |
+  | `behaviors: [soft_delete]` on `vendor` (on its base, for a kind) | only marks it |
+  | `generate: { writes: false }` on `vendor` | is only for the app's own code, through the repository: the service has no writes either |
+
+  With `api: false` on it already, `generate: { commands: false }` is enough, and the service keeps its writes. Not refused:
+  the tenant's own entity, and one person's row (`user_tracking`), unless a shared row goes with it that tenants' rows cascade from.
+  A person (`seen_through: resident`) whose `resident` rows cascade from them is refused too when a way in deletes people: there
+  the way out is `soft_delete` on the person.
 - **Its key is indexed, unasked** (`indexes:` below). With `index: false` on the field, each delete of a parent reads the
   whole table.
 
@@ -1550,8 +1566,9 @@ a tenant, and when the custom fields are a user's, or a person's (`seen_through:
 - `api: false` alone is not enough: the commands table still writes.
 - Writes to its base, its kinds and its parts count, because they change definitions too. So does what it is a part of, because deleting that
   deletes them. The message names each entity that lacks the line.
-- **`on_delete: cascade` on a `belongs_to` or a role of the definitions isn't refused, and still deletes them** when somebody deletes the row they
-  point at; `set_null` empties the key. Write `on_delete: restrict`, or close that entity's writes, if that isn't meant.
+- **`on_delete: cascade` on a `belongs_to` or a role of the definitions still deletes them** when somebody deletes the row they
+  point at; `set_null` empties the key. Write `on_delete: restrict`, or close that entity's writes, if that isn't meant. It is refused only
+  where the definitions are a tenant's and that row is every tenant's ("What happens when the parent is deleted").
 - `tenant_scoped` goes on the base of a family, and on a row and its parts alike.
 - On an existing table, give every row its tenant before the new code runs. A definition several tenants use becomes one copy for each, with that
   tenant's values pointed at its copy. The column is NOT NULL, so a migration that leaves a row without a tenant stops.

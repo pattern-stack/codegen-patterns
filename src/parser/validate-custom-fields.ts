@@ -77,10 +77,10 @@ const API = "'api: false'";
 const COMMANDS = "'generate: { commands: false }'";
 
 const belong = (names: readonly string[], to: string) => `${quoted(names)} belong${names.length === 1 ? 's' : ''} to ${to}`;
-const quoted = (names: readonly string[]): string => names.map((n) => `'${n}'`).join(', ').replace(/, (?=[^,]*$)/, ' and ');
+export const quoted = (names: readonly string[]): string => names.map((n) => `'${n}'`).join(', ').replace(/, (?=[^,]*$)/, ' and ');
 
 /** The scope the manifest gives an entity, so a base's and an owner's count. One that can't be worked out is never taken for none. */
-function whoseIn(byName: ByName, { tenancyColumn, tablePrefix }: ValidateCustomFieldsOptions): (name: string) => Whose {
+export function whoseIn(byName: ByName, { tenancyColumn, tablePrefix }: ValidateCustomFieldsOptions): (name: string) => Whose {
 	const input = {
 		definitions: () => byName.values(),
 		definitionOf: (name: string) => byName.get(name),
@@ -98,6 +98,9 @@ function whoseIn(byName: ByName, { tenancyColumn, tablePrefix }: ValidateCustomF
 		}
 	};
 }
+
+/** Whether every row of an entity is one person's. */
+export const isAPersonsOwn = (whose: Whose): boolean => !('unknown' in whose) && whose.onlyUsers;
 
 export function validateCustomFields(sources: readonly CustomFieldsSource[], options: ValidateCustomFieldsOptions): AnalysisIssue[] {
 	const byName = new Map(sources.map(({ definition }) => [definition.entity.name, definition]));
@@ -121,11 +124,8 @@ export function validateCustomFields(sources: readonly CustomFieldsSource[], opt
 	const owners = sources.filter(({ definition }) => definition.eav === true).map(({ definition }) => definition.entity.name);
 	const ownersIn = (value: EntityDefinition) => (value.entity.name === EAV_FIELD_VALUE_ENTITY ? owners : []);
 	const valueTables = sources.map(({ definition }) => definition).filter((d) => d.eav_value_table === true || ownersIn(d).length > 0);
-	/** Whether every row of an entity is one person's: what is open there reaches nobody else's. */
-	const aPersonsOwn = (d: EntityDefinition): boolean => {
-		const of = whose(d.entity.name);
-		return !('unknown' in of) && of.onlyUsers;
-	};
+	/** What is open there reaches nobody else's. */
+	const aPersonsOwn = (d: EntityDefinition): boolean => isAPersonsOwn(whose(d.entity.name));
 	/** What is wrong with a value table (EAV-1). The definitions first, and with no owner in the set too: an app can save values from its own code. */
 	const valueProblems = (value: EntityDefinition): string[] => {
 		const { name } = value.entity;
@@ -228,7 +228,7 @@ const aWayInWrites = ({ entity, generate }: EntityDefinition): boolean =>
 	commandsDisabledBy({ generate }) === null && writesDisabledBy({ entity, generate }) === null;
 
 /** Whether one of them deletes its rows. An `insert_only` entity's are only added. */
-const aWayInRemoves = (definition: EntityDefinition): boolean => aWayInWrites(definition) && changesDisabledBy({ insert_only: definition.insert_only }) === null;
+export const aWayInRemoves = (definition: EntityDefinition): boolean => aWayInWrites(definition) && changesDisabledBy({ insert_only: definition.insert_only }) === null;
 
 type ByName = ReadonlyMap<string, EntityDefinition>;
 
@@ -344,7 +344,7 @@ const waysOpen = (d: EntityDefinition): string[] => [
 	...(commandsDisabledBy(d) === null ? ['the commands table'] : []),
 ];
 /** The ones that write it: a feed only reads. */
-const writeWays = (d: EntityDefinition): string => `'${d.entity.name}' (${waysOpen(d).filter((way) => way !== 'a feed').join(', ')})`;
+export const writeWays = (d: EntityDefinition): string => `'${d.entity.name}' (${waysOpen(d).filter((way) => way !== 'a feed').join(', ')})`;
 const namesOf = (definitions: readonly EntityDefinition[]): string => quoted(definitions.map((d) => d.entity.name));
 /** The line that gives rows a tenant, on every entity that needs it. Codegen's column is NOT NULL, so it asks for no field beside it. */
 const giveTenant = (tenantOn: readonly string[]): string => `dd 'tenant_scoped: true' to ${quoted(tenantOn)}`;

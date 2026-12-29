@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A row that every tenant shares takes no tenant's rows with it (KEY-1)
+
+Spec: `docs/specs/KEY-1.md`, "A shared row takes no tenant's rows". `vendor` belongs to no tenant, and each tenant's `price_line` points at one
+with `on_delete: cascade`. A person of one tenant deleted a vendor, and every tenant's price lines under it were gone, with no error.
+
+- **`entity new` and `entity validate` refuse such a model** when REST, tRPC, MCP or the commands table really deletes the shared row,
+  however far down the tenants' rows are. The message names the entity, the ways in and whose rows go.
+- They warn where the delete empties a reference in every tenant's rows instead (`on_delete: set_null`, or a custom field).
+- A synced entity that a person can delete too is named here, and no longer in the sync's own warning.
+
+#### Upgrading
+
+- **The first `entity new` stops if your model has this.** `codegen entity validate` lists all of it at once. For each entity, one of:
+  - `on_delete: restrict` on the reference: the delete is refused while a row points there (a migration);
+  - `on_delete: set_null` with `nullable: true`: the rows stay, and the delete empties the reference in every tenant (a migration);
+  - `soft_delete` on the shared entity: a deleted row is only marked (a migration: `deleted_at`);
+  - `generate: { writes: false }` on it: only your own code deletes one, through the repository, because the service loses its writes too. No
+    migration. With `api: false` there already, `generate: { commands: false }` is enough, and the service keeps them;
+  - `tenant_scoped: true` on it, if its rows were a tenant's all along (a migration: each row needs its tenant).
+- **0.37.1 and earlier let this happen.** If somebody has deleted such a shared row, rows of other tenants may be gone, and only a backup shows which.
+
 ### A source can say that a record was deleted (SYNC-DELETE-1)
 
 Spec: `docs/specs/SYNC-DELETE-1.md` (part 2). Until now only a source written by hand could say so: the shipped

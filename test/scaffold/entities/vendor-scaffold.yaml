@@ -6,6 +6,10 @@ entity:
 
 api: false
 
+# No tenant owns a vendor, and tenants' price lines go with one (`on_delete: cascade`): only the app's own code deletes it (KEY-1).
+generate:
+  writes: false
+
 fields:
   name:
     type: string

@@ -6,7 +6,8 @@
  * reference like any other.
  *
  * A second warning: such a delete, where every tenant shares the entity, comes from one tenant's sync, and each
- * `on_delete: cascade` on the way down takes the rows of the others. Written or not makes no difference there.
+ * `on_delete: cascade` on the way down takes the rows of the others. Written or not makes no difference there. Where a person
+ * can delete the row too, `validate-shared-deletes.ts` refuses the model and names the sync with the ways in.
  *
  * Beside the warnings, two refusals (errors) that turn on `soft_delete`, which an app's own pattern can imply: `soft`
  * without it and `hard` with it, and a declared `deleted_at_source` on a synced entity that has it. They are asked here,
@@ -16,32 +17,17 @@
  */
 
 import type { AnalysisIssue, ParsedEntity } from '../analyzer/types.js';
-import { cascadeSteps, takenWith } from '../derived/cascades/index.js';
-import { sinkDeleteOf, sinkDeleteRefusal } from '../derived/integration/sink-delete.js';
-import { isSynced } from '../derived/integration/synced.js';
-import { resolvedBehaviorNames } from '../patterns/implied-behaviors.js';
+import { sinkDeleteRefusal } from '../derived/integration/sink-delete.js';
 import { doubledColumnIssues } from '../schema/doubled-columns.js';
 import type { EntityDefinition } from '../schema/entity-definition.schema.js';
-import { inheritsOf } from '../schema/inheritance.js';
-import { isTenantScoped } from '../schema/tenancy.js';
-import { placeInTenant, type ProjectTenant } from '../schema/tenant-entity.js';
+import { deletedAtSource, softDeletes, tenantRowsIn, type TenantRowsInput, tenantsAmong } from './tenant-rows.js';
 import { heldReferences } from './validate-parts.js';
+import { refusedSharedDeletes } from './validate-shared-deletes.js';
 
-export interface ValidateSyncDeletesOptions extends Pick<ProjectTenant, 'tenantEntity'> {
-	/** The set's definitions, as loaded: `ParsedEntity` carries no `integration:`. */
-	readonly definitions: readonly EntityDefinition[];
+/** `definitions` beside the parsed entities: `ParsedEntity` carries no `integration:`. */
+export interface ValidateSyncDeletesOptions extends TenantRowsInput {
 	/** The set's links. */
 	readonly junctions: readonly { readonly name: string; readonly between: readonly string[] }[];
-}
-
-const softDeletes = (definition: EntityDefinition): boolean =>
-	resolvedBehaviorNames(definition.behaviors ?? [], definition.entity).includes('soft_delete');
-
-/** A delete at the source takes the row itself. */
-function reallyDeletes(definition: EntityDefinition): boolean {
-	if (!isSynced(definition.entity)) return false;
-	const softDelete = softDeletes(definition);
-	return sinkDeleteOf(definition.integration?.sink?.delete, softDelete) === 'hard';
 }
 
 function refusals(entities: ParsedEntity[], definitions: readonly EntityDefinition[]): AnalysisIssue[] {
@@ -63,26 +49,13 @@ export function validateSyncDeletes(entities: ParsedEntity[], options: ValidateS
 }
 
 /** The synced entities that all tenants share and that a delete at the source really deletes, with whose rows go along. */
-function otherTenantsRows({ definitions, tenantEntity }: ValidateSyncDeletesOptions): AnalysisIssue[] {
-	const byName = new Map(definitions.map((d) => [d.entity.name, d]));
-	const definitionOf = (name: string) => byName.get(name);
-	// A tenant's: scoped itself or by its base, or the tenant's own row or a part of that.
-	const isATenants = (name: string): boolean => {
-		const definition = byName.get(name);
-		const base = definition && inheritsOf(definition)?.base;
-		return (
-			isTenantScoped(definition?.tenant_scoped) ||
-			isTenantScoped(byName.get(base ?? '')?.tenant_scoped) ||
-			placeInTenant(name, tenantEntity, definitionOf) !== null
-		);
-	};
-	const steps = cascadeSteps(definitions);
-	const named = definitions
-		.filter((d) => reallyDeletes(d) && !isATenants(d.entity.name))
-		.map(({ entity: { name } }) => {
-			const gone = [...takenWith([{ name }], steps)].filter(([taken]) => isATenants(taken));
-			return { name, gone: gone.map(([taken, way]) => [taken, ...way.slice(1, -1).reverse()].join(' through ')) };
-		})
+function otherTenantsRows(input: TenantRowsInput): AnalysisIssue[] {
+	const { isATenants, steps } = tenantRowsIn(input);
+	// A person can delete it too: that refusal names the sync.
+	const refused = refusedSharedDeletes(input);
+	const named = input.definitions
+		.filter((d) => deletedAtSource(d) && !isATenants(d.entity.name) && !refused.has(d.entity.name))
+		.map(({ entity: { name } }) => ({ name, gone: tenantsAmong([{ name }], steps, isATenants) }))
 		.filter(({ gone }) => gone.length > 0)
 		.sort((x, y) => x.name.localeCompare(y.name));
 	if (named.length === 0) return [];
@@ -95,7 +68,7 @@ function otherTenantsRows({ definitions, tenantEntity }: ValidateSyncDeletesOpti
 }
 
 function refusedDeletes(entities: ParsedEntity[], options: ValidateSyncDeletesOptions): AnalysisIssue[] {
-	const deleted = new Set(options.definitions.filter(reallyDeletes).map((d) => d.entity.name));
+	const deleted = new Set(options.definitions.filter(deletedAtSource).map((d) => d.entity.name));
 	if (deleted.size === 0) return [];
 
 	const byName = new Map(entities.map((e) => [e.name, e]));
