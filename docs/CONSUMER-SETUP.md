@@ -968,7 +968,7 @@ bunx codegen project database --check
 - **`--check` asks about each entity's table, its tenant column's NOT NULL, and foreign keys of more than one column,**
   not about the rest of the schema. It exits 1 naming each that isn't as generated.
 
-A renamed column, a new required field, a new enum choice, a database that has only ever been pushed to, and what CI runs:
+A renamed column, a new required field, a renamed choice, a database that has only ever been pushed to, and what CI runs:
 [drizzle-kit](./consumer/drizzle.md#drizzle-kit).
 
 ## Subsystems

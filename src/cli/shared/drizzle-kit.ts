@@ -24,6 +24,9 @@ export function drizzlePushPlan(cwd: string): { configFile: string; command: str
 	return configFile === null ? null : { configFile, command: `bunx --no-install drizzle-kit push --config ${configFile}` };
 }
 
+/** The project's own drizzle-kit, before its command. */
+export const DRIZZLE_KIT: readonly string[] = ['bunx', '--no-install', 'drizzle-kit'];
+
 export interface KitAnswer {
 	code: number;
 	stdout: string;
@@ -58,6 +61,14 @@ export function kitRunner(command: readonly string[], { limitMs = TIME_LIMIT_MIN
 			fs.rmSync(dir, { recursive: true, force: true });
 		}
 	};
+}
+
+/** The `CREATE` statements of the whole schema the config names, as drizzle-kit writes them. It asks no database. */
+export function schemaStatements(run: KitRunner, configFile: string): string[] {
+	const answer = run(['export', '--config', configFile, '--output', 'json']);
+	const statements = parseKitJson(answer.stdout)?.statements;
+	if (answer.code !== 0 || !Array.isArray(statements)) throw new Error(`drizzle-kit export didn't give the schema: ${inWords(answer)}`);
+	return statements as unknown as string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -321,7 +332,7 @@ type KitPlan = { statements: KitStatement[]; hints: readonly KitHint[] } | { que
 
 const inWords = ({ stdout, stderr }: { stdout: string; stderr: string }): string =>
 	[stdout, stderr].map((s) => stripVTControlCharacters(s).trim()).filter((s) => s !== '').join('\n') ||
-	'drizzle-kit push failed and said nothing. Is it installed in this project?';
+	'drizzle-kit failed and said nothing. Is it installed in this project?';
 
 const hintArgs = (hints: readonly KitHint[]): string[] => (hints.length > 0 ? ['--hints', JSON.stringify(hints)] : []);
 

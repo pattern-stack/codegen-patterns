@@ -231,7 +231,9 @@ DDL; declare the constraint with field `unique: true` or `unique_indexes:`.
 
 Type notes:
 - `uuid` — typically the PK and foreign keys.
-- `enum` — requires `choices:`; generates a TS union + DB check/enum.
+- `enum` — requires `choices:`; a TS union, and `text` held by a CHECK `<table>_<column>_in` (never a Postgres enum type, so
+  the list can change). The list itself is `invoices.status.enumValues`. `ORDER BY` such a column is alphabetical, not the
+  declared order. Renaming a choice takes a hand-written `UPDATE` in the migration.
 - `json` — `jsonb`; typed `unknown` on the row and the DTOs (`z.unknown()`) unless you
   narrow it in your own code. On `<Entity>OutputDto` the key is required, as on the row:
   the type is `Required<z.infer<…>>`, because Zod 3 infers a `z.unknown()` key as optional.
@@ -253,8 +255,8 @@ Type notes:
   and `drizzle-kit push` / `generate` emit it as `USING "col"::varchar(n)`, which **silently
   truncates** longer values. Check `select max(length(col)) from <table>` first.
 - `string_array` — a Postgres `text[]` column; `string[]` on the entity, `z.array(z.string())` in the DTOs.
-  Add `choices:` to constrain the elements: the column becomes an array of a generated enum
-  (`('pg' | 'sg')[]`), not a single enum value. `default: [pg]` gives the column an array default.
+  Add `choices:` to constrain the elements: the column is `text[]` held by a CHECK `<table>_<column>_in`, typed
+  `('pg' | 'sg')[]`, not a single value. `default: [pg]` gives the column an array default.
 
 ## `behaviors:` — cross-cutting columns + logic
 
@@ -645,11 +647,7 @@ fields:
 
 - `message` has no child: a **base-only kind**. A choice has at most one child.
 - **A kind by adding a file.** With `children_add_choices: true` beside the discriminator's `choices:`, the kinds are
-  its own and then each child's, by name, so an app can add a kind to a base it did not write. The column is then `text`,
-  not a Postgres enum (so is a `choices_of:` on it): the new kind and its table come in one migration, and Postgres
-  refuses to use an enum value in the transaction that adds it. A child's CHECK and its key on (id, kind) hold the kind
-  either way; on the base itself the database then accepts any text, and the generated DTO is what refuses an unknown
-  kind. After adding a kind run `entity new --all`: `entity new <the child>` renders its base again, but not an entity
+  its own and then each child's, by name, so an app can add a kind to a base it did not write. After adding a kind run `entity new --all`: `entity new <the child>` renders its base again, but not an entity
   that takes its choices from that base (`choices_of:`).
 - **One level.** A child cannot be a base. A child declares no `timestamps` / `soft_delete` / `user_tracking` /
   `external_id_tracking` / `tenant_scoped` (the base owns them), no `eav: true`, no `pattern: Junction`, and no field or
@@ -711,15 +709,15 @@ shapes:
   `summary` (and so does search), minus any hop to an `api: false` entity; `?include=` widens them through the route's `api.includes`
   allowlist. A `find_by_id` include path that names only parts is refused: `detailed` already reads them.
 
-### `choices_of:` — share an enum type
+### `choices_of:` — share a list of choices
 
 ```yaml
 fields:
-  kind: { type: enum, choices_of: communication.kind, required: true }   # one hop; the owner's pgEnum
+  kind: { type: enum, choices_of: communication.kind, required: true }   # one hop; the owner's choices
 ```
 
-The field's values are another entity's enum, and its column uses that entity's Postgres type, so a composite FK on it
-type-checks. Use it on a lookup or a second base whose kinds follow the first's.
+The field's values are another entity's enum, with its own CHECK over the same list, so a composite FK can hold the two
+columns equal. Use it on a lookup or a second base whose kinds follow the first's.
 
 ### `match:` — a reference that must agree on more than its id
 
@@ -908,8 +906,11 @@ indexes:
 - `using:` is `btree` (default) or `gin`. A gin index keeps no order. SQLite has only btree, no `nulls` and no `opclass`.
 - Generation errors: an unknown column, a column listed twice, the tenant column listed under a prefixed entry, the same
   index declared twice (including a field's `index: true`).
-- **On a database kept by `drizzle-kit push`, a changed index or CHECK is not noticed** when its name, its method and its
-  number of keys stay the same: drop the old one by hand. `drizzle-kit generate` notices every change.
+- **A push doesn't notice a changed index** whose name, method and number of keys stay the same: drop the old one by hand.
+  `drizzle-kit generate` notices every change.
+- **A changed CHECK** (a choice, a `checks:` rule, a range) is brought by `codegen project database --push`, which replaces
+  it after the push; one that a row refuses stays as it was, and the command says which rows. `drizzle-kit push` alone
+  leaves every changed CHECK as it was.
 - **On SQLite the `.sql` files say `CREATE … IF NOT EXISTS`**, so applying them again adds a new index, but a changed
   index, or an added or changed range or check, never reaches a table that already exists, and nothing says so: write
   that change yourself.

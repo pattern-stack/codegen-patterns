@@ -11,7 +11,7 @@
  *
  * One kind of name deliberately does NOT:
  *
- *  **Database identifiers.** The `pgTable('…')` / `pgEnum('…')` argument, a
+ *  **Database identifiers.** The `pgTable('…')` argument, a
  *     column name, and the Drizzle table export whose whole job is to mirror
  *     the SQL name. They are built from `EntityModuleNaming.plural`, which
  *     `module-tree.ts` leaves untouched — kebabbing it would rename the table.

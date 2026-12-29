@@ -71,6 +71,8 @@ export interface EntityKey {
 	/** Whether a `match:` put columns beside the reference. Without one, what is beside it is the tenant alone. */
 	readonly matched: boolean;
 	readonly onDelete: ReferentialAction;
+	/** `cascade` when a column beside the reference holds a kind (ENUM-1); `null` otherwise. */
+	readonly onUpdate: 'cascade' | null;
 	/** `on_delete: set_null` over several columns empties the reference alone. `null` when the plain action is already right. */
 	readonly clears: readonly string[] | null;
 	/** The columns beside a nullable reference that can be NULL: Postgres skips a key with a NULL in it, so each needs a CHECK. */
@@ -135,12 +137,35 @@ export function keyColumnNullable(def: KeyDefinition, column: string, ctx: KeyCo
 		.every(([, rel]) => referenceNullable(def, rel));
 }
 
+/**
+ * Whether a column holds a family's kind: the discriminator, a child's copy of it, a `choices_of:` it, or a column a
+ * `match:` copies from one that does. A key over such a column follows a rename of the kind (ENUM-1).
+ */
+function columnCarriesKind(def: KeyDefinition, column: string, ctx: KeyContext, seen: ReadonlySet<string> = new Set()): boolean {
+	const at = `${def.entity.name}.${column}`;
+	if (seen.has(at)) return false;
+	if (def.discriminator === column) return true;
+	const base = inheritsOf(def as never);
+	if (base !== null && ctx.definition(base.base)?.discriminator === column) return true;
+	const [owner, ownerField] = ((def.fields?.[column] as { choices_of?: string } | undefined)?.choices_of ?? '.').split('.');
+	if (ownerField && ctx.definition(owner!)?.discriminator === ownerField) return true;
+	return keyRelationships(def).some(([, rel]) =>
+		matchPairsOf(rel).some(([local, target]) => {
+			if (local !== column) return false;
+			const to = rel.target === def.entity.name ? def : ctx.definition(rel.target);
+			return to !== null && to !== undefined && columnCarriesKind(to, target, ctx, new Set([...seen, at]));
+		}),
+	);
+}
+
 /** An entity's keys, one per key-holding relationship, in declaration order (roles after the relationships they join). */
 export function deriveEntityKeys(def: KeyDefinition, ctx: KeyContext): EntityKey[] {
 	return keyRelationships(def).map(([name, rel]) => {
 		const beside = keyPairsIn(def, rel, ctx);
 		const nullable = referenceNullable(def, rel);
 		const onDelete = onDeleteAction(onDeleteOf(rel) ?? undefined);
+		const to = rel.target === def.entity.name ? def : ctx.definition(rel.target);
+		const carriesKind = to !== null && to !== undefined && beside.some(([, target]) => columnCarriesKind(to, target, ctx));
 		return {
 			relationship: name,
 			target: rel.target,
@@ -150,6 +175,7 @@ export function deriveEntityKeys(def: KeyDefinition, ctx: KeyContext): EntityKey
 			beside,
 			matched: matchPairsOf(rel).length > 0,
 			onDelete,
+			onUpdate: carriesKind ? 'cascade' : null,
 			clears: onDelete === 'set null' && beside.length > 0 ? [rel.foreign_key] : null,
 			needs: nullable ? beside.map(([local]) => local).filter((local) => keyColumnNullable(def, local, ctx)) : [],
 		};
@@ -196,6 +222,11 @@ export function uniqueTargetName(table: string, columns: readonly string[], maxB
 	return fitting(`${table}_id_${text}_uniq`, () => `${table}_id_${shortHash(text)}_uniq`, maxBytes);
 }
 
+/** The CHECK that holds an enum column to its choices (`./choices.ts`). Its name only has to be free on its table. */
+export function choiceCheckName(table: string, column: string, maxBytes: number | null): string {
+	return fitting(`${table}_${column}_in`, () => `${table}_${shortHash(column)}_in`, maxBytes);
+}
+
 /**
  * The CHECK that keeps a set reference from skipping its key over one column that can be NULL. Named for the reference, so the
  * answer to a refused write names it, and for the column: drizzle-kit doesn't notice a CHECK whose text changed, so two
@@ -213,6 +244,7 @@ export interface FamilyKey {
 	readonly name: string;
 	readonly columns: readonly string[];
 	readonly targetColumns: readonly string[];
+	readonly onUpdate: 'cascade' | null;
 }
 
 /**
@@ -224,7 +256,13 @@ export function familyKeys(def: KeyDefinition, table: string, ctx: KeyContext): 
 	if (child === null) return [];
 	const kind = ctx.definition(child.base)?.discriminator;
 	const tenant = tenantColumnIn(def, ctx);
-	const on = (holds: FamilyKey['holds'], name: string, column: string): FamilyKey => ({ holds, name, columns: ['id', column], targetColumns: ['id', column] });
+	const on = (holds: FamilyKey['holds'], name: string, column: string): FamilyKey => ({
+		holds,
+		name,
+		columns: ['id', column],
+		targetColumns: ['id', column],
+		onUpdate: holds === 'kind' ? 'cascade' : null,
+	});
 	return [
 		...(typeof kind === 'string' ? [on('kind', `${table}_${child.base}_${kind}_fk`, kind)] : []),
 		...(tenant === null ? [] : [on('tenant', `${table}_${child.base}_tenant_fk`, tenant)]),

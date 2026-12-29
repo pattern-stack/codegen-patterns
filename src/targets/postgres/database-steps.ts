@@ -66,9 +66,13 @@ const idents = (names: readonly string[]): string => names.map(ident).join(', ')
 /** `to_regclass('"notes"')`: the table its name resolves to, as `ALTER TABLE` resolves it; NULL when there is none. */
 const table = (name: string): string => `to_regclass(${literal(ident(name))})`;
 
-/** What `ON DELETE` prints, and what Postgres prints back: nothing for `NO ACTION`, its default. */
+/**
+ * What `ON UPDATE` and `ON DELETE` print, and what Postgres prints back, in its order: nothing for `NO ACTION`, the
+ * default of both.
+ */
 const actionText = (key: StoredKey, clears: string | null): string =>
-	key.onDelete === 'no action' ? '' : ` ON DELETE ${key.onDelete.toUpperCase()}${clears === null ? '' : ` (${clears})`}`;
+	(key.onUpdate === null ? '' : ` ON UPDATE ${key.onUpdate.toUpperCase()}`) +
+	(key.onDelete === 'no action' ? '' : ` ON DELETE ${key.onDelete.toUpperCase()}${clears === null ? '' : ` (${clears})`}`);
 
 /** A constraint of this table, by name, as a condition over its row in the catalog. */
 const constraint = (tableName: string, name: string, condition: string): string =>
@@ -155,8 +159,7 @@ function nullSteps(keys: readonly StoredKey[], required: readonly StoredRequired
 				ready: needHeld(key, need),
 				run: null,
 				missing:
-					`the check ${need.check} is not in the database as it was generated, so a row with no ${need.column} is held to nothing: run the migration ` +
-					"(a push doesn't see a check whose text changed: drop it first)",
+					`the check ${need.check} is not in the database as it was generated, so a row with no ${need.column} is held to nothing: run the migration`,
 				severity: 'error' as const,
 			})),
 		),

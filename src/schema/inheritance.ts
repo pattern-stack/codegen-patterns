@@ -127,7 +127,6 @@ export interface EnumChoicesField {
 	choices?: readonly string[];
 	choices_of?: string;
 	children_add_choices?: boolean;
-	stored_as_text?: boolean;
 }
 
 /**
@@ -158,29 +157,6 @@ export function withChildrenChoices<
 		...def,
 		fields: { ...def.fields, [def.discriminator]: { ...field, choices: choicesWithChildren(field.choices ?? [], kinds) } },
 	};
-}
-
-/**
- * Whether a field's own choices are kept as text and not as a Postgres enum: they grow with its children
- * (`children_add_choices`), or with the project's entities (`stored_as_text`, which only codegen sets, on the columns it
- * adds for custom fields: `withCustomFieldColumns`).
- */
-export function ownChoicesAreText(field: EnumChoicesField | undefined): boolean {
-	return field?.children_add_choices === true || field?.stored_as_text === true;
-}
-
-/**
- * Whether an enum field's column is plain text and not a Postgres enum: its own choices grow with its children
- * (`children_add_choices`), or they are such a field's (`choices_of:`). A kind and its table arrive in one migration,
- * and Postgres refuses to use an enum's value in the transaction that adds it (55P04).
- */
-export function choicesAreText(
-	field: EnumChoicesField | undefined,
-	getDefinition: (entityName: string) => { fields?: Readonly<Record<string, EnumChoicesField>> } | undefined,
-): boolean {
-	if (field?.choices_of === undefined) return ownChoicesAreText(field);
-	const [ownerName, ownerField] = field.choices_of.split('.');
-	return ownChoicesAreText(getDefinition(ownerName as string)?.fields?.[ownerField as string]);
 }
 
 /**

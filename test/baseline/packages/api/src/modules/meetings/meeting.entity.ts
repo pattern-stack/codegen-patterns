@@ -12,13 +12,12 @@ import {
 } from 'drizzle-orm/pg-core';
 import { sql, type InferSelectModel } from 'drizzle-orm';
 import { communications } from '../communications/communication.entity';
-import { communicationKindEnum } from '../communications/communication.enums';
 
 export const meetings = pgTable(
   'meetings',
   {
     id: uuid('id').primaryKey(), // the base row supplies it: a primary key that is also a foreign key
-    kind: communicationKindEnum('kind').$type<'meeting'>().notNull().default('meeting'),
+    kind: text('kind', { enum: ['meeting'] }).notNull().default('meeting'),
     tenantId: uuid('tenant_id').notNull(),
     title: text('title').notNull(),
     startsAt: timestamp('starts_at', { withTimezone: true, mode: 'date' }).notNull(),
@@ -35,7 +34,7 @@ export const meetings = pgTable(
       name: 'meetings_communication_kind_fk',
       columns: [tCols.id, tCols.kind],
       foreignColumns: [communications.id, communications.kind],
-    }).onDelete('cascade'),
+    }).onDelete('cascade').onUpdate('cascade'),
     // inherits communication: the tenant of this row is the tenant of its communication row
     foreignKey({
       name: 'meetings_communication_tenant_fk',

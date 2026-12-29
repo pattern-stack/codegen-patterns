@@ -9,14 +9,6 @@
  * The renderer that turns facts into a target's text is `src/targets/<target>/columns.ts`.
  */
 
-/** Where a `choices_of:` enum is declared, when it is another entity's (RFC-0006 §2.4). */
-export interface ImportedEnum {
-	/** The owner's exported enum name. */
-	readonly enumName: string;
-	/** The owner's `.enums` leaf module, as seen from the reading entity's folder. */
-	readonly importPath: string;
-}
-
 /** One declared field of an entity (or a junction's payload), as facts. The field `id` is never one. */
 export interface FieldFacts {
 	/** The YAML field name, snake_case — also the column name. */
@@ -47,12 +39,6 @@ export interface FieldFacts {
 	readonly choices: readonly string[] | undefined;
 	/** The field is an enum (non-empty `choices`). */
 	readonly hasChoices: boolean;
-	/** The database enum's exported name (`fieldConfigRoleEnum`); `null` when not an enum, or one kept as text (`choicesAreText`). */
-	readonly enumName: string | null;
-	/** Its database type name (`field_config_role`); `null` when `enumName` is. */
-	readonly enumDbName: string | null;
-	/** Set when the enum is another entity's (`choices_of:`): imported, never redeclared. */
-	readonly enumImport: ImportedEnum | null;
 	/** `min_length` on a string field (#772); `null` otherwise. */
 	readonly minLength: number | null;
 	/** `max_length` on a string field (#772); `null` otherwise. */
@@ -64,10 +50,7 @@ export interface FieldFacts {
 }
 
 /**
- * Resolves a `choices_of:` field's enum (`resolveEnumField` in `templates/_shared/inheritance.mjs`): the owner's
- * choices, names and import path. `null` when the field is not an enum; `null` names for one kept as text.
+ * Resolves a `choices_of:` field (`resolveEnumChoices` in `templates/_shared/inheritance.mjs`) to its owner's choices.
+ * `null` when the field is not an enum.
  */
-export type EnumResolver = (
-	fieldName: string,
-	field: Readonly<Record<string, unknown>>,
-) => { choices: readonly string[]; enumName: string | null; dbName: string | null; importPath: string | null } | null;
+export type EnumResolver = (fieldName: string, field: Readonly<Record<string, unknown>>) => { choices: readonly string[] } | null;

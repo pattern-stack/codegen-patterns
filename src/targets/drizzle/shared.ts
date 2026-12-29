@@ -76,7 +76,7 @@ export function foreignKey(fact: ForeignKeyFact, tableParam: string): string {
 		`      name: '${fact.name}',\n` +
 		`      columns: [${on(fact.props, tableParam)}],\n` +
 		`      foreignColumns: [${on(fact.targetProps, fact.targetExport)}],\n` +
-		`    }).onDelete('${fact.onDelete}')`
+		`    }).onDelete('${fact.onDelete}')${fact.onUpdate === null ? '' : `.onUpdate('${fact.onUpdate}')`}`
 	);
 }
 

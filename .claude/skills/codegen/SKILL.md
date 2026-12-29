@@ -135,7 +135,7 @@ unique / constraint names, the Electric shape `table` param, the semantic model'
 TypeScript-facing names never do — the export, `db.query.<plural>`, relations-manifest keys, folders, classes, the REST
 route. Every reader takes the prefix as a **required** argument (a missing one throws, never defaults to unprefixed).
 `table:` equal to `plural` is byte-identical to omitting it; `table_name:` is not a key (it fails naming `table:`). Two entities resolving to one SQL table is a load
-error until #800 designs filtered entities. Enum type names (`pgEnum`) do not take the prefix (#346/#479).
+error until #800 designs filtered entities. A choice's CHECK is named after the table, so it takes the prefix.
 
 **Tenant scoping column** (ADR-042, #791). `tenant_scoped: true` scopes on `tenancy.column` from `codegen.config.yaml`
 (default `tenant_id`); `tenant_scoped: { column: organization_id }` overrides it per entity. A field or `belongs_to`
@@ -582,7 +582,7 @@ One kind of name deliberately stays snake: **database identifiers** (above).
 | module folder | `src/modules/deal-states/` |
 | file stems | `deal-state.entity.ts`, `deal-states.module.ts`, `find-deal-state-by-id.use-case.ts`, `list-deal-states.query.ts` |
 | **SQL table + Drizzle export** | `export const deal_states = pgTable('deal_states', …)` — **snake, unchanged** |
-| **columns, `pgEnum` names** | snake, unchanged |
+| **columns** | snake, unchanged |
 
 Rules when you touch emission:
 

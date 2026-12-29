@@ -33,7 +33,6 @@ force: true
  * See SYNC-1 / SYNC-6 in epic #60 for the decision rationale.
  */
 import {
-  pgEnum,
   pgTable,
   uuid,
   text,
@@ -46,45 +45,18 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { InferSelectModel } from 'drizzle-orm';
 
+import { choiceCheck } from '../../choice-check';
+
+// The closed lists: each column's type and its CHECK read the same one.
+const RUN_DIRECTIONS = ['inbound', 'outbound'] as const;
+const RUN_ACTIONS = ['poll', 'cdc', 'webhook', 'manual', 'writeback'] as const;
+const RUN_STATUSES = ['running', 'success', 'no_changes', 'failed'] as const;
+const ITEM_OPERATIONS = ['created', 'updated', 'deleted', 'noop'] as const;
+const ITEM_STATUSES = ['success', 'failed', 'skipped'] as const;
 // NOTE: the `FieldDiff` type alias is imported from the runtime protocol
 // shipped by `subsystem install integration`. If you moved that file, fix this
 // import to point at the new location.
 import type { FieldDiff } from './integration-field-diff.protocol';
-
-// ─── Enums ──────────────────────────────────────────────────────────────────
-
-export const integrationRunDirectionEnum = pgEnum('integration_run_direction', [
-  'inbound',
-  'outbound',
-]);
-
-export const integrationRunActionEnum = pgEnum('integration_run_action', [
-  'poll',
-  'cdc',
-  'webhook',
-  'manual',
-  'writeback',
-]);
-
-export const integrationRunStatusEnum = pgEnum('integration_run_status', [
-  'running',
-  'success',
-  'no_changes',
-  'failed',
-]);
-
-export const integrationRunItemOperationEnum = pgEnum('integration_run_item_operation', [
-  'created',
-  'updated',
-  'deleted',
-  'noop',
-]);
-
-export const integrationRunItemStatusEnum = pgEnum('integration_run_item_status', [
-  'success',
-  'failed',
-  'skipped',
-]);
 
 // ─── integration_subscriptions ─────────────────────────────────────────────────────
 
@@ -128,9 +100,9 @@ export const integrationRuns = pgTable(
     subscriptionId: uuid('subscription_id')
       .notNull()
       .references(() => integrationSubscriptions.id, { onDelete: 'cascade' }),
-    direction: integrationRunDirectionEnum('direction').notNull(),
-    action: integrationRunActionEnum('action').notNull(),
-    status: integrationRunStatusEnum('status').notNull().default('running'),
+    direction: text('direction', { enum: RUN_DIRECTIONS }).notNull(),
+    action: text('action', { enum: RUN_ACTIONS }).notNull(),
+    status: text('status', { enum: RUN_STATUSES }).notNull().default('running'),
     recordsFound: integer('records_found').notNull().default(0),
     recordsProcessed: integer('records_processed').notNull().default(0),
     cursorBefore: jsonb('cursor_before').$type<unknown>(),
@@ -151,6 +123,9 @@ export const integrationRuns = pgTable(
       t.status,
       t.startedAt,
     ),
+    chkDirection: choiceCheck('integration_runs', t.direction, RUN_DIRECTIONS),
+    chkAction: choiceCheck('integration_runs', t.action, RUN_ACTIONS),
+    chkStatus: choiceCheck('integration_runs', t.status, RUN_STATUSES),
   }),
 );
 
@@ -168,8 +143,8 @@ export const integrationRunItems = pgTable(
     entityType: text('entity_type').notNull(),
     externalId: text('external_id').notNull(),
     localId: text('local_id'),
-    operation: integrationRunItemOperationEnum('operation').notNull(),
-    status: integrationRunItemStatusEnum('status').notNull(),
+    operation: text('operation', { enum: ITEM_OPERATIONS }).notNull(),
+    status: text('status', { enum: ITEM_STATUSES }).notNull(),
     changedFields: jsonb('changed_fields').notNull().default({}).$type<FieldDiff>(),
     title: text('title'),
     error: text('error'),
@@ -186,6 +161,8 @@ export const integrationRunItems = pgTable(
     idxIntegrationRunItemsEntityExternal: index(
       'idx_integration_run_items_entity_external',
     ).on(t.entityType, t.externalId),
+    chkOperation: choiceCheck('integration_run_items', t.operation, ITEM_OPERATIONS),
+    chkStatus: choiceCheck('integration_run_items', t.status, ITEM_STATUSES),
   }),
 );
 

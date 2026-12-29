@@ -94,37 +94,6 @@ composite ones too), and a `pgSequence` or `pgPolicy(…).link(table)` you decla
 `drizzle-kit migrate` runs every pending migration **in one transaction**. One statement that is refused undoes all of
 them, and it exits 1. It has no command that takes a migration back.
 
-### A new enum choice that is used at once
-
-A new choice that is also made the default, or that a later migration writes, makes `migrate` exit 1: `unsafe use of new
-value`. `generate` writes `ALTER TYPE … ADD VALUE`, and Postgres won't use the value in the transaction that added it.
-A deploy of its own for the choice is not enough: a new database, CI's too, runs every migration in one transaction
-(seen on Postgres 16).
-
-Make the type again instead. In the `migration.sql` with the `ADD VALUE`, put this in place of that line and of any
-`SET DEFAULT` on the column:
-
-```sql
-ALTER TABLE "orders" ALTER COLUMN "status" DROP DEFAULT;--> statement-breakpoint
-ALTER TABLE "orders" ALTER COLUMN "status" SET DATA TYPE text;--> statement-breakpoint
-DROP TYPE "order_status";--> statement-breakpoint
-CREATE TYPE "order_status" AS ENUM('open', 'closed', 'draft');--> statement-breakpoint
-ALTER TABLE "orders" ALTER COLUMN "status" SET DATA TYPE "order_status" USING "status"::"order_status";--> statement-breakpoint
-ALTER TABLE "orders" ALTER COLUMN "status" SET DEFAULT 'draft'::"order_status";
-```
-
-- The last line is the column's default after this migration. With no default, leave out the first and last lines.
-- An index with `where:`, or a `checks:` rule, that names the column stops it (`operator does not exist`). Drop it above
-  these lines (`DROP INDEX`, or `ALTER TABLE … DROP CONSTRAINT`) and make it again below them, with the statement from the
-  migration that made it.
-- It rewrites the table, which is locked meanwhile.
-- A database that already ran the `ADD VALUE` doesn't run the changed file again.
-
-**A type that more than one column uses** (a new kind of an entity family: the kind's own table uses it at once) stops at
-`DROP TYPE`, and nothing stays. Instead, add the choice, at the same place, to the `CREATE TYPE` in the migration that made
-the type, and write `ADD VALUE IF NOT EXISTS` in the new one. On each database that exists, run that one `ALTER TYPE` with `psql` before
-`migrate`.
-
 ### A renamed table or column
 
 `generate` can't tell a rename from a new column and a dropped one, so it asks. In a terminal it prints "Is
@@ -137,6 +106,46 @@ With no terminal (CI, a script) it writes nothing, exits 2 and prints the answer
 ```bash
 bunx drizzle-kit generate --hints '[{"type":"rename","kind":"column","from":["public","orders","title"],"to":["public","orders","heading"]}]'
 ```
+
+### Renaming a choice
+
+A choice is `text` held by a CHECK, so adding or removing one needs nothing by hand. A rename does: drizzle-kit can't tell it
+from a removal and an addition, and writes each CHECK as one drop and add, which the rows that hold the old value refuse.
+Put an `UPDATE` between the two, in the migration:
+
+```sql
+ALTER TABLE "invoices" DROP CONSTRAINT "invoices_status_in";            -- and each CHECK that names the old choice
+UPDATE "invoices" SET "status" = 'issued' WHERE "status" = 'sent';      -- and each table with `choices_of:` on it
+ALTER TABLE "invoices" ADD CONSTRAINT "invoices_status_in" CHECK ("status" IN ('draft', 'issued', 'paid'));
+```
+
+A partial index or default that names the old choice is changed by the same migration. For a family's kind, one `UPDATE` of the
+base row moves the rows that copy it (their keys are `ON UPDATE CASCADE`); drop the CHECKs on all of them first. Under a push,
+do the same by hand: drop the CHECK, update the rows, push.
+
+A row that copies the kind from **two** parents (a participant matched to its communication and to its role) can't follow one
+of them alone: the other parent's key refuses it (`23503`), whichever goes first. Update both parents in ONE statement:
+
+```sql
+WITH a AS (UPDATE "communications" SET "kind" = 'call' WHERE "kind" = 'meeting')
+UPDATE "communication_participant_roles" SET "kind" = 'call' WHERE "kind" = 'meeting';
+```
+
+The same goes for a row whose `match:` copies a choice that isn't a kind: its key doesn't follow, so update the parent and the
+row that copies it in one statement.
+
+The other price: `ORDER BY` a choice is alphabetical. To keep an order, list it in the query.
+
+### An existing app's first migration from enum types
+
+With no rule on an enum column, the migration applies as written. With a family, a `match:`, or a CHECK or partial index that
+names a choice, Postgres refuses to change the type under them (`42804`, `42883`). At the top of the generated file drop
+those CHECKs, partial indexes and kind keys, and add them again at its end. Where the file drops one of them itself, move that
+drop to the top instead: a child's kind key is replaced there anyway, to become `ON UPDATE CASCADE`. The rows are kept, the
+types go, and the next `generate` finds nothing. Under a push, drop them by hand first; the push puts them back.
+
+A development database kept by `push` stops at the same place, before anything changed: drop the same keys, CHECKs and
+partial indexes by hand and push again, or start the database anew.
 
 ### A change that rows refuse
 
@@ -298,6 +307,12 @@ changes into something else, the values of a column that becomes a generated one
 narrower (a lower `max_length` cuts the text). To keep one, declare it in a file the config's
 `schema` reads (`pgSequence`, `pgPolicy(…).link(table)`); to lose it, add `--allow-loss`. Functions, triggers, grants,
 publications and replica identities stay.
+
+**A changed CHECK is replaced after the push.** drizzle-kit leaves a CHECK whose rule changed (a choice, a `checks:` entry, a
+range) as it was. The command compares each with the schema, by making the schema's tables as temporary ones that are rolled
+back, and replaces the ones that differ, so the database's role needs the TEMPORARY right. If rows refuse a new rule, the old
+one stays, everything else is pushed, and the command fails with the query that lists the rows. A table in a schema of its own
+is not compared.
 
 **Rows that would refuse a key stop the push before anything is dropped.** drizzle-kit drops the old foreign keys before it adds
 the new ones, so a refusal halfway would leave a table with neither. The command first looks for rows with no tenant, and for

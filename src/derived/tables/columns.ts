@@ -139,7 +139,6 @@ export function deriveTableColumns(input: TableColumnsInput): ColumnFact[] {
 		const { type, max_length, min_length, timezone } = (m.field ?? {}) as Parameters<typeof deriveFieldFacts>[0][string];
 		const [facts] = deriveFieldFacts(
 			{ [m.column]: { type, max_length, min_length, timezone, ...(m.nullable ? {} : { required: true }) } },
-			m.column,
 			null,
 		);
 		const col = fieldColumn(facts!, 'match');

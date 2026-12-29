@@ -25,8 +25,8 @@ import { resolveTenancy } from '../../src/schema/tenancy.js';
 import { inheritedColumns, matchedColumns } from '../../src/derived/tables/entity.js';
 import { customFieldKeyTargets } from '../../src/derived/tables/custom-fields.js';
 import { writesDisabledBy } from '../../src/derived/api/entity.js';
-import { dtoFileStem, dtoSchemaNames, entityClassName, enumTypeNames, FAMILY_METHOD, repositoryClassName, serviceClassName } from '../../src/derived/api/names.js';
-import { baseOnlyKinds, choicesAreText, enumChoices, familyRelationKey, inheritanceChildrenOf, inheritsOf } from '../../src/schema/inheritance.js';
+import { dtoFileStem, dtoSchemaNames, entityClassName, FAMILY_METHOD, repositoryClassName, serviceClassName } from '../../src/derived/api/names.js';
+import { baseOnlyKinds, enumChoices, familyRelationKey, inheritanceChildrenOf, inheritsOf } from '../../src/schema/inheritance.js';
 import { entityModuleNaming, relativeModuleDir } from './entity-naming.mjs';
 
 function requireDefinition(lookup, name, why) {
@@ -58,58 +58,31 @@ function moduleRef(lookup, fromNaming, modulesDir, name, why) {
     stem: emittedStem(name),
     pluralStem: emittedStem(naming.plural),
     importPath: `${dir}/${emittedStem(name)}.entity`,
-    // The owner's enum LEAF module (imports only pg-core): an enum is called at module top level, so it is never
-    // imported from the entity file, which sits in a cycle with its children and referrers.
-    enumsImportPath: `${dir}/${emittedStem(name)}.enums`,
   };
 }
 
 /**
- * The enum a field's column is typed with: this entity's own `pgEnum`, or — for
- * `choices_of: <entity>.<field>` — the OWNER's (Postgres will not build an FK
- * between two enum types, RFC-0006 §2.4). `null` when the field is not an enum.
- * `importPath` is the owner's `.enums` leaf module as seen from `fromNaming`'s folder.
- * All three names are `null` for a text column (`choicesAreText`), which has no Postgres enum to name or import.
+ * The choices a field's column holds: its own, or — for `choices_of: <entity>.<field>` — the OWNER's (RFC-0006 §2.4).
+ * `null` when the field is not an enum.
  *
  * `choices_of:` follows exactly one hop (S1 refuses a chain).
  */
-export function resolveEnumField({ lookup, modulesDir, fromNaming, entityName, fieldName, field }) {
+export function resolveEnumChoices({ lookup, entityName, fieldName, field }) {
   if (!field) return null;
-  if (field.choices_of !== undefined) {
-    const [ownerName, ownerField] = String(field.choices_of).split('.');
-    const ownerDef = requireDefinition(lookup, ownerName, `'${entityName}.${fieldName}' choices_of '${field.choices_of}'`);
-    // The choices come from the ONE resolver (`enumChoices`); this function adds the owner's names and import path.
-    const choices = enumChoices(field, (name) => (name === ownerName ? ownerDef : undefined));
-    if (choices === undefined) {
-      throw new Error(
-        `[codegen] '${entityName}.${fieldName}' choices_of '${field.choices_of}': '${ownerName}.${ownerField}' is not an enum field with literal choices.`,
-      );
-    }
-    if (choicesAreText(field, () => ownerDef)) return { ownerEntity: ownerName, choices, enumName: null, dbName: null, importPath: null };
-    const names = enumTypeNames(ownerName, ownerField);
-    const ref = moduleRef(lookup, fromNaming, modulesDir, ownerName, `'${entityName}.${fieldName}' choices_of '${field.choices_of}'`);
-    return {
-      ownerEntity: ownerName,
-      choices,
-      enumName: names.enumName,
-      dbName: names.dbName,
-      importPath: ref.enumsImportPath,
-    };
+  if (field.choices_of === undefined) {
+    const choices = enumChoices(field, () => undefined);
+    return choices === undefined ? null : { choices };
   }
-  const choices = enumChoices(field, () => undefined);
-  if (choices !== undefined) {
-    if (choicesAreText(field, () => undefined)) return { ownerEntity: entityName, choices, enumName: null, dbName: null, importPath: null };
-    const names = enumTypeNames(entityName, fieldName);
-    const ref = moduleRef(lookup, fromNaming, modulesDir, entityName, `'${entityName}.${fieldName}'`);
-    return {
-      ownerEntity: entityName,
-      choices,
-      enumName: names.enumName,
-      dbName: names.dbName,
-      importPath: ref.enumsImportPath,
-    };
+  const [ownerName, ownerField] = String(field.choices_of).split('.');
+  const ownerDef = requireDefinition(lookup, ownerName, `'${entityName}.${fieldName}' choices_of '${field.choices_of}'`);
+  // The choices come from the ONE resolver (`enumChoices`).
+  const choices = enumChoices(field, (name) => (name === ownerName ? ownerDef : undefined));
+  if (choices === undefined) {
+    throw new Error(
+      `[codegen] '${entityName}.${fieldName}' choices_of '${field.choices_of}': '${ownerName}.${ownerField}' is not an enum field with literal choices.`,
+    );
   }
-  return null;
+  return { choices };
 }
 
 /**
@@ -170,7 +143,7 @@ export function matchReferrers(lookup, targetName, tenancyColumn) {
  * @returns {{
  *   child: null | {
  *     base: string, as: string, baseTable: string,
- *     baseImportPath: string, kind: {column,prop,enumName,importPath,ownerEntity,dbName},
+ *     baseImportPath: string, kind: {column,prop},
  *     discriminator: string, tenant: null | {column, prop},
  *   },
  *   uniqueTargets: Array<{ columns: string[] }>,  // unique(id, ...columns), deduplicated by column set
@@ -195,15 +168,7 @@ export function inheritanceFor({
     const inherited = inheritedColumns({ definition, definitionOf: definitionOfLookup(lookup), tenancyColumn });
     const discriminator = inherited.kind.column;
     const baseRef = moduleRef(lookup, ownNaming, modulesDir, declaration.base, why);
-    const kindEnum = resolveEnumField({
-      lookup,
-      modulesDir,
-      fromNaming: ownNaming,
-      entityName: declaration.base,
-      fieldName: discriminator,
-      field: baseDef.fields?.[discriminator],
-    });
-    if (kindEnum === null) {
+    if (resolveEnumChoices({ lookup, entityName: declaration.base, fieldName: discriminator, field: baseDef.fields?.[discriminator] }) === null) {
       throw new Error(`[codegen] ${why}: discriminator '${discriminator}' is not an enum field with known choices.`);
     }
     child = {
@@ -212,14 +177,7 @@ export function inheritanceFor({
       baseTable: baseRef.plural,
       baseImportPath: baseRef.importPath,
       discriminator,
-      kind: {
-        column: inherited.kind.column,
-        prop: inherited.kind.prop,
-        enumName: kindEnum.enumName,
-        dbName: kindEnum.dbName,
-        ownerEntity: kindEnum.ownerEntity,
-        importPath: kindEnum.importPath,
-      },
+      kind: { column: inherited.kind.column, prop: inherited.kind.prop },
       tenant: inherited.tenant,
     };
   }
@@ -250,21 +208,13 @@ export function inheritanceFor({
 
 /**
  * The columns this entity derives from a parent by a `match:` (RFC-0006 §2.4). Which they are, and which are NOT NULL, is the
- * table derivation's (`matchedColumns`, `src/derived/tables/entity.ts`); this adds the enum each one is typed with, as the
- * template imports it.
+ * table derivation's (`matchedColumns`, `src/derived/tables/entity.ts`).
  *
  * @returns {Array<{ column: string, targetEntity: string, targetColumn: string, nullable: boolean,
- *                   kind: 'fk'|'field', field?: object, enumRef: object|null }>}
+ *                   kind: 'fk'|'field', field?: object, enumRef: {choices: string[]}|null }>}
  */
-export function matchColumns({ definition, lookup, modulesDir, fromNaming, tenancyColumn }) {
-  return matchedColumns({ definition, definitionOf: definitionOfLookup(lookup), tenancyColumn }).map((m) => ({
-    ...m,
-    // An enum column is typed with the pgEnum its target column is typed with.
-    enumRef:
-      m.kind === 'field'
-        ? resolveEnumField({ lookup, modulesDir, fromNaming, entityName: m.targetEntity, fieldName: m.targetColumn, field: m.field })
-        : null,
-  }));
+export function matchColumns({ definition, lookup, tenancyColumn }) {
+  return matchedColumns({ definition, definitionOf: definitionOfLookup(lookup), tenancyColumn });
 }
 
 /**
@@ -334,10 +284,8 @@ export function familyReads({ entityName, definition, lookup, ownNaming, modules
   let base = null;
   if (typeof definition.discriminator === 'string') {
     const field = definition.fields?.[definition.discriminator];
-    const enumRef = resolveEnumField({
+    const enumRef = resolveEnumChoices({
       lookup,
-      modulesDir,
-      fromNaming: ownNaming,
       entityName,
       fieldName: definition.discriminator,
       field,

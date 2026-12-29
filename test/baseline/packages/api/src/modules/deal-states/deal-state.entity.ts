@@ -12,9 +12,6 @@ import {
 } from 'drizzle-orm/pg-core';
 import { sql, type InferSelectModel } from 'drizzle-orm';
 import { tenants } from '../tenants/tenant.entity';
-import { dealStateStateTypeEnum } from './deal-state.enums';
-
-export { dealStateStateTypeEnum };
 
 export const deal_states = pgTable(
   'deal_states',
@@ -23,7 +20,7 @@ export const deal_states = pgTable(
     tenantId: uuid('tenant_id').references((): AnyPgColumn => tenants.id),
     name: varchar('name', { length: 50 }).notNull(),
     displayName: varchar('display_name', { length: 100 }).notNull(),
-    stateType: dealStateStateTypeEnum('state_type').notNull(),
+    stateType: text('state_type', { enum: ['open', 'won', 'lost', 'stalled'] }).notNull(),
     sortOrder: integer('sort_order').notNull(),
     probabilityDefault: integer('probability_default'),
     color: varchar('color', { length: 20 }),
@@ -33,6 +30,7 @@ export const deal_states = pgTable(
   },
   (tCols) => [
     index('deal_states_tenant_id_idx').on(tCols.tenantId),
+    check('deal_states_state_type_in', sql`${tCols.stateType} IN ('open', 'won', 'lost', 'stalled')`),
     check('deal_states_probability_default_range_check', sql`${tCols.probabilityDefault} >= 0 AND ${tCols.probabilityDefault} <= 100`),
   ],
 );

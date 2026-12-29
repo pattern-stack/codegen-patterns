@@ -85,7 +85,11 @@ async function installed(leaf: string, multiTenant: boolean): Promise<Record<str
 	const template = fs.readFileSync(path.join(TEMPLATES, leaf.replace(/\.ts$/, '.ejs.t')), 'utf8');
 	const body = template.replace(/^---\n[\s\S]*?\n---\n/, '');
 	// A directory of its own: Bun doesn't find a file added to a directory it has already imported from.
-	const file = path.join(fs.mkdtempSync(path.join(dir, 'app-')), path.basename(leaf));
+	// As installed: `<shared>/subsystems/<name>/`, with the file its CHECKs come from two folders up.
+	const app = fs.mkdtempSync(path.join(dir, 'app-'));
+	const file = path.join(app, 'subsystems', leaf);
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	fs.copyFileSync(path.join(REPO, 'runtime/choice-check.ts'), path.join(app, 'choice-check.ts'));
 	fs.writeFileSync(file, ejs.render(body, { multiTenant, generatedBanner: '' }));
 	return import(file);
 }

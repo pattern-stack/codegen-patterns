@@ -60,7 +60,7 @@ export const encryptedOf = (columns: readonly Pick<ColumnFact, 'name' | 'kind'>[
 
 /** The encrypted ones of a declared `fields:` block. */
 export const encryptedFields = (fields: Readonly<Record<string, Readonly<Record<string, unknown>>>>, entity: string): string[] =>
-	encryptedOf(deriveFieldFacts(fields, entity, null).map((f) => fieldColumn(f)));
+	encryptedOf(deriveFieldFacts(fields, null).map((f) => fieldColumn(f)));
 
 /** `a`, `a and b`, `a, b and c`. */
 const list = (words: readonly string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);

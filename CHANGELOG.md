@@ -4,6 +4,36 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Choices are text with a check, not a Postgres enum type (ENUM-1)
+
+Spec: `docs/specs/ENUM-1.md`. Adding a choice or a kind no longer fails at `migrate`.
+
+#### Changed
+
+- **Breaking:** every `enum` column of an entity or a junction is `text` held by a CHECK `<table>_<column>_in`, the
+  columns codegen adds for custom fields included. The TypeScript type is the same union. A wrong value written past the
+  request's schema is a 422 `check_violation`. The migration drops the enum types: read it before you apply it.
+- **Breaking:** the `<field>Enum` constants and `<entity>.enums.ts` are gone. Read the choices from the column:
+  `invoices.status.enumValues`.
+- **Breaking:** `ORDER BY` such a column sorts alphabetically, not in the declared order.
+- **Renaming a choice** needs a hand-written `UPDATE` in the migration, between dropping each check that names it and
+  adding it again.
+- `codegen project database --push` (and `dev up`, Studio) replaces a CHECK whose rule changed, which drizzle-kit leaves as
+  it was; one that rows refuse stays, and the push fails naming them. The role needs the TEMPORARY right.
+- **Breaking:** the six closed lists of the integration and bridge tables are `text` with a CHECK too, and their
+  `integrationRun…Enum` / `bridgeDeliveryStatusEnum` exports are gone. Read the list from the column
+  (`bridgeDelivery.status.enumValues`). An app that has the integration subsystem installed runs
+  `codegen subsystem install integration --force` once (commit first), or its tables keep their enum types;
+  `project update` brings the rest.
+- A key that carries a family's kind is `ON UPDATE CASCADE`: one `UPDATE` of a base row's kind moves the rows that
+  copy it. Where a row copies the kind from two parents, both parents are updated in one statement
+  (`docs/consumer/drizzle.md`).
+
+#### Refused
+
+- A `checks:` entry or an index's `where:` that compares an `enum` column with a value that isn't one of its choices.
+- A `default:` that isn't one of the choices, or an element of an array's default that isn't.
+
 ### Live feeds are asked for by name, and a page holds one session's rows (breaking)
 
 A generated collection of a live entity now asks your app for its feed by name, at the address and with the sign-in of

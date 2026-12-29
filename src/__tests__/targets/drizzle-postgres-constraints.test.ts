@@ -111,12 +111,12 @@ describe('recordingConstraints', () => {
 	it('records every method that writes a constraint: a fact it leaves out would vanish from the SQLite DDL', () => {
 		const recorded: ConstraintFact[] = [];
 		const recording = recordingConstraints(pg, recorded);
-		const methods = Object.entries(pg).filter(([key, value]) => typeof value === 'function' && key !== 'predicate');
+		const methods = Object.entries(pg).filter(([key, value]) => typeof value === 'function' && key !== 'predicate' && key !== 'columnChecks');
 		const facts: Record<string, unknown> = {
 			columnReference: { column: 'a', targetExport: 'x', targetTable: 'x', targetColumn: 'id', targetProp: 'id' },
 			index: { name: 'i', method: 'btree', keys: [{ on: { column: 'a', prop: 'a' }, order: 'asc', nulls: null, opclass: null }], where: null },
 			unique: { name: 'u', keys: [{ column: 'a', prop: 'a' }], where: null, nullsNotDistinct: false, referenced: false, tenant: null },
-			foreignKey: { name: 'f', props: ['a'], columns: ['a'], targetExport: 'x', targetTable: 'x', targetProps: ['id'], targetColumns: ['id'], onDelete: 'cascade' },
+			foreignKey: { name: 'f', props: ['a'], columns: ['a'], targetExport: 'x', targetTable: 'x', targetProps: ['id'], targetColumns: ['id'], onDelete: 'cascade', onUpdate: null },
 			check: { name: 'c', expression: [{ column: 'a', prop: 'a' }] },
 			range: { name: 'r', column: 'a', prop: 'a', type: 'integer', min: 0, max: null },
 		};
@@ -176,16 +176,13 @@ describe('drizzle/postgres uniques, foreign keys and checks', () => {
 		});
 	});
 
-	it('a composite foreign key', () => {
-		expect(
-			pg.foreignKey(
-				{ name: 'notes_base_kind_fk', props: ['id', 'kind'], targetExport: 'communications', targetProps: ['id', 'kind'], onDelete: 'cascade' },
-				'tCols',
-			),
-		).toBe(
+	it('a composite foreign key; one that carries a kind cascades a rename too', () => {
+		const fact = { name: 'notes_base_kind_fk', props: ['id', 'kind'], targetExport: 'communications', targetProps: ['id', 'kind'], onDelete: 'cascade' } as const;
+		const plain =
 			"foreignKey({\n      name: 'notes_base_kind_fk',\n      columns: [tCols.id, tCols.kind],\n" +
-				"      foreignColumns: [communications.id, communications.kind],\n    }).onDelete('cascade')",
-		);
+			"      foreignColumns: [communications.id, communications.kind],\n    }).onDelete('cascade')";
+		expect(pg.foreignKey({ ...fact, onUpdate: null }, 'tCols')).toBe(plain);
+		expect(pg.foreignKey({ ...fact, onUpdate: 'cascade' }, 'tCols')).toBe(`${plain}.onUpdate('cascade')`);
 	});
 
 	it('a check', () => {

@@ -9,13 +9,12 @@ import {
 } from 'drizzle-orm/pg-core';
 import { sql, type InferSelectModel } from 'drizzle-orm';
 import { shipments } from '../shipments/shipment.entity';
-import { shipmentKindEnum } from '../shipments/shipment.enums';
 
 export const air_freights = pgTable(
   'air_freights',
   {
     id: uuid('id').primaryKey(), // the base row supplies it: a primary key that is also a foreign key
-    kind: shipmentKindEnum('kind').$type<'air'>().notNull().default('air'),
+    kind: text('kind', { enum: ['air'] }).notNull().default('air'),
     flight: text('flight').notNull(),
   },
   (tCols): PgTableExtraConfigValue[] => [
@@ -24,7 +23,7 @@ export const air_freights = pgTable(
       name: 'air_freights_shipment_kind_fk',
       columns: [tCols.id, tCols.kind],
       foreignColumns: [shipments.id, shipments.kind],
-    }).onDelete('cascade'),
+    }).onDelete('cascade').onUpdate('cascade'),
     // inherits shipment: the kind is fixed (DEFAULT + CHECK, not a generated column)
     check('air_freights_kind_check', sql`${tCols.kind} = 'air'`),
   ],

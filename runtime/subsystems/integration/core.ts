@@ -165,11 +165,6 @@ export {
   integrationSubscriptions,
   integrationRuns,
   integrationRunItems,
-  integrationRunDirectionEnum,
-  integrationRunActionEnum,
-  integrationRunStatusEnum,
-  integrationRunItemOperationEnum,
-  integrationRunItemStatusEnum,
 } from './integration-audit.schema';
 export type {
   IntegrationSubscriptionRow,

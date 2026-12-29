@@ -42,6 +42,7 @@ export const field_options = pgTable(
       columns: [tCols.fieldId, tCols.type, tCols.tenantId],
       foreignColumns: [field_definitions.id, field_definitions.type, field_definitions.tenantId],
     }).onDelete('cascade'),
+    check('field_options_type_in', sql`${tCols.type} IN ('text', 'number', 'boolean', 'date', 'moment', 'option', 'options', 'catalog_entry', 'warehouse')`),
   ],
 );
 

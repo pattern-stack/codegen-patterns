@@ -261,6 +261,7 @@ The earlier proposal in this section (land `tenant_id` unconditionally, delegate
 ## Open Questions
 
 - [x] **`triggerSource` as `text` vs. `pgEnum`.** **Resolved 2026-04-18: `pgEnum`.** Standing rule: closed value sets always use `pgEnum`. Phase 2 trigger source additions cost one Atlas migration each — tolerable for the typo-rejection benefit.
+  - **Replaced 2026-12-27 by ENUM-1** (`docs/specs/ENUM-1.md`): a closed value set is `text` with a named CHECK, never a Postgres enum type. A type's values can't be added and used in one migration; the CHECK still refuses a typo. Don't put the enum type back.
 - [x] **`rootRunId` FK constraint.** **Resolved 2026-04-18: drop the FK, keep self-reference, generate `id` client-side via `randomUUID()` so `root_run_id = id` is settable in a single INSERT. Service layer guarantees correctness; no DB-level enforcement.**
 - [x] **`seq` bigint mode.** **Resolved 2026-04-18: downgrade to `integer`. 2 billion steps per run is implausible.**
 

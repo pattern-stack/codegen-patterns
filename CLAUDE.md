@@ -321,6 +321,11 @@ is the design and, in its "as built" notes, the truth; `consumer-skills/entities
   column itself: then the key holds what the row says (KEY-1). The part-kind rule
   ("a transcript part sits only under a meeting communication") is `choices_of: communication.kind` plus
   `match: { kind: kind }`, one composite FK, not a `checks:` entry (`checks:` is DDL-1's, over one table's own columns).
+- **An `enum` column is text with a CHECK** (ENUM-1, `docs/specs/ENUM-1.md`), on both databases: `text(…, { enum })` and
+  `<table>_<column>_in` (`src/derived/constraints/choices.ts`); there are no Postgres enum types. A key that carries a
+  kind is `ON UPDATE CASCADE`, and a `checks:` entry or index `where:` that compares the column with an unknown choice is
+  refused (`known-choices.ts`). The subsystem tables do the same (`runtime/choice-check.ts`), and a
+  push swaps a check whose choices changed (`src/cli/shared/check-swap.ts`).
 - **`natural_key: true`** on one `unique_indexes` entry (every column NOT NULL, or the entry says `nulls_not_distinct: true`, R11) makes **`upsertByNaturalKey` exist on
   every entity that has one**, family or not (`{ row, created }`). A child gets it through its **base's** key: the base on its key,
   then the child on `id`, in one transaction (`{ row, created, baseCreated }`); a child of a keyless base has none. A soft-deleted match is updated and stays deleted; another kind under the key is
@@ -348,9 +353,7 @@ is the design and, in its "as built" notes, the truth; `consumer-skills/entities
 - **Frontend.** A child's hop to its base is **inner-joined and typed without `| undefined`**; every `electric` child gets
   `<Child>WithBase`, `<plural>WithBase(q)`, `use<Plural>WithBase()`, `use<Child>WithBase(id)` in `graph/<child>.ts`. Base and
   children share one sync mode (R8). Studio draws one `inherits` edge, child → base, and it is the child's spine.
-- **Generator-wide changes this build made** (any entity, not only a family): enums live in a leaf `<entity>.enums.ts` that
-  imports only `drizzle-orm/pg-core` (importing an owner's enum from its entity file is a boot-time `ReferenceError` in a
-  cycle); every table callback's one parameter is `tCols`; a module whose class takes another module's class (a child's
+- **Generator-wide changes this build made** (any entity, not only a family): every table callback's one parameter is `tCols`; a module whose class takes another module's class (a child's
   base repository, the EAV classes, a junction's service) imports that **home module** instead of providing the class locally; every constraint and index name over 63 bytes is a
   generation error; the frontend drops the `Date` parsers from a collection whose table has no date column, and names a
   `belongs_to` target that has no edge of its own.
@@ -1081,7 +1084,7 @@ queries:
   directory scope or opt-out.
 - **Emitted files and folders: `kebab-case`** — one rule, `src/config/file-naming.ts`
   (`kebab` / `emittedDir` / `emittedStem`), applied by `entityModuleNaming`. The
-  database keeps `snake_case`: the `pgTable('…')` / `pgEnum('…')` arguments, column
+  database keeps `snake_case`: the `pgTable('…')` arguments, column
   names and the Drizzle table export (`export const deal_states`) are identifiers, not
   paths, and never go through the rule. So `deal_state` emits
   `modules/deal-states/deal-state.entity.ts` declaring `export const deal_states =

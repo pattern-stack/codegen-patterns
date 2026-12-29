@@ -56,7 +56,7 @@ export interface ParsedField {
 	 * DECLARED — the semantic emitter's `hasDeclaredDomain` — can see it.
 	 */
 	choicesFrom?: string;
-	/** `choices_of: <entity>.<field>` — this enum is the same Postgres type as that entity's enum field (RFC-0006). */
+	/** `choices_of: <entity>.<field>` — this enum holds the choices of that entity's enum field (RFC-0006). */
 	choicesOf?: string;
 	/** `children_add_choices: true` (LADDER-1) — `choices` holds the children's kinds too, once the set is loaded. */
 	childrenAddChoices?: boolean;

@@ -23,7 +23,7 @@ for (const name of ['player', 'team']) {
 	writeFileSync(join(dir, 'entities', `${name}.yaml`), yaml.stringify({ entity: { name, plural: `${name}s` }, fields: { name: { type: 'string' } } }));
 }
 
-/** The kind a column builder of the printed table holds; an enum is called by its own name (`…Enum`). */
+/** The kind a column builder of the printed table holds; an enum is `text` with its choices. */
 const BUILDERS: Record<string, string> = {
 	uuid: 'uuid',
 	text: 'string',
@@ -45,12 +45,11 @@ async function printed(doc: Record<string, unknown>, timezone: boolean) {
 	const locals = await junctionPrompt.prompt({ args: { yaml: 'junctions/player_team.yaml' } }).finally(() => process.chdir(cwd));
 	const template = readFileSync(join(REPO_ROOT, 'templates/junction/new/entity.ejs.t'), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '');
 	const text = ejs.render(template, locals);
-	const enums = new Map(
-		[...text.matchAll(/const (\w+) = pgEnum\('\w+', \[([^\]]*)\]/g)].map(([, name, list]) => [name!, [...list!.matchAll(/'([^']*)'/g)].map((m) => m[1]!)]),
-	);
 	const table = text.split('= pgTable(')[1]!;
 	const columns = [...table.matchAll(/^ {4}(\w+): (\w+)\('(\w+)'(.*),$/gm)].map(([, prop, builder, name, rest]) => {
-		const kind = enums.has(builder!) ? 'enum' : BUILDERS[builder!];
+		const list = /^, \{ enum: \[([^\]]*)\] \}/.exec(rest!)?.[1];
+		const choices = list === undefined ? null : [...list.matchAll(/'([^']*)'/g)].map((m) => m[1]!);
+		const kind = choices === null ? BUILDERS[builder!] : 'enum';
 		if (kind === undefined) throw new Error(`the test reads no '${builder}' column`);
 		return {
 			prop: prop!,
@@ -58,11 +57,14 @@ async function printed(doc: Record<string, unknown>, timezone: boolean) {
 			kind,
 			isArray: rest!.includes('.array()'),
 			nullable: !rest!.includes('.notNull()'),
-			choices: enums.get(builder!) ?? null,
+			choices,
 			withTimezone: kind === 'instant' ? rest!.includes('withTimezone: true') : null,
 		};
 	});
 	const key = /primaryKey\(\{ columns: \[(.*?)\]/.exec(table)![1]!.split(', ').map((c) => c.split('.')[1]!);
+	// Text takes anything: each enum column's choices are held by a CHECK of its own, and no other column has one.
+	const checked = columns.filter((c) => c.choices !== null).map((c) => `player_teams_${c.name}_in`);
+	expect([...text.matchAll(/check\('(\w+_in)'/g)].map((m) => m[1]!)).toEqual(checked);
 	return { columns: columns.map(({ prop: _, ...facts }) => facts), primaryKey: key.map((prop) => columns.find((c) => c.prop === prop)!.name) };
 }
 

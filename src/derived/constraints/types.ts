@@ -108,6 +108,8 @@ export interface ForeignKeyFact {
 	/** The referenced columns' SQL names, in the same order. */
 	readonly targetColumns: readonly string[];
 	readonly onDelete: ReferentialAction;
+	/** `cascade` on a key that carries a kind (ENUM-1), so renaming the kind moves it; `null` is the database's NO ACTION. */
+	readonly onUpdate: 'cascade' | null;
 	/** What a `set null` empties, when that is the reference alone and not every column of the key; `null` otherwise. */
 	readonly clears: readonly string[] | null;
 }
@@ -154,6 +156,7 @@ export interface StoredKey {
 	readonly target: string;
 	readonly targetColumns: readonly string[];
 	readonly onDelete: ReferentialAction;
+	readonly onUpdate: 'cascade' | null;
 	/** The columns an emptied reference clears, when that is fewer than all of them. */
 	readonly clears: readonly string[] | null;
 	/** The CHECKs that stand in where a column beside a set reference can be NULL. */

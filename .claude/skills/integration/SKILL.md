@@ -303,8 +303,8 @@ Files that ship to the consumer app (not templates):
   `CompleteRunInput`
 - `runtime/subsystems/integration/integration-loopback.protocol.ts` — optional
   `ILoopbackFingerprintStore<T>`
-- `runtime/subsystems/integration/integration-audit.schema.ts` — 3 pgTables + 5
-  pgEnums (scaffold-time `tenant_id` conditional owned by the Hygen
+- `runtime/subsystems/integration/integration-audit.schema.ts` — 3 pgTables, their
+  closed lists `text` with a named CHECK (`runtime/choice-check.ts`; scaffold-time `tenant_id` conditional owned by the Hygen
   template, not by this runtime source — matches JOB-6 / EVT-8
   pattern)
 - `runtime/subsystems/integration/integration-cursor-store.drizzle-backend.ts` —

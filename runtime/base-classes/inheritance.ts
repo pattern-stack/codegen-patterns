@@ -112,8 +112,8 @@ export function asKind<U>(
 /**
  * An update tried to change a row's kind (RFC-0006 §4.1). A meeting does not
  * become an email: delete and create. The database refuses the same change for
- * any row that has a child (`ON UPDATE NO ACTION` on the kind FK); this names
- * the cause, and refuses it for a base-only kind too.
+ * any row that has a child (its own kind CHECK refuses what the kind FK carries
+ * down); this names the cause, and refuses it for a base-only kind too.
  */
 export class KindImmutableError extends Error {
   constructor(readonly entity: string) {
@@ -508,7 +508,8 @@ export interface DerivedColumn {
  */
 const ANY_VALUE: Readonly<Record<string, (column: PgColumn) => string>> = {
   PgUUID: () => `'00000000-0000-0000-0000-000000000000'`,
-  PgText: () => `''`,
+  // An enum is text with a CHECK (ENUM-1), asked before the key: its first choice, where `''` would break the rule.
+  PgText: (column) => `'${(column.enumValues?.[0] ?? '').replaceAll(`'`, `''`)}'`,
   PgVarchar: () => `''`,
   PgInteger: () => `0`,
   PgNumeric: () => `0`,
@@ -516,7 +517,6 @@ const ANY_VALUE: Readonly<Record<string, (column: PgColumn) => string>> = {
   PgTimestamp: () => `'epoch'`,
   PgDate: () => `'epoch'`,
   PgJsonb: () => `'{}'`,
-  PgEnumColumn: (column) => `'${(column.enumValues ?? [])[0]!.replaceAll(`'`, `''`)}'`,
 };
 
 const textLiteral = (value: string): SQL => sql.raw(`'${value.replaceAll(`'`, `''`)}'`);
@@ -591,8 +591,8 @@ export function fillDerivedColumns(
         parts.push(any);
         break;
       }
-      // A CASE of literals alone is a text, which no COALESCE takes beside an enum. The lookup for an empty key finds no row,
-      // and it has the column's own type, wherever that type is declared.
+      // A CASE of literals alone is a text, which no COALESCE takes beside a uuid or a number. The lookup for an empty key
+      // finds no row, and it has the column's own type, wherever that type is declared.
       parts.push(sql`case when ${key} is not null then ${any} else ${parts[i]} end`);
     }
     out[column.key] = parts.length === 1 ? parts[0] : sql`coalesce(${sql.join(parts, sql`, `)})`;

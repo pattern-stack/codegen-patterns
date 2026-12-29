@@ -9,6 +9,7 @@
  * Hygen-safe: reached from `entity-locals.js` and the junction prompt.
  */
 
+import type { ChoiceCheck, ChoiceColumn } from '../derived/constraints/choices.js';
 import type { PredicateSegment } from '../derived/constraints/predicate.js';
 import type {
 	CheckFact,
@@ -46,6 +47,11 @@ export interface ConstraintRenderer<P extends string = TargetPair> {
 	check(check: CheckFact, tableParam: string): string;
 	/** A numeric field's range, as a CHECK over the column as this database has to compare it. */
 	range(range: RangeFact, tableParam: string): string;
+	/**
+	 * The CHECKs the table declares for what its column types don't hold, named for `table`. A caller writes each with
+	 * `check`. None where the pair's table renderer adds its own.
+	 */
+	columnChecks(table: string, columns: readonly ChoiceColumn[], maxBytes: number | null): readonly ChoiceCheck[];
 }
 
 /** One extra-config entry as the pair writes it. */
@@ -56,8 +62,8 @@ export interface RenderedConstraint {
 	readonly comment: string | null;
 }
 
-/** The renderer's methods that each write one constraint; the rest (`pair`, `predicate`) write no constraint of their own. */
-type ConstraintMethod = Exclude<keyof ConstraintRenderer, 'pair' | 'predicate'>;
+/** The renderer's methods that each write one constraint; the rest (`pair`, `predicate`, `columnChecks`) write none. */
+type ConstraintMethod = Exclude<keyof ConstraintRenderer, 'pair' | 'predicate' | 'columnChecks'>;
 
 /** Which kind of fact each method writes. Typed over the methods, so a new one without a row doesn't compile. */
 const FACT_KIND_OF: Readonly<Record<ConstraintMethod, ConstraintFact['kind']>> = {

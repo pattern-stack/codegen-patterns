@@ -9,33 +9,13 @@ import {
 <%_ }) _%>
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { type InferSelectModel } from 'drizzle-orm';
+import { <%- drizzleOrmImports.map(i => i + ', ').join('') %>type InferSelectModel } from 'drizzle-orm';
 import { <%= leftTable %> } from '<%= leftEntityImportFromJunction %>';
 <%_ if (leftEntity !== rightEntity) { _%>
 import { <%= rightTable %> } from '<%= rightEntityImportFromJunction %>';
 <%_ } _%>
 <%_ payloadFkImports.forEach(imp => { _%>
 import { <%= imp.relatedTable %> } from '<%= imp.importPath %>';
-<%_ }) _%>
-
-// ============================================================================
-// Enums
-// ============================================================================
-<%_ if (hasRole) { _%>
-
-export const <%= roleEnumName %> = pgEnum('<%= name %>_role', [
-<%_ roleEnumValues.forEach(v => { _%>
-  '<%= v %>',
-<%_ }) _%>
-]);
-<%_ } _%>
-<%_ processedCustomFields.filter(f => f.hasChoices).forEach(field => { _%>
-
-export const <%= field.enumName %> = pgEnum('<%= field.enumDbName %>', [
-<%_ field.choices.forEach(c => { _%>
-  '<%= c %>',
-<%_ }) _%>
-]);
 <%_ }) _%>
 
 // ============================================================================
@@ -50,10 +30,10 @@ export const <%= tableVarName %> = pgTable(
     <%= rightColumnCamel %>: uuid('<%= rightColumn %>').notNull()<%- rightReference %>,
 <%_ if (hasRole) { _%>
 
-    // Role enum (per-pairing; declared in junction YAML's fields.role.choices).
+    // The role (per-pairing; declared in junction YAML's fields.role.choices).
     // NOT NULL because role is part of the junction's identity (composite PK
     // below): the same pair with two different roles is two distinct rows.
-    role: <%= roleEnumName %>('role').notNull(),
+    role: <%- roleChain %>.notNull(),
 <%_ } _%>
 <%_ if (isPrimary) { _%>
 
@@ -101,6 +81,9 @@ export const <%= tableVarName %> = pgTable(
 <%_ } _%>
 <%_ payloadIndexes.forEach(ix => { _%>
     <%- ix.expr %>,
+<%_ }) _%>
+<%_ choiceChecks.forEach(c => { _%>
+    <%- c.expr %>,
 <%_ }) _%>
   ],
 );

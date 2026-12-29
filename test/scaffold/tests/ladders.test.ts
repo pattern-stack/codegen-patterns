@@ -75,7 +75,7 @@ for (const tenantColumn of ['tenant_id', 'workspace_id', null] as const) {
       await app.update('customers', cy, { points: '0' });
       const moves = await evaluate();
       expect(moves.filter((move) => move.ladderId === ladderId).map(({ move, number }) => [move, number])).toEqual([['exit', 3]]);
-      expect(await app.history(ladderId, cy)).toEqual(['1 enter Silver (condition met)', '2 advance Gold (condition met)', '3 exit Gold (condition unmet, condition refuted, condition refuted, condition refuted)']);
+      expect(await app.history(ladderId, cy)).toEqual(['1 enter Silver (condition met)', '2 advance Gold (condition met)', '3 exit Gold (condition refuted, condition refuted, condition refuted, condition unmet)']);
     });
 
     north('a definition is given back as it was written, and a draft is a copy with the same tiers', async () => {

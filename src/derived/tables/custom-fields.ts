@@ -277,6 +277,7 @@ export function customFieldTablesOf(owner: string, input: CustomFieldTablesInput
 			targetProps: targetColumns.map(camelCase),
 			targetColumns,
 			onDelete,
+			onUpdate: null,
 			clears: null,
 		};
 	};

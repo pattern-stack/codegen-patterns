@@ -35,6 +35,8 @@ import { assertDistinctConstraints, indexRecord, processFieldFeatures, processFi
 import { columnIndex, defaultIndexName, lookupOn, referencesToIndex } from "../../../src/derived/constraints/declared.js";
 import { targetPairRow } from "../../../src/targets/pairs.js";
 import { renderersFor } from "../../../src/targets/renderers.js";
+import { quoteLiteral, textChoicesColumn } from "../../../src/targets/drizzle/postgres/columns.js";
+import { junctionTable } from "../../../src/derived/tables/junction.js";
 import { isPatternStackWiring } from "../../../src/targets/apps.js";
 import { junctionWiringFile } from "../../../src/config/junction-naming.js";
 import { junctionServiceFactoryName, repositoryFactoryName } from "../../../src/derived/api/names.js";
@@ -78,16 +80,13 @@ const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 // Drizzle Import Set
 // ============================================================================
 
-function buildDrizzleImports(hasRole, processedCustomFields, hasIndexes) {
+function buildDrizzleImports(hasRole, processedCustomFields, hasIndexes, hasChecks) {
   // The base set is what the fixed columns can use; it is not narrowed per
   // opt-out so a default junction's import list stays as it was.
   const needed = new Set(["pgTable", "primaryKey", "uuid", "timestamp", "boolean", "numeric", "text"]);
-  if (hasRole) needed.add("pgEnum");
-  for (const f of processedCustomFields) {
-    if (f.hasChoices) needed.add("pgEnum");
-    else needed.add(f.drizzleType);
-  }
+  for (const f of processedCustomFields) needed.add(f.drizzleType);
   if (hasIndexes) needed.add("index");
+  if (hasChecks) needed.add("check");
   return Array.from(needed).sort();
 }
 
@@ -232,8 +231,7 @@ export default {
     // an ordinary payload column (below) — never dropped.
     const hasRole = hasIdentityRole(fields);
     const roleChoices = hasRole ? fields.role.choices : undefined;
-    const roleEnumName = hasRole ? `${entityNameCamel}RoleEnum` : null;
-    const roleEnumValues = hasRole ? roleChoices : [];
+    const roleChain = hasRole ? textChoicesColumn('role', roleChoices) : null;
 
     // ======================================================================
     // BaseJunctionFields gating (opt-outs per Q4 / #58 resolution)
@@ -296,13 +294,22 @@ export default {
       fix: 'A junction has no `indexes:`: say `index: false` on the field, for no index, or shorten the table name with ' +
         '`table:` at the top of the junction file, which renames the table.',
     }));
-    assertDistinctConstraints(payloadIndexes, junctionName, pair);
+    // ENUM-1: the role and each enum payload column are text, held to their choices by a CHECK.
+    const choiceChecks = constraints
+      .columnChecks(
+        tableName,
+        junctionTable(parsed.data).columns.map((c) => ({ ...c, prop: camelCase(c.name) })),
+        pair.identifierMaxBytes,
+      )
+      .map(({ column, fact }) => ({ name: fact.name, expr: constraints.check(fact, TABLE_CALLBACK_PARAM), builder: 'check', source: `the choices of '${column}'` }));
+    assertDistinctConstraints([...payloadIndexes, ...choiceChecks], junctionName, pair);
+    const drizzleOrmImports = choiceChecks.length > 0 ? ['sql'] : [];
 
     // ======================================================================
     // Drizzle imports
     // ======================================================================
 
-    const drizzleImports = buildDrizzleImports(hasRole, processedCustomFields, payloadIndexes.length > 0);
+    const drizzleImports = buildDrizzleImports(hasRole, processedCustomFields, payloadIndexes.length > 0, choiceChecks.length > 0);
 
     // ======================================================================
     // Output paths
@@ -414,7 +421,7 @@ export default {
     const roleColumnCamel = hasRole ? 'role' : null;
     // Role TS type — literal union from the enum choices, else absent.
     const roleTsType = hasRole
-      ? roleChoices.map((c) => `'${c}'`).join(' | ')
+      ? roleChoices.map(quoteLiteral).join(' | ')
       : null;
 
     // JunctionIntegrationConfig literal fields. refTable is emitted as a live table
@@ -541,8 +548,7 @@ export default {
 
       // Role enum
       hasRole,
-      roleEnumName,
-      roleEnumValues,
+      roleChain,
 
       // BaseJunctionFields gating
       temporal,
@@ -563,6 +569,7 @@ export default {
       generatedTimeWithTimezone,
       hasCustomFields,
       payloadIndexes,
+      choiceChecks,
       // Tables a payload `foreign_key:` references, minus the two endpoint
       // tables the entity file already imports.
       payloadFkImports: payload.fkImports.filter(
@@ -571,6 +578,7 @@ export default {
 
       // Drizzle
       drizzleImports,
+      drizzleOrmImports,
 
       // Output paths
       outputPaths,

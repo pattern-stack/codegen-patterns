@@ -41,13 +41,6 @@ export interface EntityModuleNaming {
 	/** The entity (+ Drizzle table) module, without extension. */
 	entityFile: string;
 	/**
-	 * The entity's `pgEnum` declarations, without extension: a leaf module that
-	 * imports nothing but `drizzle-orm/pg-core`, so another entity file can import an
-	 * enum from it at module top level without joining an import cycle (a base and
-	 * its children, or a `match:` and its target, import each other).
-	 */
-	enumsFile: string;
-	/**
 	 * The entity's reference read option and schema, without extension (SHAPES-1): a leaf that imports only the
 	 * entity's own output DTO, so every referrer imports it without joining an import cycle.
 	 */
@@ -81,7 +74,6 @@ export function entityModuleNaming(entity: ModuleTreeEntity, modulesDir: string)
 		plural,
 		moduleDir,
 		entityFile: `${moduleDir}/${emittedStem(entity.name)}.entity`,
-		enumsFile: `${moduleDir}/${emittedStem(entity.name)}.enums`,
 		referenceFile: `${moduleDir}/${emittedStem(entity.name)}.reference`,
 		shapesFile: `${moduleDir}/${emittedStem(entity.name)}.shapes`,
 		moduleFile: `${moduleDir}/${emittedStem(plural)}.module.ts`,

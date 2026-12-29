@@ -100,6 +100,8 @@ export interface MatchedColumn {
 	/** `fk`: the target's column is a key; `field`: one of its declared fields. */
 	kind: 'fk' | 'field';
 	field?: FieldBlock;
+	/** The choices the target column holds; `null` when it is not an enum. */
+	enumRef: { choices: string[] } | null;
 }
 
 /** The type a derived column takes from its target column: a declared field, or a key. */
@@ -127,7 +129,10 @@ export function matchedColumns(input: EntityTableInput): MatchedColumn[] {
 			if (derived.has(local) || declaredColumnNullable(definition, local, context) !== null) continue;
 			const why = `'${definition.entity.name}' relationship '${relName}' (match:)`;
 			const target = definitionOf(rel.target, why);
-			derived.set(local, { column: local, targetEntity: rel.target, targetColumn: column, nullable: keyColumnNullable(definition, local, context), ...targetColumn(target, column, why) });
+			const taken = targetColumn(target, column, why);
+			const choices = taken.field === undefined ? null : choicesOf(rel.target, column, taken.field, definitionOf);
+			const enumRef = choices === null ? null : { choices };
+			derived.set(local, { column: local, targetEntity: rel.target, targetColumn: column, nullable: keyColumnNullable(definition, local, context), enumRef, ...taken });
 		}
 	}
 	return [...derived.values()];
@@ -157,7 +162,7 @@ function fieldFacts(definition: EntityTableDefinition, definitionOf: DefinitionO
 		const { choices_of: _owner, ...own } = field;
 		return [fieldName, { ...own, choices: choicesOf(name, fieldName, field, definitionOf) ?? undefined }] as const;
 	});
-	return deriveFieldFacts(Object.fromEntries(read), name, null);
+	return deriveFieldFacts(Object.fromEntries(read), null);
 }
 
 export interface EntityTableColumnsInput extends EntityTableInput {
@@ -182,17 +187,14 @@ export function entityTableColumns(input: EntityTableColumnsInput): ColumnFact[]
 	return deriveTableColumns({
 		isChild: inherited !== null,
 		inherited,
-		matched: matchedColumns(input).map((m): MatchedColumnInput => {
-			const choices = m.field === undefined ? null : choicesOf(m.targetEntity, m.targetColumn, m.field, definitionOf);
-			return {
-				column: m.column,
-				prop: camelCase(m.column),
-				nullable: m.nullable,
-				kind: m.kind,
-				...(m.field === undefined ? {} : { field: m.field }),
-				enumRef: choices === null ? null : { choices },
-			};
-		}),
+		matched: matchedColumns(input).map((m): MatchedColumnInput => ({
+			column: m.column,
+			prop: camelCase(m.column),
+			nullable: m.nullable,
+			kind: m.kind,
+			...(m.field === undefined ? {} : { field: m.field }),
+			enumRef: m.enumRef,
+		})),
 		belongsTo: keys.map((rel) => ({
 			field: rel.foreign_key,
 			camelField: camelCase(rel.foreign_key),

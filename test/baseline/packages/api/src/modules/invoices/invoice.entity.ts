@@ -14,9 +14,6 @@ import {
 } from 'drizzle-orm/pg-core';
 import { sql, type InferSelectModel } from 'drizzle-orm';
 import { accounts } from '../accounts/account.entity';
-import { invoiceStatusEnum } from './invoice.enums';
-
-export { invoiceStatusEnum };
 
 export const invoices = pgTable(
   'invoices',
@@ -30,7 +27,7 @@ export const invoices = pgTable(
     number: varchar('number', { length: 32 }).notNull(),
     shareSlug: text('share_slug'),
     contactEmail: text('contact_email'),
-    status: invoiceStatusEnum('status').notNull(),
+    status: text('status', { enum: ['open', 'paid'] }).notNull(),
     lineCount: integer('line_count').notNull(),
     discountPercent: numeric('discount_percent'),
     issuedAt: timestamp('issued_at', { withTimezone: true, mode: 'date' }).notNull(),
@@ -55,6 +52,7 @@ export const invoices = pgTable(
     uniqueIndex('invoices_number_lower_uniq').on(tCols.tenantId, sql`(lower(${tCols.number}))`),
     // tenant: false — unique across every tenant: a value another tenant holds is refused, which tells the caller it exists (ADR-042)
     uniqueIndex('invoices_share_slug_uniq').on(tCols.shareSlug),
+    check('invoices_status_in', sql`${tCols.status} IN ('open', 'paid')`),
     check('invoices_line_count_range_check', sql`${tCols.lineCount} >= 1`),
     check('invoices_discount_percent_range_check', sql`${tCols.discountPercent} >= 0 AND ${tCols.discountPercent} <= 100`),
     check('invoices_paid_has_a_date', sql`${tCols.status} <> 'paid' OR ${tCols.paidAt} IS NOT NULL`),

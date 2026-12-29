@@ -12,8 +12,6 @@ import { stringLengthBounds } from '../../schema/field-length.js';
 import { fieldColumnNullable, hasColumnDefault } from '../../schema/field-nullability.js';
 import { numericRange } from '../../schema/field-range.js';
 import { fieldWithTimezone } from '../../schema/field-timestamp.js';
-import { ownChoicesAreText } from '../../schema/inheritance.js';
-import { enumTypeNames } from '../api/names.js';
 import type { EnumResolver, FieldFacts } from './types.js';
 
 /**
@@ -45,7 +43,6 @@ type DeclaredField = Readonly<Record<string, unknown>> & {
 	choices?: readonly string[];
 	choices_of?: string;
 	children_add_choices?: boolean;
-	stored_as_text?: boolean;
 	timezone?: boolean;
 	min_length?: unknown;
 	max_length?: unknown;
@@ -56,14 +53,11 @@ type DeclaredField = Readonly<Record<string, unknown>> & {
 /**
  * The facts of every declared field but `id`, in declaration order.
  *
- * `entityName` (snake_case) namespaces an enum field's names, so two entities that each declare an enum field with
- * the SAME name (e.g. `role`, `status`) do not collide: `field_config_role` / `fieldConfigRoleEnum`, never a second
- * `role` / `roleEnum` (`enumTypeNames`). `enumResolver` resolves a `choices_of:` field to its owner's enum; without
- * one, a `choices_of:` field is read from its own keys (the junction payload, which has no lookup).
+ * `enumResolver` resolves a `choices_of:` field to its owner's choices; without one, a `choices_of:` field is read from
+ * its own keys (the junction payload, which has no lookup).
  */
 export function deriveFieldFacts(
 	fields: Readonly<Record<string, DeclaredField>>,
-	entityName: string,
 	enumResolver: EnumResolver | null,
 ): FieldFacts[] {
 	const facts: FieldFacts[] = [];
@@ -71,13 +65,10 @@ export function deriveFieldFacts(
 		if (fieldName === 'id') continue;
 
 		const type = field.type || 'string';
-		// `choices_of: <entity>.<field>` (RFC-0006 §2.4): the column is typed with ANOTHER entity's enum, which the
-		// entity imports and never redeclares.
+		// `choices_of: <entity>.<field>` (RFC-0006 §2.4): the column holds ANOTHER entity's choices.
 		const imported = field.choices_of !== undefined && enumResolver ? enumResolver(fieldName, field) : null;
 		const choices = imported ? imported.choices : field.choices;
 		const hasChoices = Array.isArray(choices) && choices.length > 0;
-		// Choices kept as text have no database enum to name (`choicesAreText`).
-		const own = hasChoices && !imported && !ownChoicesAreText(field) ? enumTypeNames(entityName, fieldName) : null;
 		const { minLength, maxLength } = stringLengthBounds(field, type, hasChoices);
 		const { min, max } = numericRange(field, type, hasChoices);
 
@@ -96,12 +87,6 @@ export function deriveFieldFacts(
 			withTimezone: field.type === 'datetime' ? fieldWithTimezone(field) : null,
 			choices,
 			hasChoices,
-			enumName: (imported ?? own)?.enumName ?? null,
-			enumDbName: (imported ?? own)?.dbName ?? null,
-			enumImport:
-				imported && imported.enumName !== null && imported.importPath !== null
-					? { enumName: imported.enumName, importPath: imported.importPath }
-					: null,
 			minLength,
 			maxLength,
 			min,

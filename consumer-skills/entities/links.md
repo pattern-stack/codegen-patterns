@@ -219,7 +219,7 @@ The finder on `person_id` needs no `queries:` entry: every `belongs_to` generate
 
 | The old key | Write |
 |---|---|
-| `name:` | the same `name:` in the `entity:` block. The table's enum types are named after it, so another name makes new ones |
+| `name:` | the same `name:` in the `entity:` block. The entity's classes, files and permissions are named after it |
 | `table:` | `plural:`, and `table:` in the `entity:` block when the SQL name differs from it. With `tables.prefix` set it always does, because the old kind ignored the prefix: write `table: person_organizations`, or the push starts an empty table beside yours |
 | `from:` / `to:` | two relationships; for a self-link, `from_<entity>` and `to_<entity>`. For a user linked to a row of one user's own, `with_user` on `with_user_id`: rename the old `user_id` first (below) |
 | `types:` | a required enum field, `type`, with the names as its `choices:` (of a map, its keys) |
@@ -309,5 +309,5 @@ Then push. With nothing left to drop, drizzle-kit has no renames to ask about. W
 each end's `reference`; a date is a `Date` (`"2026-01-15T00:00:00.000Z"` as JSON). It also gains `POST`, `PATCH` and
 `DELETE`; `generate: { writes: false }` turns those off and does not bring the old reads back. A scoped link's reads need a
 requester, and it has permissions to grant (above). In code, the table's export is its `plural:` as written
-(`person_organizations`, not `personOrganizations`), and every enum carries the entity's name (a `status` field's is
-`personOrganizationStatusEnum`, not `statusEnum`).
+(`person_organizations`, not `personOrganizations`), and no enum is exported: a list of choices is read from its column
+(`person_organizations.status.enumValues`, not `statusEnum.enumValues`).

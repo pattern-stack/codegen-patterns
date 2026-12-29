@@ -78,4 +78,6 @@ export const drizzleSqliteConstraints: ConstraintRenderer = {
 	foreignKey,
 	check,
 	range,
+	// `./table.ts` and the DDL add SQLite's storage CHECKs, the enum columns' among them.
+	columnChecks: () => [],
 };

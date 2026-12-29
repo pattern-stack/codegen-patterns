@@ -11,9 +11,9 @@
  */
 import { describe, it, expect } from 'bun:test';
 import { getColumns } from 'drizzle-orm';
+import { checksOf } from './_checks-of';
 import {
   bridgeDelivery,
-  bridgeDeliveryStatusEnum,
   type BridgeDeliveryRecord,
 } from '../../../../runtime/subsystems/bridge/bridge-delivery.schema';
 
@@ -21,11 +21,6 @@ describe('bridge-delivery.schema — import smoke', () => {
   it('exports the pgTable declaration as an object', () => {
     expect(typeof bridgeDelivery).toBe('object');
     expect(bridgeDelivery).not.toBeNull();
-  });
-
-  it('exports the status pgEnum declaration', () => {
-    expect(bridgeDeliveryStatusEnum).toBeDefined();
-    expect(Array.isArray(bridgeDeliveryStatusEnum.enumValues)).toBe(true);
   });
 });
 
@@ -48,16 +43,12 @@ describe('bridge_delivery — column presence', () => {
   });
 });
 
-describe('bridge_delivery_status — enum values', () => {
-  it('declares exactly pending | delivered | skipped | failed', () => {
-    // pgEnum exposes the enum values via `enumValues`. Order is preserved
-    // from the declaration (matches the schema's documented order).
-    expect(bridgeDeliveryStatusEnum.enumValues).toEqual([
-      'pending',
-      'delivered',
-      'skipped',
-      'failed',
-    ]);
+describe('bridge_delivery.status: text with a check', () => {
+  it('holds pending | delivered | skipped | failed, in that order', () => {
+    expect(checksOf(bridgeDelivery)).toEqual({
+      bridge_delivery_status_in: `"bridge_delivery"."status" IN ('pending', 'delivered', 'skipped', 'failed')`,
+    });
+    expect(bridgeDelivery.status.getSQLType()).toBe('text');
   });
 });
 

@@ -4,9 +4,9 @@
  * The update half names the parent as `excluded.parent_id`, so only the database knows whether there is one. A parent that
  * isn't there gets a stand-in value, so that the key refuses the row and names the reference. Beside an EMPTY reference no key
  * is checked, and the stand-in would be stored. What holds it back is a CASE, whose type Postgres takes from the lookup in its
- * ELSE: of literals alone it is a text, which no COALESCE takes beside an enum or a number.
+ * ELSE: of literals alone it is a text, which no COALESCE takes beside a number.
  *
- * Two derived columns: an enum declared outside `public`, and a numeric. The tables are this file's own, through
+ * Two derived columns: a choice (text with a CHECK, whose stand-in is its first choice), and a numeric. The tables are this file's own, through
  * `BaseRepository.upsertRows`, the statement every generated upsert is.
  *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
@@ -14,7 +14,7 @@
 import { test, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { numeric, pgSchema, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { numeric, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 import { Pool } from 'pg';
 
 import { scaffoldDatabaseUrl } from '../harness-env';
@@ -24,11 +24,11 @@ const TENANT_A = '11111111-1111-4111-8111-111111111111';
 const TENANT_B = '22222222-2222-4222-8222-222222222222';
 const NOWHERE = '00000000-0000-4000-8000-000000000001';
 
-const grade = pgSchema('derived_upsert').enum('grade', ['gold', 'silver']);
+const GRADES = { enum: ['gold', 'silver'] } as const;
 const suppliers = pgTable('derived_upsert_suppliers', {
 	id: uuid('id').primaryKey().defaultRandom(),
 	tenantId: uuid('tenant_id').notNull(),
-	grade: grade('grade').notNull(),
+	grade: text('grade', GRADES).notNull(),
 	rate: numeric('rate', { precision: 6, scale: 2 }).notNull(),
 });
 const parcels = pgTable('derived_upsert_parcels', {
@@ -37,11 +37,11 @@ const parcels = pgTable('derived_upsert_parcels', {
 	code: text('code').notNull(),
 	note: text('note'),
 	supplierId: uuid('supplier_id'),
-	supplierGrade: grade('supplier_grade'),
+	supplierGrade: text('supplier_grade', GRADES),
 	supplierRate: numeric('supplier_rate', { precision: 6, scale: 2 }),
 });
 
-const DROP = 'DROP TABLE IF EXISTS derived_upsert_parcels, derived_upsert_suppliers; DROP SCHEMA IF EXISTS derived_upsert CASCADE';
+const DROP = 'DROP TABLE IF EXISTS derived_upsert_parcels, derived_upsert_suppliers';
 
 let pool: Pool;
 let db: any;
@@ -60,15 +60,13 @@ beforeAll(async () => {
 	// What a run that died half way left.
 	await pool.query(DROP);
 	await pool.query(`
-		CREATE SCHEMA derived_upsert;
-		CREATE TYPE derived_upsert.grade AS ENUM ('gold', 'silver');
 		CREATE TABLE derived_upsert_suppliers (
-			id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, grade derived_upsert.grade NOT NULL, rate numeric(6, 2) NOT NULL,
+			id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, grade text NOT NULL CHECK (grade IN ('gold', 'silver')), rate numeric(6, 2) NOT NULL,
 			UNIQUE (id, grade, rate, tenant_id)
 		);
 		CREATE TABLE derived_upsert_parcels (
 			id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, code text NOT NULL, note text,
-			supplier_id uuid, supplier_grade derived_upsert.grade, supplier_rate numeric(6, 2),
+			supplier_id uuid, supplier_grade text CHECK (supplier_grade IN ('gold', 'silver')), supplier_rate numeric(6, 2),
 			UNIQUE (tenant_id, code),
 			CONSTRAINT derived_upsert_parcels_supplier_fk FOREIGN KEY (supplier_id, supplier_grade, supplier_rate, tenant_id)
 				REFERENCES derived_upsert_suppliers (id, grade, rate, tenant_id),

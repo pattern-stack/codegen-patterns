@@ -19,6 +19,7 @@ import {
 	type IndexSupport,
 	type NullsOrder,
 } from './index-methods.js';
+import { assertKnownChoices } from './known-choices.js';
 import { type PredicateSegment, tokenizePredicate } from './predicate.js';
 import type { ColumnFact } from '../tables/types.js';
 import type { CheckFact, IndexFact, IndexKey, KeyTarget } from './types.js';
@@ -55,7 +56,7 @@ export interface RuledTable {
 	readonly entityName: string;
 	readonly tableName: string;
 	/** Every column of the table, whatever made it. */
-	readonly columns: readonly Pick<ColumnFact, 'name' | 'prop'>[];
+	readonly columns: readonly Pick<ColumnFact, 'name' | 'prop' | 'choices' | 'isArray'>[];
 	/** The tenant column (its own, or a family child's copy of its base's); `null` when the entity isn't tenant-scoped. */
 	readonly tenantColumn: string | null;
 	/** A family child's base, whose columns are not on this table; `null` for any other entity. */
@@ -318,6 +319,8 @@ export function deriveIndexes(
 				opclass: key.opclass ?? null,
 			};
 		});
+		const where = entry.where === undefined ? null : tableSql(entry.where, table, `${label} where`);
+		if (where !== null) assertKnownChoices(where, table.columns, `${label} where`);
 		const names = authored.flatMap((k) => ('column' in k.on ? [k.on.column] : []));
 		const repeated = names.find((name, k) => names.indexOf(name) !== k);
 		if (repeated !== undefined) throw new Error(`${label}: '${repeated}' is listed twice.`);
@@ -340,7 +343,7 @@ export function deriveIndexes(
 				name: entry.name ?? defaultIndexName(table.tableName, tenant ? [tenant.name, ...names] : names),
 				method,
 				keys,
-				where: entry.where === undefined ? null : tableSql(entry.where, table, `${label} where`),
+				where,
 			},
 		};
 	});
@@ -350,6 +353,8 @@ export function deriveIndexes(
 export function deriveChecks(entries: readonly DeclaredCheck[], table: RuledTable): Declared<CheckFact>[] {
 	return entries.map((entry, i) => {
 		const source = `checks[${i}]`;
-		return { source, fact: { name: entry.name, expression: tableSql(entry.sql, table, `${labelOf(table, source)} sql`) } };
+		const expression = tableSql(entry.sql, table, `${labelOf(table, source)} sql`);
+		assertKnownChoices(expression, table.columns, `${labelOf(table, source)} '${entry.name}'`);
+		return { source, fact: { name: entry.name, expression } };
 	});
 }

@@ -25,7 +25,6 @@ describe('entityModuleNaming (src/config/module-tree.ts)', () => {
 			plural: 'accounts',
 			moduleDir: `${MODULES_DIR}/accounts`,
 			entityFile: `${MODULES_DIR}/accounts/account.entity`,
-			enumsFile: `${MODULES_DIR}/accounts/account.enums`,
 			referenceFile: `${MODULES_DIR}/accounts/account.reference`,
 			shapesFile: `${MODULES_DIR}/accounts/account.shapes`,
 			moduleFile: `${MODULES_DIR}/accounts/accounts.module.ts`,

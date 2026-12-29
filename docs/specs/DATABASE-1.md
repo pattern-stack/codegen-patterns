@@ -71,6 +71,10 @@ so one that raises would leave every other unanswered: a table is found with `to
   - **drizzle-kit stopped by the time limit** (5 minutes) or by somebody was not refused, and may still be at work: nothing is put back, and the message says so and prints the keys that were there. If the command itself is killed there is
     no net. The rest of what it did stays: columns, uniques, and new keys beside the old ones, which the next push that works takes away.
   - Both of drizzle-kit's streams are printed whole. A `drizzle.config.ts` that names a file `schema.ts` exports too stops drizzle-kit with "duplicate column name", so the push prints SCHEMA-1's warning first, which names the file.
+- **A changed CHECK is replaced after a push that worked** (`src/cli/shared/check-swap.ts`; ENUM-1, mend 1), before the steps,
+  one of which asks for a CHECK as generated. drizzle-kit leaves it out of a push. The schema's tables are made as temporary ones in a rolled-back transaction, so Postgres
+  compares. One that rows refuse keeps its old rule and fails the command, with the query that lists them; a table in a schema of its own is not compared. It needs the
+  TEMPORARY right.
 - **An answer that can't be read stops the push.** drizzle-kit exits before a pipe is drained, so its JSON was cut at 64 KB (a plan of about 60 tables under node) with exit 0, and read as "nothing to do" it let a sequence go without a word. Its
   output goes to a file, and exit 0 with neither `statements` nor `no_changes` is a stop.
 - **`--push` is for a development database.** Where the rows matter: `drizzle-kit generate`, `drizzle-kit migrate`, then `--apply`. drizzle-kit runs a migration in one transaction, so one that a row refuses is undone whole (tried: the

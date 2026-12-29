@@ -222,12 +222,11 @@ export function definitionTypesOf(references: Iterable<string>): string[] {
 }
 
 /**
- * What marks a column codegen added to the YAML's own fields. Neither is a YAML key. `stored_as_text` also says an enum
- * is text in the database (`ownChoicesAreText`).
+ * What marks a column codegen added to the YAML's own fields. Neither is a YAML key.
  */
 const ADDED = { added_for_custom_fields: true, required: true } as const;
 
-const addedEnum = (choices: readonly string[]) => ({ type: 'enum', choices: [...choices], ...ADDED, stored_as_text: true });
+const addedEnum = (choices: readonly string[]) => ({ type: 'enum', choices: [...choices], ...ADDED });
 
 /**
  * `def` with the columns codegen adds to it: the entity that defines custom fields gets `entity_type`, `key` and `type`,

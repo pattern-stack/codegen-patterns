@@ -116,9 +116,6 @@ export function ladderDdl(tenantColumn: TenantColumn): string {
       CONSTRAINT ${table}_kind_fk FOREIGN KEY (id, kind) REFERENCES ladder_version_tier_nodes (id, kind) ON DELETE CASCADE
       ${T ? `, ${key(`${table}_tenant_fk`, 'id', 'ladder_version_tier_nodes', 'id', 'CASCADE')}` : ''});`;
   return `
-    CREATE TYPE ladder_membership_event_move AS ENUM ('enter', 'advance', 'regress', 'exit');
-    CREATE TYPE ladder_membership_event_cause_because AS ENUM ('condition', 'version', 'owner');
-    CREATE TYPE ladder_membership_event_cause_reading AS ENUM ('met', 'unmet', 'refuted');
     CREATE TABLE ladders (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ${column} mode text NOT NULL CHECK (mode IN ('independent', 'sequential')), subject_type text NOT NULL, ${T ? unique('id') : 'UNIQUE (id)'});
     CREATE TABLE ladder_tiers (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ${column} ladder_id uuid NOT NULL,
       ${unique('id', 'ladder_id')}, ${T ? `${unique('id')},` : ''} ${key('ladder_tiers_ladder_fk', 'ladder_id', 'ladders', 'id', 'CASCADE')});
@@ -155,7 +152,7 @@ export function ladderDdl(tenantColumn: TenantColumn): string {
       ${key('ladder_next_memberships_version_fk', 'version_id, ladder_id', 'ladder_versions', 'id, ladder_id', 'CASCADE')},
       ${key('ladder_next_memberships_tier_fk', 'tier_id, ladder_id', 'ladder_tiers', 'id, ladder_id', 'CASCADE')});
     CREATE TABLE ladder_membership_events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ${column} ladder_id uuid NOT NULL, subject_id uuid NOT NULL, number integer NOT NULL CHECK (number >= 1),
-      version_id uuid NOT NULL, move ladder_membership_event_move NOT NULL, from_tier_id uuid, to_tier_id uuid, occurred_at timestamptz NOT NULL,
+      version_id uuid NOT NULL, move text NOT NULL CONSTRAINT ladder_membership_events_move_in CHECK (move IN ('enter', 'advance', 'regress', 'exit')), from_tier_id uuid, to_tier_id uuid, occurred_at timestamptz NOT NULL,
       ${each('ladder_events_number_uniq', 'ladder_id, subject_id, number')}, ${T ? `${unique('id')},` : ''} ${unique('id', 'ladder_id', 'subject_id', 'to_tier_id')},
       ${key('ladder_membership_events_ladder_fk', 'ladder_id', 'ladders', 'id', 'CASCADE')},
       ${key('ladder_membership_events_version_fk', 'version_id, ladder_id', 'ladder_versions', 'id, ladder_id', 'CASCADE')},
@@ -168,8 +165,8 @@ export function ladderDdl(tenantColumn: TenantColumn): string {
       ${key('ladder_memberships_ladder_fk', 'ladder_id', 'ladders', 'id', 'CASCADE')},
       ${key('ladder_memberships_tier_fk', 'tier_id, ladder_id', 'ladder_tiers', 'id, ladder_id', 'CASCADE')},
       ${key('ladder_memberships_event_fk', 'event_id, ladder_id, subject_id, tier_id', 'ladder_membership_events', 'id, ladder_id, subject_id, to_tier_id', 'CASCADE')});
-    CREATE TABLE ladder_membership_event_causes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ${column} event_id uuid NOT NULL, because ladder_membership_event_cause_because NOT NULL,
-      node_id uuid, reading ladder_membership_event_cause_reading, source_type text, source_id uuid,
+    CREATE TABLE ladder_membership_event_causes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ${column} event_id uuid NOT NULL, because text NOT NULL CONSTRAINT ladder_membership_event_causes_because_in CHECK (because IN ('condition', 'version', 'owner')),
+      node_id uuid, reading text CONSTRAINT ladder_membership_event_causes_reading_in CHECK (reading IN ('met', 'unmet', 'refuted')), source_type text, source_id uuid,
       ${key('ladder_membership_event_causes_event_fk', 'event_id', 'ladder_membership_events', 'id', 'CASCADE')},
       ${key('ladder_membership_event_causes_node_fk', 'node_id', 'ladder_version_tier_nodes', 'id', 'CASCADE')},
       CONSTRAINT ladder_causes_condition_is_whole CHECK ((because = 'condition') = (node_id IS NOT NULL) AND (node_id IS NULL) = (reading IS NULL)),

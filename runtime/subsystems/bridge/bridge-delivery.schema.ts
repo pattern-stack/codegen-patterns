@@ -46,7 +46,6 @@
 import {
   index,
   jsonb,
-  pgEnum,
   pgTable,
   text,
   timestamp,
@@ -56,16 +55,11 @@ import {
 import { sql } from 'drizzle-orm';
 import type { InferSelectModel } from 'drizzle-orm';
 
+import { choiceCheck } from '../../choice-check';
+
+// The closed lists: each column's type and its CHECK read the same one.
+const DELIVERY_STATUSES = ['pending', 'delivered', 'skipped', 'failed'] as const;
 import { domainEvents } from '../events/domain-events.schema';
-
-// ─── Enum ───────────────────────────────────────────────────────────────────
-
-export const bridgeDeliveryStatusEnum = pgEnum('bridge_delivery_status', [
-  'pending',
-  'delivered',
-  'skipped',
-  'failed',
-]);
 
 // ─── Table ──────────────────────────────────────────────────────────────────
 
@@ -91,7 +85,7 @@ export const bridgeDelivery = pgTable(
      * package. The row and the run commit in one transaction and the engine never deletes a run.
      */
     userRunId: uuid('user_run_id'),
-    status: bridgeDeliveryStatusEnum('status').notNull().default('pending'),
+    status: text('status', { enum: DELIVERY_STATUSES }).notNull().default('pending'),
     /** Populated when status=`skipped` (e.g. `'when_returned_false'`, `'trigger_unregistered'`). */
     skipReason: text('skip_reason'),
     /** Populated when status=`failed`. */
@@ -133,6 +127,7 @@ export const bridgeDelivery = pgTable(
     idxBridgeDeliveryUserRun: index('idx_bridge_delivery_user_run')
       .on(t.userRunId)
       .where(sql`${t.userRunId} IS NOT NULL`),
+    chkBridgeDeliveryStatus: choiceCheck('bridge_delivery', t.status, DELIVERY_STATUSES),
   }),
 );
 

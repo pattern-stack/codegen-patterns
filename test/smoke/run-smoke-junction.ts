@@ -238,13 +238,17 @@ function assertJunctionEmission(
   );
   assertContains(
     entityFile,
-    /import \{ type InferSelectModel \} from 'drizzle-orm';/,
-    'entity: type-only drizzle-orm root import',
+    // `sql` comes with the role's CHECK; without choices the import is types only.
+    hasRole
+      ? /import \{ sql, type InferSelectModel \} from 'drizzle-orm';/
+      : /import \{ type InferSelectModel \} from 'drizzle-orm';/,
+    'entity: drizzle-orm root import',
   );
 
   if (hasRole) {
-    // Role enum declared in fixture
-    assertContains(entityFile, /role.*pgEnum|pgEnum.*role/, 'entity: role pgEnum');
+    // Role choices declared in the fixture: a text column typed by them, held by a CHECK.
+    assertContains(entityFile, /role: text\('role', \{ enum: \[[^\]]+\] \}\)\.notNull\(\)/, 'entity: role choices');
+    assertContains(entityFile, /check\('\w+_role_in', sql`/, 'entity: role CHECK');
   }
 
   // ── Repository file ──────────────────────────────────────────────────────

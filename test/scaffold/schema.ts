@@ -11,10 +11,6 @@
  * After running codegen, the entity file lives at:
  *   <repo-root>/modules/contacts/contact.entity.ts
  */
-// Re-exported WHOLESALE for the same reason the subsystem schemas below are:
-// an entity file also declares the pgEnums its columns reference, and
-// drizzle-kit only creates enum types it can see. Naming `opportunityContacts`
-// alone made `push` abort with `type "opportunity_contact_role" does not exist`.
 export * from '@gen/modules/contacts/contact.entity';
 // REL-1 (#586): the related set the relations round-trip traverses.
 export * from '@gen/modules/accounts/account.entity';
@@ -164,7 +160,7 @@ export * from '@gen/modules/appointments/appointment.entity';
 // #845: behavior columns switched to `timestamp without time zone` (ledger_entry).
 export * from '@gen/modules/ledger-entries/ledger-entry.entity';
 // RFC-0006 (#875): joined-table inheritance. Two families (communication, communication_part) and the
-// `match:` / `choices_of:` entities around them — wholesale, for the pgEnums (one shared type across entities).
+// `match:` / `choices_of:` entities around them.
 export * from '@gen/modules/communications/communication.entity';
 export * from '@gen/modules/meetings/meeting.entity';
 export * from '@gen/modules/emails/email.entity';
@@ -191,11 +187,8 @@ export * from '@gen/modules/report-documents/report-document.entity';
 // real source — NOT from a vendored copy generated into the repo root. One
 // copy, nothing to install, nothing to clean up (GATE-1, #599).
 //
-// Re-exported WHOLESALE, not table-by-table: each schema also declares the
-// pgEnums its columns reference, and drizzle-kit only creates enum types it can
-// see. Naming individual tables made `push` abort partway ("type
-// job_parent_close_policy does not exist"), leaving later tables — including
-// this file's own — uncreated.
+// Re-exported WHOLESALE, not table-by-table: drizzle-kit only creates what it
+// can see, so a table added to a schema later is pushed too.
 export * from '@shared/subsystems/events/domain-events.schema';
 // JOBS-3: the job tables are @pattern-stack/jobs' own (text columns, no pgEnums).
 export {

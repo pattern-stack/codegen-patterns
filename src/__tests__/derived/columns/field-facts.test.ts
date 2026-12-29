@@ -54,17 +54,17 @@ const EXPECTED: Record<keyof typeof FIELDS, [string, string, string]> = {
 	naive_at: ['timestamp', "timestamp('naive_at').notNull()", 'Date'],
 	meta: ['jsonb', 'jsonb(\'meta\').default({"a":1})', 'unknown'],
 	tags: ['text', "text('tags').array().default(['x', 'y'])", 'string[]'],
-	status: ['enum', "widgetStatusEnum('status').notNull().default('open')", "'open' | 'closed'"],
-	levels: ['enum', "widgetLevelsEnum('levels').array()", "('low' | 'high')[]"],
+	status: ['text', "text('status', { enum: ['open', 'closed'] }).notNull().default('open')", "'open' | 'closed'"],
+	levels: ['text', "text('levels', { enum: ['low', 'high'] }).array()", "('low' | 'high')[]"],
 	untyped: ['text', "text('untyped')", 'string'],
 };
 
-const facts = deriveFieldFacts(FIELDS, 'widget', null);
+const facts = deriveFieldFacts(FIELDS, null);
 const drizzlePostgres = columnRendererFor(DEFAULT_CODEGEN_CONFIG.target, 'test');
 
 describe('deriveFieldFacts', () => {
 	it('derives one fact record per field but id, in declaration order', () => {
-		const withId = deriveFieldFacts({ id: { type: 'uuid' }, ...FIELDS }, 'widget', null);
+		const withId = deriveFieldFacts({ id: { type: 'uuid' }, ...FIELDS }, null);
 		expect(withId.map((f) => f.name)).toEqual(Object.keys(FIELDS));
 	});
 
@@ -84,28 +84,14 @@ describe('deriveFieldFacts', () => {
 		expect(byName.seen_at).toMatchObject({ withTimezone: true, nullable: true });
 		expect(byName.title).toMatchObject({ withTimezone: null, minLength: null, maxLength: null });
 		expect(byName.code).toMatchObject({ maxLength: 8, required: true });
-		expect(byName.status).toMatchObject({
-			hasChoices: true,
-			enumName: 'widgetStatusEnum',
-			enumDbName: 'widget_status',
-			enumImport: null,
-		});
+		expect(byName.status).toMatchObject({ hasChoices: true, choices: ['open', 'closed'] });
 		expect(byName.untyped).toMatchObject({ type: 'string', elementType: 'string', isArray: false });
 	});
 
-	it('takes a choices_of field from its resolver: the owner names it, this entity imports it', () => {
-		const [kind] = deriveFieldFacts({ kind: { type: 'enum', choices_of: 'base.kind' } }, 'child', () => ({
-			choices: ['a', 'b'],
-			enumName: 'baseKindEnum',
-			dbName: 'base_kind',
-			importPath: '../bases/base.enums',
-		}));
-		expect(kind).toMatchObject({
-			choices: ['a', 'b'],
-			enumName: 'baseKindEnum',
-			enumDbName: 'base_kind',
-			enumImport: { enumName: 'baseKindEnum', importPath: '../bases/base.enums' },
-		});
+	it('takes a choices_of field from its resolver: the owner declares the choices, the column is typed by them', () => {
+		const [kind] = deriveFieldFacts({ kind: { type: 'enum', choices_of: 'base.kind' } }, () => ({ choices: ['a', 'b'] }));
+		expect(kind).toMatchObject({ choices: ['a', 'b'], hasChoices: true });
+		expect(drizzlePostgres.render(kind!).drizzleChain).toBe("text('kind', { enum: ['a', 'b'] })");
 	});
 });
 

@@ -5,7 +5,7 @@
  *  - the family validates clean (`entity validate`);
  *  - `entity new --all` emits the DDL: the child's shared key, both composite
  *    FKs and the kind CHECK; the base's uniques; a `match:` as one composite FK
- *    over a derived column; `choices_of:` as an imported enum;
+ *    over a derived column; an enum, `choices_of:` too, as `text` held by a CHECK (ENUM-1);
  *  - rendering a child (or a `match:` referrer) alone re-renders its base (target);
  *  - a cross-entity rule violation is reported by BOTH commands, naming the
  *    entities (the analyze path and the generation pre-flight agree);
@@ -28,6 +28,8 @@ const REPO = path.resolve(import.meta.dir, '../../..');
 const CLI = path.join(REPO, 'src/cli/index.ts');
 const FAMILY = path.join(REPO, 'test/fixtures/inheritance/entities');
 const roots: string[] = [];
+/** The fixture base's kinds, as a column's `enum:` and its check list them. */
+const KINDS = "'meeting', 'email', 'message'";
 
 function project(prefix: string, entities: Record<string, string>): string {
 	fs.mkdirSync(path.join(REPO, 'test/tmp'), { recursive: true });
@@ -87,15 +89,17 @@ describe('the family generates (S2: the DDL)', () => {
 		const meeting = read(root, 'meetings/meeting.entity.ts');
 		expect(meeting).toContain("id: uuid('id').primaryKey(),");
 		expect(meeting).not.toContain('defaultRandom');
-		expect(meeting).toContain(".$type<'meeting'>().notNull().default('meeting')");
+		expect(meeting).toContain("kind: text('kind', { enum: ['meeting'] }).notNull().default('meeting')");
 		expect(meeting).toContain("tenantId: uuid('tenant_id').notNull()");
 		expect(meeting).toContain("name: 'meetings_communication_kind_fk'");
 		expect(meeting).toContain("name: 'meetings_communication_tenant_fk'");
+		// a rename of the kind moves the child (ENUM-1); the tenant's key stays as it was
+		expect(meeting).toMatch(/name: 'meetings_communication_kind_fk',[^}]*\}\)\.onDelete\('cascade'\)\.onUpdate\('cascade'\)/);
+		expect(meeting).toMatch(/name: 'meetings_communication_tenant_fk',[^}]*\}\)\.onDelete\('cascade'\),/);
 		expect(meeting).toContain("check('meetings_kind_check'");
 		expect(meeting).toContain("import { communications } from '../communications/communication.entity';");
-		expect(meeting).toContain("import { communicationKindEnum } from '../communications/communication.enums';");
-		// the base's enum is imported, never redeclared
-		expect(meeting).not.toContain('pgEnum');
+		// its kind is one value, which the kind CHECK holds: no list of choices to check
+		expect(meeting).not.toContain("check('meetings_kind_in'");
 
 		const base = read(root, 'communications/communication.entity.ts');
 		expect(base).toContain("unique('communications_id_kind_uniq').on(tCols.id, tCols.kind)");
@@ -103,13 +107,10 @@ describe('the family generates (S2: the DDL)', () => {
 		expect(meeting).toContain('(tCols): PgTableExtraConfigValue[] => [');
 		expect(base).toContain('(tCols) => [');
 		expect(base).toContain("unique('communications_id_tenant_id_uniq').on(tCols.id, tCols.tenantId)");
-		// the enum is declared in a leaf module (imports only pg-core) and re-exported, so the barrel / drizzle-kit see it
+		expect(base).toContain(`kind: text('kind', { enum: [${KINDS}] }).notNull()`);
+		expect(base).toContain(`check('communications_kind_in', sql\`\${tCols.kind} IN (${KINDS})\`)`);
 		expect(base).not.toContain('pgEnum');
-		expect(base).toContain("import { communicationKindEnum } from './communication.enums';");
-		expect(base).toContain('export { communicationKindEnum };');
-		const enums = read(root, 'communications/communication.enums.ts');
-		expect(enums).toContain("export const communicationKindEnum = pgEnum('communication_kind'");
-		expect(enums.match(/^import /gm)).toHaveLength(1);
+		expect(fs.existsSync(path.join(root, 'src/modules/communications/communication.enums.ts'))).toBe(false);
 
 		// a child has write use cases like any entity (S5): its flat DTOs extend the base's and its repository writes the pair
 		expect(fs.existsSync(path.join(root, 'src/modules/meetings/use-cases/create-meeting.use-case.ts'))).toBe(true);
@@ -121,7 +122,10 @@ describe('the family generates (S2: the DDL)', () => {
 		const root = familyProject('inh-match');
 		expect(run(root, ['entity', 'new', '--all', '--force']).status).toBe(0);
 		const participant = read(root, 'communication-participants/communication-participant.entity.ts');
-		expect(participant.match(/communicationKind: communicationKindEnum\('communication_kind'\)\.notNull\(\),/g)).toHaveLength(1);
+		expect(participant.split(`communicationKind: text('communication_kind', { enum: [${KINDS}] }).notNull(),`)).toHaveLength(2);
+		expect(participant).toContain("check('communication_participants_communication_kind_in'");
+		// both keys over the matched kind follow a rename; the second copies it through the role
+		expect(participant.match(/\.onUpdate\('cascade'\)/g)).toHaveLength(2);
 		expect(participant).toContain("name: 'communication_participants_communication_992f24cd_fk'");
 		expect(participant).toContain('columns: [tCols.communicationId, tCols.communicationKind, tCols.tenantId],');
 		expect(participant).toContain('foreignColumns: [communications.id, communications.kind, communications.tenantId],');
@@ -132,11 +136,10 @@ describe('the family generates (S2: the DDL)', () => {
 		expect(participant).not.toContain('.references((): AnyPgColumn => communications');
 		expect(participant).not.toContain('.references((): AnyPgColumn => communication_participant_roles');
 		expect(participant).toContain("import { communications } from '../communications/communication.entity';");
-		expect(participant).toContain("import { communicationKindEnum } from '../communications/communication.enums';");
 		const role = read(root, 'communication-participant-roles/communication-participant-role.entity.ts');
 		expect(role).toContain("unique('communication_participant_roles_id_kind_uniq').on(tCols.id, tCols.kind)");
-		expect(role).not.toContain('pgEnum'); // choices_of: the owner's type, imported
-		expect(role).toContain("import { communicationKindEnum } from '../communications/communication.enums';");
+		expect(role).toContain(`text('kind', { enum: [${KINDS}] }).notNull()`); // choices_of: the owner's list
+		expect(role).not.toContain('.enums');
 	});
 
 	it('a string literal in a raw-SQL predicate is not rewritten (the callback parameter is passed, never patched in)', () => {
@@ -152,9 +155,9 @@ describe('the family generates (S2: the DDL)', () => {
 		expect(participant).toContain('${tCols.note}');
 	});
 
-	it('every generated entity module loads at runtime, whichever is imported first (no enum TDZ across a base/child cycle)', () => {
+	it('every generated entity module loads at runtime, whichever is imported first (no TDZ across a base/child cycle)', () => {
 		// communication -> organizer (a participant) while a participant -> communication: a cycle between two entity
-		// modules. tsc cannot see a top-level `pgEnum` call run before its module finished loading; only importing can.
+		// modules. tsc cannot see a top-level read of another module run before it finished loading; only importing can.
 		const root = familyProject('inh-tdz', (f) => {
 			f['communication.yaml'] = f['communication.yaml']!.concat(
 				'\nrelationships:\n  organizer:\n    type: belongs_to\n    target: communication_participant\n    foreign_key: organizer_id\n    nullable: true\n',
@@ -213,7 +216,7 @@ describe('the family generates (S2: the DDL)', () => {
 			});
 			expect(run(root, ['entity', 'new', '--all', '--force']).status).toBe(0);
 			const out = read(root, 'communication-participants/communication-participant.entity.ts');
-			expect(out).toContain("communicationKind: communicationKindEnum('communication_kind').notNull(),");
+			expect(out).toContain(`communicationKind: text('communication_kind', { enum: [${KINDS}] }).notNull(),`);
 			expect(out).not.toContain('_match_check');
 		});
 
@@ -221,7 +224,7 @@ describe('the family generates (S2: the DDL)', () => {
 			const root = familyProject('inh-nullable-match');
 			expect(run(root, ['entity', 'new', '--all', '--force']).status).toBe(0);
 			const note = read(root, 'communication-notes/communication-note.entity.ts');
-			expect(note).toContain("communicationKind: communicationKindEnum('communication_kind'),");
+			expect(note).toContain(`communicationKind: text('communication_kind', { enum: [${KINDS}] }),`);
 			expect(note).toContain("check('communication_notes_communication_id_needs_35fe1ace_match_check'");
 			expect(note).toContain('${tCols.communicationId} IS NULL OR ${tCols.communicationKind} IS NOT NULL');
 			expect(note).toContain("check('communication_notes_role_id_needs_35fe1ace_match_check'");
@@ -281,7 +284,7 @@ describe('the family generates (S2: the DDL)', () => {
 		}
 	});
 
-	it('a match: onto the entity\'s OWN enum imports that enum once, from no doubled path', () => {
+	it('a match: onto the entity\'s OWN enum lists its choices, and imports nothing for them', () => {
 		const root = project('inh-self-match', {
 			'node.yaml': [
 				'entity:',
@@ -302,7 +305,8 @@ describe('the family generates (S2: the DDL)', () => {
 		const r = run(root, ['entity', 'new', '--all', '--force']);
 		expect(r.status).toBe(0);
 		const out = read(root, 'nodes/node.entity.ts');
-		expect(out.match(/import \{[^}]*nodeKindEnum[^}]*\}/g)).toHaveLength(1);
+		expect(out).toContain("parentKind: text('parent_kind', { enum: ['a', 'b'] })");
+		expect(out).not.toContain('.enums');
 		expect(out).not.toContain('.//');
 	});
 
@@ -310,7 +314,7 @@ describe('the family generates (S2: the DDL)', () => {
 		const root = familyProject('inh-m2');
 		expect(run(root, ['entity', 'new', '--all', '--force']).status).toBe(0);
 		const part = read(root, 'communication-parts/communication-part.entity.ts');
-		expect(part).toContain("kind: communicationKindEnum('kind').notNull()");
+		expect(part).toContain(`kind: text('kind', { enum: [${KINDS}] }).notNull()`);
 		expect(part).toContain('columns: [tCols.communicationId, tCols.kind, tCols.tenantId],');
 		expect(part).not.toContain('communicationKind:');
 		expect(part).toContain("unique('communication_parts_id_kind_uniq').on(tCols.id, tCols.kind)");
@@ -488,5 +492,24 @@ describe('natural_key: emits the upsert and nothing else (S4)', () => {
 		const book = text('books/book.repository.ts');
 		expect(book).toContain('setWhere: this.scopeAnd(),');
 		expect(imported(book)).toEqual(expect.arrayContaining(['inSavepoint', 'OutOfScopeWriteError']));
+	});
+});
+
+describe('rendering an owner of a list alone (choices_of:, ENUM-1)', () => {
+	const entity = (name: string, field: string) =>
+		`entity:\n  name: ${name}\n  plural: ${name}s\nfields:\n  status:\n    type: enum\n    ${field}\n    required: true\n`;
+
+	it("re-renders the borrower, whose check holds the new choice", () => {
+		const root = project('choices-of-alone', {
+			'invoice.yaml': entity('invoice', 'choices: [draft, sent]'),
+			'payment.yaml': entity('payment', 'choices_of: invoice.status'),
+		});
+		expect(run(root, ['entity', 'new', '--all', '--force']).status).toBe(0);
+		fs.writeFileSync(path.join(root, 'entities/invoice.yaml'), entity('invoice', 'choices: [draft, sent, paid]'));
+		const r = run(root, ['entity', 'new', 'entities/invoice.yaml', '--force']);
+		expect(r.status).toBe(0);
+		expect(fs.readFileSync(path.join(root, 'src/modules/payments/payment.entity.ts'), 'utf8')).toContain(
+			"check('payments_status_in', sql`${tCols.status} IN ('draft', 'sent', 'paid')`)",
+		);
 	});
 });
