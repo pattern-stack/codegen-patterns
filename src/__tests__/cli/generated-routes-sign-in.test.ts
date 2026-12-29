@@ -26,6 +26,7 @@ import { nobodySignedIn } from '../../../runtime/requester';
 import { OPENAPI_REGISTRY, OpenApiRegistry } from '../../../runtime/shared/openapi';
 import { AuthModule } from '../../../runtime/subsystems/auth';
 import { grantEverything } from '../../../test/_grant-everything';
+import { withNestNames } from '../_nest-names';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 setDefaultTimeout(180_000);
@@ -208,13 +209,14 @@ describe('every generated controller', () => {
 	});
 
 	it('no template or emitter prints a controller without it', () => {
+		const read = (f: string) => withNestNames(fs.readFileSync(path.join(REPO, f), 'utf8'));
 		const printing = ['templates', 'src/cli', 'src/emitters', 'src/targets'].flatMap((dir) =>
 			fs.readdirSync(path.join(REPO, dir), { recursive: true, encoding: 'utf8' })
 				.map((f) => path.join(dir, f))
-				.filter((f) => /\.(t|ts|js|mjs)$/.test(f) && /^@Controller\(/m.test(fs.readFileSync(path.join(REPO, f), 'utf8'))),
+				.filter((f) => /\.(t|ts|js|mjs)$/.test(f) && /^@Controller\(/m.test(read(f))),
 		);
 		expect(printing.sort()).toEqual(['templates/entity/new/backend/controller.ejs.t', 'templates/entity/new/backend/search-controller.ejs.t']);
-		for (const f of printing) expect([f, /^@UseGuards\(SignedInGuard\)\n@Controller\(/m.test(fs.readFileSync(path.join(REPO, f), 'utf8'))]).toEqual([f, true]);
+		for (const f of printing) expect([f, /^@UseGuards\(SignedInGuard\)\n@Controller\(/m.test(read(f))]).toEqual([f, true]);
 	});
 });
 

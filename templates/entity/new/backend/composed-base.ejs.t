@@ -7,7 +7,7 @@ force: true
 <%_ /* ADR-041 §6 — emitted only when TWO OR MORE capabilities stack. One
       capability is wrapped inline in the repository's own `extends` clause;
       a three-deep inline clause is what this file exists to avoid. */ _%>
-import { <%= repositoryBaseClass %> } from '<%= repositoryBaseImport %>';
+import { <%= repositoryBaseSpecifier %> } from '<%= repositoryBaseImport %>';
 <%_ capabilityMixins.forEach((cap) => { _%>
 import { <%= cap.mixin %> } from '<%= cap.importPath %>';
 <%_ }) _%>

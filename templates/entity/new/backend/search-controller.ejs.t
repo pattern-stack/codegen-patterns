@@ -19,7 +19,7 @@ const _prefix = _list ? _list.path : '';
 const _docs = () => openApiDocs.nestDecorators(openApiOperations.find((o) => o.command.kind === 'search').items);
 _%>
 <% if (_search) { -%>
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { <%= nestImport('Controller') %>, <%= nestImport('Get') %>, <%= nestImport('Query') %>, <%= nestImport('UseGuards') %> } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 <% if (searchQuery.requestImports.length > 0) { -%>
@@ -68,15 +68,15 @@ const <%= searchQuery.filtersSchemaName %> = listQuerySchema({
  */
 @ApiBearerAuth()
 @ApiTags('<%= apiSurface.http.tag %>')
-@UseGuards(SignedInGuard)
-@Controller('<%= _prefix.slice(1) %>')
+@<%= nestName('UseGuards') %>(SignedInGuard)
+@<%= nestName('Controller') %>('<%= _prefix.slice(1) %>')
 export class <%= _search.controller %> {
   constructor(private readonly searchUseCase: <%= _search.useCase %>) {}
 
 <%- _docs() %>
-  @Get('<%= _search.path.slice(_prefix.length + 1) %>')
+  @<%= nestName('Get') %>('<%= _search.path.slice(_prefix.length + 1) %>')
   async <%= _search.handler %>(
-    @Query(new ZodValidationPipe(<%= searchQuery.filtersSchemaName %><% if (searchQuery.queryReader) { %>, <%- searchQuery.queryReader %><% } %>))
+    @<%= nestName('Query') %>(new ZodValidationPipe(<%= searchQuery.filtersSchemaName %><% if (searchQuery.queryReader) { %>, <%- searchQuery.queryReader %><% } %>))
     query: z.infer<typeof <%= searchQuery.filtersSchemaName %>>,
   ): Promise<Page<<%- isInheritanceChild ? answers.type(`${classNames.entity}Flat`) : `${classNames.entity}ApiSummary` %>>> {
     return <%- isInheritanceChild ? answers.page('this.searchUseCase.execute(query)') : 'this.searchUseCase.execute(query)' %>;

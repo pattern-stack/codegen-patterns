@@ -18,6 +18,8 @@ import { Glob } from 'bun';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { withNestNames } from '../_nest-names';
+
 const ROOT = join(import.meta.dir, '../../..');
 
 /** The code an app runs: the runtime, its starters, what each generator prints, and the jobs engine. */
@@ -166,7 +168,8 @@ const ENTERS_A_REQUESTER: Readonly<Record<string, string>> = {
   'runtime/sync/feed-fields.ts': "the feed's own request again, the requester it came with, grants and all",
 };
 
-const without = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*(\/\/|\*).*$/gm, '');
+/** The code without its comments. */
+const without = (source: string): string => withNestNames(source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*(\/\/|\*).*$/gm, ''));
 const matched = (source: string, what: RegExp): string => [...without(source).matchAll(what)].map((m) => m.slice(1).find((group) => group !== undefined)!).join(', ');
 
 const found = new Map<string, string>();

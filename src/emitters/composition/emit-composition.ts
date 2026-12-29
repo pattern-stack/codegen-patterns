@@ -113,6 +113,32 @@ function wiringImports(entity: string): { module: string[]; openApi: string[] } 
 /** The keys a module's API holds beside its entities: the repository bundle (PW-3b) and the junction services (PW-3c). */
 const RESERVED_MODULE_KEYS = new Set(['repositories', 'junctions']);
 
+/**
+ * The names a module.ts's compose function can't give an entity's own local: the words JavaScript keeps, and the two
+ * that function already has. Such an entity is held as `<name>_` there, which no entity's name can spell; the key the
+ * module's API gives it is its name, as for any other.
+ */
+const TAKEN_LOCALS = new Set([
+	'db',
+	'deps',
+	...`break case catch class const continue debugger default delete do else enum export extends false finally for function if
+	import in instanceof new null return super switch this throw true try typeof var void while with yield let static implements
+	interface package private protected public await arguments eval`.split(/\s+/),
+]);
+
+/** The local a module.ts holds an entity's service and use cases in. */
+function entityLocal(entity: string): string {
+	const name = camelCase(entity);
+	return TAKEN_LOCALS.has(name) ? `${name}_` : name;
+}
+
+/** An entity's entry of the object a compose function returns. */
+function entityEntry(entity: string): string {
+	const name = camelCase(entity);
+	const local = entityLocal(entity);
+	return local === name ? name : `${name}: ${local}`;
+}
+
 /** What a module.ts imports from a junction's `<junction>.wiring.ts`; `wiringFilesBehind` checks the same list. */
 function junctionWiringImports(junction: string): string[] {
 	return [repositoryFactoryName(junction), junctionServiceFactoryName(junction)];
@@ -555,7 +581,7 @@ export function planComposition(input: CompositionInput): CompositionFile[] {
 		}
 		// EAV: a class that takes another entity's service (FieldValueService), built before it.
 		const serviceRef = (entity: string): string => {
-			if (own.has(entity)) return `${camelCase(entity)}.service`;
+			if (own.has(entity)) return `${entityLocal(entity)}.service`;
 			const other = moduleOf.get(entity);
 			if (!other) throw new Error(`[codegen] wiring: '${entity}' is composed but has no entity YAML in the set`);
 			dependsOn.add(other);
@@ -617,7 +643,7 @@ export function planComposition(input: CompositionInput): CompositionFile[] {
 			];
 			serviceLines.push({
 				node: service.id,
-				line: `  const ${camelCase(entity)} = ${servicesFactoryName(entity)}({ ${fields.join(', ')} });`,
+				line: `  const ${entityLocal(entity)} = ${servicesFactoryName(entity)}({ ${fields.join(', ')} });`,
 			});
 		}
 		const buildLines = buildOrder([...repositoryLines, ...junctionLines, ...serviceLines], graph);
@@ -666,7 +692,7 @@ export function compose${pascalCase(plan.name)}(deps: { ${depsType} }) {
 ${buildLines.join('\n')}
   return {
     repositories: { ${plan.entities.map((e) => `${camelCase(e)}: ${repoVar(e)}`).join(', ')} } satisfies ${bundleType},
-${plan.junctions.length > 0 ? `    junctions: { ${plan.junctions.map((j) => `${camelCase(j.name)}: ${junctionServicePropertyName(j.name)}`).join(', ')} },\n` : ''}${plan.entities.map((e) => `    ${camelCase(e)},`).join('\n')}
+${plan.junctions.length > 0 ? `    junctions: { ${plan.junctions.map((j) => `${camelCase(j.name)}: ${junctionServicePropertyName(j.name)}`).join(', ')} },\n` : ''}${plan.entities.map((e) => `    ${entityEntry(e)},`).join('\n')}
   };
 }
 
