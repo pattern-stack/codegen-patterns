@@ -29,6 +29,15 @@ each other person who waits. With a vendored runtime, run `codegen project updat
   far page, or one past the end, took far longer than page 1. It now picks the page's ids first and reads the rest for those rows alone,
   still in one statement. Generate again to get it.
 
+### On Node, a refused request no longer blocks the next one on its connection
+
+A request that was refused before its body was read left the connection open, and the next request on it got no answer until the connection was cut. Behind
+a proxy that keeps its connections to the app, that was somebody else's request, and a `POST` of theirs ended in a 502. The refusal closes its connection now.
+
+- **Nest:** a `POST` to a live feed (over 1 MB, not JSON, no such feed, no permission); the next request waited six seconds.
+- **Hono on Node:** any request over 100 kB, and a live feed's; half a second. Hono on Bun was not affected.
+- Generate again; with a vendored runtime, `codegen project update` first.
+
 ### The first ten minutes: the version, the secrets, and what to install
 
 - **`codegen --version` said `0.0.0`** in every installed package. It reads the package's own `package.json` now.

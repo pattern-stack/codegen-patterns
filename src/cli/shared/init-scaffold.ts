@@ -360,6 +360,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'http/includes.ts', target: 'http/includes.ts' },
 	// SYNC-2: which web pages may read what the app answers. The settings loader reads it, so it comes with the loader.
 	{ runtime: 'http/origin.ts', target: 'http/origin.ts' },
+	// H-1, SYNC-2: a refused body ends its connection, on every route of a Hono app and on Nest's feeds.
+	{ runtime: 'http/unread-body.ts', target: 'http/unread-body.ts' },
 	// SYNC-0: an entity's scope printed for Electric. Reads the scope and the requester context above, which are vendored
 	// too.
 	{ runtime: 'sync/feed-rule.ts', target: 'sync/feed-rule.ts' },

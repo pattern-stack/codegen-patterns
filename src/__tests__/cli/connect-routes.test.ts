@@ -204,7 +204,9 @@ describe('<generated>/http.ts', () => {
 
 	it('says nothing of them in an app without them', () => {
 		const none = httpFile(false, routed);
-		expect(none).not.toMatch(/connect|strateg/i);
+		// "connection" is what a request comes on, which every app's file says.
+		expect(none).not.toMatch(/connect(?!ion\b)|strateg/i);
+		expect(file).toMatch(/connect(?!ion\b)/i);
 	});
 });
 

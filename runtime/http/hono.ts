@@ -12,6 +12,7 @@
  * its own before it, which answers a refusal (`requesterStep`, WAYS-1). It is an argument of each `<entity>Routes`, of
  * `commandRoutes` and of `feedRoutes`, so a route can't be mounted without saying what runs before it.
  */
+import type { IncomingMessage } from 'node:http';
 import { Duplex } from 'node:stream';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -27,6 +28,7 @@ import { createLogger } from '../logger';
 import { addressCheck, type AddressCheckOptions } from './origin';
 export { useApiPage, type ApiPageOptions } from './api-page';
 import { isJsonBody, NOT_JSON } from './request';
+import { leavesBodyUnread } from './unread-body';
 import type { GrantResolver } from '../access/grant-resolver';
 import { factsOf, inNoWorkspace, nobodySignedIn, refuseToServeNobody, resolveRequester, type RequesterPort, type Served, type SignInWords, type WayInHandler, type WhoIsAsking } from '../requester';
 
@@ -149,8 +151,35 @@ function authorityOf(c: Context): string | null {
 }
 
 /**
+ * A header on the answer a route gave. Hono's own `c.header` copies that answer first, and under `@hono/node-server` the copy has
+ * the headers it was made with, not one added since (`no-store`). On Node, nobody may write on an answer a route got from `fetch`
+ * and passes on, so a copy of that one is written on.
+ */
+function writeHeader(c: Context, name: string, value: string): void {
+  try {
+    c.res.headers.set(name, value);
+  } catch {
+    const { body, status, statusText } = c.res;
+    const headers = new Headers(c.res.headers);
+    headers.set(name, value);
+    c.res = undefined;
+    c.res = new Response(body, { status, statusText, headers });
+  }
+}
+
+/** An answer that leaves its request's body unread closes the connection (`./unread-body`). The first thing on the app, so it holds for whatever answers. */
+export function useCloseOnUnreadBody(app: Hono): void {
+  app.use('*', async (c, next) => {
+    await next();
+    // What `@hono/node-server` adds; another server has none.
+    const { incoming } = (c.env ?? {}) as { incoming?: IncomingMessage };
+    if (incoming !== undefined && leavesBodyUnread(incoming)) writeHeader(c, 'connection', 'close');
+  });
+}
+
+/**
  * Refuses a request sent to a name that isn't the app's, or by a page that isn't (`./origin`), before anything of the app sees it,
- * who is asking included. The first thing on the app: what is put on it later, by the app's own `main.ts` too, is behind it.
+ * who is asking included. Before every route: what is put on the app later, by the app's own `main.ts` too, is behind it.
  */
 export function useAddressCheck(app: Hono, options: Omit<AddressCheckOptions, 'warn'>): void {
   const refusalOf = addressCheck({ ...options, warn: (message) => logger.warn(message) });
@@ -278,17 +307,7 @@ const somebodyIn = (answered: Answered): WhoIsAsking => async () => {
  * by then. A `cache-control` the answer has already is the app's, and stands.
  */
 function keepNoAnswer(c: Context): void {
-  if (c.res.headers.has('cache-control')) return;
-  try {
-    c.res.headers.set('cache-control', 'no-store');
-  } catch {
-    // On Node, nobody may write on an answer a route got from `fetch` and passes on, so a copy is.
-    const { body, status, statusText } = c.res;
-    const headers = new Headers(c.res.headers);
-    headers.set('cache-control', 'no-store');
-    c.res = undefined;
-    c.res = new Response(body, { status, statusText, headers });
-  }
+  if (!c.res.headers.has('cache-control')) writeHeader(c, 'cache-control', 'no-store');
 }
 
 /**

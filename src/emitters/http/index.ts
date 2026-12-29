@@ -125,7 +125,7 @@ const hono: HttpRenderers = {
 		const mounts = input.entities.length > 0;
 		const waysIn = input.waysIn.length > 0;
 		const runtimeNames = [
-			...['commandRoutes', 'nestJson', 'nestOpenApiDocument', 'registerCommandPaths', 'useAddressCheck', 'useApiPage', 'useNestBodyLimit', 'useNestFallbacks'],
+			...['commandRoutes', 'nestJson', 'nestOpenApiDocument', 'registerCommandPaths', 'useAddressCheck', 'useApiPage', 'useCloseOnUnreadBody', 'useNestBodyLimit', 'useNestFallbacks'],
 			...requester.runtimeNames,
 			...(mounts ? ['pathsUnder'] : []),
 			...(waysIn ? ['mountWayIn'] : []),
@@ -193,7 +193,9 @@ ${requester.option}  /**
 export function createApp(app: App, options: CreateAppOptions): Hono {
 ${requester.check}  // Express's router (under Nest) ignores a trailing slash; Hono's must be told (case still matters: a known difference).
   const http = new Hono({ strict: false });
-  // Which names it answers, and which pages may ask, before anything else.
+  // Whatever answers before a body has arrived whole closes the connection, so nobody's next request waits behind it.
+  useCloseOnUnreadBody(http);
+  // Which names it answers, and which pages may ask, before any route.
   useAddressCheck(http, { settings: app.system('settings').http, listenOn: options?.listenOn });
   // Before every route that runs a command${sync ? ' or gives a live feed' : ''}${connect ? ', and before a connect starts' : ''}: nobody, and whoever the requester port refuses, is answered there.
   const step = ${requester.step};

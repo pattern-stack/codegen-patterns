@@ -16,6 +16,7 @@ import { tryGetRequester } from '../base-classes/tenant-context';
 import { DRIZZLE, REQUESTER_OF } from '../constants/tokens';
 import { errorBody } from '../errors';
 import { allowedOrigins, foreignPage } from '../http/origin';
+import { leavesBodyUnread } from '../http/unread-body';
 import { isWhoTheSignInSaid, type RequesterOf } from '../nest-access.module';
 import { SignedInGuard } from '../nest-signed-in.guard';
 import type { DrizzleClient } from '../types/drizzle';
@@ -134,6 +135,8 @@ function webRequest(req: ParsedRequest): Request {
 async function send(answer: Response, res: ServerResponse): Promise<void> {
   res.statusCode = answer.status;
   answer.headers.forEach((value, name) => res.setHeader(name, value));
+  // `webRequest` took the body from Node, which reads away what a refusal leaves of any other route's.
+  if (leavesBodyUnread(res.req)) res.setHeader('connection', 'close');
   if (answer.body === null) return void res.end();
   res.flushHeaders();
   const reader = answer.body.getReader();
