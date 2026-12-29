@@ -159,6 +159,8 @@ value the field does not accept (an enum example outside its choices, a string o
   rows to fit first: the migration fails on one that doesn't. NULL always passes.
 - **On create and update** a value outside is a 400. A decimal is sent and kept as a string, and must then read as a number
   (`12.50`, `5e-7`; not `0x10` or `Infinity`). An integer with only one bound also gets the column's own limit as the other.
+- **The API docs** give an integer's bounds as `minimum` / `maximum`. A decimal is text, so its range is a sentence in the
+  create and update fields' description, after your `description:`.
 - **A synced row skips the DTO**, so an out-of-range value from a provider is refused by the database: that record fails,
   and the run goes on.
 - "Greater than 0" on a decimal is a `checks:` entry: `sql: "rate > 0"`.
