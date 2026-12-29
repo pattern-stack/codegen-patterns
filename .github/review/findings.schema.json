@@ -1,0 +1,96 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "summary",
+    "earlier",
+    "problems",
+    "unread"
+  ],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "One to three short sentences in plain words: does the change do what its text says, and what matters most. Empty when nothing is wrong."
+    },
+    "earlier": {
+      "type": "array",
+      "description": "One for each finding in earlier.md.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "now",
+          "note"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "As earlier.md gives it, such as T123 or L1."
+          },
+          "now": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "still there",
+              "no longer matters"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "description": "One short sentence: how it was fixed, what is left, or why it stopped mattering."
+          }
+        }
+      }
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "why",
+          "path",
+          "line",
+          "code",
+          "fix_before_merge"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The problem in one short sentence."
+          },
+          "why": {
+            "type": "string",
+            "description": "What goes wrong, with an example, and what would fix it. A few sentences at most."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file, as change.diff names it."
+          },
+          "line": {
+            "type": "integer",
+            "description": "The number in front of the line in change.diff. 0 when it belongs to no line there."
+          },
+          "code": {
+            "type": "string",
+            "description": "The text of that line, copied exactly, without its number and its + sign. Empty when line is 0, or when the line holds private data."
+          },
+          "fix_before_merge": {
+            "type": "boolean",
+            "description": "True only if merging it as it is would be a mistake."
+          }
+        }
+      },
+      "description": "New ones only, never one that is in earlier.md."
+    },
+    "unread": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Files of change.diff that were not read to the end, as change.diff names them. Empty when all were."
+    }
+  }
+}

@@ -1,0 +1,140 @@
+name: review
+
+# Claude's reviews. docs/REVIEWS.md says what happens when; .github/review/review.py decides it.
+#
+# pull_request_target, for two reasons: it always runs main's version of this file and of the scripts, so a
+# pull request can't change its own reviewer; and it also runs when the pull request conflicts, where
+# pull_request doesn't, so that the comment can ask for a rebase. Nothing from the pull request is ever run
+# here, it is only read, and a branch from another repository gets no review.
+#
+# No loop: what a workflow does with its own token starts no other workflow, so neither the comment nor the
+# label that these jobs write comes back here. That is also why a tick starts its review in the same run.
+on:
+  pull_request_target:
+    types: [opened, ready_for_review, synchronize, labeled, unlabeled]
+  issue_comment:
+    types: [edited]
+
+permissions: {}
+
+jobs:
+  # Which review, if any. Also keeps the label and the checkbox the same.
+  # A push counts only while the switch is on, and an edit only when a person made it in our own comment.
+  decide:
+    if: >-
+      (github.event_name == 'pull_request_target' &&
+        github.event.pull_request.head.repo.full_name == github.repository && (
+        github.event.action == 'opened' ||
+        github.event.action == 'ready_for_review' ||
+        (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')) ||
+        github.event.label.name == 'ready-to-merge')) ||
+      (github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
+        github.event.sender.type == 'User' &&
+        github.event.comment.user.login == 'github-actions[bot]' &&
+        contains(github.event.comment.body, '<!-- claude-review'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      kind: ${{ steps.decide.outputs.kind }}
+      stop: ${{ steps.decide.outputs.stop }}
+      minutes: ${{ steps.decide.outputs.minutes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # People to ask for a review when the switch goes on: GitHub names with commas between them. Empty is off.
+          ASK_WHEN_READY: ""
+          # Opening a pull request or marking it ready starts a review from this number on. An older one is
+          # reviewed when somebody puts the label on.
+          AUTOMATIC_FROM: "1199"
+        run: python3 .github/review/review.py decide
+
+  # The switch went off: being in the same group, this ends a review that is still running.
+  stop:
+    needs: decide
+    if: needs.decide.outputs.stop != ''
+    concurrency:
+      group: review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - run: echo "The switch is off."
+
+  # Claude, with no GitHub token at all: the one that can only read is for the step that lays things out.
+  # A newer review of the same pull request replaces this one.
+  read:
+    needs: decide
+    if: needs.decide.outputs.kind != ''
+    concurrency:
+      group: review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    outputs:
+      head: ${{ steps.prepare.outputs.head }}
+      start: ${{ steps.prepare.outputs.start }}
+      notes: ${{ steps.prepare.outputs.notes }}
+      remarks: ${{ steps.prepare.outputs.remarks }}
+      findings: ${{ steps.claude.outputs.structured_output }}
+    steps:
+      # Main, with every branch to compare with. Its token doesn't stay behind.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Lay out what to read
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ needs.decide.outputs.kind }}
+        run: python3 .github/review/review.py prepare
+      # The plain half of claude-code-action, which only runs Claude. The full one refuses to start when a person
+      # edits somebody else's comment, and ticking a box in ours is exactly that.
+      - name: Claude reads
+        id: claude
+        timeout-minutes: ${{ fromJSON(needs.decide.outputs.minutes) }}
+        uses: anthropics/claude-code-action/base-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: ${{ steps.prepare.outputs.prompt }}
+          claude_args: ${{ steps.prepare.outputs.claude_args }}
+          show_full_output: "false" # the log is public, and this would print every file that Claude reads
+
+  # Writes the comments. Claude never runs here.
+  write:
+    needs: [decide, read]
+    if: ${{ !cancelled() && needs.decide.outputs.kind != '' && needs.read.result != 'cancelled' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - name: Write it on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ needs.decide.outputs.kind }}
+          HEAD: ${{ needs.read.outputs.head }}
+          START: ${{ needs.read.outputs.start }}
+          NOTES: ${{ needs.read.outputs.notes }}
+          REMARKS: ${{ needs.read.outputs.remarks }}
+          FINDINGS: ${{ needs.read.outputs.findings }}
+        run: python3 .github/review/review.py publish
