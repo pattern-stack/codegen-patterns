@@ -8,7 +8,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { LONG_NUMBER, MAX_DIGITS, MOMENT_END, readDecimal, requestDay, requestMoment, type NotDecimal } from '../http/request';
+import { LARGEST, LONG_NUMBER, MAX_DIGITS, MOMENT_END, readDecimal, requestDay, requestMoment, type NotDecimal } from '../http/request';
 
 /** A value read: as its column keeps it, or what it should have been. */
 export type ReadValue<T = unknown> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly takes: string };
@@ -60,6 +60,7 @@ const NUMBER_TAKES: Readonly<Record<NotDecimal, string>> = {
   form: 'a number, as 1200.5 or "1200.50"',
   rounded: LONG_NUMBER,
   long: `a number of at most ${MAX_DIGITS} digits`,
+  large: `a number up to ${LARGEST}`,
 };
 
 function readNumber(sent: unknown): ReadValue {

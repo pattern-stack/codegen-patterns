@@ -35,7 +35,7 @@ export const requestInteger = z.int32('expected a whole number from -2147483648 
 ```
 
 - **One rule, `readDecimal`,** for a write, a search's filter and a custom field's number: the form (`DECIMAL_TEXT`); a text has at most 100
-  digits before its exponent; a JSON number has at most 15 significant digits and, when whole, is a safe integer, or is refused with the words to send text.
+  digits before its exponent and is within a double's range (`1e400` was a 201 and a row of 401 digits, and `Number(…)` of it is `Infinity`); a JSON number has at most 15 significant digits and, when whole, is a safe integer, or is refused with the words to send text.
 - The limit of that last rule: JSON is read into a double before anybody looks, so a fraction that a double rounds to 15 digits or fewer
   (`12.3000000000000000001`, `1e-400`) is taken as what it was rounded to. A whole number past the safe integers is refused instead, `1e20` too, as nobody can tell what was sent. A text is never rounded.
 - `z.int32()` has the limits, and documents them itself (`integer`, `minimum`, `maximum`; run). It needs no `sentAs`. Those words are for the

@@ -412,14 +412,15 @@ export async function trpcCheck(url: string): Promise<void> {
     // A number is a number (NUM-1): the same refusal as REST's, and a NUL, which Postgres finds.
     const payer = await asAda.customers.create.mutate({ name: 'counted', spend: 1e-7 });
     same(payer.spend, '0.0000001', 'a small number, which JSON writes with an exponent');
-    for (const more of [{ spend: 'NaN' }, { spend: '12,50' }, { spend: '' }, { spend: ['1'] }, { visits: 1.5 }, { visits: 3000000000 }, { visits: '7' }, { name: 'a\u0000b' }]) {
+    for (const more of [{ spend: 'abc' }, { spend: '1e400' }, { spend: 'NaN' }, { spend: '12,50' }, { spend: '' }, { spend: ['1'] }, { visits: 1.5 }, { visits: 3000000000 }, { visits: '7' }, { name: 'a\u0000b' }]) {
       const what = JSON.stringify(more);
       await refused('BAD_REQUEST', asAda.customers.create.mutate({ name: 'x', ...more } as never), rest('POST', '/customers', { who: ada, workspace: north, body: { name: 'x', ...more } }), `a create with ${what}`);
       await refused('BAD_REQUEST', asAda.customers.update.mutate({ id: payer.id, ...more } as never), rest('PATCH', `/customers/${payer.id}`, { who: ada, workspace: north, body: more }), `an update with ${what}`);
     }
     // What a client is told: the field and the words, the whole answer printed.
     for (const [more, path, code, message] of [
-      [{ spend: 'NaN' }, 'spend', 'custom', 'expected a number, as 12.50'],
+      [{ spend: 'abc' }, 'spend', 'custom', 'expected a number, as 12.50'],
+      [{ spend: '1e400' }, 'spend', 'custom', 'expected a number up to 1.7e308'],
       [{ visits: 3000000000 }, 'visits', 'too_big', 'expected a whole number from -2147483648 to 2147483647'],
       [{ visits: -1 }, 'visits', 'too_small', 'Too small: expected number to be >=0'],
     ] as const) {

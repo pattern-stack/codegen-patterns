@@ -317,6 +317,7 @@ async function numbers(send: Send, stated: (status: number, ...request: Paramete
 	holds(long, await stated(200, long, 'PATCH', `/accounts/${id}`, { json: { amount: '12345678901234567890.12' } }), { amount: '12345678901234567890.12' });
 
 	for (const [what, amount, said] of [
+		['letters', 'abc', DECIMAL],
 		['NaN', 'NaN', DECIMAL],
 		['Infinity', 'Infinity', DECIMAL],
 		['a hexadecimal', '0x10', DECIMAL],
@@ -328,6 +329,7 @@ async function numbers(send: Send, stated: (status: number, ...request: Paramete
 		['an object', {}, DECIMAL],
 		['null', null, DECIMAL],
 		['101 digits', '9'.repeat(101), 'expected a number of at most 100 digits'],
+		['past every double', '1e400', 'expected a number up to 1.7e308'],
 	] as const) {
 		await refused(`numbers: create, a decimal that is ${what}, is 400`, 'POST', '/accounts', create({ amount }), 'amount', said);
 		await refused(`numbers: update, a decimal that is ${what}, is 400`, 'PATCH', `/accounts/${id}`, { amount }, 'amount', said);

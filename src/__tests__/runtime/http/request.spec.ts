@@ -221,8 +221,13 @@ describe('a number a request sends (NUM-1)', () => {
 
 	it('a decimal text has at most 100 digits, the exponent not counted', () => {
 		expect(decimal(`-0.${'1'.repeat(99)}`)).toBe(`-0.${'1'.repeat(99)}`);
-		expect(decimal(`${'1'.repeat(100)}e999`)).toBe(`${'1'.repeat(100)}e999`);
+		expect(decimal(`${'1'.repeat(100)}e200`)).toBe(`${'1'.repeat(100)}e200`);
 		for (const sent of ['1'.repeat(101), `0.${'1'.repeat(16_400)}`, `${'1'.repeat(101)}e1`]) expect(decimal(sent)).toBe('expected a number of at most 100 digits');
+	});
+
+	it('a decimal text is within the range of a double, past which every reader has Infinity', () => {
+		expect(['1.7e308', '-1.7e308', '1e-400'].map(decimal)).toEqual(['1.7e308', '-1.7e308', '1e-400']);
+		for (const sent of ['1e400', '-1e400', '1.8e308', `${'9'.repeat(100)}e300`]) expect(decimal(sent)).toBe('expected a number up to 1.7e308');
 	});
 
 	it('refuses a JSON number a double may have rounded, whatever its size', () => {

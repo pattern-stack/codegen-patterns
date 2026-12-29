@@ -99,15 +99,18 @@ const significant = (text: string) =>
 /** A JSON number is a double: up to here every decimal comes out of one as it went in. */
 const EXACT_DIGITS = 15;
 
-/** Why what was sent is no decimal: its form, a JSON number a double may have rounded, or too long a text. */
-export type NotDecimal = 'form' | 'rounded' | 'long';
+/** Why what was sent is no decimal: its form, a JSON number a double may have rounded, too long a text, or too large a number. */
+export type NotDecimal = 'form' | 'rounded' | 'long' | 'large';
+
+/** The largest a decimal may be, as a refusal says it. Past a double's range every `Number(…)` of it is `Infinity`. */
+export const LARGEST = '1.7e308';
 
 /** What a JSON number that a double may not hold should have been. */
 export const LONG_NUMBER = 'a number; one this long or this large goes as text, "1200.50"';
 
 /**
- * What was sent for a decimal, as the text that is saved: text of at most {@link MAX_DIGITS} digits, or a JSON number
- * that a double holds. The one rule of a write, a filter and a custom field. A fraction that a double rounds to fewer
+ * What was sent for a decimal, as the text that is saved: text of at most {@link MAX_DIGITS} digits and within a double's
+ * range, or a JSON number that a double holds. The one rule of a write, a filter and a custom field. A fraction that a double rounds to fewer
  * digits (`12.3000000000000000001`) can't be told from the shorter one: only text is never rounded.
  */
 export function readDecimal(sent: unknown): { readonly text: string } | { readonly not: NotDecimal } {
@@ -119,7 +122,8 @@ export function readDecimal(sent: unknown): { readonly text: string } | { readon
     return significant(text) <= EXACT_DIGITS ? { text } : { not: 'rounded' };
   }
   if (typeof sent !== 'string' || !DECIMAL_TEXT.test(sent)) return { not: 'form' };
-  return digitsIn(sent) <= MAX_DIGITS ? { text: sent } : { not: 'long' };
+  if (digitsIn(sent) > MAX_DIGITS) return { not: 'long' };
+  return Number.isFinite(Number(sent)) ? { text: sent } : { not: 'large' };
 }
 
 const NUMBER = 'expected a number, as 12.50';
@@ -127,6 +131,7 @@ const NOT_DECIMAL: Readonly<Record<NotDecimal, string>> = {
   form: NUMBER,
   rounded: `expected ${LONG_NUMBER}`,
   long: `expected a number of at most ${MAX_DIGITS} digits`,
+  large: `expected a number up to ${LARGEST}`,
 };
 
 /**
