@@ -65,6 +65,7 @@ import {
 import { SCHEMA_MODULE } from '../../config/schema-modules.js';
 import { drizzleConfigWarning, schemaExportsSubsystems } from '../shared/drizzle-config.js';
 import { subsystemTableRefusal } from '../shared/entity-render.js';
+import { refreshDatabaseFiles } from '../shared/project-database.js';
 import { regenerateSubsystemSchemaBarrel } from '../shared/subsystem-schema-generator.js';
 import { referencedBy, SUBSYSTEM_TABLES, vendoredLeafFile } from '../shared/subsystem-tables.js';
 import {
@@ -1383,7 +1384,8 @@ function notInstalled(name: SubsystemName, what: string, cause: unknown): string
 
 /**
  * The generated files an install writes, from the config and the tree as they are now: `subsystems.ts` (with
- * `app-config.ts`) and `subsystems-schema.ts`, which `schema.ts` exports under every wiring. Under pattern-stack also the
+ * `app-config.ts`), `subsystems-schema.ts`, which `schema.ts` exports under every wiring, and what the database is asked for
+ * ({@link refreshDatabaseFiles}). Under pattern-stack also the
  * empty set the subsystem's system imports, so any command that writes the composition may run before the first
  * `entity new` (S-1); one already generated is kept. Throws a `GeneratedFileError` naming the file.
  */
@@ -1394,6 +1396,7 @@ async function regenerateInstallBarrels(
 	const generatedDir = projectLayout(ctx.cwd, ctx.config).generated;
 	const { emitted: barrelEmitted } = await regenerateSubsystemBarrel({ ctx, generatedDir });
 	const { emitted: schemaEmitted } = regenerateSubsystemSchemaBarrel({ ctx, generatedDir });
+	await refreshDatabaseFiles(ctx);
 	if (isPatternStackWiring(configOrDefaults(ctx.config).target)) patternStackSubsystem(name)?.afterInstall?.(ctx, generatedDir);
 	return { barrelEmitted, schemaEmitted };
 }
@@ -2525,6 +2528,7 @@ export class SubsystemRemoveCommand extends Command {
 			const generatedDir = projectLayout(ctx.cwd, ctx.config).generated;
 			await regenerateSubsystemBarrel({ ctx, generatedDir });
 			regenerateSubsystemSchemaBarrel({ ctx, generatedDir });
+			await refreshDatabaseFiles(ctx);
 		} catch (err: unknown) {
 			return reportRegenerationFailure('subsystem remove', err);
 		}

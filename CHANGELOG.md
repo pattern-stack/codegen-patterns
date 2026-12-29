@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### The database check asks for the subsystems' tables too (DATABASE-1)
+
+- **`codegen project database --check`** and the line at boot name a table of an installed subsystem (`events: domain_events`, the job
+  tables) that no migration made. Run `codegen entity new --all` once, or the check says the project was not generated since.
+
 ### Choices are text with a check, not a Postgres enum type (ENUM-1)
 
 Spec: `docs/specs/ENUM-1.md`. Adding a choice or a kind no longer fails at `migrate`.

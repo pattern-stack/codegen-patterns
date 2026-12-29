@@ -436,6 +436,22 @@ d('codegen project database', () => {
     expect(check.code).toBe(0);
   }, 120_000);
 
+  test("a subsystem's table that was never made fails the check, by name; made, it passes and says what it asked", async () => {
+    const p = await project('subsystem', { tag: TAG });
+    expect(p.codegen('project database --push').code).toBe(0);
+    // Installed after the push: its table is in the schema, and no migration has made it.
+    const install = p.codegen('subsystem install events');
+    expect(install.code).toBe(0);
+    const missing = p.codegen('project database --check');
+    expect(missing.code).toBe(1);
+    expect(missing.out).toContain('events: domain_events: there is no table domain_events in the database: run the migration');
+    expect(missing.out).not.toContain('there is no table tags');
+
+    expect(p.codegen('project database --push').code).toBe(0);
+    const made = p.codegen('project database --check');
+    expect([made.code, made.out.includes('As generated (2 checks): the entity and subsystem tables')]).toEqual([0, true]);
+  }, 180_000);
+
   test('one that was never run is named too where nothing has a key of several columns', async () => {
     const PIN = `
 entity: { name: pin, plural: pins }

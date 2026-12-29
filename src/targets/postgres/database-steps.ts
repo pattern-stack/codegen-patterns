@@ -131,11 +131,9 @@ const needHeld = (key: StoredKey, { check, reference, column }: StoredNeed): str
 	`(${table(key.table)} IS NULL OR ` +
 	`${constraint(key.table, check, `pg_get_constraintdef(oid) = ${formatted('CHECK (((%I IS NULL) OR (%I IS NOT NULL)))', [literal(reference), literal(column)])}`)})`;
 
-/** The tables no key's step asks about: a migration nobody ran must be somebody's to say, whatever the entity has in it. */
-function tableSteps(keys: readonly StoredKey[], tables: readonly StoredTable[]): OwnerSteps['steps'] {
-	return tables
-		.filter(({ table: of }) => !keys.some((key) => key.table === of))
-		.map(({ on, table: of }) => ({ on, ready: `${table(of)} IS NOT NULL`, run: null, missing: `there is no table ${of} in the database: run the migration`, severity: 'error' as const }));
+/** One step for each of these tables: it is there. Only a migration makes it, so there is nothing to run. */
+export function tableSteps(tables: readonly StoredTable[]): OwnerSteps['steps'] {
+	return tables.map(({ on, table: of }) => ({ on, ready: `${table(of)} IS NOT NULL`, run: null, missing: `there is no table ${of} in the database: run the migration`, severity: 'error' as const }));
 }
 
 /**
@@ -172,7 +170,8 @@ export function foreignKeySteps(keys: readonly StoredKey[], required: readonly S
 		notes: keys.some((key) => key.clears !== null)
 			? ["Keys whose 'on_delete: set_null' empties the reference and nothing else in the row: Drizzle prints one that empties the whole key."]
 			: [],
-		steps: [...keys.flatMap(keySteps), ...tableSteps(keys, tables), ...nullSteps(keys, required)],
+		// A key's own step says that its table isn't there; the other tables need one of their own, so that a migration nobody ran is always named.
+		steps: [...keys.flatMap(keySteps), ...tableSteps(tables.filter(({ table: of }) => !keys.some((key) => key.table === of))), ...nullSteps(keys, required)],
 	};
 }
 

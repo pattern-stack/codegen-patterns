@@ -1,6 +1,6 @@
 # DATABASE-1: one SQL file after the schema, one check, for what Drizzle can't print
 
-**Status:** built. **Owners of steps:** KEY-1's keys, then SYNC-1's publication.
+**Status:** built. **Owners of steps:** KEY-1's keys, the installed subsystems' tables, then SYNC-1's publication.
 
 ## Problem
 
@@ -30,6 +30,10 @@ so one that raises would leave every other unanswered: a table is found with `to
   it is pointed at. It can't see a superuser who disabled the triggers behind a key, and links have no key to ask for.
 - **Every entity's table:** a key's own step says that its table isn't there, and a table with no key of several columns has one step for it, whatever the entity has in it. So a migration nobody ran is always named. Junction and `relationship:` tables are not asked for.
   The check covers tables and what holds a row to its tenant, not every column: a plain required reference whose column isn't there only warns, and any other new column is not looked for.
+  **Single-column keys, uniques and range checks are the migration's own,** and not asked about: that it ran is what `migrate`'s exit code says. So the line on success names what was asked.
+- **Every installed subsystem's table** (the owner `subsystems`): one step each, `run` null, "run the migration", `on` as `events: domain_events`. The tables are `SUBSYSTEM_TABLES`', and "installed" is what
+  `subsystemsWithTables` says, which the schema barrel goes by: a subsystem on its memory backend is asked for only when the barrel has its table. `subsystem install` and `remove` write the two files again
+  (`refreshDatabaseFiles`), unless the entities' checks in them are out of date: writing would hide that nobody ran `entity new`, so they stay and the check stops as before.
 - **A `set_null` key is two more:** replace the constraint `NOT VALID`, then `VALIDATE` it. Each asks only about a key that is there, in the plain form or not validated, so a key that was never migrated is one line, and
   `--apply` goes on to the ones it can fix.
 
@@ -146,8 +150,6 @@ Tried on Postgres 16 with drizzle-kit 1.0.0-rc.4, by a second push: the schema u
 
 ## Later
 
-- **The subsystems' tables in the check.** It asks for every entity's table and for no subsystem's (`domain_events`, `job_runs`). A push doesn't drop those: `<generated>/schema.ts` has them (SCHEMA-1).
-  `SUBSYSTEM_TABLES` lists them, so an owner with a step per table is a row; it is a slice of its own.
 - **A push that is all or nothing:** drizzle-kit's plan, run by us in one transaction. The `--explain` JSON doesn't hold the SQL: each statement is data (`{ type: 'drop_fk', fk: { … } }`), and the SQL is only in the text output, between
   its explanations. By its types, `pushSchema` of `drizzle-kit/api-postgres` returns `sqlStatements` without running them (not tried). Then the net and the ranges above go away; the look at the rows stays, for what it says.
 

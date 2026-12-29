@@ -18,7 +18,7 @@ import { databaseStepsAreCurrent, emitDatabaseFiles, LOCK_TIMEOUT, removeDatabas
 import { loadEntityDefinitions } from '../../emitters/relations/load-context.js';
 import { targetPairRow } from '../../targets/pairs.js';
 import { listEntityYamls } from '../../utils/find-yaml-files.js';
-import { columnTypesQuery, foreignKeySteps, keyRules, type ExistingColumns, type OwnerSteps, type RowRule } from '../../targets/postgres/database-steps.js';
+import { columnTypesQuery, foreignKeySteps, keyRules, tableSteps, type ExistingColumns, type OwnerSteps, type RowRule } from '../../targets/postgres/database-steps.js';
 import type { Context } from './context.js';
 import { entitySetRejections } from './entity-render.js';
 import { projectLayout } from './project-layout.js';
@@ -29,6 +29,9 @@ import { resolveRuntimeMode, runtimeImport } from './runtime-import.js';
 import { describePutBack, describeStillRunning, describeUnknown, putBackForeignKeys, readForeignKeys, type KeysPutBack } from './foreign-key-net.js';
 import { drizzleConfigFile, drizzleConfigWarning } from './drizzle-config.js';
 import { DRIZZLE_KIT, drizzlePushPlan, kitRunner, pushSchema, schemaStatements, type PushResult } from './drizzle-kit.js';
+import { subsystemsWithTables } from './subsystem-schema-generator.js';
+import type { SubsystemName } from './subsystem-detect.js';
+import { SUBSYSTEM_TABLES, SUBSYSTEMS_WITH_TABLES } from './subsystem-tables.js';
 import { describeChecksLeft, swapChangedChecks, type CheckNotChanged, type CheckSwap } from './check-swap.js';
 
 /** Whether the project's database takes steps after its schema (its `TARGET_PAIRS` row). */
@@ -57,7 +60,14 @@ const DATABASE_STEP_OWNERS: Readonly<Record<string, (input: StepsInput) => Owner
 		});
 		return { ...foreignKeySteps(keys, required, tables), rules: keyRules(keys, required) };
 	},
+	// What the schema barrel lists is what `<generated>/schema.ts` has drizzle-kit make, so that is what a database must have.
+	subsystems: ({ ctx }) => ({ notes: [], steps: subsystemSteps(subsystemsWithTables(ctx)) }),
 };
+
+/** A step for each table of these subsystems. */
+function subsystemSteps(names: readonly SubsystemName[]): OwnerSteps['steps'] {
+	return tableSteps(names.flatMap((name) => SUBSYSTEM_TABLES[name]!.tables.map((table) => ({ on: `${name}: ${table}`, table }))));
+}
 
 /** Every step the project's database needs, from its YAML, and what its rows can refuse. None for a database that takes none. */
 export function projectDatabaseSteps(ctx: Context, dirs: { entitiesDir?: string } = {}): DatabaseSteps & { rules: readonly RowRule[] } {
@@ -102,9 +112,12 @@ export function nothingNeeded(ctx: Context): string {
 /**
  * {@link projectDatabaseSteps} for a command that isn't generating: only over a model `entity new` takes, and that it was last
  * run on. After an edit it refused, or nobody generated from, the generated schema is still the one before, so steps and advice
- * from the YAML would be about another app.
+ * from the YAML would be about another app. `whateverSubsystems`: current whichever subsystems' tables the files ask for.
  */
-export async function checkedDatabaseSteps(ctx: Context): Promise<ReturnType<typeof projectDatabaseSteps>> {
+export async function checkedDatabaseSteps(
+	ctx: Context,
+	{ whateverSubsystems = false }: { whateverSubsystems?: boolean } = {},
+): Promise<ReturnType<typeof projectDatabaseSteps>> {
 	const database = () => projectDatabaseSteps(ctx);
 	if (!takesDatabaseSteps(ctx)) return database();
 	const unasked = "so what the database should have can't be said, and nothing was asked of it";
@@ -121,7 +134,7 @@ export async function checkedDatabaseSteps(ctx: Context): Promise<ReturnType<typ
 	const found = database();
 	const { entities, nonEntityDirs, generated } = projectLayout(ctx.cwd, ctx.config);
 	// Not when the last entity is gone: `entity new` has nothing to generate from then, so there would be no way on.
-	if (listEntityYamls(entities, nonEntityDirs).length > 0 && !databaseStepsAreCurrent(found.steps, generated)) {
+	if (listEntityYamls(entities, nonEntityDirs).length > 0 && !databaseStepsAreCurrent(found.steps, generated, whateverSubsystems ? subsystemSteps(SUBSYSTEMS_WITH_TABLES) : [])) {
 		throw new Error(
 			'the YAML, or codegen itself, has changed since this project was last generated, so the generated schema is not the one the YAML describes, ' +
 				'and nothing was asked of the database. Run codegen entity new --all, and try again.',
@@ -141,6 +154,20 @@ export function writeDatabaseFiles(ctx: Context, opts: { entitiesDir?: string; g
 		runtimeImport: runtimeImport(resolveRuntimeMode(ctx.config), 'database-steps'),
 		dryRun: opts.dryRun,
 	});
+}
+
+/**
+ * For a command that changes which subsystems are installed and generates no entity (`subsystem install`, `remove`): write the
+ * two files again, if what they say of the entities is current. After a YAML edit nobody generated from, writing them would make
+ * them match the YAML while the schema doesn't, and {@link checkedDatabaseSteps} would no longer stop: so they stay, and it
+ * still does.
+ */
+export async function refreshDatabaseFiles(ctx: Context): Promise<void> {
+	const current = await checkedDatabaseSteps(ctx, { whateverSubsystems: true }).then(
+		() => true,
+		() => false,
+	);
+	if (current) writeDatabaseFiles(ctx, { generatedDir: projectLayout(ctx.cwd, ctx.config).generated });
 }
 
 /**
