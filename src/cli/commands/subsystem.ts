@@ -9,6 +9,7 @@
  */
 
 import { copyRecorded, removeRecorded, writeRecorded } from '../../utils/written-files.js';
+import { CONSUMER_SETUP_URL } from '../../../runtime/errors.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1035,7 +1036,7 @@ export class SubsystemInstallCommand extends Command {
 			'Install the peer dep: bun add @nestjs/swagger',
 		);
 		printInfo(
-			'Swagger UI mounts at /docs once main.ts calls SwaggerModule.setup(...) — see CONSUMER-SETUP.md §OpenAPI.',
+			`Swagger UI mounts at /docs once main.ts calls SwaggerModule.setup(...) — see OpenAPI in ${CONSUMER_SETUP_URL}`,
 		);
 		return 0;
 	}

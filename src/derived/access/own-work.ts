@@ -6,6 +6,7 @@
  */
 
 import { SYSTEM_ROLE } from '../../../runtime/access/names.js';
+import { CONSUMER_SETUP_URL } from '../../../runtime/errors.js';
 import { isTenantScoped, type TenantScopedDeclaration } from '../../schema/tenancy.js';
 import { accessIssue } from './issues.js';
 import type { AccessIssue } from './types.js';
@@ -53,7 +54,7 @@ export const REWRITE_EVENTS_TABLE = 'codegen subsystem install events --force';
 /** What the option also does, which an app whose handlers read no tenant's row would otherwise meet only when it runs. */
 const FROM_THEN_ON =
 	'From then on, an event published with nobody asking and no tenant named (a webhook, a script) is refused: ' +
-	'docs/CONSUMER-SETUP.md, "To the release where every permission is somebody\'s".';
+	`"To the release where every permission is somebody's" in ${CONSUMER_SETUP_URL}`;
 
 /** Both problems. A project that declares no roles (`null`) is told so once, by the table, and not of this one. */
 export function ownWorkIssues(

@@ -10,6 +10,7 @@ import { requireRequester, withAllTenants, withRequester, withTenantScope, type 
 import { errorBody, ForbiddenError, UnauthorizedError, type BadRequestError } from '../../../../runtime/errors';
 import { knownErrorAnswer } from '../../../../runtime/known-errors';
 import { workspaceRequired } from '../../../../runtime/requester';
+import { getLoggerFactory, setLoggerFactory } from '../../../../runtime/logger';
 
 type Permission = 'invoice.read' | 'invoice.delete';
 const access = new Access<Permission>();
@@ -158,6 +159,22 @@ describe('somebody who named no workspace, in an app that has them (ACCESS-2c-2)
 		const refusal = await refusedIn(true, NO_ROLE);
 		expect(errorBody(refusal)).toEqual(errorBody(workspaceRequired()));
 		expect(refusal.status).toBe(400);
+	});
+
+	it('and the log says, once, where a request\'s workspace is read from: the answer says nothing of the app', async () => {
+		const before = getLoggerFactory();
+		const warned: string[] = [];
+		const silent = () => {};
+		setLoggerFactory(() => ({ debug: silent, log: silent, error: silent, warn: (message) => void warned.push(String(message)) }));
+		try {
+			const refusal = await refusedIn(true, NO_ROLE);
+			await refusedIn(true, NO_ROLE);
+			expect(warned).toHaveLength(1);
+			expect(warned[0]).toContain('return the workspace the request acts in as `tenantId`');
+			expect(refusal.message).not.toContain('tenantId');
+		} finally {
+			setLoggerFactory(before);
+		}
 	});
 
 	it.each<[string, boolean, RequesterContext]>([

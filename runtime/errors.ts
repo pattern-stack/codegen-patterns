@@ -12,6 +12,9 @@
  * exactly as the Nest twin does (the REST parity gate, H-1).
  */
 
+/** The set-up guide, as a link: the package ships no `docs/`, so an app has no file to open. */
+export const CONSUMER_SETUP_URL = 'https://github.com/pattern-stack/codegen-patterns/blob/main/docs/CONSUMER-SETUP.md';
+
 /**
  * The HTTP reason phrase for each status a generated error body carries, as Nest prints it: the application
  * errors here (400, 401, 403, 404, 409), the constraint violations in `db-constraint-errors.ts` (409, 422), and what the

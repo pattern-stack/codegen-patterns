@@ -3,6 +3,7 @@
  * and events that say whose they are once an entity has a tenant.
  */
 
+import { CONSUMER_SETUP_URL } from '../../../../runtime/errors';
 import { describe, expect, it } from 'bun:test';
 
 import { accessOf, entity, messages, oneRole, type Doc } from './_access';
@@ -57,7 +58,7 @@ describe('events that do not say whose they are, in an app whose entities have a
 				'job that reads one fails, and its event is not handled again. Turn it on, then run ' +
 				'`codegen subsystem install events --force`; on the Drizzle backend, migrate too: domain_events gains tenant_id. ' +
 				'From then on, an event published with nobody asking and no tenant named (a webhook, a script) is refused: ' +
-				'docs/CONSUMER-SETUP.md, "To the release where every permission is somebody\'s".',
+				`"To the release where every permission is somebody's" in ${CONSUMER_SETUP_URL}`,
 		]);
 		// The packaged table has the column already.
 		expect(told(['task'], own(['events'], false, false))[0]).toContain('its event is not handled again. Turn it on. From then on, ');

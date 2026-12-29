@@ -23,6 +23,7 @@
  */
 
 import { writeRecorded } from '../../utils/written-files.js';
+import { CONSUMER_SETUP_URL } from '../../../runtime/errors.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Command, Option } from 'clipanion';
@@ -44,8 +45,7 @@ import {
 } from '../shared/ast-patch.js';
 
 const CONSUMER_SETUP_POINTER =
-	'For manual wiring, see docs/CONSUMER-SETUP.md §Auth or ' +
-	'https://github.com/pattern-stack/codegen-patterns/blob/main/docs/CONSUMER-SETUP.md';
+	`For manual wiring, see Auth in ${CONSUMER_SETUP_URL}`;
 
 /** The dynamic-module entry inserted into AppModule.imports. */
 const AUTH_MODULE_ENTRY = "AuthModule.forRoot({ encryptionKey: 'env', oauthStateStore: 'memory' })";

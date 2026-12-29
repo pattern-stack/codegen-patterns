@@ -143,8 +143,9 @@ The next `entity new` writes the typed bus and an `events` system, `<generated>/
 listed in `SYSTEMS` (`<generated>/composition.ts`), which `compose.ts` composes after the database. A use case of an
 entity with `emits:` publishes in its write's transaction. The drain loop starts on `app.start()`; subscribe with
 `app.system('events').typed.subscribe('<event>', handler)` before then. Do it in `composeApp` (`compose.ts`), so that
-every entry has the subscribers, and not in a module's own `start`, which runs after the events system's. The other subsystems are refused under
-pattern-stack wiring until their own step.
+every entry has the subscribers, and not in a module's own `start`, which runs after the events system's. Pattern-stack wiring installs `events`,
+`openapi-config`, `auth`, `auth-integrations`, `integration`, `jobs`, `bridge` and `identity`; `cache`, `storage` and
+`observability` are refused.
 
 ## An HTTP server on Hono
 

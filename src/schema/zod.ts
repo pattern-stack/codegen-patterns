@@ -2,8 +2,8 @@
  * Codegen's Zod (ZOD-0, ZOD-1): every schema codegen owns imports `z` from here.
  *
  * - **Zod 4**, the `zod` dependency, the same Zod the generated apps run (ZOD-1).
- * - **{@link codegenMessages}**, the one message rule codegen adds to Zod's: an enum refusal names the value it
- *   refused. Zod 4 says `Invalid option: expected one of "string"|"integer"|…`; codegen adds `, received "strng"`, so
+ * - **{@link codegenMessages}**, the message rules codegen adds to Zod's: an unknown key that is the rest of a
+ *   sentence says to quote the text, and an enum refusal names the value it refused. Zod 4 says `Invalid option: expected one of "string"|"integer"|…`; codegen adds `, received "strng"`, so
  *   a typo is visible in the CLI's one-line error and in Studio's marker. It is passed per parse
  *   (`schema.safeParse(data, { error: codegenMessages })`) where codegen reports issues to an author: the YAML
  *   loaders, the config loader, Studio and the junction prompt. Never `z.config`: Zod 4 keeps that on `globalThis`,
@@ -22,12 +22,35 @@ function quoted(input: unknown): string | undefined {
 	return undefined;
 }
 
-/** Codegen's error map: Zod's English, plus the refused value on an enum refusal. Pass it per parse. */
+/** The message Zod's English map gives `issue`, or undefined. */
+function inEnglish(issue: z.core.$ZodRawIssue): string | undefined {
+	const message = english(issue);
+	return typeof message === 'string' ? message : message?.message;
+}
+
+/**
+ * Whether an unknown key is the rest of a sentence: YAML ends a value in a one-line `{ … }` at a comma, and reads what
+ * follows as a key of its own, with a space in it and no value.
+ */
+function cutByAComma(input: unknown, keys: readonly string[]): boolean {
+	const object = (input ?? {}) as Record<string, unknown>;
+	return keys.some((key) => /\s/.test(key.trim()) && (object[key] === null || object[key] === ''));
+}
+
+/**
+ * Codegen's error map: Zod's English, plus the refused value on an enum refusal, and what to do about an unknown key
+ * that is the rest of a sentence. Pass it per parse.
+ */
 export const codegenMessages: z.core.$ZodErrorMap = (issue) => {
+	if (issue.code === 'unrecognized_keys') {
+		const base = inEnglish(issue);
+		return base !== undefined && cutByAComma(issue.input, issue.keys)
+			? `${base} (in a one-line { … } a comma ends a value: put the text in quotes)`
+			: undefined;
+	}
 	if (issue.code !== 'invalid_value' || issue.values.length < 2) return undefined;
 	const value = quoted(issue.input);
-	const message = english(issue);
-	const base = typeof message === 'string' ? message : message?.message;
+	const base = inEnglish(issue);
 	return base === undefined || value === undefined ? undefined : `${base}, received ${value}`;
 };
 
