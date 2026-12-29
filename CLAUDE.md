@@ -64,7 +64,7 @@ just test-smoke                      # End-to-end smoke: scaffold + generate + t
 just test-migrations                 # Migrations see every table: real projects + drizzle-kit generate, no Docker (~60s)
 just test-smoke-frontend             # Frontend smoke: generate.frontend + real npm install + typecheck the emitted tree
 just test-all                        # typecheck + unit + baseline + 8 smokes + junction + integration-emit + studio (CI)
-just test-integration                # Scaffold integration suite (Docker + codegen + NestJS + CRUD) — own CI job
+just test-integration                # Everything that needs Docker, in the parts CI runs side by side (`just test-integration-part-scaffold`: codegen + NestJS + CRUD)
 just test-project-sync               # electric.sql and `project sync --check` on a real Postgres (Docker) — CI's integration job
 just test-electric                   # A real Electric: what it takes in a where, feeds = repository rows, and a generated app per target serving them (Docker, ~2 min)
 
@@ -1096,7 +1096,7 @@ late), and the smoke gate fails on a dangling `$ref` or a prefill its own DTO re
 ### Testing
 
 - **Unit tests**: `just test-unit` — base classes, subsystems, scanner, schema (~200ms)
-- **Integration tests**: `just test-family` / `just test-integration` — real Postgres via Docker. `test-integration` generates the scaffold consumer into the **repo root** (the scaffold's `@gen/*` alias maps there) and runs the 7 scaffold test files against it; it is **not** in `test-all` (which stays Docker-free) and has its own CI job. It requires `just install` and nothing else — the scaffold fixture declares no dependencies of its own, on purpose: two physical copies of a package break `instanceof` across the boundary (a duplicate `drizzle-orm` broke table construction; a duplicate `@nestjs/common` turned every `NotFoundException` into a 500).
+- **Integration tests**: `just test-family` / `just test-integration` — real Postgres via Docker. Its part `scaffold` generates the scaffold consumer into the **repo root** (the scaffold's `@gen/*` alias maps there) and runs the 7 scaffold test files against it; it is **not** in `test-all` (which stays Docker-free) and runs in CI jobs of its own. It requires `just install` and nothing else — the scaffold fixture declares no dependencies of its own, on purpose: two physical copies of a package break `instanceof` across the boundary (a duplicate `drizzle-orm` broke table construction; a duplicate `@nestjs/common` turned every `NotFoundException` into a 500).
 - **Smoke test**: `just test-smoke` — end-to-end scaffold + generate + typecheck on a fresh tmp project (~60-120s)
 - **Frontend smoke**: `just test-smoke-frontend` — the only gate that compiles the **emitted frontend tree**, and the
   only one that checks what the emitted types *are* rather than merely that they parse:
@@ -1125,10 +1125,10 @@ late), and the smoke gate fails on a dangling `$ref` or a prefill its own DTO re
 - **CI** (`.github/workflows/ci.yml`), on every PR to `main` and every push to `main`:
   - six jobs side by side, one per part of `just test-all` (`test-part-…` in the `justfile`, which is the one list): four shards of `test-unit`, then `checks` and
     `smokes`. Job `test-all` needs them all and is red when any is red, cancelled or skipped: `main` asks for that name. `ci-parts.test.ts` holds it
-  - job `test-integration` → `just test-integration`, then `test-semantic-integration`, `test-jobs-integration`,
-    `test-project-sync` and `test-electric` (each needs Docker, hence its own job)
+  - four more, one per part of `just test-integration` (`test-integration-part-…`: `scaffold`, `apps`, `packages`, `electric`; everything that needs
+    Docker). Job `test-integration` needs them all, by the same rule, and `main` asks for that name too
   - `publish` requires both.
-- **Adding a gate:** put it in a part of `just test-all` (`test-part-checks` or `test-part-smokes`, the shorter one), or give it a CI job. A gate that runs nowhere in CI rots — all three gates in #599 were red on `main` for exactly that reason.
+- **Adding a gate:** put it in a part of `just test-all` (`test-part-checks` or `test-part-smokes`, the shorter one) or, when it needs Docker, of `just test-integration`. A gate that runs nowhere in CI rots — all three gates in #599 were red on `main` for exactly that reason.
 - **A gate must be able to fail on its own subject.** Running in CI is not enough — all of #726's variants *were* in CI and *were* running. Three shapes to check when you write or review one: (a) the harness file must **parse** — `test/smoke/run-smoke-junction.ts` did not, so the gate had never executed on eleven PRs and every one of those reds was read as inherited; (b) assertions must resolve through the **same configuration as the code under test** — the junction smoke looked for the relations manifest at the default `src/generated/` even on its `--layout custom` legs, so it could not have caught the hardcoded import it existed to guard; (c) an **absent input must not default to permissive** — ARCH-1 dropped `ownedTableNames` from an explicit key list and `processFieldFeatures` reads an absent set as *every target is owned*, silently reverting #636 and surfacing as an unrelated error. A gate that cannot fail on its own subject buys false confidence, which is worse than no gate.
 - **Narrowing a spread to an explicit key list is a silent-drop hazard.** `{...locals, …}` → `{ a, b, c }` reads as a cleanup at both ends: the producer still computes and returns the dropped key, every local reader still looks correct, and nothing appears deleted in the diff. The failure surfaces one layer away at the consumer, and only if the consumer fails loudly on the missing value — which (c) above is exactly the case where it does not. When you narrow a spread, enumerate the consumers, not the keys.
 - **Claude's reviews** (`.github/review/`, `docs/REVIEWS.md`): this repository is public, so nothing a stranger wrote may reach Claude, and its own tools may not read where a token is (`test_claude.py` tries that; not the GitHub tools the action adds to `@claude`).

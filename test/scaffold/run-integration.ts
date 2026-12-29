@@ -2,16 +2,19 @@
 /**
  * Integration test orchestrator.
  *
- * Single command that: starts Docker Postgres, runs codegen,
- * pushes schema, runs tests, and tears down.
+ * Single command that: starts Docker Postgres, runs its legs, and tears down.
+ *   scaffold   generates into the repo root, pushes the schema, runs test/scaffold/tests/
+ *   apps       pattern-stack, Hono and the Hono parity gate: each generates a project of its own, on databases of its own
  *
  * Usage:
  *   bun test/scaffold/run-integration.ts          # full run
+ *   bun test/scaffold/run-integration.ts --only apps     # one leg
  *   bun test/scaffold/run-integration.ts --skip-codegen  # skip codegen + push (already done)
  *   bun test/scaffold/run-integration.ts --no-teardown   # keep Postgres running after tests
  */
 import { $ } from 'bun';
 import { composeProjectName, scaffoldEnv } from './harness-env';
+import { LEGS, type Leg } from './integration-legs';
 import { grantEverything } from '../_grant-everything';
 
 const REPO_ROOT = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
@@ -30,9 +33,63 @@ const ENV = scaffoldEnv();
 // file reads SCAFFOLD_PG_PORT. An ambient DATABASE_URL is never consulted.
 Object.assign(process.env, ENV);
 
-const args = new Set(process.argv.slice(2));
-const skipCodegen = args.has('--skip-codegen');
+const argv = process.argv.slice(2);
+const args = new Set(argv);
 const noTeardown = args.has('--no-teardown');
+const only = args.has('--only') ? argv[argv.indexOf('--only') + 1] : undefined;
+if (args.has('--only') && !LEGS.includes(only as Leg)) {
+  console.error(`ERROR: --only takes one of ${LEGS.join(', ')}, not ${only ?? 'nothing'}.`);
+  process.exit(1);
+}
+const legs = new Set<Leg>(only === undefined ? LEGS : [only as Leg]);
+// The apps generate nothing into the repo root.
+const skipCodegen = args.has('--skip-codegen') || !legs.has('scaffold');
+
+function scaffoldTests(): number {
+  console.log('==> Running integration tests...');
+  const testResult = Bun.spawnSync(
+    // Not bun's 5 s: a hook empties every table before each test, 136 of them, and a busy machine needs longer than that.
+    ['bun', 'test', '--timeout', '60000', 'test/scaffold/tests/'],
+    {
+      cwd: REPO_ROOT,
+      stdio: ['inherit', 'inherit', 'inherit'],
+      env: { ...process.env, ...ENV, SCAFFOLD_INTEGRATION: '1' },
+    },
+  );
+  return testResult.exitCode ?? 1;
+}
+
+/** Every one runs, whatever the one before it did: one run shows everything that is red. */
+function apps(): number {
+  let exitCode = 0;
+  // PW-3a: a pattern-stack wiring project (no @nestjs) booted with @pattern-stack/wiring on this Postgres, CRUD through
+  // its composed use cases. It uses a database of its own on the same server, so the scaffold's tables are untouched.
+  console.log('==> Pattern-stack wiring: compose + CRUD on Postgres...');
+  const patternStackResult = Bun.spawnSync(
+    ['bun', 'test/smoke/run-smoke-pattern-stack.ts', '--postgres', ENV.SCAFFOLD_DATABASE_URL],
+    { cwd: REPO_ROOT, stdio: ['inherit', 'inherit', 'inherit'], env: { ...process.env, ...ENV } },
+  );
+  if (patternStackResult.exitCode !== 0) exitCode = patternStackResult.exitCode ?? 1;
+
+  // H-1b: a pattern-stack + Hono project's request script on this Postgres: each status and body as Nest sends it.
+  console.log('==> Hono: routes over the commands on Postgres...');
+  const honoResult = Bun.spawnSync(
+    ['bun', 'test/smoke/run-smoke-hono.ts', '--postgres', ENV.SCAFFOLD_DATABASE_URL],
+    { cwd: REPO_ROOT, stdio: ['inherit', 'inherit', 'inherit'], env: { ...process.env, ...ENV } },
+  );
+  if (honoResult.exitCode !== 0) exitCode = honoResult.exitCode ?? 1;
+
+  // H-1c: the same YAML as the Nest target and as pattern-stack + Hono, each on a database of its own on this
+  // Postgres: every answer and the OpenAPI document compared, held to the named known differences.
+  console.log('==> Hono parity: the Nest target and the Hono app, one request script...');
+  // A timeout, so a gate that hangs fails the job instead of holding it until the runner's own limit.
+  const parityResult = Bun.spawnSync(
+    ['bun', 'test/smoke/run-parity-hono.ts', '--postgres', ENV.SCAFFOLD_DATABASE_URL],
+    { cwd: REPO_ROOT, stdio: ['inherit', 'inherit', 'inherit'], env: { ...process.env, ...ENV }, timeout: 15 * 60_000 },
+  );
+  if (parityResult.exitCode !== 0) exitCode = parityResult.exitCode ?? 1;
+  return exitCode;
+}
 
 async function run() {
   let exitCode = 0;
@@ -136,52 +193,16 @@ async function run() {
           await $`rm -f ${configPath}`.quiet();
         }
       }
-    } else {
+    } else if (legs.has('scaffold')) {
       console.log('==> Skipping codegen (--skip-codegen)');
     }
 
     // 6. Run tests
-    console.log('==> Running integration tests...');
-    const testResult = Bun.spawnSync(
-      // Not bun's 5 s: a hook empties every table before each test, 136 of them, and a busy machine needs longer than that.
-      ['bun', 'test', '--timeout', '60000', 'test/scaffold/tests/'],
-      {
-        cwd: REPO_ROOT,
-        stdio: ['inherit', 'inherit', 'inherit'],
-        env: { ...process.env, ...ENV, SCAFFOLD_INTEGRATION: '1' },
-      },
-    );
-    exitCode = testResult.exitCode;
-
-    // PW-3a: a pattern-stack wiring project (no @nestjs) booted with @pattern-stack/wiring on this Postgres, CRUD through
-    // its composed use cases. It uses a database of its own on the same server, so the scaffold's tables are untouched.
-    console.log('==> Pattern-stack wiring: compose + CRUD on Postgres...');
-    const patternStackResult = Bun.spawnSync(
-      ['bun', 'test/smoke/run-smoke-pattern-stack.ts', '--postgres', ENV.SCAFFOLD_DATABASE_URL],
-      { cwd: REPO_ROOT, stdio: ['inherit', 'inherit', 'inherit'], env: { ...process.env, ...ENV } },
-    );
-    if (patternStackResult.exitCode !== 0) exitCode = patternStackResult.exitCode ?? 1;
-
-    // H-1b: a pattern-stack + Hono project's request script on this Postgres: each status and body as Nest sends it.
-    console.log('==> Hono: routes over the commands on Postgres...');
-    const honoResult = Bun.spawnSync(
-      ['bun', 'test/smoke/run-smoke-hono.ts', '--postgres', ENV.SCAFFOLD_DATABASE_URL],
-      { cwd: REPO_ROOT, stdio: ['inherit', 'inherit', 'inherit'], env: { ...process.env, ...ENV } },
-    );
-    if (honoResult.exitCode !== 0) exitCode = honoResult.exitCode ?? 1;
-
-    // H-1c: the same YAML as the Nest target and as pattern-stack + Hono, each on a database of its own on this
-    // Postgres: every answer and the OpenAPI document compared, held to the named known differences.
-    console.log('==> Hono parity: the Nest target and the Hono app, one request script...');
-    // A timeout, so a gate that hangs fails the job instead of holding it until the runner's own limit.
-    const parityResult = Bun.spawnSync(
-      ['bun', 'test/smoke/run-parity-hono.ts', '--postgres', ENV.SCAFFOLD_DATABASE_URL],
-      { cwd: REPO_ROOT, stdio: ['inherit', 'inherit', 'inherit'], env: { ...process.env, ...ENV }, timeout: 15 * 60_000 },
-    );
-    if (parityResult.exitCode !== 0) exitCode = parityResult.exitCode ?? 1;
+    if (legs.has('scaffold')) exitCode = scaffoldTests();
+    if (legs.has('apps')) exitCode = apps() || exitCode;
 
     if (exitCode === 0) {
-      console.log('\n==> All integration tests passed');
+      console.log(`\n==> All integration tests passed (${[...legs].join(', ')})`);
     } else {
       console.error('\n==> Some tests failed');
     }
