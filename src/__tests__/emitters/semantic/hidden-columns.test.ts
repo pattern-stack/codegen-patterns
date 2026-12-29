@@ -31,14 +31,14 @@ fields:
 relationships:
   contacts: { type: has_many, target: contact, foreign_key: account_id }
 `,
-	// Declares `provider` itself, beside the behavior that adds one; and copies its account's region (`match:`).
+	// Declares a measure over a column that stays inside; and copies its account's region (`match:`).
 	contact: `
 entity: { name: contact, plural: contacts, table: contacts }
 tenant_scoped: true
 behaviors: [external_id_tracking]
 fields:
   name: { type: string, required: true, role: dimension }
-  provider: { type: string, role: measure, agg: count_distinct, additivity: non }
+  code_encrypted: { type: string, role: measure, agg: count_distinct, additivity: non }
   score: { type: integer, role: measure, agg: sum, additivity: additive }
 relationships:
   account: { type: belongs_to, target: account, foreign_key: account_id, match: { region: region } }
@@ -126,13 +126,13 @@ async function measured(filter?: Record<string, unknown>, entity = 'contact', on
 }
 
 describe('a column no answer holds is not in the model', () => {
-	it("leaves it out of an entity's fields, a declared one with a behavior's name included", () => {
+	it("leaves it out of an entity's fields, a declared one included", () => {
 		expect(Object.keys(model.analytics.account!.fields).sort()).toEqual(['external_id', 'name', 'region']);
 		expect(Object.keys(model.analytics.contact!.fields).sort()).toEqual(['external_id', 'name', 'score']);
 	});
 
 	it('says so when the YAML declares a measure over it', () => {
-		expect(warnings).toEqual(["contact.provider: no answer holds this column, so the model leaves out the measure declared on it"]);
+		expect(warnings).toEqual(["contact.code_encrypted: no answer holds this column, so the model leaves out the measure declared on it"]);
 	});
 
 	it('leaves it out of the searchable columns', () => {
@@ -170,7 +170,7 @@ describe('a column no answer holds is not in the model', () => {
 		const rows = /const withheld[^{]*\{\n([^}]*)\}/.exec(source)![1]!;
 		expect(rows.split('\n').filter(Boolean).map((row) => row.trim())).toEqual([
 			"account: ['provider', 'providerMetadata'],",
-			"contact: ['provider', 'providerMetadata', 'region'],",
+			"contact: ['codeEncrypted', 'provider', 'providerMetadata', 'region'],",
 			"contact_team: ['codeEncrypted'],",
 			"secret: ['tokenEncrypted'],",
 		]);
@@ -178,7 +178,7 @@ describe('a column no answer holds is not in the model', () => {
 });
 
 describe('the model through the query package', () => {
-	for (const on of ['provider', 'provider_metadata', 'region', 'account.provider']) {
+	for (const on of ['code_encrypted', 'provider', 'provider_metadata', 'region', 'account.provider']) {
 		it(`refuses a filter on ${on}`, async () => {
 			await expect(measured({ on, op: 'eq', value: 'x' })).rejects.toThrow(/unknown column|not queryable/);
 		});

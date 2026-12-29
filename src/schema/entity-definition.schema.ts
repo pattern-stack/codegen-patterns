@@ -13,6 +13,7 @@ import { exposure } from "../derived/api/exposure.js";
 import { EXPOSE_BESIDE_API_FALSE, EXPOSE_BESIDE_COMMANDS_FALSE, ExposeSchema, WAYS_IN_NAMES } from "./expose.js";
 import { INTEGRATION_ELECTRIC_IS_SYNC, SyncDeclarationSchema } from "./sync.js";
 import { reservedGlobalFor, reservedNameMessage } from "./reserved-entity-names.js";
+import { doubledColumnIssues } from "./doubled-columns.js";
 import { roleForeignKey } from "../roles/derive.js";
 import {
   FK_REQUIRED_FALSE_MESSAGE,
@@ -2033,6 +2034,11 @@ export const EntityDefinitionSchema = z
   .superRefine((entity, ctx) => {
     // UPSERT-1: the columns a custom-field value table's upsert conflicts on.
     for (const issue of eavValueTableIssues(entity)) {
+      ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+    }
+  })
+  .superRefine((entity, ctx) => {
+    for (const issue of doubledColumnIssues(entity)) {
       ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
     }
   })

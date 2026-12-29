@@ -308,6 +308,9 @@ Type notes:
 
 ## `behaviors:` — cross-cutting columns + logic
 
+Do not declare a column a behavior adds (nor another name for its key, `updatedAt` beside `updated_at`): the table has one
+column per key, so it is refused by name. A declared `user_id` is the exception, as below.
+
 ```yaml
 behaviors:
   - timestamps             # createdAt, updatedAt (auto-managed; timestamptz)

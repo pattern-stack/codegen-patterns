@@ -118,6 +118,19 @@ describe('validateContent — entity', () => {
 	});
 });
 
+describe('validateContent — a column declared twice', () => {
+	it('is refused by name, at the field', () => {
+		const outcome = validateContent(
+			'entity',
+			'entity:\n  name: note\n  plural: notes\nbehaviors: [timestamps]\nfields:\n  updated_at:\n    type: datetime\n',
+		);
+		if (outcome.ok) throw new Error('unreachable');
+		expect(outcome.issues).toHaveLength(1);
+		expect(outcome.issues[0].path).toEqual(['fields', 'updated_at']);
+		expect(outcome.issues[0].message).toContain("'updated_at' would be on the table twice");
+	});
+});
+
 describe('validateContent — reserved names (#813)', () => {
 	it('rejects an entity named date with exactly one custom issue at entity.name', () => {
 		const outcome = validateContent(

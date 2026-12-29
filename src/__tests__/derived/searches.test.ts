@@ -40,12 +40,6 @@ describe('a search over a column no answer holds is refused, and says what keeps
 	const added = 'it is the tenant column codegen adds';
 	const CASES: Record<string, { doc: Doc; column: string; why: string; shown: string }> = {
 		'what a vendor sent': { doc: synced(by('provider_metadata')), column: 'provider_metadata', why: kept, shown: 'id, name, external_id' },
-		'a `provider` the YAML declares beside the behavior': {
-			doc: synced({ ...by('provider'), fields: { name: string, provider: string } }),
-			column: 'provider',
-			why: kept,
-			shown: 'id, name, external_id',
-		},
 		'a name written in camelCase': { doc: synced(by('providerMetadata')), column: 'providerMetadata', why: kept, shown: 'id, name, external_id' },
 		'the tenant column codegen adds': { doc: entity('contact', {}, { tenant_scoped: true, ...by('tenant_id') }), column: 'tenant_id', why: added, shown: 'id, name' },
 		"a family's base": {
@@ -100,7 +94,6 @@ describe('a search over a column no answer holds is refused, and says what keeps
 		});
 	const region = { fields: { region: { type: 'string', required: true } } };
 	const UNREADABLE: Record<string, [Doc, string]> = {
-		'whose answer leaves the column out too': [entity('order', {}, { behaviors: ['external_id_tracking'], fields: { provider: string } }), 'provider'],
 		'that is `api: false`': [entity('order', {}, { ...region, api: false }), 'region'],
 		'that has no commands': [entity('order', {}, { ...region, generate: { commands: false } }), 'region'],
 	};

@@ -13,6 +13,10 @@ retry, so with events on they answer the 409 after one try.
 
 - **Breaking:** a save of custom fields that deadlocks is `try_again`, not `custom_field_changed`.
 
+### A column declared twice is refused
+
+A field or a key under a column codegen adds (`updated_at` with `timestamps`), and two names that become one key (`dueAt` beside `due_at`), are refused by name where one used to replace the other without a word.
+
 ### A service's `get` and `page` give public columns, and `public<Entity>(row)` does it for any other row (breaking)
 
 A route of your own that returned `service.get(id)` gave out every column, what the vendor sent among them. Now `get`,

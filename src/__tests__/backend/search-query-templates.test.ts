@@ -61,7 +61,7 @@ const baseEntity = {
     },
     is_closed: { type: 'boolean', required: true, default: false },
     is_won: { type: 'boolean', required: true, default: false },
-    provider: { type: 'string', nullable: true },
+    channel: { type: 'string', nullable: true },
     user_id: { type: 'uuid', required: true },
   },
   relationships: {
@@ -71,7 +71,7 @@ const baseEntity = {
   queries: [
     {
       name: 'search',
-      filters: ['user_id', 'account_id', 'canonical_state', 'is_closed', 'is_won', 'provider'],
+      filters: ['user_id', 'account_id', 'canonical_state', 'is_closed', 'is_won', 'channel'],
       search: 'name',
     },
   ],
@@ -204,11 +204,11 @@ describe('backend search templates — service and use-case rendering', () => {
     const withNumber = {
       ...baseEntity,
       fields: { ...baseEntity.fields, size: { type: 'integer' } },
-      queries: [{ name: 'search', filters: ['user_id', 'canonical_state', 'is_closed', 'provider', 'size'], search: 'name' }],
+      queries: [{ name: 'search', filters: ['user_id', 'canonical_state', 'is_closed', 'channel', 'size'], search: 'name' }],
     };
     const output = render('service.ejs.t', buildBackendLocals(withNumber, withEntities()));
 
-    for (const filter of ['userId', 'canonicalState', 'isClosed', 'provider', 'size']) {
+    for (const filter of ['userId', 'canonicalState', 'isClosed', 'channel', 'size']) {
       expect(output).toContain(`if (searchInput.${filter} !== undefined) whereTerms.push(eq(t.${filter}, searchInput.${filter}));`);
       expect(output).toContain(`searchInput.${filter} !== undefined,`);
       // By truth, `size: 0` would be no filter at all, and the caller would get every row.
@@ -257,7 +257,7 @@ describe('backend search templates — controller rendering', () => {
     // Enum with choices
     expect(output).toContain("canonicalState: z.enum(['qualifying', 'developing', 'proposing', 'negotiating', 'closed_won', 'closed_lost']).optional()");
     // Plain string
-    expect(output).toContain('provider: z.string().optional()');
+    expect(output).toContain('channel: z.string().optional()');
     // Search field
     expect(output).toContain('search: z.string().optional()');
   });
@@ -274,7 +274,7 @@ describe('backend search templates — controller rendering', () => {
           due_on: { type: 'date' },
           opens_at: { type: 'datetime' },
         },
-        queries: [{ name: 'search', filters: ['is_closed', 'size', 'provider', 'price', 'due_on', 'opens_at'] }],
+        queries: [{ name: 'search', filters: ['is_closed', 'size', 'channel', 'price', 'due_on', 'opens_at'] }],
       },
       withEntities(),
     ).searchQuery;
@@ -290,7 +290,7 @@ describe('backend search templates — controller rendering', () => {
       ['size', '12', 12],
       ['size', 0, 0],
       ['size', '-4', -4],
-      ['provider', '', ''],
+      ['channel', '', ''],
       ['price', '12.50', '12.50'],
       ['price', '-3', '-3'],
       ['price', 0, '0'],
@@ -326,7 +326,7 @@ describe('backend search templates — controller rendering', () => {
     });
 
     it('says what it takes in a JSON Schema', () => {
-      expect(z.toJSONSchema(schema, { io: 'input' }).properties).toMatchObject({ isClosed: { type: ['boolean', 'string'] }, provider: { type: 'string' } });
+      expect(z.toJSONSchema(schema, { io: 'input' }).properties).toMatchObject({ isClosed: { type: ['boolean', 'string'] }, channel: { type: 'string' } });
     });
   });
 });
