@@ -415,6 +415,9 @@ export function planComposition(input: CompositionInput): CompositionFile[] {
 	const leaks = exposureIssues(relations, input.waysIn);
 	if (leaks.length > 0) throw new Error(`[codegen] expose: ${leaks.map((i) => i.message).join('\n')}`);
 	const { graph, order } = deriveProjectClassGraph(relations);
+	const partListsOf = new Map(
+		projectEntityApiInputs(relations).map((i) => [i.definition.entity.name, deriveEntityApiSurface(i).createParts ?? []]),
+	);
 
 	const definitions = [...relations.definitions.values()].sort((a, b) => a.entity.name.localeCompare(b.entity.name));
 	const moduleOf = new Map<string, string>();
@@ -612,6 +615,8 @@ export function planComposition(input: CompositionInput): CompositionFile[] {
 				...servicesSystems(graph, entity).map(systemValue),
 				...(eavDefinition === null ? [] : [`${repositoryPropertyName(eavDefinition)}: ${repoRef(eavDefinition)}`]),
 				...fannedOut.map((e) => `${junctionServicePropertyName(e.toOwner)}: ${junctionServicePropertyName(e.toOwner)}`),
+				// PART-4: an owner's create use case takes the service of each part its body takes.
+				...(partListsOf.get(entity) ?? []).map((part) => `${part.property}: ${serviceRef(part.entity)}`),
 			];
 			serviceLines.push({
 				node: service.id,
@@ -807,6 +812,7 @@ export function commandNamed(name: string): AppCommand | undefined {
 					commandsConst: surface.commandsConst,
 					commandsImport: relativeImport(file, commandsOf(name)),
 					commands: surface.commands,
+					createParts: surface.createParts ?? [],
 					description: descriptions.get(name)!,
 				};
 			});

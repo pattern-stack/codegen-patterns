@@ -103,6 +103,9 @@ written. An encrypted column is in none of them.
 | `TaskAsPart` | what its owner's answer nests (parts only) | inside the owner's answer |
 | `TaskCached` | what is always there in a row read over REST and kept: the list's columns | a REST entity's collection and hooks, and lookups filled over REST |
 
+**A create sends no parts yet.** The API takes an owner with its parts in one request (`part_of` in the entities skill), but the
+generated create's type has no such list. Until it does, call the route yourself to save both at once.
+
 A live entity's hooks say `Task`; a REST entity's say `TaskCached`, so ask `taskApi.get` for the rest. A kind's
 (`inherits:`) `Summary`, `Detailed` and `Cached` are the flat row, its base's columns and its own.
 

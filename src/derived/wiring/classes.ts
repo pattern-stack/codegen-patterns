@@ -123,6 +123,10 @@ export function entityClassGraph(input: EntityApiInput, surface: EntityApiSurfac
 		const writesFields = eav && (u.kind === 'create' || u.kind === 'update');
 		node(u.className, 'use_case', writesFields ? ['db'] : [], u.kind);
 		g.add({ from: u.className, ...local(service), reason: 'own' });
+		// PART-4: a create whose body takes parts saves each through the part's own service.
+		if (u.kind === 'create') {
+			for (const part of surface.createParts ?? []) g.add({ from: u.className, ...serviceOf(part.entity), reason: 'parts' });
+		}
 		if (writesFields) {
 			g.add({ from: u.className, ...fieldValues, reason: 'eav_field_values' });
 		}
@@ -243,6 +247,7 @@ export function servicesSystems(graph: ClassGraph, owner: string): SystemDepende
 /** The order a module files its imports in: the base it is a kind of first, the EAV blocks last. */
 const MODULE_IMPORT_ORDER: readonly ModuleImportReason[] = [
 	'inherits',
+	'parts',
 	'junction_end',
 	'junction_fan_out',
 	'eav_field_values',
@@ -255,6 +260,7 @@ const MODULE_IMPORT_ORDER: readonly ModuleImportReason[] = [
  */
 const FILED_UNDER: readonly ModuleImportReason[] = [
 	'inherits',
+	'parts',
 	'eav_definition',
 	'eav_field_values',
 	'junction_fan_out',

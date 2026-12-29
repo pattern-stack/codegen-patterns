@@ -227,9 +227,13 @@ d('USER-1 — a user-tracked row is read as that user, or refused', () => {
 		});
 		expect((await getTestDb().select().from(schema.memos)).map((m) => m.body)).toEqual(['theirs']);
 
-		for (const schema of [dto.CreateMemoSchema, dto.UpdateMemoSchema]) {
+		// A create takes the memo's scans with it (PART-4), an update doesn't.
+		for (const [schema, takes] of [
+			[dto.CreateMemoSchema, 'memoBookId, body, scans'],
+			[dto.UpdateMemoSchema, 'memoBookId, body'],
+		]) {
 			expect(schema.safeParse({ body: 'x', userId: USER_B }).error?.issues.map((i: any) => [i.code, i.message])).toEqual([
-				['unrecognized_keys', "Unknown 'userId'. This request takes memoBookId, body."],
+				['unrecognized_keys', `Unknown 'userId'. This request takes ${takes}.`],
 			]);
 			expect(schema.parse({ body: 'x' })).toEqual({ body: 'x' });
 		}

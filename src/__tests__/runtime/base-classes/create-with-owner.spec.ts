@@ -1,12 +1,14 @@
 /**
  * PART-4: a generated part's `createWithOwner`, over its generated repository and its owner's, on a database that only
  * writes down what reaches it. It takes only the row the owner's `create` returned on the same transaction, saves it
- * under that owner and its tenant, through `createRow`, and asks before it writes anything.
+ * under that owner and its tenant, through `createRow`, and asks before it writes anything. The owner's create use case
+ * asks every permission before its first write.
  */
 import { beforeAll, describe, expect, it } from 'bun:test';
 
 import { asActor } from '../../../../runtime/access/testing';
 import { madeRowId, rememberMadeRow } from '../../../../runtime/base-classes/made-rows';
+import { placeOf } from '../../../../runtime/each-at';
 import { ForbiddenError } from '../../../../runtime/errors';
 import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
 import { evaluate } from '../../derived/_evaluate';
@@ -216,5 +218,57 @@ describe("a part saved in its owner's create", () => {
 			}),
 		);
 		expect({ rows: rows.length, published }).toEqual({ rows: 1, published: ['purchase.created'] });
+	});
+});
+
+describe("the owner's create use case", () => {
+	/** The generated services and use case over `lines` declared as `extra` says, on the database above and the memory bus. */
+	async function app(extra: object = {}) {
+		const entities = set.entities.map((d) => (d.entity.name === 'line' ? { ...d, ...extra } : d));
+		const files = renderAllBackendFiles({ entities, junctions: [] } as unknown as DefinitionSet, ['purchase', 'line']);
+		files.set('src/generated/relations.ts', 'export const PURCHASES_SCOPE = {};\nexport const LINES_SCOPE = {};\nexport const CASCADES = {};\n');
+		const load = async (path: string, name: string) => (await evaluate(files, `src/modules/${path}.ts`))[name] as new (...args: unknown[]) => Service;
+		const { db, rows } = database();
+		const bus = new MemoryEventBus();
+		const published: string[] = [];
+		bus.publishMany = async (events) => void published.push(...events.map((e) => e.type));
+		const service = async (module: string, name: string) =>
+			Object.assign(new (await load(`${module}.service`, `${name}Service`))(new (await load(`${module}.repository`, `${name}Repository`))(db)), { eventBus: bus });
+		const purchases = await service('purchases/purchase', 'Purchase');
+		const lines = await service('lines/line', 'Line');
+		const create = new (await load('purchases/use-cases/create-purchase.use-case', 'CreatePurchaseUseCase'))(purchases, lines);
+		return { create, lines, rows, published };
+	}
+	const as = <T>(holds: string[], fn: () => Promise<T>) => asActor({ holds, tenantId: TENANT }, fn);
+	const body = { name: 'p', lines: [{ name: 'a' }, { name: 'b' }] };
+
+	it("saves lines, in the order sent, for a role with the owner's create alone, which the line's own create refuses", async () => {
+		const { create, lines, rows } = await app();
+		await as(['purchase.create'], () => create.execute!(body));
+		expect(rows.map((r) => r['name'])).toEqual(['p', 'a', 'b']);
+		await as(['purchase.create'], () => expect(lines.create!({ name: 'c', purchaseId: rows[0]!.id })).rejects.toBeInstanceOf(ForbiddenError));
+		expect(rows.length).toBe(3);
+	});
+
+	it('keeps nothing when a line is refused after the owner and a line are written, and says which line', async () => {
+		const { create, lines, rows } = await app();
+		const inner = (lines as any).createRow.bind(lines);
+		(lines as any).createRow = (input: Record<string, unknown>, tx: unknown) => {
+			if (input['name'] === 'b') throw new ForbiddenError('not this one');
+			return inner(input, tx);
+		};
+		let refusal: unknown;
+		await as(['purchase.create'], () => create.execute!(body).catch((err: unknown) => (refusal = err)));
+		expect(refusal).toBeInstanceOf(ForbiddenError);
+		expect(placeOf(refusal)).toBe('lines.1');
+		expect(rows).toEqual([]);
+	});
+
+	it("a part with a create of its own is refused before the owner is written or any event goes out", async () => {
+		const { create, rows, published } = await app({ permissions: ['create'] });
+		await as(['purchase.create'], () => expect(create.execute!(body)).rejects.toBeInstanceOf(ForbiddenError));
+		expect({ rows: rows.length, published }).toEqual({ rows: 0, published: [] });
+		await as(['purchase.create', 'line.create'], () => create.execute!(body));
+		expect(published).toEqual(['purchase.created', 'line.created', 'line.created']);
 	});
 });

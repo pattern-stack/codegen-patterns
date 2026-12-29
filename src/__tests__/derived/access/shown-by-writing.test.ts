@@ -43,6 +43,14 @@ describe('who sees a row by writing it', () => {
 		expect(seen(accessOf(set, roles({ clerk: [['task', 'read', 'update']] })))).toEqual([['change', 'clerk', ['create'], ['change.read']]]);
 	});
 
+	// PART-4: the owner's create answers with the parts it saved, and asks what creating the owner asks.
+	it('the parts saved in the create of their owner, by the role that may create it', () => {
+		expect(seen(accessOf([entity('task'), partOf('note', 'task', 'notes')], roles({ clerk: [['task', 'create']] })))).toEqual([
+			['note', 'clerk', ['createWithOwner'], ['task.read']],
+			['task', 'clerk', ['create'], ['task.read']],
+		]);
+	});
+
 	it("a version's operations, but for the draft that asks for `create` as well", () => {
 		const edition = entity('edition', { permissions: ['create'], relationships: { task: { type: 'version_of', target: 'task', foreign_key: 'task_id', inverse: 'editions' } } });
 		const by = accessOf([entity('task'), edition], roles({ clerk: [['task', 'update']] })).shownByWriting.find((w) => w.entity === 'edition')!.by;

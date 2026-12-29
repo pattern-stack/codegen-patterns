@@ -993,8 +993,18 @@
 					]
 				}
 			}
-		}
+		},
+		"inBody": false
 	},
+	"createParts": [
+		{
+			"entity": "price_list_line",
+			"relationship": "price_list_version",
+			"key": "lines",
+			"property": "linesService",
+			"serviceClass": "PriceListLineService"
+		}
+	],
 	"commands": [
 		{
 			"name": "price-list-version find",

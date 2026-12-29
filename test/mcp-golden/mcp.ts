@@ -48,6 +48,7 @@ export const MCP_ENTITIES: Readonly<globalThis.Record<string, McpEntity<App>>> =
         { name: 'lines', entity: 'line', fields: 'all', list: true },
       ],
     },
+    takes_parts: [{ name: 'lines', entity: 'line', at_most: 100 }],
     includes: {},
     table: 'invoices',
     operations: {

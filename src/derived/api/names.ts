@@ -37,6 +37,11 @@ export function entityClassName(entityName: string): string {
  */
 export function dtoSchemaNames(entityName: string): {
 	createSchema: string;
+	/** A part's create inside its owner's (PART-4). */
+	createWithOwnerSchema: string;
+	/** What an owner's create answers with when its body takes parts (PART-4), and that schema's type. */
+	createdSchema: string;
+	createdDto: string;
 	updateSchema: string;
 	outputSchema: string;
 	ownOutputSchema: string;
@@ -45,6 +50,9 @@ export function dtoSchemaNames(entityName: string): {
 	const c = entityClassName(entityName);
 	return {
 		createSchema: `Create${c}Schema`,
+		createWithOwnerSchema: `Create${c}WithOwnerSchema`,
+		createdSchema: `${c}CreatedSchema`,
+		createdDto: `${c}CreatedDto`,
 		updateSchema: `Update${c}Schema`,
 		outputSchema: `${c}OutputSchema`,
 		ownOutputSchema: `${c}OwnOutputSchema`,

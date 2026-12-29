@@ -413,7 +413,8 @@ async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<{ 
 	const seen = new Set<unknown>();
 	const database: AppDatabase = {
 		recorded: async (step, types) => {
-			const all = await query(dbUrl, 'SELECT id, type, aggregate_id, aggregate_type, tenant_id, payload, metadata FROM domain_events ORDER BY type, payload->>\'fieldName\', occurred_at');
+			// By the text before the time: rows of one request can share a millisecond.
+			const all = await query(dbUrl, 'SELECT id, type, aggregate_id, aggregate_type, tenant_id, payload, metadata FROM domain_events ORDER BY type, payload->>\'fieldName\', payload->\'snapshot\'->>\'text\', occurred_at');
 			const rows = all.filter((r) => !seen.has(r.id));
 			for (const r of rows) seen.add(r.id);
 			const got = rows.map((r) => String(r.type));

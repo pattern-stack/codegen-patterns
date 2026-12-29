@@ -6,6 +6,7 @@ import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
 import { includeQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
+import { publicPriceListVersion, type PublicPriceListVersion as RuntimePublicRow } from '../../generated/public';
 import { ListPriceListVersionsQuerySchema } from './dto/list-price-list-versions.query';
 import type { ListPriceListVersionsQueryDto } from './dto/list-price-list-versions.query';
 import { FindPriceListVersionByIdUseCase } from './use-cases/find-price-list-version-by-id.use-case';
@@ -144,7 +145,7 @@ export class PriceListVersionController {
 
   @ApiOperation({ summary: 'Create price_list_version', operationId: 'createPriceListVersion' })
   @ApiBody({ schema: { $ref: '#/components/schemas/CreatePriceListVersionDto' } })
-  @ApiResponse({ status: 201, schema: { $ref: '#/components/schemas/PriceListVersionOutputDto' } })
+  @ApiResponse({ status: 201, schema: { $ref: '#/components/schemas/PriceListVersionCreatedDto' } })
   @ApiResponse({ status: 400, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 409, description: 'A unique value is already taken (code unique_violation), or another write was in the way, and the same request can be sent again (code try_again).', schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 422, description: 'A foreign key names no existing row (code foreign_key_violation).', schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
@@ -154,8 +155,8 @@ export class PriceListVersionController {
   @UseGuards(JsonBodyGuard)
   async create(
     @Body(new ZodValidationPipe(CreatePriceListVersionSchema)) dto: CreatePriceListVersionDto,
-  ): Promise<PriceListVersion> {
-    return this.createUseCase.execute(dto);
+  ): Promise<RuntimePublicRow<globalThis.Awaited<globalThis.ReturnType<CreatePriceListVersionUseCase['execute']>>>> {
+    return publicPriceListVersion(await this.createUseCase.execute(dto));
   }
 
   @ApiOperation({ summary: 'Update price_list_version', operationId: 'updatePriceListVersion' })

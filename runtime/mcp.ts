@@ -75,6 +75,15 @@ export interface McpRelated {
   readonly comes_with?: readonly McpRelated[];
 }
 
+/** A list of parts an entity's create takes, saved with it (PART-4). */
+export interface McpParts {
+  /** The body's key: the owner's name for its parts. */
+  readonly name: string;
+  /** The part, an entity of its own here. */
+  readonly entity: string;
+  readonly at_most: number;
+}
+
 /** One entity exposed to MCP: what it is, and its commands by kind. */
 export interface McpEntity<App> {
   /** What it is, when the YAML says (`description:`). */
@@ -93,6 +102,8 @@ export interface McpEntity<App> {
   readonly query_field?: string;
   /** The related records each read returns unasked. A read with nothing of the kind has no entry. */
   readonly comes_with?: Readonly<Partial<Record<McpCommandKind, readonly McpRelated[]>>>;
+  /** The lists of parts its create takes. An update takes none. */
+  readonly takes_parts?: readonly McpParts[];
   /** What each read may include, from the compiled allowlist. */
   readonly includes: Readonly<Partial<Record<McpCommandKind, readonly string[]>>>;
   /** Its table, as the days map names it. */
@@ -174,6 +185,37 @@ function choicesOf(property: Json): { readonly values: readonly string[]; readon
   return values === undefined ? null : { values, orNull: shapes.some((shape) => shape['type'] === 'null') };
 }
 
+/** Properties as a client is told them, each by the field of its name; one that is no field is left as the command has it. */
+function toldAll(props: Properties, entity: McpEntity<unknown>, kind: McpCommandKind): Properties {
+  const fieldNamed = new Map(entity.fields.map((field) => [field.name, field]));
+  return Object.fromEntries(
+    Object.entries(props).map(([key, property]) => {
+      const field = fieldNamed.get(key);
+      if (field === undefined) return [key, property];
+      return [key, told(WRITES.includes(kind) && field.type === 'date' ? asDay(property) : property, field)];
+    }),
+  );
+}
+
+/**
+ * A list of parts as a client is told it: each row with the part's fields, told as the part's own are. The part's words and example
+ * go: `describe_entities` says them of the part, and the owner's example has the list.
+ */
+function toldList(list: Json, { entity, at_most }: McpParts, part: McpEntity<unknown>, kind: McpCommandKind): Json {
+  const { description: _about, example: _example, ...row } = list['items'] as Json;
+  return {
+    ...list,
+    description: `Its ${entity} records, saved with it: all or nothing, at most ${at_most}. describe_entities says what each field means.`,
+    items: { ...row, properties: toldAll(properties(row), part, kind) },
+  };
+}
+
+/** The example's ids are placeholders, which the OpenAPI document says beside them and nothing says here. */
+function withoutIds(example: Json, entity: McpEntity<unknown>): Json {
+  const keys = entity.fields.filter((field) => field.type === 'id').map((field) => field.name);
+  return Object.fromEntries(Object.entries(example).filter(([name]) => !keys.includes(name)));
+}
+
 /** The commands whose input is a body: its fields are the record's own. */
 const WRITES: readonly McpCommandKind[] = ['create', 'update'];
 
@@ -196,6 +238,34 @@ function forConnection(mcp: McpApp<unknown>, outcome: Outcome<unknown>): Outcome
   return { ok: false, refusal: { ...outcome.refusal, detail: 'this needs a workspace, and this connection names none', instead } };
 }
 
+/**
+ * The refusal for a value that is none of its property's choices, or a required choice left out, with the property, or null. The
+ * command refuses both too, but its words list every choice, and one of them may name a kind this client does not have. The
+ * choices are the ones this client is told of.
+ */
+function strangeChoice(of: string, input: Json, given: Json): { readonly name: string; readonly refusal: Refusal } | null {
+  for (const [name, property] of Object.entries(properties(input))) {
+    const choices = choicesOf(property);
+    if (choices === null) continue;
+    const use = `use one of: ${list(choices.values)}`;
+    if (!Object.hasOwn(given, name)) {
+      if ((input['required'] as readonly string[] | undefined)?.includes(name)) return { name, refusal: refuse('missing-choice', `${of} needs '${name}'`, use).refusal };
+      continue;
+    }
+    const values = Array.isArray(given[name]) ? given[name] : [given[name]];
+    const strange = values.find((value) => !choices.values.includes(value as string) && !(value === null && choices.orNull));
+    if (strange !== undefined) return { name, refusal: refuse('no-such-choice', `'${name}' of ${of} can't be ${JSON.stringify(strange).slice(0, 80)}`, use).refusal };
+  }
+  return null;
+}
+
+/** The refusal for a name an entity does not have, or null when it has them all. */
+function strangeName(of: string, what: string, given: readonly string[], known: readonly string[]): Refusal | null {
+  const strange = given.filter((name) => !known.includes(name));
+  if (strange.length === 0) return null;
+  return refuse(`unknown-${what}`, `${of} has no ${what} '${strange.join("', '")}'`, `use only these: ${list(known)}`).refusal;
+}
+
 /** One entity as the tools call it. */
 class Target {
   /** The tools that work on it, in the tools' order. */
@@ -216,13 +286,11 @@ class Target {
         const command = entity.operations[kind];
         if (command === undefined) return [];
         const schema = mcp.jsonSchema(command.input);
-        const fields = Object.fromEntries(
-          Object.entries(properties(schema)).map(([key, property]) => {
-            const field = fieldNamed.get(key);
-            if (field === undefined) return [key, property];
-            return [key, told(WRITES.includes(kind) && field.type === 'date' ? asDay(property) : property, field)];
-          }),
-        );
+        const fields: Record<string, Json> = { ...toldAll(properties(schema), entity, kind) };
+        // A part is open to every way in its owner is, so it is an entity here.
+        for (const parts of entity.takes_parts ?? []) {
+          if (Object.hasOwn(fields, parts.name)) fields[parts.name] = toldList(fields[parts.name]!, parts, mcp.entities[parts.entity]!, kind);
+        }
         return [[kind, { ...schema, properties: fields }] as const];
       }),
     );
@@ -251,24 +319,28 @@ class Target {
     return refuse('empty-filter', `the filter '${empty}' of ${this.name} is empty`, 'give it a value, or leave the filter out').refusal;
   }
 
-  /**
-   * The refusal for a value that is none of its field's choices, or a required choice left out, or null. The command refuses
-   * both too, but its words list every choice, and one of them may name a kind this client does not have. The choices are the
-   * ones this client is told of.
-   */
+  /** `strangeChoice` of what was given to one of its commands. */
   noSuchChoice(kind: McpCommandKind, given: Json): Refusal | null {
-    const input = this.inputs.get(kind)!;
-    for (const [name, property] of Object.entries(properties(input))) {
-      const choices = choicesOf(property);
-      if (choices === null) continue;
-      const use = `use one of: ${list(choices.values)}`;
-      if (!Object.hasOwn(given, name)) {
-        if ((input['required'] as readonly string[] | undefined)?.includes(name)) return refuse('missing-choice', `${this.name} needs '${name}'`, use).refusal;
-        continue;
+    return strangeChoice(this.name, this.inputs.get(kind)!, given)?.refusal ?? null;
+  }
+
+  /**
+   * The first refusal of a row in a create's lists of parts, its place as REST writes it (`lines.2.kind`), or null: a name its part
+   * does not have, or a wrong choice. A list that is no array, or a row that is no object, is the command's to refuse.
+   */
+  wrongPart(values: Json): Refusal | null {
+    for (const { name, entity } of this.entity.takes_parts ?? []) {
+      const rows = values[name];
+      if (!Array.isArray(rows)) continue;
+      const row = properties(this.inputs.get('create')!)[name]!['items'] as Json;
+      for (const [index, given] of rows.entries()) {
+        if (given === null || typeof given !== 'object' || Array.isArray(given)) continue;
+        const at = `${name}.${index}`;
+        const strange = strangeName(entity, 'value', Object.keys(given), Object.keys(properties(row)));
+        if (strange) return { ...strange, detail: `${at}: ${strange.detail}` };
+        const choice = strangeChoice(entity, row, given as Json);
+        if (choice) return { ...choice.refusal, detail: `${at}.${choice.name}: ${choice.refusal.detail}` };
       }
-      const values = Array.isArray(given[name]) ? given[name] : [given[name]];
-      const strange = values.find((value) => !choices.values.includes(value as string) && !(value === null && choices.orNull));
-      if (strange !== undefined) return refuse('no-such-choice', `'${name}' of ${this.name} can't be ${JSON.stringify(strange).slice(0, 80)}`, use).refusal;
     }
     return null;
   }
@@ -291,9 +363,11 @@ class Target {
     const { properties: fields, required, description: _about, example, ...rest } = this.inputs.get(kind) as { properties: Properties; required?: readonly string[]; description?: string; example?: Json };
     const { id: _id, ...own } = fields;
     const needed = (required ?? []).filter((name) => name !== 'id');
-    // The example's ids are placeholders, which the OpenAPI document says beside them and nothing says here.
-    const keys = this.entity.fields.filter((field) => field.type === 'id').map((field) => field.name);
-    const shown = Object.entries(example ?? {}).filter(([name]) => !keys.includes(name));
+    const shown = Object.entries(withoutIds(example ?? {}, this.entity));
+    for (const { name, entity } of this.entity.takes_parts ?? []) {
+      const at = shown.findIndex(([key]) => key === name);
+      if (at >= 0) shown[at] = [name, (shown[at]![1] as readonly Json[]).map((row) => withoutIds(row, this.mcp.entities[entity]!))];
+    }
     return {
       ...rest,
       properties: kind === 'update' ? own : fields,
@@ -302,11 +376,9 @@ class Target {
     };
   }
 
-  /** The refusal for a name the entity does not have, or null when it has them all. */
+  /** `strangeName` against what the entity has. */
   unknown(what: string, given: readonly string[], known: readonly string[]): Refusal | null {
-    const strange = given.filter((name) => !known.includes(name));
-    if (strange.length === 0) return null;
-    return refuse(`unknown-${what}`, `${this.name} has no ${what} '${strange.join("', '")}'`, `use only these: ${list(known)}`).refusal;
+    return strangeName(this.name, what, given, known);
   }
 
   /** The refusal for a tool this entity has nothing for, or null. */
@@ -469,7 +541,7 @@ export const MCP_TOOLS: Readonly<Record<McpToolName, McpTool>> = {
     input: (entity) => z.strictObject({ entity, values: VALUES.describe('Its fields, as describe_entities lists them for create_record.') }),
     call: async ({ entity, values }, targets) => {
       const at = targets.get(entity)!;
-      const strange = at.unknown('value', Object.keys(values), Object.keys(properties(at.values('create')))) ?? at.noSuchChoice('create', values) ?? at.misreadDate(values);
+      const strange = at.unknown('value', Object.keys(values), Object.keys(properties(at.values('create')))) ?? at.noSuchChoice('create', values) ?? at.wrongPart(values) ?? at.misreadDate(values);
       if (strange) return refused(strange);
       return answered(await at.run('create', values), (row) => at.record(row));
     },
@@ -526,7 +598,7 @@ const comesWith = ({ entity }: Target, kind: McpCommandKind): Json => {
 const TAKES: { readonly [T in Exclude<McpToolName, 'describe_entities'>]: (at: Target) => Json } = {
   get_record: (at) => ({ ...comesWith(at, readsOne(at)), include: at.entity.includes[readsOne(at)] ?? [] }),
   find_records: (at) => ({ returns: at.entity.found_fields ?? 'every field listed above', ...(at.has('find_by_id_with_fields') ? { without: CUSTOM_FIELDS } : {}), ...comesWith(at, 'list'), filters: at.filters, ...(at.entity.query_field === undefined ? {} : { query_field: at.entity.query_field }), include: at.entity.includes.list ?? [] }),
-  create_record: (at) => ({ values: at.values('create') }),
+  create_record: (at) => ({ values: at.values('create'), ...(at.entity.takes_parts === undefined ? {} : { takes_parts: at.entity.takes_parts }) }),
   update_record: (at) => ({ values: at.values('update') }),
   delete_record: () => ({}),
 };

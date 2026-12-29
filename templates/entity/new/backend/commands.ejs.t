@@ -32,7 +32,9 @@ const _input = (c) => {
 };
 const _inputs = _cmds.map(_input);
 // HTTP-1: whether an answer here is made of a whole row, which then goes through `public<Entity>`.
-const _publicRows = answers.picks && _cmds.some((c) => isInheritanceChild ? c.kind !== 'delete' : ['create', 'update', 'list_with_fields', 'find_by_id_with_fields'].includes(c.kind));
+const _publicRows = (answers.picks && _cmds.some((c) => isInheritanceChild ? c.kind !== 'delete' : ['create', 'update', 'list_with_fields', 'find_by_id_with_fields'].includes(c.kind)))
+  // PART-4: a create that takes parts answers through `public<Entity>`, whatever the owner itself keeps back.
+  || (createAnswers.picks && _cmds.some((c) => c.kind === 'create'));
 const _requestNames = ['noQuerySchema', 'requestSchema'].filter((name) => _inputs.some((i) => i.startsWith(name)));
 _%>
 /**
@@ -58,7 +60,7 @@ import { customFieldsFilterSchema } from '<%= customFieldsBodyImport %>';
 <% } -%>
 <% if (_publicRows) { -%>
 import { public<%= classNames.entity %> } from '<%= publicImport %>';
-<% if (isInheritanceChild) { -%>
+<% if (isInheritanceChild && answers.picks) { -%>
 import { publicPage } from '<%= outputImport %>';
 <% } -%>
 <% } -%>
@@ -143,7 +145,7 @@ export const <%= apiSurface.commandsConst %> = [
 <%_ } else if (c.kind === 'search') { _%>
     run: (useCases: UseCases, query) => attempt(() => useCases.<%= c.useCaseKey %>.execute(query)),
 <%_ } else if (c.kind === 'create') { _%>
-    run: (useCases: UseCases, dto) => attempt(<%- answers.thunk %> <%- answers.row(`useCases.${c.useCaseKey}.execute(dto)`) %>),
+    run: (useCases: UseCases, dto) => attempt(<%- createAnswers.thunk %> <%- createAnswers.row(`useCases.${c.useCaseKey}.execute(dto)`) %>),
 <%_ } else if (c.kind === 'update') { _%>
     run: (useCases: UseCases, { id, ...dto }) => attempt(<%- answers.thunk %> <%- answers.row(`useCases.${c.useCaseKey}.execute(id, dto)`) %>),
 <%_ } else if (c.kind === 'delete') { _%>

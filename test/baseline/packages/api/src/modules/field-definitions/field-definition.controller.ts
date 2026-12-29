@@ -6,6 +6,7 @@ import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
 import { includeQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
+import { publicFieldDefinition, type PublicFieldDefinition as RuntimePublicRow } from '../../generated/public';
 import { ListFieldDefinitionsQuerySchema } from './dto/list-field-definitions.query';
 import type { ListFieldDefinitionsQueryDto } from './dto/list-field-definitions.query';
 import { FindFieldDefinitionByIdUseCase } from './use-cases/find-field-definition-by-id.use-case';
@@ -144,7 +145,7 @@ export class FieldDefinitionController {
 
   @ApiOperation({ summary: 'Create field_definition', operationId: 'createFieldDefinition' })
   @ApiBody({ schema: { $ref: '#/components/schemas/CreateFieldDefinitionDto' } })
-  @ApiResponse({ status: 201, schema: { $ref: '#/components/schemas/FieldDefinitionOutputDto' } })
+  @ApiResponse({ status: 201, schema: { $ref: '#/components/schemas/FieldDefinitionCreatedDto' } })
   @ApiResponse({ status: 400, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 409, description: 'A unique value is already taken (code unique_violation), or another write was in the way, and the same request can be sent again (code try_again).', schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 422, description: 'A foreign key names no existing row (code foreign_key_violation).', schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
@@ -154,8 +155,8 @@ export class FieldDefinitionController {
   @UseGuards(JsonBodyGuard)
   async create(
     @Body(new ZodValidationPipe(CreateFieldDefinitionSchema)) dto: CreateFieldDefinitionDto,
-  ): Promise<FieldDefinition> {
-    return this.createUseCase.execute(dto);
+  ): Promise<RuntimePublicRow<globalThis.Awaited<globalThis.ReturnType<CreateFieldDefinitionUseCase['execute']>>>> {
+    return publicFieldDefinition(await this.createUseCase.execute(dto));
   }
 
   @ApiOperation({ summary: 'Update field_definition', operationId: 'updateFieldDefinition' })

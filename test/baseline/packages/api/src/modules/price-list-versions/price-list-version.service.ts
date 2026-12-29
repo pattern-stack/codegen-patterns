@@ -90,7 +90,7 @@ export class PriceListVersionService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  async create(input: CreatePriceListVersionDto & globalThis.Partial<PriceListVersion>, tx?: DrizzleTx): Promise<PriceListVersion> {
+  async create(input: globalThis.Omit<CreatePriceListVersionDto, 'lines'> & globalThis.Partial<PriceListVersion>, tx?: DrizzleTx): Promise<PriceListVersion> {
     this.access.require('price_list.update');
     return this.createRow(input, tx);
   }

@@ -424,6 +424,19 @@ export async function trpcCheck(url: string): Promise<void> {
     );
     same([(await asAda.notes.find.query({ id: note.id })).draftId, (await asAda.drafts.find.query({ id: draft.id })).title], [draft.id, 'mine'], 'nothing refused was written');
 
+    // PART-4: a draft and its notes in one request. A third note the database refuses leaves no draft and no note.
+    // A code is taken only inside its own draft.
+    const three = await rest('POST', '/drafts', { who: ada, workspace: north, body: { title: 'three', notes: [{ text: 'b', code: 'N1' }, { text: 'a' }, { text: 'c' }] } });
+    same([three.status, (three.body as { notes: { text: string }[] }).notes.map((n) => n.text)], [201, ['b', 'a', 'c']], 'a draft saved with three notes');
+    const again = await rest('POST', '/drafts', { who: ada, workspace: north, body: { title: 'four', notes: [{ text: 'd', code: 'N1' }] } });
+    same(again.status, 201, "a second draft may use 'N1' as well");
+    const counted = async () => [(await asAda.drafts.list.query()).items.length, (await asAda.notes.list.query()).items.length];
+    const before = await counted();
+    const taken = await rest('POST', '/drafts', { who: ada, workspace: north, body: { title: 'none', notes: [{ text: 'x', code: 'N2' }, { text: 'y' }, { text: 'z', code: 'N2' }] } });
+    const { code, fields } = taken.body as { code: string; fields: string };
+    same([taken.status, code, fields.startsWith('notes.2.')], [409, 'unique_violation', true], `a taken value on the third note: ${fields}`);
+    same(await counted(), before, 'nothing of a draft with a refused note is stored');
+
     await customFields(asAda, as(ben, south), as(cleo, north), { ada, ben, cleo, north, south }, rest, refused);
 
     // An entity hidden from tRPC has no procedure, whatever a client asks for; REST has it.

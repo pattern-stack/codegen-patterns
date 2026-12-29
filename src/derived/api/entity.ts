@@ -57,6 +57,7 @@ import type {
 	MethodRef,
 	Origin,
 	Param,
+	CreatePart,
 	PartInCreate,
 	PublishedEvent,
 	ReadOptionsShape,
@@ -69,6 +70,7 @@ import type {
 	YamlRef,
 } from './types.js';
 import { holdsKey } from '../../schema/relationship-kinds.js';
+import { camelCase } from '../../config/file-naming.js';
 import type { WayIn } from '../../schema/expose.js';
 import { commandsDisabledBy, exposure } from './exposure.js';
 import type { OwnedPart } from '../../schema/parts.js';
@@ -363,6 +365,11 @@ export interface EntityApiInput {
 	 * defaulted: left out, a part would have no `createWithOwner`.
 	 */
 	inOwnersCreate: PartInCreate | null;
+	/**
+	 * The parts this entity's create takes (`createPartsOf`, PART-4). Required, not defaulted: left out, the body would
+	 * take none.
+	 */
+	createParts: readonly PartInCreate[];
 	/**
 	 * The entities that are `part_of` THIS one, across the whole set (`partsOf`, ADR-048 §2). Required, not defaulted:
 	 * an absent list would read as "no parts" and drop the owner's typed include.
@@ -788,7 +795,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	// PART-4: a part some way in takes in its owner's create. It adds a row, so the permission is `create`'s, asked as
 	// creating the owner asks it (`ACTIONS`).
 	const inOwners = input.inOwnersCreate;
-	if (inOwners !== null && Object.values(inOwners.ways).some((way) => way.taken)) {
+	if (inOwners !== null && inOwners.inBody) {
 		const origin = fromYaml(['relationships', inOwners.relationship]);
 		service.push(
 			{ name: 'createWithOwner', kind: 'create_with_owner', emitted: true, params: [{ name: 'owner' }, { name: 'input' }, { name: 'tx' }], returns: 'one', delegatesTo: repoRef(entityName, FAMILY_METHOD.create), origin },
@@ -1217,6 +1224,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 		service: { className: serviceClassName(entityName), baseClass: composition.serviceBaseClass, methods: service, publishes },
 		useCases,
 		...(input.inOwnersCreate === null ? {} : { inOwnersCreate: input.inOwnersCreate }),
+		...(input.createParts.length === 0 ? {} : { createParts: input.createParts.map(createPart) }),
 		commands,
 		commandsConst: commandsConstName(entityName),
 		http,
@@ -1238,6 +1246,11 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 				}
 			: {}),
 	};
+}
+
+function createPart(part: PartInCreate): CreatePart {
+	const key = camelCase(part.inverse);
+	return { entity: part.part, relationship: part.relationship, key, property: `${key}Service`, serviceClass: serviceClassName(part.part) };
 }
 
 /**

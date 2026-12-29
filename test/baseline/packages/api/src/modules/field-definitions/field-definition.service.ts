@@ -88,7 +88,7 @@ export class FieldDefinitionService extends WithAnalytics(
   // ═══════════════════════════════════════════════════════════════════════
 
   /** Takes every field a create request must have, and any other column of the row. */
-  async create(input: CreateFieldDefinitionDto & globalThis.Partial<FieldDefinition>, tx?: DrizzleTx): Promise<FieldDefinition> {
+  async create(input: globalThis.Omit<CreateFieldDefinitionDto, 'options'> & globalThis.Partial<FieldDefinition>, tx?: DrizzleTx): Promise<FieldDefinition> {
     this.access.require('field_definition.create');
     return this.createRow(input, tx);
   }

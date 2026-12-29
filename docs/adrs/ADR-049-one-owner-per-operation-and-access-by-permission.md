@@ -139,6 +139,10 @@ them. This covers the entity templates. The `relationship:` kind's own use cases
 and `ExecuteIntegrationUseCase` is a runner, not a use case, so it is renamed (LAYER-6). Use cases are written by the
 app when it has a workflow.
 
+*Note, 2026-12-27 (PART-4, `docs/specs/PART-4.md`). The owner to confirm:* one generated use case stays, the create of an
+owner whose body takes its parts. It makes the writes of two or more services in one transaction, which is what §1 has a
+use case for, and each part keeps its own service's rules. LAYER-5 deletes the others.
+
 ### 3. Related data comes through the owner's repository
 
 A service reads related data through its own repository's declared edges, as ADR-048 sets out: the parts in full, a

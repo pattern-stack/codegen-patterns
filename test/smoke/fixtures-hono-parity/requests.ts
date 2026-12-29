@@ -554,7 +554,7 @@ export async function requests(send: Send, database: AppDatabase): Promise<void>
 	refusedOwner(await stated(422, 'create a line under a deleted note is 422', 'POST', '/note_lines', { json: { text: 'two', noteId: other } }), 'create a line under a deleted note');
 	refusedOwner(await stated(422, 'move a line under a deleted note is 422', 'PATCH', `/note_lines/${noteLine}`, { json: { noteId: other } }), 'move a line under a deleted note');
 	await stated(404, 'a missing line, moved under a deleted note, is 404', 'PATCH', `/note_lines/${MISSING}`, { json: { noteId: other } });
-	await same('a part: an update with no field is the row as it is', `/note_lines/${noteLine}`, {}, { id: noteLine, text: 'one', noteId: note });
+	await same('a part: an update with no field is the row as it is', `/note_lines/${noteLine}`, {}, { id: noteLine, text: 'one', noteId: note, code: null, contactId: null });
 	await sql(`UPDATE notes SET deleted_at = now() WHERE id = '${note}'`);
 	await stated(404, 'a part of a deleted owner: an update with no field is 404', 'PATCH', `/note_lines/${noteLine}`, { json: {} });
 	await sql(`DELETE FROM notes WHERE id IN ('${note}', '${other}')`);
@@ -593,6 +593,30 @@ export async function requests(send: Send, database: AppDatabase): Promise<void>
 	await send('create a contact: its event is refused, so the create is a 500', 'POST', '/contacts', { json: { email: 'lost@initech.test', accountId: initech } });
 	await sql('ALTER TABLE domain_events DROP CONSTRAINT no_contact_created');
 	await recorded('events: none for a create that failed', []);
+
+	// PART-4: a note and its lines in one request. Each refusal says which line, and leaves no note, line or event.
+	const withLines = (...lines: object[]) => ({ json: { body: 'with lines', contactId: contact, lines } });
+	const saved = (await stated(201, 'create a note with three lines', 'POST', '/notes', withLines({ text: 'b' }, { text: 'a', code: 'L1', contactId: contact }, { text: 'c' }))).body as {
+		lines: { text: string }[];
+	};
+	if (saved.lines.map((l) => l.text).join() !== 'b,a,c') database.wrong(`"create a note with three lines" answered ${JSON.stringify(saved.lines)}`);
+	await recorded('events: a note and its three lines', ['note.created', 'note_line.created', 'note_line.created', 'note_line.created']);
+	const stored = async () => [await sql('SELECT count(*)::int AS n FROM notes'), await sql('SELECT count(*)::int AS n FROM note_lines')];
+	const before = JSON.stringify(await stored());
+	const at = async (status: number, step: string, fields: string, ...lines: object[]) => {
+		const answer = await stated(status, step, 'POST', '/notes', withLines(...lines));
+		const said = (answer.body as { fields?: string }).fields;
+		if (said !== fields) database.wrong(`"${step}" said it was at ${JSON.stringify(said)}, not ${JSON.stringify(fields)}`);
+	};
+	await at(422, 'a third line that names no contact is 422 at that line', 'lines.2.contactId', { text: 'x' }, { text: 'y' }, { text: 'z', contactId: MISSING });
+	await at(409, 'a line with a code another has is 409 at that line', 'lines.1.code', { text: 'x' }, { text: 'y', code: 'L1' });
+	await stated(400, 'a line with no text is 400', 'POST', '/notes', withLines({ text: 'x' }, {}));
+	await stated(400, 'a line that names its note is 400', 'POST', '/notes', withLines({ text: 'x', noteId: MISSING }));
+	await stated(400, '101 lines is 400', 'POST', '/notes', withLines(...Array.from({ length: 101 }, () => ({ text: 'x' }))));
+	if (JSON.stringify(await stored()) !== before) database.wrong('"a note with a refused line" stored a note or a line');
+	await recorded('events: none for a note whose line was refused', []);
+	// The saved note and its line name the contact, which is deleted below. The lines go with their note.
+	await sql("DELETE FROM notes WHERE body = 'with lines'");
 	holds('list contacts', itemsOf(await stated(200, 'list contacts', 'GET', '/contacts'))[0], 'ContactSummaryDto');
 
 	// Deletes.
@@ -613,7 +637,7 @@ export async function requests(send: Send, database: AppDatabase): Promise<void>
 		'create a version',
 	);
 	const owned = { priceListId: list, currency: 'EUR', number: 9, liveFrom: '2026-01-01T00:00:00Z' };
-	await refusesKeys('create a version: its number and its times are never input', 'POST', '/price_list_versions', owned, "'number', 'liveFrom'", 'priceListId, currency, label');
+	await refusesKeys('create a version: its number and its times are never input', 'POST', '/price_list_versions', owned, "'number', 'liveFrom'", 'priceListId, currency, label, lines');
 	await send('create a version: a second draft is 409 unique', 'POST', '/price_list_versions', { json: { priceListId: list, currency: 'USD' } });
 	const line = idOf(
 		await send('create a line in the draft', 'POST', '/price_list_lines', { json: { priceListVersionId: version, code: 'A1' } }),

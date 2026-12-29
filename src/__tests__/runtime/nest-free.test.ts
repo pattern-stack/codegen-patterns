@@ -43,6 +43,8 @@ const ENTRIES = [
   // H-1: the commands' runtime and the bad-input body.
   'commands.ts',
   'validation-error.ts',
+  // PART-4: a list's rows saved one by one, imported by a generated use case.
+  'each-at.ts',
   // ACCESS-2a: what an actor may do, its test helper, and every known error's answer.
   'access/index.ts',
   'access/testing.ts',

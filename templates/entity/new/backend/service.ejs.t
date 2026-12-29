@@ -79,6 +79,8 @@ const _base = apiSurface.service.methods.some(_isAcross) ? familyBase : null;
 // LAYER-3b — which writes the service has is the derivation's call too: `create`, `update` and `delete`, over
 // `BaseService`'s bodies (a child's take and return its flat row), and a natural key's upsert, with its events.
 const _C = familyConstName;
+// PART-4: the parts in a create's body are the use case's, not this service's.
+const _ownDto = createParts.length === 0 ? classNames.createDto : `globalThis.Omit<${classNames.createDto}, ${createParts.map((p) => `'${p.key}'`).join(' | ')}>`;
 const _isBodyWrite = (m) => m !== undefined && (m.kind === 'create' || m.kind === 'update' || m.kind === 'delete');
 // PART-4 — a part saved in its owner's create, and what that asks.
 const _isWithOwner = (m) => m.kind === 'create_with_owner' || m.kind === 'create_with_owner_ask';
@@ -495,7 +497,7 @@ _%>
 <%_ if (m.kind === 'create') { _%>
 
   /** Takes every field a create request must have, and any other column of the row. */
-  async <%= m.name %>(<%= _p[0] %>: <%- _cf ? `globalThis.Omit<${classNames.createDto}, 'fields'> & ${E}Write` : `${classNames.createDto} & ${_child ? `${E}Create` : `globalThis.Partial<${E}>`}` %>, <%= _p[1] %>?: DrizzleTx): Promise<<%= _row %>> {
+  async <%= m.name %>(<%= _p[0] %>: <%- _cf ? `globalThis.Omit<${_ownDto}, 'fields'> & ${E}Write` : `${_ownDto} & ${_child ? `${E}Create` : `globalThis.Partial<${E}>`}` %>, <%= _p[1] %>?: DrizzleTx): Promise<<%= _row %>> {
 <%- _asks(m) -%>
     return this.createRow(<%= _p[0] %>, <%= _p[1] %>);
   }
@@ -532,7 +534,7 @@ _%>
    */
   async <%= m.name %>(
     <%= _owner %>: { readonly id: string<% if (_in.tenantProperty) { %>; readonly <%= _in.tenantProperty %>: string | null<% } %><% if (_in.userProperty) { %>; readonly <%= _in.userProperty %>: string | null<% } %> },
-    <%= _input %>: globalThis.Omit<<%- _cf ? `globalThis.Omit<${classNames.createDto}, 'fields'> & ${E}Write` : `${classNames.createDto} & ${_child ? `${E}Create` : `globalThis.Partial<${E}>`}` %>, <%- _taken.map((prop) => `'${prop}'`).join(' | ') %>>,
+    <%= _input %>: globalThis.Omit<<%- _cf ? `globalThis.Omit<${_ownDto}, 'fields'> & ${E}Write` : `${_ownDto} & ${_child ? `${E}Create` : `globalThis.Partial<${E}>`}` %>, <%- _taken.map((prop) => `'${prop}'`).join(' | ') %>>,
     <%= _tx %>: DrizzleTx,
   ): Promise<<%= savedRow.type %>> {
 <%- _asks(m) -%>

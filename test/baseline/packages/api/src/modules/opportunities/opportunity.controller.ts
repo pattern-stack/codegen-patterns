@@ -6,6 +6,7 @@ import { SignedInGuard } from '@shared/nest-signed-in.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
 import type { Page as RuntimePage } from '@shared/http/page';
 import { includeQuerySchema, type IncludeQuery as RuntimeIncludeQuery } from '@shared/http/request';
+import { publicOpportunity, type PublicOpportunity as RuntimePublicRow } from '../../generated/public';
 import { ListOpportunitiesQuerySchema } from './dto/list-opportunities.query';
 import type { ListOpportunitiesQueryDto } from './dto/list-opportunities.query';
 import { FindOpportunityByIdUseCase } from './use-cases/find-opportunity-by-id.use-case';
@@ -144,7 +145,7 @@ export class OpportunityController {
 
   @ApiOperation({ summary: 'Create opportunity', operationId: 'createOpportunity' })
   @ApiBody({ schema: { $ref: '#/components/schemas/CreateOpportunityDto' } })
-  @ApiResponse({ status: 201, schema: { $ref: '#/components/schemas/OpportunityOutputDto' } })
+  @ApiResponse({ status: 201, schema: { $ref: '#/components/schemas/OpportunityCreatedDto' } })
   @ApiResponse({ status: 400, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 409, description: 'A unique value is already taken (code unique_violation), or another write was in the way, and the same request can be sent again (code try_again).', schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 422, description: 'A foreign key names no existing row (code foreign_key_violation).', schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
@@ -154,8 +155,8 @@ export class OpportunityController {
   @UseGuards(JsonBodyGuard)
   async create(
     @Body(new ZodValidationPipe(CreateOpportunitySchema)) dto: CreateOpportunityDto,
-  ): Promise<Opportunity> {
-    return this.createUseCase.execute(dto);
+  ): Promise<RuntimePublicRow<globalThis.Awaited<globalThis.ReturnType<CreateOpportunityUseCase['execute']>>>> {
+    return publicOpportunity(await this.createUseCase.execute(dto));
   }
 
   @ApiOperation({ summary: 'Update opportunity', operationId: 'updateOpportunity' })

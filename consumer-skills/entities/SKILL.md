@@ -152,7 +152,9 @@ hand-written code to the rules, except where a line says it can't be done yet.
   it is and writes nothing. `GET :id` throws 404 when the row is missing or
   soft-deleted, and so do `PATCH` and `DELETE`. *Today* the generator emits a one-call use case per operation and
   the controller calls it. A coming release stops generating them; don't copy
-  the one-call pattern into hand-written code.
+  the one-call pattern into hand-written code. The create of an owner whose
+  body takes parts is no one-call use case: it saves the owner and each part
+  through their own services in one transaction (`part_of` in `yaml-reference.md`).
 
 ## Non-obvious rules
 

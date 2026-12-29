@@ -331,6 +331,27 @@ export async function mcpCheck(url: string): Promise<void> {
     same((await asAda.call('find_records', { entity: 'draft' })).records.map((d) => [d.id, d['dueOn']]), [[draft.id, '2027-03-12']], 'a day, in a page');
     same((await asBen.call('find_records', { entity: 'draft' })).records, [], "Ben's drafts are not Ada's");
 
+    // A create takes its parts (PART-4): the description says what a row takes, and the draft and its notes are saved together or not at all.
+    const takes = (await asAda.call('describe_entities', { entity: 'draft' })).tools['create_record'] as unknown as {
+      takes_parts: unknown;
+      values: { properties: { notes: { description: string; items: { properties: object; required: string[] } } } };
+    };
+    same(takes.takes_parts, [{ name: 'notes', entity: 'note', at_most: 100 }], 'the lists a draft takes');
+    const { description, items } = takes.values.properties.notes;
+    same([description, Object.keys(items.properties).sort(), items.required], ['Its note records, saved with it: all or nothing, at most 100. describe_entities says what each field means.', ['code', 'text'], ['text']], 'and what a row of one takes');
+    const saved = async () => [(await asAda.call('find_records', { entity: 'draft' })).total, (await asAda.call('find_records', { entity: 'note' })).total];
+    const before = await saved();
+    const { record: noted } = await asAda.call('create_record', { entity: 'draft', values: { title: 'with notes', notes: [{ text: 'one', code: 'a' }, { text: 'two' }] } });
+    same((noted['notes'] as Row[]).map((n) => [n['text'], n['draftId']]), [['one', noted.id], ['two', noted.id]], 'a draft and its notes, in the order sent');
+    const after = await saved();
+    same(after, [before[0]! + 1, before[1]! + 2], 'both notes were saved');
+    // Refused by the database, by the schema and by the tool itself: each says which row.
+    const twice = await asAda.refused('unique-violation', 'create_record', { entity: 'draft', values: { title: 'refused', notes: [{ text: 'one', code: 'a' }, { text: 'two', code: 'a' }] } });
+    assert(JSON.stringify(twice).includes('notes.1'), `which note was taken already: ${JSON.stringify(twice)}`);
+    same((await asAda.refused('invalid-input', 'create_record', { entity: 'draft', values: { title: 'refused', notes: [{ text: 'one' }, {}] } })).issues[0]?.path, 'notes.1.text', 'which note lacks its text');
+    same((await asAda.refused('unknown-value', 'create_record', { entity: 'draft', values: { title: 'refused', notes: [{ text: 'one' }, { text: 'two', colour: 'red' }] } })).detail, "notes.1: note has no value 'colour'", 'which note has a name of its own');
+    same(await saved(), after, 'a refused note leaves nothing');
+
     // Nobody signed in gets 401 and no row, whatever they ask; another's workspace is 403.
     const raw = async (method: string, params: object, headers: Record<string, string>) => {
       const res = await fetch(`${base}/mcp`, {

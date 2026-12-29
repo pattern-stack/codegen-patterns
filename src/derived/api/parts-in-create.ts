@@ -3,7 +3,9 @@
  * it. The part's `createWithOwner` is printed from it, and every way in that takes parts in a create reads it.
  *
  * A part is taken, over a way in, when no gate below refuses it: its rows come with a whole read of the owner, both ends
- * have a create, neither has the old custom fields (`eav: true`), and both are open to that way.
+ * have a create, neither has the old custom fields (`eav: true`, `eav_value_table: true`), and both are open to that way.
+ * One schema is the body of every way in, so the body has the part (`inBody`) only when every way the owner is open to
+ * takes it: a way the part is closed to stays closed.
  *
  * Pure, and hygen-safe (reached from `entity-locals.js`).
  */
@@ -17,7 +19,7 @@ import type { TenancyEntityInput } from '../../schema/tenancy.js';
 import { userColumnOf } from '../../schema/user-column.js';
 import { ownTenantColumn, type EntityTableDefinition } from '../tables/entity.js';
 import { createDisabledBy, writesDisabledBy, type EntityDefinitionInput } from './entity.js';
-import { exposure } from './exposure.js';
+import { exposure, waysInOf } from './exposure.js';
 import type { PartInCreate, YamlPath, YamlRef } from './types.js';
 
 /** One end of a part's edge: the entity, and what the rest of the set says about it. */
@@ -62,6 +64,17 @@ function endOf(name: string, { definitions, tenancyColumn }: CreateSet): CreateE
 /** A line that keeps a part out of its owner's create over every way, or `null`. */
 type Gate = (owner: CreateEnd, part: CreateEnd, relationship: string) => YamlRef | null;
 
+/** The most rows of one part a create takes (PART-4): the `.max()` of each list in the body. */
+export const MAX_PARTS_PER_LIST = 100;
+
+/** The YAML keys of the old custom fields, on either end. */
+const OLD_FIELDS = ['eav', 'eav_value_table'] as const;
+
+function oldFields(end: CreateEnd): YamlRef | null {
+	const key = OLD_FIELDS.find((k) => end.definition[k] === true);
+	return key === undefined ? null : lineOf(end, [key]);
+}
+
 const lineOf = (end: CreateEnd, path: YamlPath): YamlRef => ({ doc: { kind: 'entity', name: end.definition.entity.name }, path });
 
 /** The line that leaves an entity without a create, or `null`. */
@@ -78,8 +91,9 @@ const GATES: readonly Gate[] = [
 	// Rows that are only ever added don't come with their owner either.
 	(_owner, part) => (part.definition.insert_only === true ? lineOf(part, ['insert_only']) : null),
 	(owner, part) => noCreate(owner) ?? noCreate(part),
-	// `eav: true`: the create use case writes the custom fields itself.
-	(owner, part) => (owner.definition.eav === true ? lineOf(owner, ['eav']) : part.definition.eav === true ? lineOf(part, ['eav']) : null),
+	// The old custom fields are written by the create use case itself, and a value table's service takes its definition's
+	// repository, which would make its module and its owner's import each other.
+	(owner, part) => oldFields(owner) ?? oldFields(part),
 ];
 
 function derive(owner: CreateEnd, part: CreateEnd, relationship: string): PartInCreate {
@@ -94,6 +108,8 @@ function derive(owner: CreateEnd, part: CreateEnd, relationship: string): PartIn
 		}
 		return { taken: true, at: open };
 	};
+	const ways = Object.fromEntries(WAYS_IN_NAMES.map((way) => [way, over(way)])) as PartInCreate['ways'];
+	const ownerWays = waysInOf(owner.definition);
 	// P5: a part's tenant column is its owner's.
 	return {
 		owner: owner.definition.entity.name,
@@ -104,7 +120,8 @@ function derive(owner: CreateEnd, part: CreateEnd, relationship: string): PartIn
 		tenantProperty: part.tenantProp,
 		// A part with a user of its own gets its owner's, when the owner has one to give.
 		userProperty: owner.userProp !== null ? part.userProp : null,
-		ways: Object.fromEntries(WAYS_IN_NAMES.map((way) => [way, over(way)])) as PartInCreate['ways'],
+		ways,
+		inBody: ownerWays.length > 0 && ownerWays.every((way) => ways[way].taken),
 	};
 }
 
@@ -133,11 +150,12 @@ export function partsInCreate(owner: string, set: CreateSet): PartInCreate[] {
 		...derive(endOf(base, set), endOf(part.name, set), part.relationship),
 		owner,
 		ways: closed,
+		inBody: false,
 	}));
 	return [...own, ...inherited];
 }
 
-/** Whether any way in takes the part. */
-export function takenByAWayIn(part: PartInCreate): boolean {
-	return Object.values(part.ways).some((way) => way.taken);
+/** The parts an owner's create body takes, in `partsInCreate`'s order. */
+export function createPartsOf(owner: string, set: CreateSet): PartInCreate[] {
+	return partsInCreate(owner, set).filter((part) => part.inBody);
 }

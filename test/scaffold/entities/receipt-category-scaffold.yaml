@@ -1,0 +1,8 @@
+# PART-4: what a receipt's line is filed under. One person's (`user_tracking`), so a line may name only a category its
+# writer can read, and one of somebody else's is answered as one that isn't there (REF-2).
+entity: { name: receipt_category, plural: receipt_categories }
+tenant_scoped: true
+behaviors: [timestamps, user_tracking]
+fields:
+  tenant_id: { type: uuid, required: true }
+  name: { type: string, required: true, max_length: 64 }

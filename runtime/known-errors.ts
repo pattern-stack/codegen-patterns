@@ -5,6 +5,7 @@
  */
 import { CrossTenantDeleteError, MissingTenantIdError, MissingUserIdError, type Caller } from './base-classes/tenant-context';
 import { constraintViolationBody, constraintViolationOf, type ConstraintViolationCode } from './db-constraint-errors';
+import { placeOf } from './each-at';
 import { AppError, BadRequestError, ConflictError, errorBody, type AppErrorStatus, type ErrorBodyStatus } from './errors';
 import { givenUpCauseOf, triesOf } from './given-up';
 import { IncludeNotAllowedError } from './http/includes';
@@ -64,11 +65,31 @@ function warnOfMissingTenant(err: MissingTenantIdError | MissingEventTenantError
   logger.warn(err.message);
 }
 
+/**
+ * The same answer about one row of a list the request sent (PART-4): every place it names in the body is that row's. A
+ * body that names none is given the row itself as its `fields`, or nothing would say which row it was.
+ */
+function atRow(answer: KnownErrorAnswer, place: string): KnownErrorAnswer {
+  const { message, ...body } = answer.body as { message?: string; fields?: string; issues?: ReadonlyArray<{ path: string }> };
+  const inRow = (name: string): string => (name === '' ? place : `${place}.${name}`);
+  const named = body.issues
+    ? { issues: body.issues.map((issue) => ({ ...issue, path: inRow(issue.path) })) }
+    : { fields: (body.fields ?? '').split(',').map(inRow).join(',') };
+  return { ...answer, body: { ...body, ...named, message }, detail: `${place}: ${answer.detail}` };
+}
+
 /** What a caller whose write Postgres gave up is told: of the 409s, this one may be sent again as it is. */
 const TRY_AGAIN = "This request and another got in each other's way, and the database undid this one. Send it again.";
 
 /** What `err` is answered with, or null when it is a crash. */
 export function knownErrorAnswer(err: unknown): KnownErrorAnswer | null {
+  const answer = answerOf(err);
+  // A transaction given up is the whole request's: no row of it was wrong.
+  const place = answer && answer.key !== 'try_again' && placeOf(err);
+  return answer && place ? atRow(answer, place) : answer;
+}
+
+function answerOf(err: unknown): KnownErrorAnswer | null {
   if (err instanceof IncludeNotAllowedError) {
     // The body a generated Nest controller builds for it: `{ statusCode, error, code, path, message }`.
     return appErrorAnswer(new BadRequestError(err.message, { code: err.code, details: { path: err.path } }), err.code);

@@ -2,7 +2,8 @@
 import { z } from 'zod';
 import { CreateOpportunitySchema } from './create-opportunity.dto';
 
-export const UpdateOpportunitySchema = CreateOpportunitySchema.partial()
+// PART-4: only a create takes parts. A list in an update is refused by name (HTTP-1).
+export const UpdateOpportunitySchema = CreateOpportunitySchema.omit({ lineItems: true }).partial()
   // A minimal PATCH is what Swagger's "Try it out" prefills (src/derived/examples/).
   .meta({ example: { tenantId: '00000000-0000-4000-8000-000000000001' } });
 

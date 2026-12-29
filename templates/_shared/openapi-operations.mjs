@@ -106,9 +106,9 @@ const OPERATIONS = {
 		block: true,
 	},
 	create: {
-		items: ({ createDto, outputDto, hasValueRules }) => [
+		items: ({ createDto, outputDto, createdDto = outputDto, hasValueRules }) => [
 			{ kind: 'body', schema: createDto },
-			{ kind: 'success', schema: outputDto },
+			{ kind: 'success', schema: createdDto },
 			...errors(400, UNIQUE, UNPROCESSABLE({ hasValueRules }), ...ASKS),
 		],
 		block: false,

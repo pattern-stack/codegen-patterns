@@ -2,7 +2,8 @@
 import { z } from 'zod';
 import { CreatePriceListVersionSchema } from './create-price-list-version.dto';
 
-export const UpdatePriceListVersionSchema = CreatePriceListVersionSchema.partial()
+// PART-4: only a create takes parts. A list in an update is refused by name (HTTP-1).
+export const UpdatePriceListVersionSchema = CreatePriceListVersionSchema.omit({ lines: true }).partial()
   // A minimal PATCH is what Swagger's "Try it out" prefills (src/derived/examples/).
   .meta({ example: { currency: 'Exa' } });
 

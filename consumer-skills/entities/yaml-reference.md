@@ -587,6 +587,23 @@ relationships:
   and a kind with no `part_of` of its own has its base's. Where one delete takes more than one row of that kind (tasks
   are part of a project; an album, an item, takes its photos, items too), generation still refuses, and names it.
 - Today a part is read back as a list on its owner, and it keeps its own module, service and routes.
+- **Saved with its owner.** The owner's create takes each part as a list under its `inverse` name, and saves all of it or
+  nothing. `POST /orders` with two lines:
+
+  ```json
+  { "title": "Spring order", "lines": [ { "sku": "A-1", "quantity": 2 }, { "sku": "B-7", "quantity": 1 } ] }
+  ```
+
+  The answer is the saved order with `lines`, in the order sent, each with its id (`[]` when none were sent). A line
+  gives neither its order nor its workspace or person: they come from the order.
+  - What is wrong in a line is answered with its place, counted from 0: `lines.1.quantity`.
+  - At most 100 rows in each list, and one level: a line's own parts are not taken there.
+  - The caller needs the right to create the owner. A part that declares its own `create` (`permissions: [create]`)
+    asks for that too.
+  - Left out, so refused by name as any unknown key is: a part without a create of its own (`writes: false`), an
+    `insert_only` part, a version, a part (or its owner) with the older `eav` custom fields, and one that isn't open to
+    every way in its owner is open to (`expose:`, `api: false`). A kind's create doesn't take its base's parts.
+  - Only a create takes them. An update refuses the list: change saved lines through their own routes.
 
 ### `version_of` — versions of an entity: one draft, one live, frozen once published
 

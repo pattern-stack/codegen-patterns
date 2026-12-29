@@ -67,7 +67,7 @@ import { forwarderNames } from '../../../../src/patterns/pattern-definition.js';
 import { resolvePatternComposition } from '../../../../src/patterns/resolve-composition.js';
 import '../../../../src/patterns/library/index.js';
 import { deriveEntityApiSurface } from '../../../../src/derived/api/entity.js';
-import { inOwnersCreate } from '../../../../src/derived/api/parts-in-create.js';
+import { createPartsOf, inOwnersCreate, MAX_PARTS_PER_LIST } from '../../../../src/derived/api/parts-in-create.js';
 import { isCascadeTarget } from '../../../../src/derived/cascades/index.js';
 import { exposure } from '../../../../src/derived/api/exposure.js';
 import { projectWaysIn } from '../../../../src/targets/ways-in.js';
@@ -1597,6 +1597,10 @@ export function resolveModuleImport(owner, reason, ctx) {
     if (!fan) throw new Error(`[codegen] '${entityName}': the class graph fans out to junction '${owner}', which no fan-out block names.`);
     return { moduleClass: fan.junction.moduleClass, importPath: fan.junctionModuleImport };
   }
+  if (reason === 'parts') {
+    const part = ctx.partModules.find((p) => p.entity === owner);
+    if (part) return { moduleClass: part.moduleClass, importPath: part.importPath };
+  }
   if (reason === 'eav_field_values' && ctx.eavFieldValueModule) return ctx.eavFieldValueModule;
   if (reason === 'eav_definition' && ctx.eavDefinition) {
     eavDefinitionOf(entityName, owner, ctx.eavDefinition.entity, 'module');
@@ -2200,6 +2204,15 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     resolveModuleImport(owner, reason, {
       entityName,
       junctionFanOut,
+      // PART-4: the module of each entity that is `part_of` this one.
+      partModules: partsOf(entityName, wholeSet).map((part) => {
+        const naming = entityModuleNaming(entityLookup(part.name), modulesDir);
+        return {
+          entity: part.name,
+          moduleClass: moduleClassName(naming.plural),
+          importPath: `${relativeModuleDir(ownNaming.moduleDir, naming.moduleDir)}/${emittedStem(naming.plural)}.module`,
+        };
+      }),
       eavFieldValueModule: eavEnabled
         ? { moduleClass: `${eavFieldValueModulePascal}Module`, importPath: `${eavFieldValueImportDir}/${eavFieldValuePluralStem}.module` }
         : null,
@@ -2719,6 +2732,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     asksRowKind: asksRowKind(definition, wholeSet),
     // PART-4: a part some way in takes in its owner's create gets `createWithOwner`.
     inOwnersCreate: inOwnersCreate(entityName, { definitions: wholeSet, tenancyColumn: projectTenancyColumn }),
+    createParts: createPartsOf(entityName, { definitions: wholeSet, tenancyColumn: projectTenancyColumn }),
     entityLookup: (name) => (entityLookup ? entityLookup(name) : null),
   };
   const apiSurface = deriveEntityApiSurface(apiInput);
@@ -2966,6 +2980,10 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // (`constructorParts`: its edges, then its systems), each mapped to its argument here. The template prints the list.
   const USE_CASE_ARG = {
     own: () => 'service',
+    parts: (p) => {
+      const part = apiSurface.createParts.find((c) => c.entity === p.toOwner);
+      return `deps.${part.property}`;
+    },
     eav_field_values: () => `deps.${FIELD_VALUES_DEPS_FIELD}`,
   };
   const useCaseArgs = (className) =>
@@ -2975,7 +2993,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       if (!arg) {
         throw new Error(`[codegen] '${entityName}': ${className} takes ${p.to} (${p.reason}), which <entity>.wiring.ts passes no argument for.`);
       }
-      return arg();
+      return arg(p);
     });
   // Each system the services deps carry: its TypeScript type, and what it is for.
   const SYSTEM_DEPS = {
@@ -3017,6 +3035,12 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
               importPath: `${eavFieldValueImportDir}/${eavFieldValueStem}.service`,
             }
           : null,
+        // PART-4: the service of each part the create takes, which its use case is built with.
+        partServices: (apiSurface.createParts ?? []).map((part) => ({
+          property: part.property,
+          serviceClass: part.serviceClass,
+          importPath: `${relativeModuleDir(ownNaming.moduleDir, entityModuleNaming(entityLookup(part.entity), modulesDir).moduleDir)}/${emittedStem(part.entity)}.service`,
+        })),
         eavDefinition:
           eavDefinitionEntity
             ? {
@@ -3136,6 +3160,9 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       ? []
       : [{ kind: 'update', dtoName: classNames.updateDto, schemaName: classNames.updateSchema, importFile: `./dto/${dtoFileStem(entityName, 'update')}.dto` }]),
     { kind: 'output', dtoName: classNames.outputDto, schemaName: classNames.outputSchema, importFile: `./dto/${dtoFileStem(entityName, 'output')}.dto` },
+    ...((apiSurface.createParts ?? []).length === 0
+      ? []
+      : [{ kind: 'created', dtoName: dtoSchemaNames(entityName).createdDto, schemaName: dtoSchemaNames(entityName).createdSchema, importFile: `./dto/${dtoFileStem(entityName, 'output')}.dto` }]),
     // SHAPES-1: the read routes' bodies (none of its own for a family child, which reads flat, S6).
     ...shapes.readBodies.openApiSchemas,
   ];
@@ -3241,10 +3268,14 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     ownOutputExample.fields = { budget: '1200.50', tags: ['food'] };
   }
   const fc = family.child;
+  // PART-4: a base's create may take parts, which a kind's create doesn't.
+  const basePartKeys = fc
+    ? createPartsOf(fc.baseName, { definitions: wholeSet, tenancyColumn: projectTenancyColumn }).map((p) => camelCase(p.inverse))
+    : [];
   const spread = (obj) => (Object.keys(obj).length === 0 ? '' : `, ${exampleEntries(obj)}`);
   const dtoExamples = fc
     ? {
-        create: `{ ...exampleOf(${fc.baseCreateSchema}, '${fc.discriminatorProp}')${spread(ownCreateExample)} }`,
+        create: `{ ...exampleOf(${fc.baseCreateSchema}, ${[fc.discriminatorProp, ...basePartKeys].map((k) => `'${k}'`).join(', ')})${spread(ownCreateExample)} }`,
         update:
           Object.keys(ownUpdateExample).length > 0
             ? exampleLiteral(ownUpdateExample)
@@ -3258,6 +3289,36 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         ownOutput: null,
         output: exampleLiteral(ownOutputExample),
       };
+  // PART-4: the lists of parts this entity's create body takes, with what each file imports for one. `dir` is the
+  // part's module as this one's sees it; `dto/` and `use-cases/` are one folder deeper.
+  const createParts = (apiSurface.createParts ?? []).map((part) => {
+    const naming = entityModuleNaming(entityLookup(part.entity), modulesDir);
+    const dir = relativeModuleDir(ownNaming.moduleDir, naming.moduleDir);
+    const names = dtoSchemaNames(part.entity);
+    return {
+      ...part,
+      createSchema: names.createWithOwnerSchema,
+      createImport: `../${dir}/dto/${dtoFileStem(part.entity, 'create')}.dto`,
+      outputSchema: names.outputSchema,
+      outputImportPath: `../${dir}/dto/${dtoFileStem(part.entity, 'output')}.dto`,
+      serviceImport: `../${dir}/${emittedStem(part.entity)}.service`,
+      serviceImportFromModule: `${dir}/${emittedStem(part.entity)}.service`,
+    };
+  });
+  const inOwners = apiInput.inOwnersCreate;
+  // A part's create inside its owner's: less the owner's key, which the owner gives, and less its own parts (one
+  // level). The tenant is in no create's keys.
+  const withOwner = inOwners?.inBody
+    ? {
+        schema: dtoSchemaNames(entityName).createWithOwnerSchema,
+        omit: [inOwners.keyProperty, ...createParts.map((p) => p.key)],
+      }
+    : null;
+  dtoExamples.partOutputs = createParts.map((p) => `${p.key}: [exampleOf(${p.outputSchema})]`).join(', ');
+  const created = createParts.length === 0
+    ? null
+    : { schema: dtoSchemaNames(entityName).createdSchema, dto: dtoSchemaNames(entityName).createdDto };
+
   // The controller's parameter examples: `:id` is a placeholder guid (with the same caveat as a FK), and `?include=`
   // shows the route's first allowlisted path — only where the route has an allowlist, since any value elsewhere is
   // a 400.
@@ -3287,6 +3348,13 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     update: dtoExamples.update.includes('exampleOf('),
     output: dtoExamples.output.includes('exampleOf('),
   };
+  dtoExamples.importsExampleOf.create ||= createParts.length > 0 || withOwner !== null;
+  // PART-4: the body's example has one part in each list. Every `create` example is an object literal.
+  if (createParts.length > 0) {
+    const lists = createParts.map((p) => `${p.key}: [exampleOf(${p.createSchema})]`).join(', ');
+    dtoExamples.create = `${dtoExamples.create.slice(0, -1).trimEnd().replace(/\{$/, '{ ')}${dtoExamples.create.replace(/\s/g, '') === '{}' ? '' : ', '}${lists} }`;
+  }
+  dtoExamples.importsExampleOf.output ||= createParts.length > 0;
 
   // Integration write-surface derivation (#374) — null unless pattern: Integrated.
   // Pass sinkPolicy (#490) so the delete knob and exclude_fields knob are applied
@@ -3572,6 +3640,11 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     processedFields: nonFkFields,
     createDtoFields: createDtoFieldsWithZod,
     dtoExamples,
+    createParts,
+    maxPartsPerList: MAX_PARTS_PER_LIST,
+    withOwner,
+    basePartKeys,
+    created,
     descriptionMeta,
     paramExamples,
     defaultSort,
@@ -3586,6 +3659,12 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     publicImport,
     // H-1b2: every routed command's OpenAPI operation (`templates/_shared/openapi-operations.mjs`): the Nest
     // controller's decorators and the Hono app's `registerPath` calls both print from it.
+    // PART-4: the create of an owner that takes parts answers with them, through its own schema.
+    createAnswers: wholeRowAnswers({
+      // A part may keep a column back where its owner keeps none: `public<Owner>` goes into each list by the part's entry.
+      picksOutput: hidden.own.length + hidden.base.length > 0 || created !== null,
+      publicName: `public${classNames.entity}`,
+    }),
     openApiOperations: openApiOperations({
       apiSurface,
       paramExamples,
@@ -3593,6 +3672,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       sortsByCustomFields: searchQuery?.customFields ?? false,
       filterParams: searchQuery?.filterParams ?? [],
       outputDto: classNames.outputDto,
+      // PART-4: the create of an owner that takes parts answers with them.
+      createdDto: created?.dto ?? classNames.outputDto,
       createDto: classNames.createDto,
       updateDto: classNames.updateDto,
       // SHAPES-1: the read routes' bodies (`shapes.readBodies`).
