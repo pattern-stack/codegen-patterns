@@ -1210,9 +1210,10 @@ function processQueries(queriesBlock, processedFields, entityNamePascal) {
 // ============================================================================
 
 /**
- * Process the `queries: - name: search` declaration into template locals.
+ * What the templates print of an entity's search. Whether it has one, and whether it takes custom fields, is the
+ * derivation's to say; its filters by column are the `queries: - name: search` declaration's.
  *
- * A search query compiles down to:
+ * A search compiles down to:
  *   - The service's `search`, which ANDs the filters (and the optional
  *     ilike search) into a `where` and pages through its `page`, so search
  *     returns the list's own `Page<T>` (#744), and a `SearchXsUseCase` class
@@ -1225,14 +1226,11 @@ function processQueries(queriesBlock, processedFields, entityNamePascal) {
  * An entity has one search: a second is refused before anything is
  * written (`searchIssues`, `src/derived/api/searches.ts`).
  */
-function processSearchQueries(queriesBlock, columns, entityName, entityNamePascal, entityNamePlural, entityNamePluralPascal) {
-  if (!queriesBlock || !Array.isArray(queriesBlock)) return null;
-  const search = queriesBlock.find((q) => q && q.name === 'search');
-  if (!search) return null;
-
-  const filters = Array.isArray(search.filters) ? search.filters : [];
-  if (filters.length === 0) return null;
-
+function processSearchQueries(apiSurface, queriesBlock, columns, entityName, entityNamePascal, entityNamePlural, entityNamePluralPascal) {
+  if (!apiSurface.service.methods.some((m) => m.kind === 'search')) return null;
+  const customFields = apiSurface.repository.methods.some((m) => m.kind === 'fields_search');
+  const search = (queriesBlock ?? []).find((q) => q && q.name === 'search') ?? {};
+  const filters = search.filters ?? [];
   const searchField = typeof search.search === 'string' ? search.search : null;
 
   // The filters schema's fields, one line each: the Nest search controller and the pattern-stack search command (H-1)
@@ -1289,17 +1287,22 @@ function processSearchQueries(queriesBlock, columns, entityName, entityNamePasca
   const filtersSchemaFields = [
     ...resolvedFilters.map((f) => `  ${f.camelName}: ${filterRow(f).chain(f)}.optional(),`),
     ...(searchField ? ['  search: z.string().optional(),'] : []),
+    // FIELDS-2: every custom field its tenant has is a filter. Which ones there are, the store looks up.
+    ...(customFields ? ['  fields: customFieldsFilterSchema.optional(),'] : []),
   ];
 
   return {
     filters: resolvedFilters,
     // The keys a caller filters by, as the list's refusal of an unknown key names them (HTTP-1).
-    filterKeys: [...resolvedFilters.map((f) => f.camelName), ...(searchField ? ['search'] : [])],
+    filterKeys: [...resolvedFilters.map((f) => f.camelName), ...(searchField ? ['search'] : []), ...(customFields ? ['fields.<key>'] : [])],
     // The same keys as the API document lists them.
     filterParams: [
       ...resolvedFilters.map((f) => ({ name: f.camelName, ...filterRow(f).document(f), description: `Only rows whose ${f.camelName} is this.` })),
       ...(searchField ? [{ name: 'search', type: 'string', description: `Only rows whose ${camelCase(searchField)} contains this, in any case.` }] : []),
+      // In words: the document is the same for everybody, and each tenant has its own keys.
+      ...(customFields ? [{ name: 'fields.{key}', type: 'string', description: `Only rows whose custom field {key} is this: fields.stage=won. An option is its key; a field with several options takes the parameter more than once, and only rows with all of them match. GET /${entityNamePlural}/custom-fields lists the keys.` }] : []),
     ],
+    customFields,
     filtersSchemaFields,
     searchField,
     searchFieldCamel: searchField ? camelCase(searchField) : null,
@@ -2311,7 +2314,6 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const columnFactsOf = (def) =>
     entityTableColumns({ definition: def, definitionOf, tenancyColumn: projectTenancyColumn, behaviorsTimezone: projectBehaviorsTimezone });
   const tableColumnFacts = columnFactsOf(definition);
-  const searchQuery = processSearchQueries(queriesBlock, tableColumnFacts, entityName, entityNamePascal, entityNamePlural, entityNamePluralPascal);
   // Every column of the row a write returns, by name: a family child's is flat, its base's columns included. What a typed
   // event's payload may read (LAYER-3).
   const baseColumnFacts = family.child ? columnFactsOf(definitionOf(family.child.baseName, `'${entityName}' inherits '${family.child.baseName}'`)) : [];
@@ -2696,6 +2698,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     entityLookup: (name) => (entityLookup ? entityLookup(name) : null),
   };
   const apiSurface = deriveEntityApiSurface(apiInput);
+  const searchQuery = processSearchQueries(apiSurface, queriesBlock, tableColumnFacts, entityName, entityNamePascal, entityNamePlural, entityNamePluralPascal);
   // ACCESS-2c-2 — what each service method asks for, over the whole set: a part's permission is its owner's.
   const serviceAccess = entityAccessLocals({
     definitions: wholeSet,
@@ -3563,6 +3566,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       apiSurface,
       paramExamples,
       defaultSort,
+      sortsByCustomFields: searchQuery?.customFields ?? false,
       filterParams: searchQuery?.filterParams ?? [],
       outputDto: classNames.outputDto,
       createDto: classNames.createDto,

@@ -25,6 +25,8 @@ const _systemActor = _publishes.some((p) => p.fields.some((f) => f.source.from =
 const _isApiRead = (m) => m.kind === 'get' || m.kind === 'page' || m.kind === 'search';
 const _apiReads = apiSurface.service.methods.filter(_isApiRead);
 const _searchApi = _apiReads.find((m) => m.kind === 'search');
+// FIELDS-2: an entity with custom fields has a search whether or not its YAML declares one.
+const _filtersByColumn = _searchApi !== undefined && searchQuery.filters.length > 0;
 _%>
 <% if (!patternStackWiring) { -%>
 import { Injectable, Inject, Optional<% if (junctionFanOut.length > 0) { %>, forwardRef<% } %> } from '@nestjs/common';
@@ -142,9 +144,12 @@ import { flattenBase } from '<%= inheritanceImport %>';
 import { <%= shapes.shapesConst %>, type <%= classNames.entity %>ReadOptions, type <%= classNames.entity %>ResultOfRead } from './<%= entityFileStem %>.shapes';
 <% } -%>
 <% if (_cf) { -%>
-import type { CustomFieldDescription as RuntimeCustomFieldDescription, FieldsRead as RuntimeFieldsRead, ReadsCustomFields as RuntimeReadsCustomFields } from '<%= customFieldsImport %>';
+import type { CustomFieldDescription as RuntimeCustomFieldDescription, CustomFieldInputs as RuntimeCustomFieldInputs, CustomFieldsFound as RuntimeCustomFieldsFound, FieldsRead as RuntimeFieldsRead, ReadsCustomFields as RuntimeReadsCustomFields } from '<%= customFieldsImport %>';
+import { customFieldIn } from '<%= queryFieldsImport %>';
 <% } -%>
-<% if (_searchApi) { -%>
+<% if (_searchApi && !_filtersByColumn) { -%>
+import { and } from 'drizzle-orm';
+<% } else if (_searchApi) { -%>
 import { and, eq<% if (searchQuery.searchField) { %>, ilike<% } %>, type SQL } from 'drizzle-orm';
 <% } -%>
 <% if (eavEnabled) { -%>
@@ -165,13 +170,21 @@ import type { <%= fan.counterpartyPascal %> } from '<%= fan.counterpartyEntityIm
 <%_ }) _%>
 
 <% if (_searchApi) { -%>
+<% if (_filtersByColumn) { -%>
 /** The list query (paging + sort) plus the filters declared in <%= entityName %>.yaml's `queries: - name: search`. */
+<% } else { -%>
+/** The list query (paging + sort) plus the custom fields to match. */
+<% } -%>
 export interface <%= searchQuery.inputTypeName %> extends RuntimeListQuery {
 <% searchQuery.filters.forEach((f) => { -%>
   <%= f.camelName %>?: <%- f.tsType %>;
 <% }) -%>
 <% if (searchQuery.searchField) { -%>
   search?: string;
+<% } -%>
+<% if (_cf) { -%>
+  /** Custom fields to match, by key. */
+  fields?: RuntimeCustomFieldInputs;
 <% } -%>
 }
 
@@ -754,15 +767,27 @@ _%>
    * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
    * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
    * widening what the reader can see.
+<%_ if (_cf) { _%>
+   *
+   * FIELDS-2: `fields` keeps the rows whose custom fields have these values, and a `sort_by` of `fields.<key>` sorts by one,
+   * with the rows that don't have it last. Their keys are looked up first, in one statement.
+<%_ } _%>
    */
   async <%= m.name %><R extends <%= E %>ReadOptions = typeof <%= shapes.shapesConst %>.summary>(
     <%= _query %>?: RuntimeListQuery,
-    <%= _opts %>: { read?: R; where?: RuntimeRowFilter<typeof <%= _sortTable %>> } = {},
+    <%= _opts %>: { read?: R; where?: RuntimeRowFilter<typeof <%= _sortTable %>><% if (_cf) { %>; fields?: RuntimeCustomFieldInputs<% } %> } = {},
   ): Promise<RuntimePage<<%= E %>ResultOfRead<R>>> {
 <%- _asks(m) -%>
-    const { read: readShape = <%= shapes.shapesConst %>.summary, where: whereClause } = <%= _opts %>;
+    const { read: readShape = <%= shapes.shapesConst %>.summary, where: <%= _cf ? 'rowFilter, fields: fieldValues' : 'whereClause' %> } = <%= _opts %>;
 <%_ } _%>
     const resolvedQuery = resolveListQuery(<%= _query %>);
+<%_ if (_cf) { _%>
+
+    // A custom field's key is read before a column's name is turned to camelCase, so `fields.due_date` stays that key.
+    const sortField = customFieldIn(resolvedQuery.sortBy);
+    const { where: fieldFilter, sort: fieldValue }: RuntimeCustomFieldsFound = await this.repository.<%= apiSurface.repository.methods.find((x) => x.kind === 'fields_search').name %>({ fields: fieldValues, sortBy: sortField ?? undefined });
+    const whereClause: typeof rowFilter = fieldFilter === undefined ? rowFilter : (t) => and(rowFilter?.(t), fieldFilter(t));
+<%_ } _%>
 
 <%_ if (_sortTimestamps) { _%>
     // Default sort: `created_at desc, id desc` (id is the stable keyset
@@ -830,8 +855,17 @@ _%>
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = <%- _sortable(_sortTable, hiddenColumns.own, _query) %>;
-    if (<%= _query %>?.sort_by && !isKnownColumn) throw unknownSortColumn(<%= _query %>.sort_by, '<%= entityName %>');
+    if (<%= _query %>?.sort_by && !isKnownColumn<% if (_cf) { %> && fieldValue === undefined<% } %>) throw unknownSortColumn(<%= _query %>.sort_by, '<%= entityName %>');
+<%_ if (_cf) { _%>
+    const sortTerms: RuntimeSortTerm[] = fieldValue !== undefined
+      ? [
+          { value: fieldValue, direction: resolvedQuery.sortOrder },
+          { column: 'id', direction: 'desc' },
+        ]
+      : isKnownColumn
+<%_ } else { _%>
     const sortTerms: RuntimeSortTerm[] = isKnownColumn
+<%_ } _%>
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },
@@ -907,11 +941,23 @@ _%>
 <%_ const [_in, _opts] = m.params.map((p) => p.name); _%>
 
   /**
+<%_ if (_filtersByColumn) { _%>
    * Filtered search — generated from the `queries: - name: search` block.
+<%_ } else { _%>
+   * Search by custom fields (`custom_fields:`).
+<%_ } _%>
    *
+<%_ if (_cf) { _%>
+   * Every custom field is a filter too, under `fields`, by its key.
+   *
+<%_ } _%>
+<%_ if (_filtersByColumn) { _%>
    * A search is the list with a `where`: it ANDs the declared filters<% if (searchQuery.searchField) { %>
    * (and an ilike on `<%= searchQuery.searchField %>`)<% } %> and pages through `<%= m.delegatesTo.method %>`,
    * so paging, sort and the `Page<T>` envelope are the list endpoint's own (#744).
+<%_ } else { _%>
+   * It pages through `<%= m.delegatesTo.method %>`, so paging, sort and the `Page<T>` envelope are the list endpoint's own (#744).
+<%_ } _%>
 <%_ if (_child) { _%>
    * `include` is the typed include tree, as `<%= m.delegatesTo.method %>` takes it.
    */
@@ -929,6 +975,10 @@ _%>
   ): Promise<RuntimePage<<%= E %>ResultOfRead<R>>> {
 <%- _asks(m) -%>
 <%_ } _%>
+<%_ if (!_filtersByColumn) { _%>
+    return this.<%= m.delegatesTo.method %>(<%= _in %>, { ...<%= _opts %>, fields: <%= _in %>.fields });
+  }
+<%_ } else { _%>
     // A ROW FILTER, not a rendered SQL: the list renders it against the table
     // handle its executing path holds — the aliased root on the relational path
     // (READ-1 §4). Built from `t`, never from the imported table.
@@ -957,8 +1007,9 @@ _%>
 <%_ } _%>
     ].some(globalThis.Boolean);
 
-    return this.<%= m.delegatesTo.method %>(<%= _in %>, { ...<%= _opts %>, ...(hasFilter ? { where: rowFilter } : {}) });
+    return this.<%= m.delegatesTo.method %>(<%= _in %>, { ...<%= _opts %>, ...(hasFilter ? { where: rowFilter } : {})<% if (_cf) { %>, fields: <%= _in %>.fields<% } %> });
   }
+<%_ } _%>
 <%_ } _%>
 <%_ if (_last) { _%>
 

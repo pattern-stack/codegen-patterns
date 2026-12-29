@@ -181,6 +181,30 @@
 				}
 			},
 			{
+				"name": "customFieldsSearch",
+				"kind": "fields_search",
+				"emitted": true,
+				"params": [
+					{
+						"name": "asked"
+					}
+				],
+				"returns": "none",
+				"readOptions": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "customer"
+						},
+						"path": [
+							"custom_fields"
+						]
+					}
+				}
+			},
+			{
 				"name": "exists",
 				"kind": "inherited",
 				"emitted": false,
@@ -387,10 +411,46 @@
 						"entity": "customer",
 						"layer": "repository",
 						"method": "count"
+					},
+					{
+						"entity": "customer",
+						"layer": "repository",
+						"method": "customFieldsSearch"
 					}
 				],
 				"origin": {
 					"from": "base"
+				}
+			},
+			{
+				"name": "search",
+				"kind": "search",
+				"emitted": true,
+				"params": [
+					{
+						"name": "searchInput"
+					},
+					{
+						"name": "searchOptions"
+					}
+				],
+				"returns": "many",
+				"delegatesTo": {
+					"entity": "customer",
+					"layer": "service",
+					"method": "page"
+				},
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "customer"
+						},
+						"path": [
+							"custom_fields"
+						]
+					}
 				}
 			},
 			{
@@ -524,6 +584,27 @@
 			},
 			"origin": {
 				"from": "base"
+			}
+		},
+		{
+			"className": "SearchCustomersUseCase",
+			"kind": "search",
+			"calls": {
+				"entity": "customer",
+				"layer": "service",
+				"method": "search"
+			},
+			"origin": {
+				"from": "yaml",
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "customer"
+					},
+					"path": [
+						"custom_fields"
+					]
+				}
 			}
 		}
 	],
@@ -707,6 +788,43 @@
 			"origin": {
 				"from": "base"
 			}
+		},
+		{
+			"name": "customer search",
+			"procedure": "search",
+			"summary": "Search customers",
+			"useCase": "SearchCustomersUseCase",
+			"kind": "search",
+			"useCaseKey": "search",
+			"effect": "read",
+			"input": {
+				"id": false,
+				"include": false,
+				"query": "search"
+			},
+			"http": {
+				"tag": "customers",
+				"verb": "GET",
+				"path": "/customers/search",
+				"binding": {
+					"path": [],
+					"query": "all",
+					"body": false
+				},
+				"success": 200
+			},
+			"origin": {
+				"from": "yaml",
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "customer"
+					},
+					"path": [
+						"custom_fields"
+					]
+				}
+			}
 		}
 	],
 	"commandsConst": "customerCommands",
@@ -786,6 +904,26 @@
 				"useCase": "DeleteCustomerUseCase",
 				"origin": {
 					"from": "base"
+				}
+			},
+			{
+				"verb": "GET",
+				"path": "/customers/search",
+				"controller": "CustomerSearchController",
+				"handler": "search",
+				"operationId": "searchCustomers",
+				"useCase": "SearchCustomersUseCase",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "customer"
+						},
+						"path": [
+							"custom_fields"
+						]
+					}
 				}
 			}
 		],

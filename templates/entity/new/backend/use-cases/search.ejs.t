@@ -17,7 +17,7 @@ import type { <%= classNames.entity %>Flat } from '../<%= entityFileStem %>.repo
 import { <%= shapes.shapesConst %>, type <%= classNames.entity %>ResultOfRead } from '../<%= entityFileStem %>.shapes';
 <% } -%>
 
-/** One line (LAYER-2): the service's `<%= _search %>` ANDs the declared filters and pages through the list. */
+/** One line (LAYER-2): the service's `<%= _search %>` <% if (searchQuery.filters.length > 0) { %>ANDs the declared filters<% } else { %>takes the custom fields to match<% } %> and pages through the list. */
 <% if (!patternStackWiring) { -%>
 @Injectable()
 <% } -%>

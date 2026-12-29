@@ -12,5 +12,8 @@ fields:
   status: { type: enum, choices: [open, won, lost], required: true, default: open, index: true }
 custom_fields:
   references: [warehouse, catalog_entry]
+queries:
+  - name: search
+    filters: [status]
 indexes:
   - fields: [status]

@@ -17,11 +17,21 @@ export interface CustomFieldValueRow {
   readonly names: 'option' | 'options' | null;
   /** What was sent, as it is kept. Never asked about a value that clears the field ({@link clearsField}). */
   read(sent: unknown): ReadValue;
+  /**
+   * What a filter was sent, as {@link read} takes it. A query string has only text, and one choice in it is no list. Anything
+   * it doesn't know comes back as it is, for `read` to refuse.
+   */
+  fromQuery(sent: unknown): unknown;
 }
 
 export const MAX_TEXT = 10_000;
 export const MAX_DIGITS = 100;
 export const MAX_CHOICES = 100;
+/**
+ * How many values one search matches, each option of a list being one. Each is a condition of its own on the page and on its
+ * count, and what Postgres takes to plan them grows with their square: 20 are planned in a moment, 100 in seconds.
+ */
+export const MAX_MATCHES = 20;
 /** An option's key is no longer than this (its column's `max_length`), so a longer text names none. */
 export const MAX_OPTION_KEY = 255;
 /** A JSON number is a double: up to here every decimal comes out of one as it went in. */
@@ -29,6 +39,9 @@ const EXACT_DIGITS = 15;
 
 const is = <T>(value: T): ReadValue<T> => ({ ok: true, value });
 const takes = (what: string): ReadValue<never> => ({ ok: false, takes: what });
+
+const asSent = (sent: unknown): unknown => sent;
+const TRUTH: ReadonlyMap<unknown, boolean> = new Map([['true', true], ['false', false]]);
 
 /**
  * Postgres keeps no zero byte, and half of a surrogate pair is no character: at a text's end it is an error of the driver's,
@@ -82,13 +95,18 @@ function readKeys(sent: unknown): ReadValue {
 }
 
 export const CUSTOM_FIELD_VALUES = {
-  text: { prop: 'textValue', names: null, read: readText },
-  number: { prop: 'numberValue', names: null, read: readNumber },
-  boolean: { prop: 'booleanValue', names: null, read: (sent) => (typeof sent === 'boolean' ? is(sent) : takes('true or false')) },
-  date: { prop: 'dateValue', names: null, read: readDate },
-  moment: { prop: 'momentValue', names: null, read: readMoment },
-  option: { prop: 'optionValue', names: 'option', read: (sent) => (isKey(sent) ? is(sent) : takes("an option's key")) },
-  options: { prop: null, names: 'options', read: readKeys },
+  text: { prop: 'textValue', names: null, read: readText, fromQuery: asSent },
+  number: { prop: 'numberValue', names: null, read: readNumber, fromQuery: asSent },
+  boolean: {
+    prop: 'booleanValue',
+    names: null,
+    read: (sent) => (typeof sent === 'boolean' ? is(sent) : takes('true or false')),
+    fromQuery: (sent) => TRUTH.get(sent) ?? sent,
+  },
+  date: { prop: 'dateValue', names: null, read: readDate, fromQuery: asSent },
+  moment: { prop: 'momentValue', names: null, read: readMoment, fromQuery: asSent },
+  option: { prop: 'optionValue', names: 'option', read: (sent) => (isKey(sent) ? is(sent) : takes("an option's key")), fromQuery: asSent },
+  options: { prop: null, names: 'options', read: readKeys, fromQuery: (sent) => (isKey(sent) ? [sent] : sent) },
 } as const satisfies Record<string, CustomFieldValueRow>;
 
 export type CustomFieldValueType = keyof typeof CUSTOM_FIELD_VALUES;
@@ -101,7 +119,7 @@ const GUID = z.guid();
  */
 export const referenceValue = (type: string, prop: string): CustomFieldValueRow & { readonly takes: string } => {
   const what = `the id of a ${type}`;
-  return { prop, names: null, takes: what, read: (sent) => (GUID.safeParse(sent).success ? is(sent) : takes(what)) };
+  return { prop, names: null, takes: what, read: (sent) => (GUID.safeParse(sent).success ? is(sent) : takes(what)), fromQuery: asSent };
 };
 
 /** Whether what was sent empties the field, whatever its type: an empty value is no row. */

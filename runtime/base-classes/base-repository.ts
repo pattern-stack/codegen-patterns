@@ -217,12 +217,23 @@ interface NamedRow extends LinkEnd {
   readonly reference?: true;
 }
 
-/** One ordering term, as a COLUMN KEY rather than a rendered expression. */
-export interface SortTerm {
+/** One ordering term: a COLUMN KEY rather than a rendered expression, or a value the table has no column for. */
+export type SortTerm = ColumnSort | ValueSort;
+
+export interface ColumnSort {
   /** camelCase column key on this entity's table. */
   column: string;
   direction: 'asc' | 'desc';
 }
+
+/** Rows without the value come last, whichever way it goes. */
+export interface ValueSort {
+  value: RowValue;
+  direction: 'asc' | 'desc';
+}
+
+/** A value of a row that is no column of its table (a custom field's): a function of the table handle, as {@link RowFilter} is. */
+export type RowValue = (table: PgTable) => SQL;
 
 /**
  * A row predicate as a FUNCTION of the table handle (READ-1 §4, #840).
@@ -1470,6 +1481,7 @@ export abstract class BaseRepository<
   ): SQL[] | undefined {
     if (!sort || sort.length === 0) return undefined;
     return sort.map((term) => {
+      if ('value' in term) return sql`${(term.direction === 'asc' ? asc : desc)(term.value(table))} nulls last`;
       const col = column(table, term.column, this.constructor.name);
       return (term.direction === 'asc' ? asc : desc)(col);
     });

@@ -29,6 +29,15 @@ describe('normalise', () => {
 		]);
 	});
 
+	it("opens a page's cursor, so that the row it ends on is compared; one that can't be opened stays as it is", () => {
+		const cursor = Buffer.from(JSON.stringify(['2026-11-28T20:46:54.123Z', ID_B])).toString('base64url');
+		const t: Transcript = [{ step: 'list', answer: json(200, { items: [{ id: ID_A }, { id: ID_B }], nextCursor: cursor }) }];
+		expect(normalise(t)[0]!.answer.body).toEqual({ items: [{ id: '<id:1>' }, { id: '<id:2>' }], nextCursor: ['<timestamp>', '<id:2>'] });
+		for (const nextCursor of [null, 'no cursor']) {
+			expect(normalise([{ step: 'list', answer: json(200, { nextCursor }) }])[0]!.answer.body).toEqual({ nextCursor });
+		}
+	});
+
 	it('leaves any other spelling as it is, so the diff sees it: an upper-case id, an offset, no milliseconds', () => {
 		const t: Transcript = [
 			{ step: 's', answer: json(200, { id: ID_A.toUpperCase(), at: '2026-11-28T20:46:54+00:00', also: '2026-11-28T20:46:54Z' }) },

@@ -19,7 +19,15 @@ import { hasColumn, type ListOptions, type ReadOptions, type RowFilter as Runtim
 import { buildPage, resolveListQuery, unknownSortColumn, type ListQuery as RuntimeListQuery, type Page as RuntimePage } from '@shared/http/page';
 import { customers, type Customer } from './customer.entity';
 import { CustomerShapes, type CustomerReadOptions, type CustomerResultOfRead } from './customer.shapes';
-import type { CustomFieldDescription as RuntimeCustomFieldDescription, FieldsRead as RuntimeFieldsRead, ReadsCustomFields as RuntimeReadsCustomFields } from '@shared/base-classes/custom-fields';
+import type { CustomFieldDescription as RuntimeCustomFieldDescription, CustomFieldInputs as RuntimeCustomFieldInputs, CustomFieldsFound as RuntimeCustomFieldsFound, FieldsRead as RuntimeFieldsRead, ReadsCustomFields as RuntimeReadsCustomFields } from '@shared/base-classes/custom-fields';
+import { customFieldIn } from '@shared/http/query-fields';
+import { and } from 'drizzle-orm';
+
+/** The list query (paging + sort) plus the custom fields to match. */
+export interface SearchCustomersInput extends RuntimeListQuery {
+  /** Custom fields to match, by key. */
+  fields?: RuntimeCustomFieldInputs;
+}
 
 @Injectable()
 export class CustomerService extends WithAnalytics(
@@ -44,7 +52,7 @@ export class CustomerService extends WithAnalytics(
     // findById / findByIds / list are forwarded below and the API reads are defined
     // there — a method of that name (or `count`) on a pattern's service base would
     // never run, so construction throws, naming it.
-    this.claimGeneratedReads(CustomerService, ['get', 'page'], 'customer.read');
+    this.claimGeneratedReads(CustomerService, ['get', 'page', 'search'], 'customer.read');
   }
 
   /** What every read of a customer asks for, those inherited from BaseService among them. */
@@ -168,14 +176,22 @@ export class CustomerService extends WithAnalytics(
    * options (the controller's HTTP default widened by an allowlisted `?include=`, or an internal caller's) gets
    * exactly those. Every hop is scoped by the relations manifest, so pagination composes with a nested read without
    * widening what the reader can see.
+   *
+   * FIELDS-2: `fields` keeps the rows whose custom fields have these values, and a `sort_by` of `fields.<key>` sorts by one,
+   * with the rows that don't have it last. Their keys are looked up first, in one statement.
    */
   async page<R extends CustomerReadOptions = typeof CustomerShapes.summary>(
     listQuery?: RuntimeListQuery,
-    listOptions: { read?: R; where?: RuntimeRowFilter<typeof customers> } = {},
+    listOptions: { read?: R; where?: RuntimeRowFilter<typeof customers>; fields?: RuntimeCustomFieldInputs } = {},
   ): Promise<RuntimePage<CustomerResultOfRead<R>>> {
     this.access.require('customer.read');
-    const { read: readShape = CustomerShapes.summary, where: whereClause } = listOptions;
+    const { read: readShape = CustomerShapes.summary, where: rowFilter, fields: fieldValues } = listOptions;
     const resolvedQuery = resolveListQuery(listQuery);
+
+    // A custom field's key is read before a column's name is turned to camelCase, so `fields.due_date` stays that key.
+    const sortField = customFieldIn(resolvedQuery.sortBy);
+    const { where: fieldFilter, sort: fieldValue }: RuntimeCustomFieldsFound = await this.repository.customFieldsSearch({ fields: fieldValues, sortBy: sortField ?? undefined });
+    const whereClause: typeof rowFilter = fieldFilter === undefined ? rowFilter : (t) => and(rowFilter?.(t), fieldFilter(t));
 
     // Default sort: `id desc`. This entity has no `timestamps` behavior, and
     // needs no `created_at`: the uuid primary key is already a total order,
@@ -196,8 +212,13 @@ export class CustomerService extends WithAnalytics(
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
     const isKnownColumn = !!listQuery?.sort_by && hasColumn(customers, sortColumn);
-    if (listQuery?.sort_by && !isKnownColumn) throw unknownSortColumn(listQuery.sort_by, 'customer');
-    const sortTerms: RuntimeSortTerm[] = isKnownColumn
+    if (listQuery?.sort_by && !isKnownColumn && fieldValue === undefined) throw unknownSortColumn(listQuery.sort_by, 'customer');
+    const sortTerms: RuntimeSortTerm[] = fieldValue !== undefined
+      ? [
+          { value: fieldValue, direction: resolvedQuery.sortOrder },
+          { column: 'id', direction: 'desc' },
+        ]
+      : isKnownColumn
       ? [
           { column: sortColumn, direction: resolvedQuery.sortOrder },
           { column: 'id', direction: 'desc' },
@@ -225,6 +246,22 @@ export class CustomerService extends WithAnalytics(
     ]);
 
     return buildPage(pageRows, rowTotal, resolvedQuery);
+  }
+
+  /**
+   * Search by custom fields (`custom_fields:`).
+   *
+   * Every custom field is a filter too, under `fields`, by its key.
+   *
+   * It pages through `page`, so paging, sort and the `Page<T>` envelope are the list endpoint's own (#744).
+   * With no `read`, each row is the `summary`, as `page`'s is.
+   */
+  async search<R extends CustomerReadOptions = typeof CustomerShapes.summary>(
+    searchInput: SearchCustomersInput,
+    searchOptions: { read?: R } = {},
+  ): Promise<RuntimePage<CustomerResultOfRead<R>>> {
+    this.access.require('customer.read');
+    return this.page(searchInput, { ...searchOptions, fields: searchInput.fields });
   }
 
 

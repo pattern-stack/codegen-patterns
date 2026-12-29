@@ -58,6 +58,9 @@ import { <%= shapes.shapesConst %> } from './<%= entityFileStem %>.shapes';
 <% if (_search) { -%>
 import { listQuerySchema } from '<%= paginationImport %>';
 <% } -%>
+<% if (searchQuery?.customFields) { -%>
+import { customFieldsFilterSchema } from '<%= customFieldsBodyImport %>';
+<% } -%>
 <% if (_pickNames.length > 0) { -%>
 import { <%= _pickNames.join(', ') %> } from '<%= outputImport %>';
 import { <%= classNames.outputSchema %> } from './dto/<%= outputDtoStem %>.dto';
@@ -81,7 +84,7 @@ import type { <%= classNames.entity %>Services } from './<%= entityFileStem %>.w
 type UseCases = <%= classNames.entity %>Services['useCases'];
 <% if (_search) { -%>
 
-/** The search's input: the list query (paging, sort) plus the filters declared in <%= entityName %>.yaml. */
+/** The search's input: the list query (paging, sort) plus <% if (searchQuery.filters.length > 0) { %>the filters declared in <%= entityName %>.yaml<% if (searchQuery.customFields) { %> and its custom fields<% } %><% } else { %>its custom fields<% } %>. */
 const <%= searchQuery.filtersSchemaName %> = listQuerySchema({
 <% searchQuery.filtersSchemaFields.forEach((line) => { -%>
 <%- line %>

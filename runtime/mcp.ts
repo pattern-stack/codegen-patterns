@@ -19,6 +19,7 @@ import { enterRequest } from './base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand } from './commands';
 import { logCrash } from './database-steps';
 import { pageWithDays, withDays, type DayMap } from './days';
+import { customFieldIn } from './http/query-fields';
 import { createLogger } from './logger';
 import { WORKSPACE_REQUIRED, type WayInHandler } from './requester';
 
@@ -414,7 +415,7 @@ export const MCP_TOOLS: Readonly<Record<McpToolName, McpTool>> = {
         entity,
         filters: VALUES.optional().describe('Exact values to match, by the names describe_entities lists as filters. Every one must match.'),
         query: z.string().min(1).optional().describe("Text to find in the one field describe_entities gives as query_field. It is matched as one piece; capitals don't matter; % stands for any text and _ for any one character. Leave it out where there is no query_field."),
-        sort_by: z.string().optional().describe('A field to sort by, by the name describe_entities lists. Records where that field is empty come first in desc order and last in asc.'),
+        sort_by: z.string().optional().describe('A field to sort by, by the name describe_entities lists. Records where that field is empty come first in desc order and last in asc. A custom field is fields.<key>: records without it come last in both.'),
         sort_order: z.enum(['asc', 'desc']).optional().describe('Which way sort_by goes: desc when you leave it out.'),
         page: z.number().int().min(1).optional().describe('The page to get, from 1.'),
         page_size: z.number().int().min(1).max(pageSize.max).default(pageSize.default).describe('How many records in a page.'),
@@ -426,7 +427,10 @@ export const MCP_TOOLS: Readonly<Record<McpToolName, McpTool>> = {
         return refused(refuse('sort-order-alone', 'sort_order says which way sort_by goes, and there is no sort_by', 'give sort_by too, or leave sort_order out').refusal);
       }
       const names = at.entity.fields.map((field) => field.name);
-      const sort = at.unknown('field', sort_by === undefined ? [] : [sort_by], names);
+      // The keys of custom fields are the workspace's own, so the command knows them and this doesn't.
+      const custom = at.entity.operations.custom_fields !== undefined;
+      const byCustomField = custom && sort_by !== undefined && customFieldIn(sort_by) !== null;
+      const sort = at.unknown('field', sort_by === undefined || byCustomField ? [] : [sort_by], custom ? [...names, 'fields.<key>'] : names);
       if (sort) return refused(sort);
       const given = Object.keys(filters);
       const paging = { page, pageSize: page_size, sort_by, sort_order };
@@ -541,7 +545,7 @@ async function customFields(at: Target): Promise<Json> {
   if (at.entity.operations.custom_fields === undefined) return {};
   const outcome = await at.run('custom_fields', {});
   if (!outcome.ok) return { custom_fields: [], custom_fields_not_shown: outcome.refusal.detail };
-  return { custom_fields: outcome.result, custom_fields_note: 'A record has them inside fields, by key, and create_record and update_record take them there. A number is text, an option is its key, options is a list of keys. To add an option, create the record that holds one, with the id of its field from here.' };
+  return { custom_fields: outcome.result, custom_fields_note: 'A record has them inside fields, by key, and create_record and update_record take them there. A number is text, an option is its key, options is a list of keys. find_records matches them with filters: { fields: { <key>: value } }, where a list of keys finds the records that have all of them, at most 20 values in one search, each key in a list being one, and sorts by one with sort_by: fields.<key>, unless its type is options. To add an option, create the record that holds one, with the id of its field from here.' };
 }
 
 // ── The server ───────────────────────────────────────────────────────────────

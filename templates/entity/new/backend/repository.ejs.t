@@ -43,7 +43,7 @@ const _isRead = (m) => m.kind === 'count' || m.kind === 'with_base' || m.kind ==
 // The write kinds (S4) close the same run: the `queries:` banner comes after the last of them.
 const _PAIR = ['pair_create', 'pair_update', 'pair_delete', 'pair_restore', 'find_for_write'];
 const _isPair = (m) => _PAIR.includes(m.kind);
-const _isFieldWrite = (m) => m.kind === 'fields_create' || m.kind === 'fields_update' || m.kind === 'fields_find_for_write' || m.kind === 'fields_describe' || m.kind === 'definition_update';
+const _isFieldWrite = (m) => m.kind === 'fields_create' || m.kind === 'fields_update' || m.kind === 'fields_find_for_write' || m.kind === 'fields_describe' || m.kind === 'fields_search' || m.kind === 'definition_update';
 const _isWrite = (m) => _isPair(m) || _isFieldWrite(m) || m.kind === 'kind_guard' || m.kind === 'create_guard' || m.kind === 'upsert_own' || m.kind === 'upsert_through_base' || m.kind === 'version_operation';
 const _child = _methods.some((m) => m.kind === 'with_base') ? familyChild : null;
 // HTTP-1: a row an include adds holds what that entity's own answer does, so its type says a column may be missing.
@@ -170,7 +170,7 @@ import type { <%= _child ? 'ChangeById' : 'VersionSwap' %> } from '<%= versionsI
 import { explainTypeChange } from '<%= customFieldsImport %>';
 <% } -%>
 <% if (_cf) { -%>
-import { CustomFieldStore, type CustomFieldDescription as RuntimeCustomFieldDescription, type CustomFieldInputs as RuntimeCustomFieldInputs, type FieldsRead as RuntimeFieldsRead, type ReadsCustomFields as RuntimeReadsCustomFields, type WithCustomFields as RuntimeWithCustomFields<% if (_upsert) { %>, refuseCustomFields<% } %> } from '<%= customFieldsImport %>';
+import { CustomFieldStore, type CustomFieldDescription as RuntimeCustomFieldDescription, type CustomFieldInputs as RuntimeCustomFieldInputs, type CustomFieldSearch as RuntimeCustomFieldSearch, type CustomFieldsFound as RuntimeCustomFieldsFound, type FieldsRead as RuntimeFieldsRead, type ReadsCustomFields as RuntimeReadsCustomFields, type WithCustomFields as RuntimeWithCustomFields<% if (_upsert) { %>, refuseCustomFields<% } %> } from '<%= customFieldsImport %>';
 import { <%= _cf.tablesConst %> } from './<%= entityFileStem %>.field-values';
 <% } -%>
 <% if (eavEnabled) { -%>
@@ -1119,6 +1119,13 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
   /** The fields the caller's tenant has now. Refused inside `withAllTenants()`: one key is another field in each tenant. */
   async <%= m.name %>(): Promise<RuntimeCustomFieldDescription[]> {
     return this.fieldStore.describe(this.db, this.tenantOf(this.stampTenant({}) as <%= E %>));
+  }
+<%_ } else if (m.kind === 'fields_search') { _%>
+<%_ const [_asked] = m.params.map((x) => x.name); _%>
+
+  /** What `list` and `count` take to match and to sort by the caller's custom fields. Refused inside `withAllTenants()`, as the list of them is. */
+  async <%= m.name %>(<%= _asked %>: RuntimeCustomFieldSearch): Promise<RuntimeCustomFieldsFound> {
+    return this.fieldStore.search(this.db, () => this.tenantOf(this.stampTenant({}) as <%= E %>), <%= _asked %>);
   }
 <%_ } else if (m.kind === 'kind_guard') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>

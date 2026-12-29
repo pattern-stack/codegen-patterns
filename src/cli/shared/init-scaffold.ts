@@ -345,6 +345,7 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'http/tag-group-headings.ts', target: 'http/tag-group-headings.ts' },
 	{ runtime: 'http/output.ts', target: 'http/output.ts' },
 	{ runtime: 'http/custom-fields.ts', target: 'http/custom-fields.ts' },
+	{ runtime: 'http/query-fields.ts', target: 'http/query-fields.ts' },
 	{ runtime: 'http/json-body.guard.ts', target: 'http/json-body.guard.ts', wirings: ['nest'] },
 	// The HTTP include allowlist resolver (REL-2 §5) — imported by EVERY generated
 	// controller, because the `?include=` parameter is validated on every read

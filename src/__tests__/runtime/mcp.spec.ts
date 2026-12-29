@@ -15,6 +15,7 @@ import { createGrantResolver } from '../../../runtime/access/grant-resolver';
 import { isTheAppItself, requireRequester, tryGetRequester, withRequester } from '../../../runtime/base-classes/tenant-context';
 import { attempt } from '../../../runtime/commands';
 import { NotFoundError } from '../../../runtime/errors';
+import { customFieldsFilterSchema } from '../../../runtime/http/custom-fields';
 import { buildPage, listQuerySchema, MAX_PAGE_SIZE, MCP_DEFAULT_PAGE_SIZE, resolveListQuery, type ListQuery } from '../../../runtime/http/pagination';
 import { MCP_TOOLS, mcpWayIn, NOT_OFFERED, type McpApp, type McpEntity } from '../../../runtime/mcp';
 import { workspaceRequired, type RequesterPort } from '../../../runtime/requester';
@@ -543,6 +544,69 @@ describe('an entity as the generator writes one', () => {
     const { answer } = await ask({ filters: { size: 1 }, sort_by: 'signedOn' });
     expect(answer).toMatchObject({ reason: 'sort-with-search', detail: "stock can't be sorted by 'signedOn' together with filters or query" });
     expect((await ask({ sort_by: 'signedOn' })).refused).toBe(false);
+  });
+});
+
+describe('custom fields that people have added (FIELDS-2)', () => {
+  const task = commandsOf('task');
+  const recorded = (name: string, input: z.ZodType, result: (given: unknown) => unknown) =>
+    defineCommand({
+      name: `task ${name}`,
+      summary: name,
+      effect: 'read',
+      input,
+      run: (_apis: unknown, given: unknown) => {
+        ran.push({ command: `task ${name}`, input: given, as: tryGetRequester()?.userId ?? undefined });
+        return attempt(async () => result(given));
+      },
+    });
+  const added = [{ id: ID, key: 'due_date', label: 'Due', type: 'date' }];
+  const page = () => buildPage([{ id: ID }], 1, resolveListQuery({}));
+  const operations = {
+    find_by_id: task.find,
+    list: task.list,
+    search: recorded('search', listQuerySchema({ fields: customFieldsFilterSchema.optional() }), page),
+    custom_fields: recorded('custom-fields', z.object({}), () => added),
+  };
+  const app = { ...APP, entities: { ...APP.entities, task: { fields: FIELDS, includes: {}, table: 'tasks', operations, apis } } } as McpApp<unknown>;
+  const ask = async (args: Record<string, unknown>) => call('find_records', { entity: 'task', ...args }, await connected(app));
+
+  it('a page is sorted by one, whose key goes on as it was written', async () => {
+    expect((await ask({ sort_by: 'fields.due_date', sort_order: 'asc' })).refused).toBe(false);
+    expect(ran).toMatchObject([{ command: 'task list', input: { sort_by: 'fields.due_date', sort_order: 'asc' } }]);
+  });
+
+  it('a filter by one goes on under fields, and sorts by another at once', async () => {
+    const fields = { due_date: '2027-03-12', tags: ['food', 'rent'], vip: true, budget: 7 };
+    expect((await ask({ filters: { fields }, sort_by: 'fields.budget' })).refused).toBe(false);
+    expect(ran).toMatchObject([{ command: 'task search', input: { fields, sort_by: 'fields.budget' } }]);
+  });
+
+  it('describe_entities says how to do both, and lists the filter', async () => {
+    const { answer } = await call('describe_entities', { entity: 'task' }, await connected(app));
+    expect(answer.custom_fields).toEqual(added);
+    expect(answer.custom_fields_note).toContain('filters: { fields: { <key>: value } }');
+    expect(answer.custom_fields_note).toContain('sort_by: fields.<key>');
+    expect(answer.custom_fields_note).toContain('at most 20 values in one search');
+    expect((answer.tools as Record<string, { filters: object }>).find_records!.filters).toHaveProperty('fields.type', 'object');
+  });
+
+  it('sort_by says that records without it come last both ways', async () => {
+    const find = (await (await connected(app)).listTools()).tools.find((t) => t.name === 'find_records')!;
+    expect((find.inputSchema.properties!['sort_by'] as { description: string }).description).toContain('A custom field is fields.<key>: records without it come last in both.');
+  });
+
+  it('a name that is no field is still refused, and is told of custom fields; an entity without them is not', async () => {
+    expect((await ask({ sort_by: 'due_date' })).answer).toEqual({
+      reason: 'unknown-field',
+      detail: "task has no field 'due_date'",
+      instead: 'use only these: id, title, dueOn, opensAt, priority, createdAt, fields.<key>',
+    });
+    const { reason, instead } = await refusal('find_records', { entity: 'project', sort_by: 'fields.due_date' });
+    expect(reason).toBe('unknown-field');
+    expect(instead).not.toContain('fields.');
+    expect((await refusal('find_records', { entity: 'project', filters: { fields: { due_date: 'x' } } })).reason).toBe('unknown-filter');
+    expect(ran).toEqual([]);
   });
 });
 

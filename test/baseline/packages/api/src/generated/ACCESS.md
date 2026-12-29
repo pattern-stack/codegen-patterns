@@ -188,7 +188,7 @@ The check is on the entity that is asked for. These come with it, through its ow
 | contact.create | Add one. | built-in action `create` | 2 generated operations |
 | contact.update | Change one. | built-in action `update` | 2 generated operations |
 | contact.delete | Remove one. | built-in action `delete` | 2 generated operations |
-| customer.read | See it. | built-in action `read` | 11 generated operations |
+| customer.read | See it. | built-in action `read` | 13 generated operations |
 | customer.create | Add one. | built-in action `create` | 2 generated operations |
 | customer.update | Change one. | built-in action `update` | 2 generated operations |
 | customer.delete | Remove one. | built-in action `delete` | 2 generated operations |

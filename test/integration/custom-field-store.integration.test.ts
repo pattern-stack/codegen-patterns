@@ -3,21 +3,24 @@
  * the generator prints for `test/fixtures/entities/customer.yaml` (the baseline's), created by drizzle-kit from them.
  *
  * What the store promises whoever calls it: every type there and back, each refusal with nothing written, two tenants
- * apart, two writers of one record, and a definition that changes while a value is saved. The ways in are the scaffold's.
+ * apart, two writers of one record, a definition that changes while a value is saved, and a search. The generated service's
+ * page runs here too, over the baseline's repository. The ways in are the scaffold's.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { Wait } from 'testcontainers';
 
-import { type CustomFieldInputs, CustomFieldStore, type CustomFieldTables, explainTypeChange } from '../../runtime/base-classes/custom-fields';
-import { systemActor, withAllTenants, withRequester } from '../../runtime/base-classes/tenant-context';
+import { type CustomFieldInputs, type CustomFieldSearch, CustomFieldStore, type CustomFieldTables, explainTypeChange } from '../../runtime/base-classes/custom-fields';
+import { MissingTenantIdError, systemActor, withAllTenants, withRequester } from '../../runtime/base-classes/tenant-context';
 import type { DrizzleClient, DrizzleTx } from '../../runtime/types/drizzle';
-import { SCOPES } from '../baseline/packages/api/src/generated/relations';
+import { relations, SCOPES } from '../baseline/packages/api/src/generated/relations';
 import { catalog_entries } from '../baseline/packages/api/src/modules/catalog-entries/catalog-entry.entity';
 import { customer_field_choices, customer_field_values } from '../baseline/packages/api/src/modules/customers/customer.custom-fields';
 import { type Customer, customers } from '../baseline/packages/api/src/modules/customers/customer.entity';
+import { CustomerRepository } from '../baseline/packages/api/src/modules/customers/customer.repository';
+import { CustomerService } from '../baseline/packages/api/src/modules/customers/customer.service';
 import { field_definitions } from '../baseline/packages/api/src/modules/field-definitions/field-definition.entity';
 import { field_options } from '../baseline/packages/api/src/modules/field-options/field-option.entity';
 import { warehouses } from '../baseline/packages/api/src/modules/warehouses/warehouse.entity';
@@ -433,4 +436,239 @@ test("a tenant's list of fields: its own live ones, each with its options in ord
     options: [{ key: 'travel', label: 'TRAVEL' }, { key: 'food', label: 'FOOD' }, { key: 'rent', label: 'RENT' }],
   });
   expect(listed.find((f) => f.key === 'budget')).toEqual({ id: expect.any(String), key: 'budget', label: 'BUDGET', type: 'number' });
+});
+
+const ANN = 'a0000000-0000-4000-8000-000000000001';
+const BOB = 'b0000000-0000-4000-8000-000000000001';
+/** A record named `name`. */
+const named = async (name: string, fields: CustomFieldInputs, tenant = A) => {
+  const { id } = await create(fields, { tenant });
+  await db.update(customers).set({ name }).where(eq(customers.id, id));
+  return id;
+};
+
+describe('what a search finds', () => {
+  /** The names of the tenant's records that match, sorted by `sortBy` or else by name. */
+  const found = async (asked: CustomFieldSearch, { tenant = A, order = 'asc' }: { tenant?: string; order?: 'asc' | 'desc' } = {}) => {
+    const { where, sort } = await store.search(db, () => tenant, asked);
+    const by = sort === undefined ? customers.name : sql`${(order === 'asc' ? asc : desc)(sort(customers))} nulls last`;
+    const rows = await db.select({ name: customers.name }).from(customers).where(and(eq(customers.tenantId, tenant), where?.(customers))).orderBy(by, customers.name);
+    return rows.map((row) => row.name).join(' ');
+  };
+
+  const LONG = 'x'.repeat(100);
+  test.each<[string, CustomFieldInputs, CustomFieldInputs, readonly unknown[]]>([
+    ['a text, whole and with its capitals', { note: 'ring' }, { note: 'Ring' }, ['ring']],
+    ['a text by all of it, not the 100 characters its index holds', { note: `${LONG}one` }, { note: `${LONG}two` }, [`${LONG}one`]],
+    ['a number, however it is written', { budget: '1200.50' }, { budget: '1200.51' }, ['1200.5', '1200.500', 1200.5]],
+    ['a yes, which a query string writes as text', { vip: true }, { vip: false }, [true, 'true']],
+    ['a no', { vip: false }, { vip: true }, [false, 'false']],
+    ['a day', { start_day: '2028-02-29' }, { start_day: '2028-03-01' }, ['2028-02-29']],
+    ['a moment, in any zone', { call: '2027-03-12T09:30:00Z' }, { call: '2027-03-12T09:30:00+02:00' }, ['2027-03-12T09:30:00Z', '2027-03-12T11:30:00+02:00']],
+    ['an option', { stage: 'won' }, { stage: 'lost' }, ['won']],
+    ['one of several options, alone or in a list', { tags: ['food', 'rent'] }, { tags: ['travel'] }, ['food', ['food'], ['rent']]],
+  ])('%s', async (_what, mine, other, asked) => {
+    await named('mine', mine);
+    await named('other', other);
+    await named('none', {});
+    for (const value of asked) expect([value, await found({ fields: { [Object.keys(mine)[0]!]: value } })]).toEqual([value, 'mine']);
+  });
+
+  test('a row by its id, in capitals too, and by the field that names it', async () => {
+    await named('main', { main_warehouse: WAREHOUSE_A });
+    await named('other', { other_warehouse: WAREHOUSE_A });
+    expect(await found({ fields: { main_warehouse: WAREHOUSE_A } })).toBe('main');
+    expect(await found({ fields: { main_warehouse: WAREHOUSE_A.toUpperCase() } })).toBe('main');
+    expect(await found({ fields: { other_warehouse: WAREHOUSE_A } })).toBe('other');
+  });
+
+  test('all of what is asked: every option of a list, and every field', async () => {
+    await named('both', { tags: ['food', 'rent'], vip: true });
+    await named('food', { tags: ['food'], vip: true });
+    await named('all', { tags: ['food', 'rent', 'travel'], vip: false });
+    expect(await found({ fields: { tags: ['food', 'rent'] } })).toBe('all both');
+    expect(await found({ fields: { tags: ['food', 'rent'], vip: 'true' } })).toBe('both');
+    expect(await found({ fields: { tags: 'food', vip: true } })).toBe('both food');
+  });
+
+  test('nothing asked is no filter, and no look-up', async () => {
+    expect(await store.search(db, () => A, {})).toEqual({});
+    expect(await store.search(db, () => A, { fields: {} })).toEqual({});
+    expect(await store.search(db, () => A, { fields: { budget: undefined } })).toEqual({});
+  });
+
+  test('sorted by a value, both ways, and the records without it last in both', async () => {
+    for (const [name, budget] of [['nine', '9'], ['ten', '10'], ['minus', '-1']] as const) await named(name, { budget });
+    await named('none', {});
+    expect(await found({ sortBy: 'budget' })).toBe('minus nine ten none');
+    expect(await found({ sortBy: 'budget' }, { order: 'desc' })).toBe('ten nine minus none');
+    expect(await found({ fields: { budget: 9 }, sortBy: 'budget' })).toBe('nine');
+  });
+
+  test('an option sorts by its place among the others, not by its key', async () => {
+    await named('lost', { stage: 'lost' });
+    await named('won', { stage: 'won' });
+    await named('none', { tags: ['food'] });
+    expect(await found({ sortBy: 'stage' })).toBe('won lost none');
+    expect(await found({ sortBy: 'stage' }, { order: 'desc' })).toBe('lost won none');
+  });
+
+  test('all that is wrong is told at once, by key, in the words of a write', async () => {
+    const fields = JSON.parse(
+      `{ "nope": "1", "budget": "x", "vip": "yes", "stage": "maybe", "tags": ["food", "gone"], "note": "", "start_day": null, "main_warehouse": "${NOBODY}", "constructor": "x", "__proto__": "x", "a\\u0000b": "x", "call": "2027-03-12T09:30:00Z" }`,
+    );
+    const none = 'There is no such custom field.';
+    const noOption = (key: string) => `This field has no option '${key}'. Use the keys it has, or add it first, as a field_option of this field.`;
+    expect(await refused(store.search(db, () => A, { fields, sortBy: 'nope' }))).toEqual({
+      'fields.nope': none,
+      'fields.constructor': none,
+      'fields.__proto__': none,
+      'fields.a\0b': none,
+      'fields.budget': 'This field takes a number, as 1200.5 or "1200.50".',
+      'fields.vip': 'This field takes true or false.',
+      'fields.stage': noOption('maybe'),
+      'fields.tags': noOption('gone'),
+      'fields.note': 'This field takes a value to match.',
+      'fields.start_day': 'This field takes a value to match.',
+      'fields.main_warehouse': 'This field takes the id of a warehouse.',
+      sort_by: none,
+    });
+  });
+
+  test('several options give no order, and an empty name is no field', async () => {
+    expect(await refused(store.search(db, () => A, { sortBy: 'tags' }))).toEqual({ sort_by: 'This field holds several options, so it gives no order.' });
+    for (const sortBy of ['', '__proto__', 'constructor', 'a\0b', 'Budget']) expect(await refused(store.search(db, () => A, { sortBy }))).toEqual({ sort_by: 'There is no such custom field.' });
+  });
+
+  test('a retired field is one that is not there', async () => {
+    await named('mine', { budget: '5' });
+    await db.update(field_definitions).set({ deletedAt: new Date() }).where(eq(field_definitions.key, 'budget'));
+    expect(await refused(store.search(db, () => A, { fields: { budget: 5 }, sortBy: 'budget' }))).toEqual({ 'fields.budget': 'There is no such custom field.', sort_by: 'There is no such custom field.' });
+  });
+
+  test('at most 20 values, each option of a list being one: planning 100 took seconds', async () => {
+    const some = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, 1]));
+    const told = (n: number) => ({ fields: `A search matches at most 20 values of custom fields, and each option in a list is one; this has ${n}.` });
+    expect(await refused(store.search(db, () => A, { fields: some(21) }))).toEqual(told(21));
+    expect(await refused(store.search(db, () => A, { fields: { ...some(18), tags: ['food', 'rent', 'travel'] } }))).toEqual(told(21));
+    // 20 are looked up, and a sort is none of them.
+    expect(Object.keys(await refused(store.search(db, () => A, { fields: { ...some(18), tags: ['food', 'rent'] }, sortBy: 'budget' })))).toHaveLength(18);
+  });
+
+  test("another tenant's field, option and row are told exactly like ones that never were", async () => {
+    const fieldOfB = (await db.select().from(field_definitions).where(sql`tenant_id = ${B} and key = 'stage'`))[0]!.id;
+    await db.insert(field_options).values({ tenantId: B, fieldId: fieldOfB, type: 'option', key: 'of_b', label: 'x', position: 9 } as never);
+    await named('theirs', { only_b: 'x', stage: 'of_b', main_warehouse: WAREHOUSE_B }, B);
+    const told = async (asked: CustomFieldSearch, name: string) => JSON.stringify(await refused(store.search(db, () => A, asked))).replaceAll(name, '<it>');
+    for (const [ask, theirs, never] of [
+      [(key: string) => ({ fields: { [key]: 'x' } }), 'only_b', 'never'],
+      [(key: string) => ({ sortBy: key }), 'only_b', 'never'],
+      [(option: string) => ({ fields: { stage: option } }), 'of_b', 'never'],
+      [(id: string) => ({ fields: { main_warehouse: id } }), WAREHOUSE_B, NOBODY],
+    ] as const) {
+      expect(await told(ask(theirs), theirs)).toBe(await told(ask(never), never));
+    }
+    // In B they are all there, and a key both tenants have finds each its own.
+    expect(await found({ fields: { only_b: 'x', stage: 'of_b', main_warehouse: WAREHOUSE_B }, sortBy: 'only_b' }, { tenant: B })).toBe('theirs');
+    await named('ours', { note: 'same' });
+    await named('b', { note: 'same' }, B);
+    expect([await found({ fields: { note: 'same' } }), await found({ fields: { note: 'same' } }, { tenant: B })]).toEqual(['ours', 'b']);
+  });
+
+  test('every statement names the tenant of each table it reads, and each condition and the sort the record too', async () => {
+    const fields = { note: 'x', stage: 'won', tags: ['food', 'rent'], main_warehouse: WAREHOUSE_A };
+    const lookUps: string[] = [];
+    const watched = drizzle({ client: pool, logger: { logQuery: (text) => void lookUps.push(text) } }) as unknown as DrizzleClient;
+    const { where, sort } = await store.search(watched, () => A, { fields, sortBy: 'stage' });
+    expect(lookUps).toHaveLength(2);
+    for (const table of ['field_definitions', 'field_options']) expect(lookUps[0]).toMatch(new RegExp(`"${table}"\\."tenant_id" = \\$\\d+`));
+    expect(lookUps[1]).toMatch(/"warehouses"\."tenant_id" = \$\d+/);
+    const query = db.select({ id: customers.id }).from(customers).where(where!(customers)).orderBy(sort!(customers)).toSQL();
+    const parts = query.sql.split(/(?=exists \(select|array_position\()/).slice(1);
+    // A text, an option, a row, one for each of two choices, and the sort.
+    expect(parts).toHaveLength(6);
+    for (const part of parts) {
+      expect(part).toMatch(/"?cf_v"?\."customer_id" = "customers"\."id" and "?cf_v"?\."tenant_id" = \$\d+ and "?cf_v"?\."field_id" = \$\d+/);
+    }
+    // The options' own table, which the sort reads for their order.
+    expect(parts.at(-1)).toMatch(/"?cf_o"?\."tenant_id" = \$\d+/);
+    // Four fields and a sort, two choices of one field and the options' table: each time the caller's tenant, none another's.
+    expect(query.params.filter((param) => param === A)).toHaveLength(7);
+  });
+
+  test("a row the caller can't read is told like one that never was: it finds no record, and says of none that it is there", async () => {
+    const as = <T>(userId: string, work: () => Promise<T>) => withRequester({ userId, tenantId: A, roles: [], grants: new Map() } as never, work);
+    const entryOf = async (userId: string, tenantId = A) => (await db.insert(catalog_entries).values({ tenantId, userId, sku: `s${Math.random()}`, title: 'x' } as never).returning())[0]!.id;
+    const [anns, deleted, abroad] = [await entryOf(ANN), await entryOf(BOB), await entryOf(BOB, B)];
+    await as(ANN, () => named('names it', { entry: anns }));
+    await as(BOB, () => named('names a deleted one', { entry: deleted }));
+    await db.update(catalog_entries).set({ deletedAt: new Date() }).where(eq(catalog_entries.id, deleted));
+    expect(await as(ANN, () => found({ fields: { entry: anns } }))).toBe('names it');
+    for (const id of [NOBODY, anns, deleted, abroad]) {
+      expect([id, await refused(as(BOB, () => store.search(db, () => A, { fields: { entry: id } })))]).toEqual([id, { 'fields.entry': 'This field takes the id of a catalog_entry.' }]);
+    }
+  });
+});
+
+describe("the generated service's page", () => {
+  const statements: string[] = [];
+  const service = () =>
+    new CustomerService(new CustomerRepository(drizzle({ client: pool, relations, logger: { logQuery: (text) => void statements.push(text) } }) as never));
+  const signedIn = <T>(work: () => Promise<T>, tenantId = A) => withRequester({ userId: ANN, tenantId, roles: ['member'], grants: new Map([['customer.read', new Set(['tenant'])]]) } as never, work);
+  const names = (page: { items: unknown[] }) => (page.items as Customer[]).map((row) => row.name);
+
+  test("pages don't overlap, also where every value is the same, and total is what the filter leaves", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 7; i++) ids.push(await named(`c${i}`, { budget: i < 5 ? '1' : null, tags: ['food'] }));
+    // Those with the value, then those without, and among equals the id decides.
+    const inOrder = [ids.slice(0, 5), ids.slice(5)].flatMap((some) => some.sort().reverse());
+    await named('other', { tags: ['rent'], budget: '1' });
+    await named('theirs', { tags: ['food'], budget: '1' }, B);
+    for (const sort_order of ['asc', 'desc'] as const) {
+      const pages = await signedIn(() => Promise.all([1, 2, 3, 4].map((page) => service().search({ fields: { tags: 'food' }, sort_by: 'fields.budget', sort_order, page, pageSize: 2 }))));
+      expect(pages.map((p) => [p.total, p.pageCount, p.items.length])).toEqual([[7, 4, 2], [7, 4, 2], [7, 4, 2], [7, 4, 1]]);
+      expect(pages.flatMap((page) => (page.items as Customer[]).map((row) => row.id))).toEqual(inOrder);
+    }
+  });
+
+  test('the list sorts by one too, by its key as it is written, and its rows hold their fields', async () => {
+    await named('late', { start_day: '2027-05-01' });
+    await named('early', { start_day: '2027-01-01' });
+    const page = await signedIn(() => service().page({ sort_by: 'fields.start_day', sort_order: 'asc' }));
+    expect(names(page)).toEqual(['early', 'late']);
+    expect(page.items[0]).toMatchObject({ fields: { start_day: '2027-01-01' } });
+    // `startDay` is no key of anybody's, and a custom field is no column.
+    expect(await refused(signedIn(() => service().page({ sort_by: 'fields.startDay' })))).toEqual({ sort_by: 'There is no such custom field.' });
+    await expect(signedIn(() => service().page({ sort_by: 'start_day' }))).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('one statement looks the keys up, one is the page and one its count; without custom fields the first is not there', async () => {
+    await named('mine', { tags: ['food', 'rent'], budget: '1' });
+    statements.length = 0;
+    await signedIn(() => service().search({ fields: { tags: ['food', 'rent'], budget: 1 }, sort_by: 'fields.budget' }));
+    expect(statements).toHaveLength(3);
+    statements.length = 0;
+    await signedIn(() => service().search({ sort_by: 'name' }));
+    expect(statements).toHaveLength(2);
+  });
+
+  test('with all tenants open a filter and a sort are refused, and a page without them is not', async () => {
+    await named('mine', { budget: '1' });
+    await named('theirs', { budget: '1' }, B);
+    const everywhere = <T>(work: () => Promise<T>) => signedIn(() => withAllTenants(work));
+    for (const query of [{ fields: { budget: 1 } }, { sort_by: 'fields.budget' }]) {
+      const err = await everywhere(() => service().search(query)).then(() => null, (e: unknown) => e);
+      expect(err).toBeInstanceOf(MissingTenantIdError);
+      expect((err as Error).message).toContain('withTenantScope');
+    }
+    expect((await everywhere(() => service().page({}))).total).toBe(2);
+    for (const fields of [{}, { budget: undefined }]) expect((await everywhere(() => service().search({ fields }))).total).toBe(2);
+  });
+
+  test('somebody without the permission is refused before a key is looked up', async () => {
+    statements.length = 0;
+    const err = await withRequester({ userId: ANN, tenantId: A, roles: [], grants: new Map() } as never, () => service().search({ fields: { never: 1 } })).then(() => null, (e: unknown) => e);
+    expect(err).toMatchObject({ status: 403 });
+    expect(statements).toEqual([]);
+  });
 });

@@ -18,13 +18,15 @@ import { ListCustomerCustomFieldsUseCase } from './use-cases/list-customer-custo
 import { CreateCustomerUseCase } from './use-cases/create-customer.use-case';
 import { UpdateCustomerUseCase } from './use-cases/update-customer.use-case';
 import { DeleteCustomerUseCase } from './use-cases/delete-customer.use-case';
+import { SearchCustomersUseCase } from './use-cases/search-customers.use-case';
+import { CustomerSearchController } from './customer-search.controller';
 
 @Module({
   imports: [
     DatabaseModule,
     // TODO: Add subsystem modules as needed (EventsSubsystemModule, IntegrationsSubsystemModule, etc.)
   ],
-  controllers: [CustomerController],
+  controllers: [CustomerSearchController, CustomerController],
   providers: [
     CustomerRepository,
     CustomerService,
@@ -34,6 +36,7 @@ import { DeleteCustomerUseCase } from './use-cases/delete-customer.use-case';
     CreateCustomerUseCase,
     UpdateCustomerUseCase,
     DeleteCustomerUseCase,
+    SearchCustomersUseCase,
   ],
   // ADR-002 (revised): the service is the public API; the repository is ALSO
   // exported so sibling modules that compose this entity cross-module (junction

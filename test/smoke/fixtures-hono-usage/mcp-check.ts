@@ -371,7 +371,7 @@ export async function mcpCheck(url: string): Promise<void> {
       [{ id: budget, key: 'budget', label: 'BUDGET', type: 'number' }, { id: stage, key: 'stage', label: 'STAGE', type: 'option', options }],
       'the fields, with their types and options',
     );
-    assert(shown.custom_fields_note?.includes('create_record') && shown.custom_fields_not_shown === undefined, `how to fill them in: ${JSON.stringify(shown)}`);
+    assert(shown.custom_fields_note?.includes('create_record') && shown.custom_fields_note.includes('at most 20 values') && shown.custom_fields_not_shown === undefined, `how to fill them in: ${JSON.stringify(shown)}`);
     same((await customerAs(asBen)).custom_fields, [], "Ben's workspace has none");
     assert(!('custom_fields' in (await asAda.call('describe_entities', { entity: 'account' }))), 'an entity without custom fields says nothing about them');
 
@@ -396,6 +396,62 @@ export async function mcpCheck(url: string): Promise<void> {
     await asBen.refused('invalid-input', 'create_record', { entity: 'customer', values: { name: 'x', fields: { budget: '1' } } });
     same((await asAda.call('find_records', { entity: 'customer' })).records.map((r) => r['fields']), [{ budget: '11' }], 'nothing refused was written');
 
+    // Filter and sort by them. Every type but a reference, which the scaffold test and the parity gate hold.
+    const tags = await define('tags', 'options');
+    for (const [key, position] of [['rent', 1], ['food', 2]] as const) {
+      await asAda.call('create_record', { entity: 'field_option', values: { fieldId: tags, key, position, label: key.toUpperCase() } });
+    }
+    for (const [type, key] of [['text', 'note'], ['boolean', 'vip'], ['date', 'start_day'], ['moment', 'seen_at']] as const) await define(key, type);
+    for (const [name, fields] of [
+      ['two', { budget: '10', tags: ['food', 'rent'], note: 'alpha', vip: true, start_day: '2027-01-02', seen_at: '2027-01-01T10:00:00+02:00', stage: 'won' }],
+      ['three', { tags: ['food'] }],
+      ['four', { budget: '2', tags: ['rent'] }],
+    ] as const) {
+      await asAda.call('create_record', { entity: 'customer', values: { name, fields } });
+    }
+    const names = async (args: Record<string, unknown>) => {
+      const page = await asAda.call('find_records', { entity: 'customer', ...args });
+      return [page.records.map((r) => r['name']), page.total];
+    };
+    for (const [fields, expected] of [
+      [{ budget: 10 }, ['two']],
+      [{ tags: ['food'] }, ['three', 'two']],
+      [{ tags: ['food', 'rent'] }, ['two']],
+      [{ note: 'alpha' }, ['two']],
+      [{ vip: true }, ['two']],
+      [{ start_day: '2027-01-02' }, ['two']],
+      [{ seen_at: '2027-01-01T08:00:00Z' }, ['two']],
+      [{ stage: 'won' }, ['two']],
+    ] as const) {
+      same(await names({ filters: { fields } }), [expected, expected.length], `find_records by ${JSON.stringify(fields)}`);
+    }
+    same(await names({ filters: { name: 'three', fields: { tags: ['food'] } } }), [['three'], 1], 'a tag and a column');
+    same(await names({ sort_by: 'fields.budget', sort_order: 'asc' }), [['four', 'two', 'acme', 'three'], 4], 'sorted by a number, the empty one last');
+    same(await names({ sort_by: 'fields.budget', sort_order: 'desc' }), [['acme', 'two', 'four', 'three'], 4], 'the other way, the empty one still last');
+    same(await names({ filters: { fields: { tags: ['rent'] } }, sort_by: 'fields.budget', sort_order: 'asc' }), [['four', 'two'], 2], 'a tag, sorted');
+    same(await names({ sort_by: 'fields.budget', sort_order: 'asc', page_size: 2, page: 1 }), [['four', 'two'], 4], 'page 1');
+    same(await names({ sort_by: 'fields.budget', sort_order: 'asc', page_size: 2, page: 2 }), [['acme', 'three'], 4], 'page 2');
+    for (const [args, path] of [
+      [{ filters: { fields: { budget: 'much' } } }, 'fields.budget'],
+      [{ filters: { fields: { colour: 'red' } } }, 'fields.colour'],
+      [{ filters: { fields: { tags: ['nobodys'] } } }, 'fields.tags'],
+      [{ filters: { fields: JSON.parse('{"__proto__":"x"}') as object } }, 'fields.__proto__'],
+      [{ filters: { fields: { tags: Array.from({ length: 21 }, () => 'food') } } }, 'fields'],
+      [{ sort_by: 'fields.colour' }, 'sort_by'],
+      [{ sort_by: 'fields.tags' }, 'sort_by'],
+    ] as const) {
+      const { issues } = await asAda.refused('invalid-input', 'find_records', { entity: 'customer', ...args });
+      same(issues.map((i) => i.path), [path], `what find_records names for ${JSON.stringify(args)}`);
+    }
+    // Ben's workspace: Ada's key is nobody's key, and Ben's own record is all they find and count.
+    await asBen.refused('invalid-input', 'find_records', { entity: 'customer', filters: { fields: { budget: '10' } } });
+    await asBen.refused('invalid-input', 'find_records', { entity: 'customer', sort_by: 'fields.budget' });
+    await asBen.call('create_record', { entity: 'field_definition', values: { entityType: 'customer', key: 'budget', type: 'number', label: 'B' } });
+    await asBen.call('create_record', { entity: 'customer', values: { name: 'theirs', fields: { budget: '10' } } });
+    const theirs = await asBen.call('find_records', { entity: 'customer', filters: { fields: { budget: '10' } } });
+    same([theirs.records.map((r) => r['name']), theirs.total], [['theirs'], 1], 'Ben finds their own');
+    same(await names({ filters: { fields: { budget: '10' } } }), [['two'], 1], "and Ada's search has none of Ben's");
+
     // Without a workspace, or without read, the entity is still described: the list is left out, and why is said.
     const cleo = await person('cleo');
     const added = await fetch(`${base}/memberships`, {
@@ -411,6 +467,10 @@ export async function mcpCheck(url: string): Promise<void> {
       assert(typeof said.custom_fields_not_shown === 'string' && said.custom_fields_not_shown !== '', `${who}: why: ${JSON.stringify(said)}`);
       assert(said.fields.length > 0 && said.tools !== undefined, `${who}: the entity is still described`);
       assert(!JSON.stringify(said).includes('BUDGET'), `${who}: no field's label is in it`);
+      if (who === 'a member without read') {
+        await client.refused('forbidden', 'find_records', { entity: 'customer', filters: { fields: { budget: '10' } } });
+        await client.refused('forbidden', 'find_records', { entity: 'customer', sort_by: 'fields.budget' });
+      }
     }
 
     await relatedRecords(asAda.call, exposed);

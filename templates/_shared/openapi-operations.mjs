@@ -19,11 +19,11 @@ const ERROR_REF = 'ErrorResponseDto';
 const lit = (v) => `'${String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 const ref = (name) => `#/components/schemas/${name}`;
 
-const PAGE_PARAMS = ({ paramExamples, defaultSort }) => [
+const PAGE_PARAMS = ({ paramExamples, defaultSort, sortsByCustomFields }) => [
 	{ kind: 'query', name: 'page', type: 'integer', example: paramExamples.page, descriptionLiteral: "'1-based page number (default 1).'" },
 	{ kind: 'query', name: 'pageSize', type: 'integer', example: paramExamples.pageSize, descriptionLiteral: "'Page size (default 50, max 200).'" },
 	{ kind: 'query', name: 'cursor', type: 'string', descriptionLiteral: "'Opaque keyset cursor (accepted; v1 paginates by offset).'" },
-	{ kind: 'query', name: 'sort_by', type: 'string', descriptionLiteral: `"A column of the answer to sort by (default '${defaultSort}')."` },
+	{ kind: 'query', name: 'sort_by', type: 'string', descriptionLiteral: `"A column of the answer to sort by (default '${defaultSort}').${sortsByCustomFields ? ' fields.<key> sorts by a custom field: rows without it come last, both ways.' : ''}"` },
 	{ kind: 'query', name: 'sort_order', enum: ['asc', 'desc'], descriptionLiteral: `"Sort direction (default 'desc')."` },
 ];
 
@@ -80,8 +80,8 @@ const FILTER_PARAMS = ({ filterParams }) => filterParams.map((f) => ({ kind: 'qu
 const OPERATIONS = {
 	list: {
 		// SHAPES-1: the list returns its summary rows, find-by-id its detailed body (a family child: its flat output).
-		items: ({ paramExamples, defaultSort, includeRoutes, summaryDto }) => [
-			...PAGE_PARAMS({ paramExamples, defaultSort }),
+		items: ({ paramExamples, defaultSort, sortsByCustomFields, includeRoutes, summaryDto }) => [
+			...PAGE_PARAMS({ paramExamples, defaultSort, sortsByCustomFields }),
 			includeParam('list', includeRoutes.includes('list'), paramExamples.include.list),
 			{ kind: 'success', page: summaryDto },
 			...errors(400, ...ASKS),
@@ -126,8 +126,8 @@ const OPERATIONS = {
 	},
 	// The list, with the filters the YAML declares: the same page of the same rows.
 	search: {
-		items: ({ paramExamples, defaultSort, filterParams, summaryDto }) => [
-			...PAGE_PARAMS({ paramExamples, defaultSort }),
+		items: ({ paramExamples, defaultSort, sortsByCustomFields, filterParams, summaryDto }) => [
+			...PAGE_PARAMS({ paramExamples, defaultSort, sortsByCustomFields }),
 			...FILTER_PARAMS({ filterParams }),
 			{ kind: 'success', page: summaryDto },
 			...errors(400, ...ASKS),
@@ -141,7 +141,7 @@ const OPERATIONS = {
  *
  * `ctx`: `apiSurface`, `paramExamples`, and the DTO names (`outputDto`, `createDto`, `updateDto`, and the read routes'
  * `summaryDto` / `detailedDto`, SHAPES-1), `hasValueRules` (the table, or a family child's base's, has a range or a
- * `checks:` entry, DDL-1), `defaultSort` (the column a list is sorted by when none is asked for) and `filterParams` (its
+ * `checks:` entry, DDL-1), `defaultSort` (the column a list is sorted by when none is asked for), `sortsByCustomFields` and `filterParams` (its
  * search's own keys, `searchQuery.filterParams`).
  */
 export function openApiOperations(ctx) {

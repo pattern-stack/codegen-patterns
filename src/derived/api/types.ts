@@ -133,6 +133,8 @@ export interface RepositoryMethod {
 		| 'fields_find_for_write'
 		/** Which custom fields the caller's tenant has, each with its type and options. */
 		| 'fields_describe'
+		/** What a page takes to match and to sort by custom fields, their keys looked up (FIELDS-2). */
+		| 'fields_search'
 		/** `update` of the entity that defines custom fields: refusing a new type, it says what to do instead (FIELDS-2). */
 		| 'definition_update'
 		/** `upsertByNaturalKey` on `natural_key: true` of the entity's own index (§4.2). */
