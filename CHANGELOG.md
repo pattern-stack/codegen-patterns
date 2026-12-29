@@ -1012,6 +1012,9 @@ of 255 characters. Spec: `docs/specs/FIELDS-2.md`; how to use them: the `entitie
 
 A live entity with custom fields and no `timestamps` is refused when generating (add `timestamps`, or `sync: api`), and a save that sends `fields` always moves `updated_at`.
 Its live rows have `fields` as a REST answer has them: the server puts them in, for whoever may see the record. An app that calls `createFeedServer` or `feedRoutes` itself hands it `db`.
+Such a feed's answers, and `GET /<plural>/custom-fields`, carry `fields-version` (in `SHAPE_RESPONSE_HEADERS`), which changes with the fields and their options; that list gives each option its `id`.
+
+In the generated browser code, `use<Entity>CustomFields()` has the fields for a form, and a live page hears when the workspace changes them: rows that a change makes wrong are read anew, without an empty list meanwhile.
 
 ### Typed custom fields: the tables
 

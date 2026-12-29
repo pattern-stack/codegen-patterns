@@ -15,7 +15,7 @@ import { Hono } from 'hono';
 
 import { createGrantResolver } from '../../../../runtime/access/grant-resolver';
 import { TENANT_LEVEL } from '../../../../runtime/access/names';
-import type { ReadsCustomFields } from '../../../../runtime/base-classes/custom-fields';
+import { FIELDS_VERSION, FIELDS_VERSION_HEADER, type ReadsCustomFields } from '../../../../runtime/base-classes/custom-fields';
 import { tableScope, UNSCOPED, type ScopeConfig } from '../../../../runtime/base-classes/scope-filters';
 import type { RequesterContext } from '../../../../runtime/base-classes/tenant-context';
 import { AUTH_USER_CONTEXT, DRIZZLE } from '../../../../runtime/constants/tokens';
@@ -25,6 +25,7 @@ import { AccessModule } from '../../../../runtime/nest-access.module';
 import { KnownErrorsModule } from '../../../../runtime/nest-error-filter';
 import { createTurns, SMALL_ANSWER_BYTES } from '../../../../runtime/sync/feed-fields';
 import { createFeedServer } from '../../../../runtime/sync/feed-server';
+import { SHAPE_RESPONSE_HEADERS } from '../../../../runtime/sync/gateway';
 import { feedRoutes } from '../../../../runtime/sync/hono';
 import { FeedsModule } from '../../../../runtime/sync/nest';
 import type { Feeds } from '../../../../runtime/sync/open-feed';
@@ -36,7 +37,10 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 
 const table = (name: string) => pgTable(name, { id: uuid('id').primaryKey(), workspaceId: uuid('workspace_id').notNull() });
 const scoped = (name: string) => tableScope(table(name), { ...UNSCOPED, tenantScoped: true, tenantColumn: 'workspaceId' } as ScopeConfig);
-const reads = { fields: (record: ReturnType<typeof table>) => sql`fields_of(${record.id})` } as unknown as ReadsCustomFields;
+const reads = {
+	fields: (record: ReturnType<typeof table>) => sql`fields_of(${record.id})`,
+	[FIELDS_VERSION]: (on: DrizzleClient, tenant: string) => on.execute<{ version: string }>(sql`version_of(${tenant})`).then(({ rows }) => rows[0]!.version),
+} as unknown as ReadsCustomFields;
 const FEEDS = {
 	purchases: { id: 'purchases', scope: scoped('purchases'), columns: ['id', 'title'], load: 'on_demand', permissions: ['purchase.read'], fields: reads },
 	trips: { id: 'trips', scope: scoped('trips'), columns: ['id', 'title'], load: 'whole', permissions: ['trip.read'], fields: reads },
@@ -51,10 +55,16 @@ const database = {
 	atWork: 0,
 	most: 0,
 	before: async (_ids: string[]): Promise<void> => undefined,
+	version: 'v-1',
+	/** Each statement, by what it reads, in the order they came. */
+	read: [] as string[],
 };
 const db = {
 	async execute(statement: SQL) {
 		const asked = new PgDialect().sqlToQuery(statement);
+		const version = asked.sql.startsWith('version_of');
+		database.read.push(version ? `version of ${String(asked.params[0])}` : 'values');
+		if (version) return { rows: [{ version: database.version }] };
 		database.asked.push({ sql: asked.sql, params: asked.params });
 		const ids = asked.params[0] as string[];
 		database.atWork += 1;
@@ -80,8 +90,8 @@ beforeAll(() => {
 	setLoggerFactory(() => ({ debug: keep, log: keep, warn: keep, error: keep }));
 });
 afterEach(() => {
-	database.asked.length = logged.length = 0;
-	Object.assign(database, { found, atWork: 0, most: 0, before: async () => undefined });
+	database.asked.length = database.read.length = logged.length = 0;
+	Object.assign(database, { found, atWork: 0, most: 0, before: async () => undefined, version: 'v-1' });
 });
 afterAll(async () => {
 	setLoggerFactory(consoleLoggerFactory);
@@ -226,10 +236,25 @@ describe.each(Object.keys(TARGETS))('%s', (target) => {
 		expect(await answered.json()).toEqual({ metadata, data: [{ ...row(6, 'insert'), value: { id: id(6), fields: '{"budget":"6"}' } }] });
 	});
 
+	it("says the version of the workspace's fields, read before the values, on an answer with rows and on one without", async () => {
+		electricSays = () => answer([row(1, 'insert'), UP_TO_DATE]);
+		const answered = await ask('purchases', { headers: { 'x-workspace': SOUTH } });
+		expect([answered.headers.get(FIELDS_VERSION_HEADER), database.read]).toEqual(['v-1', [`version of ${SOUTH}`, 'values']]);
+		database.version = 'v-2';
+		electricSays = () => answer([UP_TO_DATE]);
+		expect((await ask()).headers.get(FIELDS_VERSION_HEADER)).toBe('v-2');
+		// A page on another origin reads it too.
+		expect(SHAPE_RESPONSE_HEADERS as readonly string[]).toContain(FIELDS_VERSION_HEADER);
+		electricSays = () => answer([row(1, 'insert')]);
+		expect((await ask('notes')).headers.has(FIELDS_VERSION_HEADER)).toBe(false);
+	});
+
 	it('leaves every answer but a 200 as it is', async () => {
 		const says = async (status: number, body: string | null) => {
 			electricSays = () => new Response(body, { status, headers: { 'electric-handle': 'h-2' } });
 			const answered = await ask();
+			// No version on a 409 or on anything else but a 200.
+			expect(answered.headers.has(FIELDS_VERSION_HEADER)).toBe(false);
 			return [answered.status, answered.headers.get('electric-handle'), await answered.text()];
 		};
 		const again = JSON.stringify([{ headers: { control: 'must-refetch' } }]);
@@ -269,7 +294,7 @@ describe.each(Object.keys(TARGETS))('%s', (target) => {
 		electricSays = () => answer([row(1, 'insert')]);
 		expect((await ask('purchases', { headers: { authorization: 'eve guest' } })).status).toBe(403);
 		expect((await ask('purchases', { headers: { authorization: '' } })).status).toBe(401);
-		expect(database.asked).toEqual([]);
+		expect([(await ask('purchases', { headers: { authorization: 'eve guest' } })).headers.has(FIELDS_VERSION_HEADER), database.read]).toEqual([false, []]);
 	});
 
 	it('is an error when the values, or the whole answer, are not to be had, and never a row without them', async () => {

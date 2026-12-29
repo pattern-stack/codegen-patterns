@@ -7,7 +7,7 @@
  */
 import { and, sql } from 'drizzle-orm';
 
-import type { ReadsCustomFields } from '../base-classes/custom-fields';
+import { FIELDS_VERSION, FIELDS_VERSION_HEADER, type ReadsCustomFields } from '../base-classes/custom-fields';
 import { scopeFilter } from '../base-classes/scope-filters';
 import { column } from '../base-classes/table-columns';
 import { withRequester } from '../base-classes/tenant-context';
@@ -138,9 +138,13 @@ async function readWhole(body: ReadableStream<Uint8Array> | null, turn: () => Pr
   }
 }
 
-/** The answer's headers, and the column in its schema. An answer without rows says it too: a page keeps the schema of its first answer. */
-function headersWithFields(answer: Response): Headers {
+/**
+ * The answer's headers, the version of the fields, and the column in the schema. An answer without rows says both too: a page keeps
+ * the schema of its first answer, and hears of a changed field by any.
+ */
+function headersWithFields(answer: Response, version: string): Headers {
   const headers = new Headers(answer.headers);
+  headers.set(FIELDS_VERSION_HEADER, version);
   const schema = headers.get('electric-schema');
   if (schema !== null) headers.set('electric-schema', JSON.stringify({ ...(JSON.parse(schema) as object), fields: { type: 'jsonb' } }));
   return headers;
@@ -186,10 +190,13 @@ export function createFeedFields({ feeds, db, turnLapsesMs = TURN_LAPSES_MS, sto
     try {
       const whole: unknown = JSON.parse(await readWhole(answer.body, async () => void (giveBack = await takeTurn(ends))));
       const rows = rowsIn(messagesOf(whole));
-      const found = await fieldsOf(client(feed.id), { ...feed, fields }, [...new Set(rows.map(({ id }) => id))], person);
+      const on = client(feed.id);
+      // Before the values: a page that hears of a version has rows at least as new.
+      const version = await fields[FIELDS_VERSION](on, person.tenantId);
+      const found = await fieldsOf(on, { ...feed, fields }, [...new Set(rows.map(({ id }) => id))], person);
       // As Electric sends a jsonb column: JSON in a text. A record that is gone by now has none; the feed's next message takes it away.
       for (const { id, row } of rows) row.fields = found.get(id) ?? '{}';
-      return new Response(JSON.stringify(whole), { status: 200, headers: headersWithFields(answer) });
+      return new Response(JSON.stringify(whole), { status: 200, headers: headersWithFields(answer, version) });
     } catch (error) {
       // Whoever has left cut the answer short, and a stop the wait: no fault of anybody's. The message isn't logged: it can hold ids.
       if (!ends.some((end) => end.aborted)) logger.error(`the feed ${feed.id}: no custom fields could be put in its rows (${codeOf(error)})`);

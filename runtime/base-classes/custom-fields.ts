@@ -81,8 +81,21 @@ export interface CustomFieldDescription {
   readonly key: string;
   readonly label?: string;
   readonly type: string;
-  readonly options?: ReadonlyArray<{ readonly key: string; readonly label?: string }>;
+  /** An option's `id` tells one that was deleted and made again under its key from the one before it. */
+  readonly options?: ReadonlyArray<{ readonly id: string; readonly key: string; readonly label?: string }>;
 }
+
+/**
+ * The header that carries the version of a tenant's fields of an entity: on each answer of a live feed with custom fields, and on
+ * the answer that lists the fields. A page that sees another one asks what the fields are now (FIELDS-2, "Live feeds").
+ */
+export const FIELDS_VERSION_HEADER = 'fields-version';
+
+/** The version a list of fields was read at. It is no part of the list: an answer's header carries it. */
+const LIST_VERSION = Symbol('the version of a list of custom fields');
+
+/** The version of an answer that lists custom fields; `undefined` for any other. */
+export const fieldsVersionOf = (result: unknown): string | undefined => (result as { [LIST_VERSION]?: string } | null | undefined)?.[LIST_VERSION];
 
 /** What a search asks by custom fields: values to match and a field to sort by, each by its key. */
 export interface CustomFieldSearch {
@@ -465,27 +478,48 @@ export class CustomFieldStore {
     return rows[0]!.fields;
   }
 
-  /** The live fields of a tenant, by key, each with its options by `position`. */
-  async describe(on: DrizzleClient, tenant: Tenant): Promise<CustomFieldDescription[]> {
+  /**
+   * A digest of what {@link describe} reads: it changes with everything that changes what a row shows or what a form offers, and
+   * with nothing else. There is one also when a tenant has no field: a `fetch` may drop a header without a value.
+   */
+  async version(on: DrizzleClient, tenant: Tenant): Promise<string> {
+    const { d, o, label, from } = this.defined(tenant);
     const { definitions, options } = this.of;
-    const d = (name: string) => column(definitions.table, name, this.name);
-    const o = (name: string) => column(options.table, name, this.name);
-    const label = (of: TenantTable) => (hasColumn(of.table, 'label') ? column(of.table, 'label', this.name) : sql<null>`null`);
-    const rows = (await on
-      .select({ id: d('id'), key: d('key'), label: label(definitions), type: d('type'), option: o('key'), optionLabel: label(options) })
-      .from(definitions.table)
-      .leftJoin(options.table, and(eq(o('fieldId'), d('id')), this.inTenant(options, tenant)))
-      .where(this.live(tenant))
-      .orderBy(asc(d('key')), asc(o('position')), asc(o('key')))) as { id: string; key: string; label: string | null; type: string; option: string | null; optionLabel: string | null }[];
+    const what = sql`jsonb_build_array(${d('id')}, ${d('key')}, ${label(definitions)}, ${d('type')}, ${o('id')}, ${o('key')}, ${label(options)}, ${o('position')})`;
+    // By `execute`, which no replica answers: the version is never older than the values read after it.
+    const { rows } = await on.execute<{ version: string }>(sql`select md5(coalesce(jsonb_agg(${what} order by ${d('id')}, ${o('id')}), '[]')::text) as version from ${from}`);
+    return rows[0]!.version;
+  }
+
+  /** The live fields of a tenant, by key, each with its options by `position`. {@link fieldsVersionOf} says their version. */
+  async describe(on: DrizzleClient, tenant: Tenant): Promise<CustomFieldDescription[]> {
+    // Before the list: a version older than its list has a page ask again, a newer one would have it keep what has changed.
+    const version = await this.version(on, tenant);
+    const { d, o, label, from } = this.defined(tenant);
+    const { definitions, options } = this.of;
+    // From where the version was read, so that it is never older than it.
+    const { rows } = await on.execute<{ id: string; key: string; label: string | null; type: string; option_id: string | null; option: string | null; option_label: string | null }>(
+      sql`select ${d('id')} as id, ${d('key')} as key, ${label(definitions)} as label, ${d('type')} as type, ${o('id')} as option_id, ${o('key')} as option, ${label(options)} as option_label from ${from} order by ${d('key')}, ${o('position')}, ${o('key')}`,
+    );
     const labelled = (text: string | null) => (text === null ? {} : { label: text });
-    const found = new Map<string, { id: string; key: string; label?: string; type: string; options?: { key: string; label?: string }[] }>();
+    const found = new Map<string, { id: string; key: string; label?: string; type: string; options?: { id: string; key: string; label?: string }[] }>();
     for (const row of rows) {
       const hasOptions = Object.hasOwn(CUSTOM_FIELD_VALUES, row.type) && this.valueRow(row.type).names !== null;
       const field = found.get(row.key) ?? { id: row.id, key: row.key, ...labelled(row.label), type: row.type, ...(hasOptions ? { options: [] } : {}) };
-      if (row.option !== null) field.options?.push({ key: row.option, ...labelled(row.optionLabel) });
+      if (row.option !== null) field.options?.push({ id: row.option_id!, key: row.option, ...labelled(row.option_label) });
       found.set(row.key, field);
     }
-    return [...found.values()];
+    return Object.defineProperty([...found.values()], LIST_VERSION, { value: version });
+  }
+
+  /** The live fields of a tenant joined to their options, as a statement reads them. */
+  private defined(tenant: Tenant) {
+    const { definitions, options } = this.of;
+    const d = (name: string) => column(definitions.table, name, this.name);
+    const o = (name: string) => column(options.table, name, this.name);
+    const label = (of: TenantTable) => (hasColumn(of.table, 'label') ? sql`${column(of.table, 'label', this.name)}` : sql`null`);
+    const joined = and(eq(o('fieldId'), d('id')), this.inTenant(options, tenant));
+    return { d, o, label, from: sql`${definitions.table} left join ${options.table} on ${joined} where ${this.live(tenant)}` };
   }
 
   /** The definitions of this entity a tenant has now. */
@@ -585,6 +619,9 @@ function customFieldsExpression(of: CustomFieldTables, record: { readonly id: SQ
   ) cf`;
 }
 
+/** Where {@link customFieldsOf} has what reads the fields' version. A symbol: Drizzle takes every named key for a column. */
+export const FIELDS_VERSION = Symbol('what reads the version of custom fields');
+
 /**
  * What a shape reads beside the columns: Drizzle's own `extras`, at the root and inside a `with` alike. Never for the core
  * query builder, which leaves the table's name off a column it selects from one table: `id` would then be another table's.
@@ -595,6 +632,7 @@ export const customFieldsOf = (of: CustomFieldTables) => ({
     const col = (name: string) => sql`${column(record, name, `custom fields of ${of.entity}`)}`;
     return customFieldsExpression(of, { id: col('id'), tenant: tenant === null ? sql`null` : col(tenant) });
   },
+  [FIELDS_VERSION]: (on: DrizzleClient, tenant: Tenant): Promise<string> => new CustomFieldStore(of).version(on, tenant),
 });
 
 /** What asks a read for the custom fields: its `extras`. */

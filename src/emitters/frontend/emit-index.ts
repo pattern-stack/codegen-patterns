@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import type { FrontendEmitContext } from './types';
 import { sortEntities } from './types';
 import { CLIENT_TYPES } from './emit-api';
+import { CUSTOM_FIELDS_MODULE } from './emit-custom-fields';
 import { LIVE_MODULE } from './emit-live';
 import { SESSION_MODULE } from './emit-session';
 import { SESSION_HOLDERS_MODULE } from './emit-session-holders';
@@ -54,6 +55,7 @@ export const NAMED_EXPORTS = {
 	session: { from: SESSION_MODULE, names: ['Session', 'SessionOver', 'setSession'] },
 	holders: { from: SESSION_HOLDERS_MODULE, names: ['emptyWithSession'] },
 	live: { from: LIVE_MODULE, names: ['FeedProblem', 'feedProblem', 'useFeedProblem', 'type FeedId'] },
+	customFields: { from: CUSTOM_FIELDS_MODULE, names: ['type CustomFieldDefinition', 'type CustomFieldOption'] },
 } as const;
 
 /** The export of one module of {@link NAMED_EXPORTS}, under its comment. */
@@ -104,6 +106,7 @@ export interface OptionalModules {
 	graph?: boolean;
 	live?: boolean;
 	rows?: boolean;
+	customFields?: boolean;
 }
 
 /**
@@ -140,7 +143,7 @@ export * from './query-client';
 ${named('session', 'Whose rows this page holds', rows)}${named('holders', 'Has a query client of the app let go of its rows with the session', rows)}
 ${has.rows ? rowTypes(ctx) : ''}// REST api client
 export * from './api/index';
-
+${has.customFields ? `\n${named('customFields', 'The fields a workspace has defined, as a form hook answers them', rows)}` : ''}
 // TanStack DB collections (per-entity sync mode)
 export * from './collections/index';
 

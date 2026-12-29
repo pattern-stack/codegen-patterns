@@ -21,7 +21,8 @@ import { resolveSync } from '../../derived/sync/mode';
 import { LIVE_MODULE } from './emit-live';
 import { clientRowTypes, detailedHasMore, ROWS_DIR } from './emit-rows';
 import { SESSION_HOLDERS_MODULE } from './emit-session-holders';
-import { entityRoutes, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
+import { CUSTOM_FIELDS_MODULE } from './emit-custom-fields';
+import { entityRoutes, hasCustomFields, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
 
@@ -81,11 +82,15 @@ export function buildEntityHooksFile(
  *
  * A row here is \`${types.held}\`, ${why} For all of one record, ask \`${camelName}Api.get(id)\`.`
 			: '';
+	const form = hasFormHook(entity, ctx);
+	const formHook = form
+		? `\n/** The fields a workspace has defined for ${name}, for a form. */\nexport const use${className}CustomFields = () => useCustomFields('${plural}');\n`
+		: '';
 	const body = `import { createEntityHooks, ${cast ? 'type EntityApi, ' : ''}type UseListOptions } from '@pattern-stack/frontend-patterns';
 import { ${camelName}Collection } from '../collections/${fileStem}';
 ${apiImport}
 import { ofSession } from '../${SESSION_HOLDERS_MODULE}';
-${live ? `import { withFeedProblem } from '../${LIVE_MODULE}';\n` : ''}import type { ${types.held} } from '../${ROWS_DIR}/${fileStem}';
+${form ? `import { useCustomFields } from '../${CUSTOM_FIELDS_MODULE}';\n` : ''}${live ? `import { withFeedProblem } from '../${LIVE_MODULE}';\n` : ''}import type { ${types.held} } from '../${ROWS_DIR}/${fileStem}';
 
 /**
  * Typed hooks for ${className}, wired via the framework factory.
@@ -105,8 +110,13 @@ ${useCreate}${useUpdate}${useDelete}\tkeys: ${camelName}Keys,
 
 /** A page of ${plural}. No \`where\`: the list takes no filter and refuses one (filters go to the search). */
 export const use${className}List = (options?: globalThis.Omit<UseListOptions<${types.held}>, 'where'>) => ${camelName}Hooks.useList(options);
-`;
+${formHook}`;
 	return withBanner(`entities/${name}.yaml`, body);
+}
+
+/** A form's fields and options have a hook where there is a route that answers with them. */
+function hasFormHook(entity: EntityRegistryEntry, ctx: FrontendEmitContext): boolean {
+	return hasCustomFields(entity, ctx) && entityRoutes(entity, ctx).list;
 }
 
 /**
@@ -122,11 +132,12 @@ export function buildEntitiesIndexFile(ctx: FrontendEmitContext): string {
 		const useCreate = routes.create ? `\tuseCreate${className},\n` : '';
 		const useUpdate = routes.update ? `\tuseUpdate${className},\n` : '';
 		const useDelete = routes.delete ? `\tuseDelete${className},\n` : '';
+		const useFields = hasFormHook(e, ctx) ? `\tuse${className}CustomFields,\n` : '';
 		return `export {
 \t${camelName}Hooks,
 \tuse${className}List,
 \tuse${className},
-${useCreate}${useUpdate}${useDelete}\t${camelName}Keys,
+${useFields}${useCreate}${useUpdate}${useDelete}\t${camelName}Keys,
 } from './${fileStem}';`;
 	});
 	return withBanner(SOURCE_DESC_SET, `${blocks.join('\n\n')}\n`);
