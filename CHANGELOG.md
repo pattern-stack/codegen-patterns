@@ -329,7 +329,8 @@ A generated hook's `error`, and what an api call rejects with, said `POST /recei
 
 ### A page that was offline has the new rows as soon as it is online
 
-A live page asked again after a pause that grows to half a minute, so after ten seconds without a connection it took up to eleven more to be right. It waits for the browser to say that it is online now, and asks at once. Generate again.
+A live page asked again after a pause that grows to half a minute, so after ten seconds without a connection it took up to eleven more to be right. Now it asks at once when the browser says that it is online. While offline it says after a second that its rows may be old (`unavailable`), and asks every five seconds, since a
+server on the same machine is there without any network. Generate again.
 
 ### Adding a column to a live entity no longer empties the open pages
 

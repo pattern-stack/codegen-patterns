@@ -151,8 +151,8 @@ interface Ended {
 const browser = globalThis as unknown as {
 	readonly window?: {
 		readonly location?: { readonly href: string };
-		addEventListener?(event: 'online', heard: () => void): void;
-		removeEventListener?(event: 'online', heard: () => void): void;
+		addEventListener?(event: 'online' | 'offline', heard: () => void): void;
+		removeEventListener?(event: 'online' | 'offline', heard: () => void): void;
 	};
 	readonly navigator?: {
 		readonly onLine?: boolean;
@@ -273,20 +273,47 @@ function pause(ms: number, signal: globalThis.AbortSignal | null | undefined): g
 	});
 }
 
-/** Waits until the browser says that it is online again, and throws at once if the request is ended first. */
-function online(signal: globalThis.AbortSignal | null | undefined): globalThis.Promise<void> {
+/** Whether the browser says that there is no network. A server on this machine may be there all the same. */
+const isOffline = (): boolean => browser.navigator?.onLine === false;
+
+/** As {@link pause}, and over at once when the browser says that it is online. */
+function pauseUntilOnline(ms: number, signal: globalThis.AbortSignal | null | undefined): globalThis.Promise<void> {
 	return new globalThis.Promise((resolve, reject) => {
 		if (signal?.aborted) return reject(signal.reason);
 		const over = (settle: () => void) => (): void => {
+			clearTimeout(timer);
 			browser.window?.removeEventListener?.('online', heard);
 			signal?.removeEventListener('abort', ended);
 			settle();
 		};
 		const heard = over(resolve);
 		const ended = over(() => reject(signal?.reason));
+		const timer = setTimeout(heard, ms);
 		browser.window?.addEventListener?.('online', heard);
 		signal?.addEventListener('abort', ended, { once: true });
 	});
+}
+
+/**
+ * Sends a request that waits for a change, and ends it when the browser loses its network. Left alone, one may hang without an
+ * answer, and the page wouldn't know that its rows may be old.
+ */
+async function whileOnline(
+	send: (signal: globalThis.AbortSignal) => Promise<globalThis.Response>,
+	ends: globalThis.AbortSignal | null | undefined,
+): Promise<globalThis.Response> {
+	const own = new globalThis.AbortController();
+	const end = (): void => own.abort(ends?.reason);
+	if (ends?.aborted) end();
+	// Kept: the answer's body is read under it.
+	else ends?.addEventListener('abort', end, { once: true });
+	const lost = (): void => own.abort(new globalThis.Error('The browser went offline.'));
+	browser.window?.addEventListener?.('offline', lost);
+	try {
+		return await send(own.signal);
+	} finally {
+		browser.window?.removeEventListener?.('offline', lost);
+	}
 }
 
 /** The names of these openings' feeds. */
@@ -403,6 +430,11 @@ async function inTime(
 	}
 }
 
+/** Offline: before the second question, after which the page says that its rows may be old. */
+const OFFLINE_FIRST = 1_000;
+/** Offline: between the questions after it. They cost no network, since there is none. */
+const OFFLINE_PAUSE = 5_000;
+
 /** Before a sign-in that wasn't known is sent once more. */
 const SIGN_IN_PAUSE = 1_000;
 
@@ -420,12 +452,6 @@ async function ask(opening: Opening, ...[input, init]: globalThis.Parameters<typ
 	const live = query.get('live') === 'true';
 	// A tab shown again asks without `live`, from where it had come to: the place says whether the feed has begun.
 	const begun = query.get('offset') !== '-1';
-	if (browser.navigator?.onLine === false) {
-		// Nothing can come of it now. Sent, the library would ask again after a pause that grows to half a minute, and go on
-		// waiting when the connection is back.
-		miss(opening, null, begun);
-		await online(init?.signal);
-	}
 	let atOnce = live && opening.missed;
 	const send = (): globalThis.Promise<globalThis.Response> => {
 		if (opening.over) throw new globalThis.Error(`The feed ${feed} was closed.`);
@@ -434,8 +460,25 @@ async function ask(opening: Opening, ...[input, init]: globalThis.Parameters<typ
 		const request = (signal: globalThis.AbortSignal | null | undefined) =>
 			globalThis.fetch(url, { ...init, signal, headers, ...(atOnce && { cache: 'no-store' }) });
 		// The library itself ends one that waits.
-		if (live && !atOnce) return request(init?.signal);
+		if (live && !atOnce) return whileOnline(request, init?.signal);
 		return inTime(request, init?.signal, () => miss(opening, null, begun));
+	};
+	/**
+	 * While the browser is offline, what fails is asked again from here. The library would do it after a pause that grows to half a
+	 * minute, and go on waiting when the network is back.
+	 */
+	const sendUntilOnline = async (): globalThis.Promise<globalThis.Response> => {
+		for (;;) {
+			try {
+				return await send();
+			} catch (error) {
+				if (!isOffline() || init?.signal?.aborted || opening.over) throw error;
+				const first = !opening.missed;
+				miss(opening, null, begun);
+				await pauseUntilOnline(first ? OFFLINE_FIRST : OFFLINE_PAUSE, init?.signal);
+				atOnce = live;
+			}
+		}
 	};
 
 	let answer: globalThis.Response;
@@ -455,7 +498,7 @@ async function ask(opening: Opening, ...[input, init]: globalThis.Parameters<typ
 				atOnce = true;
 			}
 		}
-		answer = await send();
+		answer = await sendUntilOnline();
 		if (answer.status === 401) {
 			// A server that can't look the sign-in up for a moment says the same as one that doesn't know it.
 			await new globalThis.Promise((resolve) => setTimeout(resolve, SIGN_IN_PAUSE));
