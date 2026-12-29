@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A save on a page with no list open no longer says that it failed
+
+`useCreate…` and `useUpdate…` of an entity read over REST ended in `SyncNotInitializedError` when nothing on the page had
+opened its list, though the server had saved. They resolve with the saved row now. Generate again.
+
 ### A soft-deleted row's unique value is free again (UNIQUE-1)
 
 Spec: `docs/specs/UNIQUE-1.md`, step B; the author's view is "Uniqueness" in `consumer-skills/entities/yaml-reference.md`.
