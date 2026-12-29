@@ -22,6 +22,8 @@ import {
 } from '../../../../runtime/subsystems/observability';
 import { ObservabilityService } from '../../../../runtime/subsystems/observability/observability.service';
 
+import { testAccess } from '../../../../runtime/access/testing';
+import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
 import { EVENT_READ_PORT } from '../../../../runtime/subsystems/events/events.tokens';
 import type {
   EventPage as EP,
@@ -116,6 +118,22 @@ describe('ObservabilityService.listEvents', () => {
 // ─── getCorrelationTimeline ──────────────────────────────────────────────────
 
 describe('ObservabilityService.getCorrelationTimeline', () => {
+  it('events of one moment stand in the order they were published, over the memory bus and across its pages', async () => {
+    const bus = new MemoryEventBus(testAccess());
+    const at = new Date('2026-01-01T00:00:00Z');
+    // More than a page of the timeline's reads, so a page ends inside the moment.
+    const ids = Array.from({ length: 450 }, (_, i) => `evt-${i}`);
+    for (const id of ids) {
+      await bus.publish({
+        id, type: 'thing_updated', aggregateId: 'thing-1', aggregateType: 'thing', payload: {}, occurredAt: at, metadata: { rootRunId: 'root-1' },
+      });
+    }
+
+    const timeline = await new ObservabilityService(undefined, undefined, undefined, bus).getCorrelationTimeline('root-1');
+
+    expect(timeline.entries.map((e) => (e.kind === 'event' ? e.event.id : e.kind))).toEqual(ids);
+  });
+
   it('lists the events sharing the rootRunId, ascending, with a summary', async () => {
     const events = new FakeEventReadPort();
     events.pages = [

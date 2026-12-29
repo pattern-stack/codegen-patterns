@@ -23,7 +23,7 @@ import type { DomainEvent } from './event-bus.protocol';
 /**
  * Filter + keyset-pagination input for `IEventReadPort.listEvents`.
  *
- * Ordered `occurred_at DESC, id DESC`. `rootRunId` filters on the JSON
+ * Ordered `occurred_at DESC, seq DESC`: newest first, the events of one moment too. `rootRunId` filters on the JSON
  * `metadata->>'rootRunId'` — the correlation id stamped by the jobs/bridge
  * machinery so an event can be traced back to the run tree that emitted it.
  */

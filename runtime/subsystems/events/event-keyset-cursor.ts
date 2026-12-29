@@ -1,9 +1,11 @@
 /**
  * Keyset (seek) cursor codec for `IEventReadPort.listEvents` (OBS-LIST-1).
  *
- * The list is ordered `occurred_at DESC, id DESC`. The cursor encodes the
- * `(occurredAt, id)` of the last row on the previous page so the next page
- * seeks with `WHERE (occurred_at, id) < (cursorOccurredAt, cursorId)`.
+ * The list is ordered `occurred_at DESC, seq DESC`: newest first, and the events
+ * of one moment in the reverse of the order they were published (EVENT-ORDER-1).
+ * The cursor encodes the `(occurredAt, seq)` of the last row on the previous
+ * page so the next page seeks with
+ * `WHERE (occurred_at, seq) < (cursorOccurredAt, cursorSeq)`.
  *
  * The cursor is opaque to consumers: a base64url-encoded JSON tuple. Shape
  * is an implementation detail — never parse it outside this module.
@@ -14,8 +16,12 @@
 
 export interface EventKeyset {
   occurredAt: Date;
-  id: string;
+  /** A `bigint` column: it travels as a string of digits, which loses none. */
+  seq: bigint;
 }
+
+/** The largest value a `bigint` column holds. */
+const MAX_SEQ = BigInt('9223372036854775807');
 
 /** Default page size when `limit` is omitted. */
 export const DEFAULT_EVENT_LIST_LIMIT = 50;
@@ -34,12 +40,12 @@ export function clampEventLimit(limit: number | undefined): number {
 }
 
 export function encodeEventCursor(keyset: EventKeyset): string {
-  const tuple = [keyset.occurredAt.toISOString(), keyset.id];
+  const tuple = [keyset.occurredAt.toISOString(), String(keyset.seq)];
   return Buffer.from(JSON.stringify(tuple), 'utf8').toString('base64url');
 }
 
 /**
- * Decode an opaque cursor back into its `(occurredAt, id)` keyset. Returns
+ * Decode an opaque cursor back into its `(occurredAt, seq)` keyset. Returns
  * `null` for malformed input so user-supplied garbage is treated as "start
  * from the beginning" rather than throwing.
  */
@@ -48,11 +54,12 @@ export function decodeEventCursor(cursor: string): EventKeyset | null {
     const json = Buffer.from(cursor, 'base64url').toString('utf8');
     const parsed = JSON.parse(json) as unknown;
     if (!Array.isArray(parsed) || parsed.length !== 2) return null;
-    const [iso, id] = parsed;
-    if (typeof iso !== 'string' || typeof id !== 'string') return null;
+    const [iso, seq] = parsed;
+    if (typeof iso !== 'string' || typeof seq !== 'string') return null;
+    if (!/^\d{1,19}$/.test(seq) || BigInt(seq) > MAX_SEQ) return null;
     const occurredAt = new Date(iso);
     if (Number.isNaN(occurredAt.getTime())) return null;
-    return { occurredAt, id };
+    return { occurredAt, seq: BigInt(seq) };
   } catch {
     return null;
   }

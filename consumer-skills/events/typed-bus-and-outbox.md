@@ -78,10 +78,10 @@ New code should prefer `TypedEventBus`.
 
 ## The outbox table and drain loop
 
-`domain_events` is the outbox. Key columns: `id` (UUID, the idempotency key), `type`, `aggregate_id`, `aggregate_type`, `payload` (jsonb), `occurred_at`, `processed_at`, `status` (`pending | processed | failed`), `error`, `metadata`, and first-class `pool` / `direction` / `tier` columns (populated from `metadata` at insert so the drain can filter by lane without unpacking JSON). `tier` (`'domain'` | `'audit'`, default `'domain'`) is always emitted; the `domain_events_tier_routing_check` constraint enforces that `tier='audit'` rows have null `pool`/`direction`. `tenant_id` is the only conditional column — emitted only under `events.multi_tenant: true`.
+`domain_events` is the outbox. Key columns: `id` (UUID, the idempotency key), `type`, `aggregate_id`, `aggregate_type`, `payload` (jsonb), `occurred_at`, `seq` (the order of insertion, given by the database: never write it), `processed_at`, `status` (`pending | processed | failed`), `error`, `metadata`, and first-class `pool` / `direction` / `tier` columns (populated from `metadata` at insert so the drain can filter by lane without unpacking JSON). `tier` (`'domain'` | `'audit'`, default `'domain'`) is always emitted; the `domain_events_tier_routing_check` constraint enforces that `tier='audit'` rows have null `pool`/`direction`. `tenant_id` is the only conditional column — emitted only under `events.multi_tenant: true`.
 
 The drain loop (Drizzle backend):
-1. One loop, which the 1s tick and a `listen_notify` wake both call, reads a batch and goes on while there is work; then it waits for the next tick or a wake. A batch is up to 50 `tier: domain` events, oldest first, filled up with audit events, oldest first, so a line of audit events never holds up an event that starts work. With `pools` set a process reads no audit event (it has no pool). The reads lock nothing: step 2 decides which process has a row, and a process that loses one leaves its batch and reads 50 further on.
+1. One loop, which the 1s tick and a `listen_notify` wake both call, reads a batch and goes on while there is work; then it waits for the next tick or a wake. A batch is up to 50 `tier: domain` events, oldest first (`occurred_at`, then `seq`), filled up with audit events, oldest first, so a line of audit events never holds up an event that starts work. With `pools` set a process reads no audit event (it has no pool). The reads lock nothing: step 2 decides which process has a row, and a process that loses one leaves its batch and reads 50 further on.
 2. For each row, one transaction stamps `status='processed'` and `processed_at` (and starts any bridge trigger's run). A drain whose stamp finds the row already stamped, or held by another transaction, does nothing more with it: no run, no handler. No drain waits for another's row.
 3. After that commit, invokes every registered handler for `event.type`. A handler that throws does not stop the others.
 4. If any threw, writes each one's error name and message to the row's `error`, one a line, at most 2,000 characters. The row stays `processed` and **there is no retry**. Whether a failed subscriber should be retried is an open design question. Find them with `WHERE error IS NOT NULL AND status = 'processed'`.
@@ -129,10 +129,16 @@ The event `id` is the dedup token. A row set back to `pending` is delivered agai
 
 ## Ordering
 
-- Same aggregate, single worker: FIFO (`ORDER BY occurred_at ASC`). Two drains on one pool can split a batch between them, so two events of one aggregate can then run at the same time, in no guaranteed order.
-- Across aggregates: not strictly ordered — treat it as roughly wall-clock.
+**A job that needs the last state reads the row.** Don't take it from the event's payload, and don't count on the job that an earlier event started having run: jobs that two events start run side by side.
 
-If a handler depends on strict cross-aggregate ordering, reshape it to tolerate independent timelines.
+What you may count on (Drizzle backend): with one process draining, events of the same tier, with the same `occurredAt`, that one transaction published are handled in the order it published them, so `created` before `updated`. Events of different moments go oldest `occurredAt` first. `listEvents` lists newest first, and the events of one moment in the reverse of the order they were published. On the memory backend an event is handled as it is published.
+
+What you may not:
+
+- A failed event steps aside, so a later one goes first.
+- Events that start work (`tier: domain`) go before audit events.
+- Two processes that drain the same pool each have an event in hand, so both can run at once.
+- Transactions side by side: the one that commits first may have published second.
 
 ## Wiring `EventsModule`
 

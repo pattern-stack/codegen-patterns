@@ -42,6 +42,7 @@ Same guarantee; the facade stamps `id`, `occurredAt`, `metadata.pool`, `metadata
 | `aggregate_type`    | `'contact'`, `'opportunity'`, etc.                     |
 | `payload` (jsonb)   | Event-specific payload                                 |
 | `occurred_at`       | Wall-clock                                             |
+| `seq`               | `bigint` identity: order of insertion, second sort key |
 | `processed_at`      | NULL until drained                                     |
 | `status`            | `pending | processed | failed`                         |
 | `error`             | Why the transaction failed, or what the failed subscribers threw; else null |
@@ -67,7 +68,7 @@ process: a call during a drain asks it to look once more before it ends (`docs/s
 db.select()
   .from(domainEvents)
   .where(and(eq(status, 'pending'), lte(occurredAt, now), inPools, eq(tier, 'domain'), isNull(error)))
-  .orderBy(asc(occurredAt))
+  .orderBy(asc(occurredAt), asc(seq))
   .limit(50)
   .offset(offset);
 ```
@@ -99,7 +100,8 @@ Rules:
 
 ## Ordering guarantees
 
-- **Events of one tier for one aggregate arrive in insertion order** under a single process (`ORDER BY occurred_at ASC`), unless one fails and steps aside. A domain event can overtake an audit event of the same row. Two drains on one pool can split the queue between them, so two events of one aggregate can run at the same time in two processes: no order is guaranteed then.
+- **A job that needs the last state reads the row:** jobs that two events start run side by side.
+- **Events of one tier and one `occurred_at` that one transaction published are handled in that order** under a single process (`ORDER BY occurred_at, seq`; EVENT-ORDER-1), unless one fails and steps aside. A domain event can overtake an audit event of the same row. Two drains on one pool can split the queue between them, so two events of one aggregate can run at the same time in two processes: no order is guaranteed then. Nor across transactions side by side: the one that commits first can have the later `seq`.
 - **Events across aggregates are NOT strictly ordered.** Treat cross-aggregate ordering as "roughly" wall-clock, not exact. If you need strict global ordering, you're on the wrong tool.
 
 If your handler depends on strict cross-aggregate ordering — it probably shouldn't. Re-shape the computation to tolerate independent aggregate timelines.

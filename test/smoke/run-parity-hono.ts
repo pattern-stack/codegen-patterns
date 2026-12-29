@@ -417,12 +417,12 @@ async function transcriptOf(side: Side, base: string, dbUrl: string): Promise<{ 
 	const seen = new Set<unknown>();
 	const database: AppDatabase = {
 		recorded: async (step, types) => {
-			// By the text before the time: rows of one request can share a millisecond.
-			const all = await query(dbUrl, 'SELECT id, type, aggregate_id, aggregate_type, tenant_id, payload, metadata FROM domain_events ORDER BY type, payload->>\'fieldName\', payload->\'snapshot\'->>\'text\', occurred_at');
+			// In the order the queue hands them over, so the two sides are held to one order of publishing (EVENT-ORDER-1).
+			const all = await query(dbUrl, 'SELECT id, type, aggregate_id, aggregate_type, tenant_id, payload, metadata FROM domain_events ORDER BY occurred_at, seq');
 			const rows = all.filter((r) => !seen.has(r.id));
 			for (const r of rows) seen.add(r.id);
 			const got = rows.map((r) => String(r.type));
-			if (got.join() !== [...types].sort().join()) fail(`${side}: '${step}' expected [${types.join(', ')}], and the app recorded [${got.join(', ')}]`);
+			if ([...got].sort().join() !== [...types].sort().join()) fail(`${side}: '${step}' expected [${types.join(', ')}], and the app recorded [${got.join(', ')}]`);
 			add(step, { status: rows.length, contentType: null, cacheControl: null, body: rows, location: null, setCookie: [] });
 			return rows;
 		},

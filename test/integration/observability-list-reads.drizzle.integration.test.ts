@@ -7,8 +7,8 @@
  *
  *   1. `metadata->>'rootRunId'` JSON extraction (events `listEvents`
  *      rootRunId filter + the correlation timeline's event drain).
- *   2. Keyset-pagination WHERE expansion `(occurred_at, id) < (c0, id0)` →
- *      `occurred_at < c0 OR (occurred_at = c0 AND id < id0)` for
+ *   2. Keyset-pagination WHERE expansion `(occurred_at, seq) < (c0, s0)` →
+ *      `occurred_at < c0 OR (occurred_at = c0 AND seq < s0)` for
  *      `DrizzleEventBus.listEvents`.
  *
  * (JOBS-3 dropped observability's job reads — `listJobRuns` and the

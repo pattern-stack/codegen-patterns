@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS domain_events (
   aggregate_type text NOT NULL,
   payload        jsonb NOT NULL,
   occurred_at    timestamptz NOT NULL,
+  seq            bigint GENERATED ALWAYS AS IDENTITY,
   processed_at   timestamptz,
   status         text NOT NULL DEFAULT 'pending',
   error          text,

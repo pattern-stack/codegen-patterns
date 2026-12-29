@@ -17,6 +17,10 @@ import { drizzle } from 'drizzle-orm/pg-proxy';
 import { testAccess } from '../../../../runtime/access/testing';
 import { MemoryEventBus } from '../../../../runtime/subsystems/events/event-bus.memory-backend';
 import { DrizzleEventBus } from '../../../../runtime/subsystems/events/event-bus.drizzle-backend';
+import {
+  decodeEventCursor,
+  encodeEventCursor,
+} from '../../../../runtime/subsystems/events/event-keyset-cursor';
 import { domainEvents } from '../../../../runtime/subsystems/events/domain-events.schema';
 import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
 
@@ -162,6 +166,40 @@ describe('MemoryEventBus.listEvents — keyset pagination', () => {
     await bus.publish(evt({ id: 'x', occurredAt: new Date('2026-01-01T00:00:00Z') }));
     const page = await bus.listEvents({ cursor: '@@@not-base64@@@' });
     expect(page.items.map((e) => e.id)).toEqual(['x']);
+  });
+
+  it('lists the events of one moment newest first, and a page may end inside them (EVENT-ORDER-1)', async () => {
+    const moment = new Date('2026-01-02T00:00:00Z');
+    // The ids are in the opposite order to the publishing, so an order by id can't pass.
+    const ids = ['before', 'z', 'y', 'x', 'w', 'v', 'u', 'after'];
+    for (const [i, id] of ids.entries()) {
+      await bus.publish(evt({ id, occurredAt: new Date(moment.getTime() + (i === 0 ? -1 : i === ids.length - 1 ? 1 : 0)) }));
+    }
+
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await bus.listEvents({ limit: 3, cursor });
+      seen.push(...page.items.map((e) => e.id));
+      cursor = page.nextCursor ?? undefined;
+      expect(seen.length).toBeLessThanOrEqual(ids.length);
+    } while (cursor);
+
+    expect(seen).toEqual([...ids].reverse());
+  });
+
+  it('reads a cursor that carries an id, or a number too large for seq, as none', async () => {
+    await bus.publish(evt({ id: 'x', occurredAt: new Date('2026-01-01T00:00:00Z') }));
+    for (const second of ['3f0c9a52-8a53-4a3c-9d0e-0a1b2c3d4e5f', '9223372036854775808', 5]) {
+      const cursor = Buffer.from(JSON.stringify(['2025-01-01T00:00:00.000Z', second])).toString('base64url');
+      expect(decodeEventCursor(cursor)).toBeNull();
+      expect((await bus.listEvents({ cursor })).items.map((e) => e.id)).toEqual(['x']);
+    }
+  });
+
+  it('keeps every digit of a large seq in the cursor', () => {
+    const keyset = { occurredAt: new Date('2026-01-01T00:00:00Z'), seq: BigInt('9223372036854775807') };
+    expect(decodeEventCursor(encodeEventCursor(keyset))).toEqual(keyset);
   });
 });
 

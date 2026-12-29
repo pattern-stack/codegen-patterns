@@ -695,6 +695,38 @@ codegen subsystem install <name> --force
 writes from your config; commit first. It keeps your block in `codegen.config.yaml`. `--force-config` replaces the block
 with the default one: it names the settings that would go and stops, unless you add `--yes`.
 
+### To the release where events of one moment keep their order (EVENT-ORDER-1)
+
+**A job that needs the last state reads the row.** The new order is for the events one transaction published, in one
+process; jobs that two events start still run side by side.
+
+`domain_events` gains `seq bigint generated always as identity`. In this order:
+
+1. With `runtime: vendored`: commit, run `codegen project update`, then `codegen subsystem install events --force`, which
+   writes your copy of `domain_events` again (`update` alone leaves it, and the app doesn't compile). With the packaged
+   runtime there is nothing to write.
+2. **Make the events table small, or stop what uses it.** Postgres rewrites the table to number the rows that are there,
+   and holds it locked meanwhile: every write that publishes an event waits, and so do the workers. Either stop them, or
+   first clear the events that are done with. This keeps the ones whose subscribers failed (`error`) and the ticks of
+   scheduled events, without which a tick could be published again. It deletes history. Leave out the first statement
+   where there is no bridge:
+
+   ```sql
+   BEGIN;
+   DELETE FROM bridge_delivery WHERE event_id IN (
+     SELECT id FROM domain_events WHERE status = 'processed' AND error IS NULL AND metadata ->> 'scheduleSlot' IS NULL);
+   DELETE FROM domain_events WHERE status = 'processed' AND error IS NULL AND metadata ->> 'scheduleSlot' IS NULL;
+   COMMIT;
+   ```
+3. Migrate before the new code starts (`codegen project database --push`, or generate a [migration](#migrations) and run
+   it). The old code goes on working on the new column.
+
+The rows that are there are numbered in the order Postgres finds them, not the order they were published: events still
+pending from before keep no order among those of one time.
+
+`seq` is a `bigint`. Code of yours that selects `domainEvents` whole and makes JSON of a row now throws, because
+`JSON.stringify` refuses one: name the columns you want, or write `String(row.seq)`.
+
 ### To the release where the app's own work has an actor (ACCESS-2b-1)
 
 #### First: a job or a sync started with nobody signed in is refused

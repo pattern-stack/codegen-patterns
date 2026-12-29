@@ -37,6 +37,20 @@ Generate again, then:
 - A loop of `upsertByNaturalKey` with no transaction of its own is slower than before: each call opens one. Pass one `tx`,
   or use `upsertMany` where no event is wanted.
 
+### Events of one moment keep their order (EVENT-ORDER-1)
+
+Spec: `docs/specs/EVENT-ORDER-1.md`. Events that one transaction published in the same millisecond could be handled in any
+order, so `updated` before `created`. `domain_events` gains `seq`, a `bigint` identity: the queue reads `occurred_at, seq`
+and `listEvents` orders and pages by it, newest first. A job that needs the last state still reads the row: jobs that two
+events start run side by side. What may be counted on, and what may not, is in the events skill, "Ordering".
+
+#### Upgrading
+
+- **A migration, and it rewrites `domain_events`**, which nothing can read or write meanwhile. See "To the release where
+  events of one moment keep their order" in `docs/CONSUMER-SETUP.md`, before you run it.
+- With `runtime: vendored`: `codegen project update`, then `codegen subsystem install events --force`.
+- A `nextCursor` of `listEvents` taken before the upgrade is read as none: the list starts again at its first page.
+
 ### A synced record is one transaction (SYNC-TX-1)
 
 Spec: `docs/specs/SYNC-TX-1.md`. In a sync, a record's row, its change event and its log row are written together or not

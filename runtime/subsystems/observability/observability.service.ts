@@ -134,9 +134,11 @@ export class ObservabilityService implements IObservability {
     tenantId?: string | null,
   ): Promise<CorrelationTimeline> {
     const events = await this.collectEvents(rootRunId, tenantId);
+    // The list is newest first, the events of one moment too (EVENT-ORDER-1). Turned round, it is the order they were
+    // published in; a sort by time alone would leave those of one moment reversed.
     const entries: CorrelationTimelineEntry[] = events
       .map((event): CorrelationTimelineEntry => ({ kind: 'event', at: event.occurredAt, event }))
-      .sort((a, b) => a.at.getTime() - b.at.getTime());
+      .reverse();
 
     const startedAt = entries.length > 0 ? entries[0]!.at : null;
     const lastActivityAt =
