@@ -208,7 +208,7 @@ not hygen templates. Re-running is idempotent: every file is a complete-file
 write with a `@generated` banner, no inject/anchor machinery, no overwrite
 prompts (ADR-038). A Nest app gets it, and a pattern-stack app on Hono, the same files; with `http: none` there is
 none. To reach your app from the browser:
-[the codegen skill](consumer-skills/codegen/SKILL.md#from-the-browser-to-the-app).
+[the codegen skill](consumer-skills/codegen/browser.md#from-the-browser-to-the-app).
 
 Output lands under `locations.frontendGenerated` (default
 `apps/frontend/src/generated/`):
@@ -230,7 +230,7 @@ generated/
 
 The row types are generated too (`rows/`), and dates arrive as `Date`s; the app writes no type and no schema for the
 browser. Which type each hook and call hands out, and how dates are read, is in the
-[codegen skill](consumer-skills/codegen/SKILL.md#rows-and-dates). The one module the app supplies is the auth module
+[codegen skill](consumer-skills/codegen/browser.md#rows-and-dates). The one module the app supplies is the auth module
 (`locations.frontendCollectionsAuth`).
 
 The hook/mutation/store/provider logic is consumed from

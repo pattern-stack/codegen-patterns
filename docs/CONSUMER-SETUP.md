@@ -176,7 +176,7 @@ DATABASE_URL=postgres://… bun src/main.ts
 - `createApp` mounts the other ways in too: tRPC and MCP with `generate: { trpc: true, mcp: true }` in `codegen.config.yaml`
   ([mcp.md](consumer/mcp.md)), and a live feed for each entity whose YAML says `sync: electric` ([sync.md](consumer/sync.md)).
 - `generate: { frontend: true }` adds the browser's code. What the app writes for it, and the dev server's proxy:
-  [the codegen skill](../consumer-skills/codegen/SKILL.md#from-the-browser-to-the-app).
+  [the codegen skill](../consumer-skills/codegen/browser.md#from-the-browser-to-the-app).
 
 A project that has a `codegen.config.yaml` already sets `target.http: hono` there; init then writes only what is missing, so a
 `src/main.ts` from before stays as it is (see [below](#a-maints-from-before)).
@@ -321,6 +321,89 @@ through the `workspaces` module's service only: the generated `MembershipReposit
 tells Ann, and Ann sends `POST /memberships` with `{ "userId": "…", "role": "member" }`. **That does not ask Bob:** whoever knows a user's id
 can add them to a workspace and see their name. Invitations come later. Your sign-in should fill in `display_name`, because nothing else does,
 and the member list never shows the email in its place. Every identity route: [identity.md](consumer/identity.md).
+
+### A check of your own on every request
+
+Narrow who may do what with `access:` ([`codegen.config.yaml`](#codegenconfigyaml)). For anything else, a header your gateway sends say,
+put the check on an app in front of the one `createApp` returns, on `'*'`:
+
+```ts
+import { Hono } from 'hono';
+
+const api = createApp(app, { listenOn, stopping: stopping.signal }); // and your `requester`, if you pass one
+const outer = new Hono();
+outer.use('*', async (c, next) => {
+  const key = process.env.GATEWAY_KEY;
+  if (!key || c.req.header('x-gateway-key') !== key) return c.json({ message: 'not allowed' }, 403);
+  await next();
+});
+outer.all('*', (c) => api.fetch(c.req.raw, c.env));
+// and give `serve` `outer.fetch` where it had `createApp(…).fetch`
+```
+
+`use` on what `createApp` returns never runs for a generated route, because the route was added first and answers first. It does run for a path nothing
+answers, so an unknown path is no test of it. A path such as `'/accounts/*'` in front leaves `/trpc`, `/mcp` and `/sync/shape` open. With CORS, put
+`cors()` before your check, or the check refuses the browser's preflight. The check runs before anybody is looked up, so it can't ask who is asking.
+
+### What a route of your own gives out
+
+Ask for the public columns: a generated service gives the whole row, `provider` and `provider_metadata` of an `external_id_tracking` entity among them,
+and nothing takes them out for you, on Hono or on Nest (the generated routes ask for the public columns themselves).
+
+| What you have | Give out |
+|---|---|
+| a read with `get` or `page` | `service.get(id, XShapes.http.detailed)`, `service.page(query, { read: XShapes.http.summary })`. Not `XShapes.detailed` or `.summary`: without `http` they can read every column |
+| a row from `create`, `update`, `list`, `findById`, `findByIds`, a `queries:` method | `pickOutput(XOutputSchema, row)` |
+| any read of a kind (`inherits:`), whose `get` and `page` take an include tree instead | `pickOutput(XOutputSchema, row)`, and `pickOutputPage(XOutputSchema, page)` |
+| a `with:` of your own | the columns of every row in it, as below. `with: { account: true }` reads all of the account's, and `pickOutput` doesn't look inside a related row |
+
+Codegen keeps back the columns it knows: those two, a tenant column it added and a `match:` copy. A column of yours named `secret`, `api_key` or `token`
+is given out like any other, so name the columns you give.
+
+```ts
+// src/account.routes.ts (vendored runtime: '@shared/commands', '@shared/http/hono', '@shared/http/output')
+import { Hono } from 'hono';
+import { attempt, invalidInput } from '@pattern-stack/codegen/runtime/commands';
+import { answer, badId, queryOf, requesterStep } from '@pattern-stack/codegen/runtime/http/hono';
+import { pickOutput } from '@pattern-stack/codegen/runtime/http/output';
+import type { RequesterPort } from '@pattern-stack/codegen/runtime/requester';
+import type { App } from './generated/commands';
+import { AccountShapes } from './modules/work/accounts/account.shapes';
+import { AccountOutputSchema } from './modules/work/accounts/dto/account-output.dto';
+import { ListAccountsQuerySchema } from './modules/work/accounts/dto/list-accounts.query';
+import { ContactShapes } from './modules/work/contacts/contact.shapes';
+
+export function ownRoutes(app: App, requester: RequesterPort): Hono {
+  const { account, contact } = app.module('work');
+  const step = requesterStep(requester, app.system('access'));
+  return new Hono()
+    .get('/own/accounts', step, async (c) => {
+      // Parse the query first: `page` ignores a page size that is still a string.
+      const query = ListAccountsQuerySchema.safeParse(queryOf(c));
+      if (!query.success) return answer(c, { ok: false, refusal: invalidInput(query.error.issues) }, 200);
+      return answer(c, await attempt(() => account.service.page(query.data, { read: AccountShapes.http.summary })), 200);
+    })
+    .post('/own/accounts/:id/close', step, async (c) => {
+      const id = c.req.param('id');
+      // A write gives back the whole row.
+      return badId(c, id) ?? answer(c, await attempt(async () => pickOutput(AccountOutputSchema, await account.service.update(id, { name: 'Closed' }))), 200);
+    })
+    // A contact with its account: the columns of both are named.
+    .get('/own/contacts/:id', step, async (c) => {
+      const id = c.req.param('id');
+      return badId(c, id) ?? answer(c, await attempt(() =>
+        contact.service.get(id, { columns: ContactShapes.http.detailed.columns, with: { account: AccountShapes.http.summary } }),
+      ), 200);
+    });
+}
+```
+
+Mount it with `http.route('/', ownRoutes(app, requester))`, where `http` is what `createApp` returned. `page` refuses a `sort_by` on a column it keeps back.
+
+**With `workspace_from: path`, put `requesterStep` before every route of your own under `/w/:workspaceId/`:** without it the route runs for somebody
+who is no member of the workspace too. With it they get a 403, somebody not signed in a 401, and the route doesn't run. A member whose role doesn't
+grant what a service asks for gets that service's 403. A query of your own asks for no permission, and `db.select()` isn't scoped to the workspace, so
+check first (`new Access<Permission>().require(…)`) and filter.
 
 ### Connecting an outside account
 
