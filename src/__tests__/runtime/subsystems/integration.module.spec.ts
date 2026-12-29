@@ -80,7 +80,7 @@ class OneChangeSource implements IChangeSource<CanonicalOpp> {
 
 class NoopSink implements IIntegrationSink<CanonicalOpp> {
   readonly compares = { external_id: 'not_compared', amount: 'value' } as const;
-  async findByExternalId(): Promise<CanonicalOpp | null> {
+  async findByExternalId(): Promise<null> {
     return null;
   }
   async upsertByExternalId(
@@ -89,7 +89,7 @@ class NoopSink implements IIntegrationSink<CanonicalOpp> {
   ): Promise<{ id: string; saved: CanonicalOpp }> {
     return { id: `local-${record.external_id}`, saved: record };
   }
-  async softDeleteByExternalId(): Promise<{ id: string } | null> {
+  async deleteByExternalId(): Promise<{ id: string } | null> {
     return null;
   }
 }

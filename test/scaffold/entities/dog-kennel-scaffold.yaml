@@ -1,0 +1,14 @@
+# SYNC-DELETE-1: what a delete at the source takes, refuses or leaves (`tests/sync-delete-references.test.ts`).
+# The child row of a synced base: it leaves with it.
+entity:
+  name: dog_kennel
+  plural: dog_kennels
+
+inherits:
+  base: kennel
+  as: dog
+
+fields:
+  breed:
+    type: string
+    nullable: true

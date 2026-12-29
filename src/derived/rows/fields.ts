@@ -39,6 +39,7 @@ const FROM: Readonly<Record<ColumnOrigin, (definition: EntityTableDefinition, co
 	'behavior:external_id_tracking': (d) => `${d.entity.name}.behaviors.external_id_tracking`,
 	'behavior:timestamps': (d) => `${d.entity.name}.behaviors.timestamps`,
 	'behavior:soft_delete': (d) => `${d.entity.name}.behaviors.soft_delete`,
+	'integration:deleted_at_source': (d) => `${d.entity.name}.behaviors.soft_delete`,
 	tenant: (d) => `${d.entity.name}.tenant_scoped`,
 	custom_fields: (d) => `${d.entity.name}.custom_fields`,
 };

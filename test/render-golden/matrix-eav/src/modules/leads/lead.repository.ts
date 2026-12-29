@@ -132,7 +132,7 @@ export class LeadRepository extends IntegratedEntityRepository<
   protected override readonly entityName = 'lead';
 
   // Inbound-integration write surface (#374). Drives the generic integrationUpsertOne /
-  // findByExternalIdProjected / softDeleteByExternalId on the base. A resolver
+  // findByExternalIdProjected / deleteByExternalId on the base. A resolver
   // finds a parent by its external id in the caller's tenant ('self' → this.table).
   protected readonly integrationConfig: IntegrationUpsertConfig = {
     conflictTarget: ['provider', 'externalId'],
@@ -143,7 +143,7 @@ export class LeadRepository extends IntegratedEntityRepository<
     ],
     projectionColumns: ['id', 'externalId', 'name', 'userId', 'createdAt', 'updatedAt'],
     eav: true,
-    softDelete: false,
+    delete: 'hard',
   };
 
   constructor(
@@ -259,5 +259,5 @@ export class LeadRepository extends IntegratedEntityRepository<
   // Inherited from IntegratedEntityRepository:
   //   findById, findByIds, list, count, exists, create, update, delete
   //   findByExternalId, findManyByExternalIds
-  //   integrationUpsertOne, findByExternalIdProjected, softDeleteByExternalId, integrationUpsert
+  //   integrationUpsertOne, findByExternalIdProjected, deleteByExternalId, integrationUpsert
 }

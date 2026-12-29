@@ -24,7 +24,7 @@ execute(input)
   │        if diff === 'noop' and the sink has no reprojectsOnNoop:
   │          recordItem({operation:'noop', status:'success'}); done
   │      recorder.transaction(tx):
-  │        sink.upsertByExternalId(…, tx)         or sink.softDeleteByExternalId(…, tx)
+  │        sink.upsertByExternalId(…, tx)         or sink.deleteByExternalId(…, tx)
   │        emitter?.emitChange({…, tx})           for a created, updated or deleted row
   │        recorder.recordItem({…}, tx)           ← last
   │      recordsProcessed++
@@ -112,7 +112,7 @@ failed one, so an error somebody caught before it can't be lost in silence.
   54 and P0 (an unknown one too), a connection error. It gets one second try, from the read.
 - A sink whose write declares no `tx` (read from the method's `length`) is called before the transaction opens, and
   is warned of once, when the runner is made. Its row can then be kept without the event.
-- A delete read again is a `noop`: `softDeleteByExternalId` takes only a live row.
+- A delete read again is a `noop`: `deleteByExternalId` finds no row, or one already marked.
 - Such a sink's write is kept for the second try, which runs the transaction alone, unless the commit's outcome is unknown.
 - A class 22 error is the record's even from the publish; a record with no usable external id is passed over, and its log row names the one before it.
 - The `redis` bus sends before the commit (twice, or an event with no row); the memory recorder and bus roll nothing back.
@@ -134,14 +134,19 @@ source's middleware chain, which drops an echo before it reaches the loop.
 ## Deletion branch
 
 `change.operation === 'deleted'` short-circuits the diff path. The
-orchestrator calls `sink.softDeleteByExternalId(userId, externalId)`;
-if the sink returns null (no live local row), the item is recorded as
+orchestrator calls `sink.deleteByExternalId(userId, externalId)`; what happens to the row is the entity's
+`integration.sink.delete` (`soft`, `hard`, `tombstone`, `noop`; `SINK_DELETES` in the integrated repository).
+If the sink returns null (no row changed), the item is recorded as
 `operation='noop', status='success'` — deletion of a never-integrated
 record is not an error. If the sink returns `{ id }`, the item is
 recorded as `operation='deleted'` with the local id.
 
 `changed_fields` is always `{}` for deletions. The deletion itself is
 the change; per-field before/after would be redundant.
+
+A row the source deleted comes back in the upsert (`deleted_at` and `deleted_at_source` emptied in the statement); the
+runner adds `deletedAt: { from, to: null }` to the diff and sends `_edited`. A row a person deleted stays deleted and
+sends no event (`DELETED_BY` in `integration-runner.ts`; SYNC-DELETE-1).
 
 ## Noop emission
 

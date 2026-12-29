@@ -28,6 +28,7 @@ export type ColumnOrigin =
 	| 'behavior:external_id_tracking'
 	| 'behavior:timestamps'
 	| 'behavior:soft_delete'
+	| 'integration:deleted_at_source' // a synced entity's, with `soft_delete`: when the source deleted the row (SYNC-DELETE-1)
 	| 'custom_fields' // the two value tables of `custom_fields:` (FIELDS-1)
 	| 'version' // `version_of`: number, label, frozen_at, live_from, live_until (VERSION-1)
 	| 'tenant'; // the tenant column codegen adds, or a child's copy of it

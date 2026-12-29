@@ -133,7 +133,7 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
 
   async findByExternalId(userId: string, externalId: string) {
     const local = await this.svc.findByExternalId(userId, externalId);
-    return local ? toCanonical(local) : null;
+    return local ? { record: toCanonical(local), deleted: null } : null;  // or when and by whom it was deleted
   }
 
   async upsertByExternalId(
@@ -149,8 +149,8 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
     return { id: row.id, saved: toCanonical(row) };
   }
 
-  async softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx) {
-    return this.repo.softDeleteByExternalId(externalId, 'salesforce-crm', tx);
+  async deleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx) {
+    return this.repo.deleteByExternalId(externalId, 'salesforce-crm', tx);
   }
 }
 ```

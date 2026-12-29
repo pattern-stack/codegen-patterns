@@ -18,6 +18,7 @@ import { TablesConfigSchema, TenancyConfigSchema } from '../../schema/codegen-co
 import { listEntityYamls } from '../../utils/find-yaml-files.js';
 import { loadEntitiesFromYaml, loadEntityFromYaml } from '../../utils/yaml-loader.js';
 import { configOrDefaults } from '../../config/project-config.js';
+import { junctionsDirFor } from '../../config/junctions-dir.js';
 import { validateCheckWords } from '../../parser/validate-check-words.js';
 
 import { loadContext, type Context } from '../shared/context.js';
@@ -499,7 +500,7 @@ export class EntityValidateCommand extends Command {
 		const { invalid, runRejections } = await preflightEntityTargets(ctx, listEntityYamls(directory, nonEntityDirs));
 		const tenancyColumn = TenancyConfigSchema.parse(ctx.config?.tenancy ?? {}).column;
 		const tablePrefix = TablesConfigSchema.parse(ctx.config?.tables ?? {}).prefix;
-		const full = await analyzeDomain(directory, { nonEntityDirs, tenancyColumn, tablePrefix, syncMode: projectSyncMode(ctx.config), target: configOrDefaults(ctx.config).target });
+		const full = await analyzeDomain(directory, { nonEntityDirs, junctionsDir: junctionsDirFor(ctx.cwd), tenancyColumn, tablePrefix, syncMode: projectSyncMode(ctx.config), target: configOrDefaults(ctx.config).target });
 
 		const analysed = full.issues.filter((i) => i.severity === 'error');
 		const errors = [...analysed, ...rejectionIssues([...invalid, ...runRejections], analysed)];

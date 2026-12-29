@@ -77,7 +77,7 @@ subsystems with different lifecycles. Don't collapse them.
 
 1. detect upstream change
 2. diff against local state
-3. apply (upsert or soft-delete)
+3. apply (upsert or delete)
 4. record delta
 5. emit event (with `emit_changes`, else consumer wiring)
 

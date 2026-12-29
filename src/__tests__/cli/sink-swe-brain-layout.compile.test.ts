@@ -76,13 +76,13 @@ export interface TranscriptIntegrationWrite {
   title: string;
 }
 export class TranscriptRepository {
-  async findByExternalIdProjected(_externalId: string, _provider: string): Promise<TranscriptIntegrationProjection | null> {
+  async findByExternalIdProjected(_externalId: string, _provider: string): Promise<{ record: TranscriptIntegrationProjection; deleted: null } | null> {
     return null;
   }
   async integrationUpsertOne(_write: TranscriptIntegrationWrite, _provider: string, _tx?: unknown): Promise<TranscriptIntegrationProjection> {
     return null as unknown as TranscriptIntegrationProjection;
   }
-  async softDeleteByExternalId(_externalId: string, _provider: string, _tx?: unknown): Promise<{ id: string } | null> {
+  async deleteByExternalId(_externalId: string, _provider: string, _tx?: unknown): Promise<{ id: string } | null> {
     return null;
   }
 }
@@ -93,11 +93,12 @@ export class TranscriptRepository {
 const STUB_SINK_PROTOCOL_TS = `
 export type DrizzleTx = { readonly transaction: unknown };
 export type Compares<T> = { readonly [K in keyof Required<T>]: string };
+export interface Found<T> { readonly record: T; readonly deleted: { readonly at: Date; readonly by: 'source' | 'person' } | null }
 export interface IIntegrationSink<TCanonical> {
   readonly compares: Compares<TCanonical>;
-  findByExternalId(userId: string, externalId: string): Promise<TCanonical | null>;
+  findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null>;
   upsertByExternalId(userId: string, record: TCanonical, provider: string, tx?: DrizzleTx): Promise<{ id: string; saved: TCanonical }>;
-  softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
+  deleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
 }
 `;
 

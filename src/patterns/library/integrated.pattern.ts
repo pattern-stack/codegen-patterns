@@ -24,7 +24,7 @@ export const IntegratedPattern = definePattern({
 	repositoryInheritedMethods: [
 		'findById, findByIds, list, count, exists, create, update, delete',
 		'findByExternalId, findManyByExternalIds',
-		'integrationUpsertOne, findByExternalIdProjected, softDeleteByExternalId, integrationUpsert',
+		'integrationUpsertOne, findByExternalIdProjected, deleteByExternalId, integrationUpsert',
 	],
 	serviceInheritedMethods: [
 		'findById, findByIds, list, count, exists',

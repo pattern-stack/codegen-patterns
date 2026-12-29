@@ -171,5 +171,5 @@ export class <%= classNames.repository %> extends JunctionIntegrationRepository<
 
   // Inherited from JunctionIntegrationRepository (+ BaseRepository):
   //   findById, findByIds, list, count, exists, create, update, delete
-  //   integrationUpsertOne, findByExternalIdProjected, softDeleteByExternalId
+  //   integrationUpsertOne, findByExternalIdProjected, deleteByExternalId
 }

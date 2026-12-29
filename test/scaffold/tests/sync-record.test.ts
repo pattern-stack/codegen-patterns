@@ -368,7 +368,7 @@ d('a write that fails (SYNC-TX-1)', () => {
             await Bun.sleep(200);
             return sink.upsertByExternalId(userId, record, provider);
           },
-          softDeleteByExternalId: (userId: string, externalId: string, tx: unknown) => sink.softDeleteByExternalId(userId, externalId, tx),
+          deleteByExternalId: (userId: string, externalId: string, tx: unknown) => sink.deleteByExternalId(userId, externalId, tx),
         };
       };
       const run = h.runnerOf(three(), { db: two.db, arm: noTx });

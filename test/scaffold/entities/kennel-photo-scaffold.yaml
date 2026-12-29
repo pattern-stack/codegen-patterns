@@ -1,0 +1,21 @@
+# SYNC-DELETE-1: what a delete at the source takes, refuses or leaves (`tests/sync-delete-references.test.ts`).
+# A part that is a family child: its base row in 'kennel_notes' has to go with it.
+entity:
+  name: kennel_photo
+  plural: kennel_photos
+
+inherits:
+  base: kennel_note
+  as: photo
+
+fields:
+  frame:
+    type: integer
+    nullable: true
+
+relationships:
+  kennel:
+    type: part_of
+    target: kennel
+    foreign_key: kennel_id
+    inverse: photos

@@ -33,6 +33,7 @@
  * D4 forward.
  */
 
+import type { SinkDelete } from '../../derived/integration/sink-delete.js';
 import {
   existsSync,
   mkdirSync,
@@ -969,7 +970,7 @@ export interface EmitAdaptersEntity {
    *  the delete-mode and exclude_fields knobs at the sink derivation. */
   integration?: {
     sink?: {
-      delete?: 'soft' | 'tombstone' | 'noop';
+      delete?: SinkDelete;
       exclude_fields?: string[];
       /** EMIT-CHANGES seam (#emit-changes). When true, the per-entity assembly
        *  binds INTEGRATION_CHANGE_EMITTER to the generated `<Entity>ChangeEmitter`
@@ -1505,15 +1506,6 @@ export function buildSinkInput(
     typeof b === "string" ? b === "timestamps" : b.name === "timestamps",
   );
 
-  // Delete-mode resolution (#490): map the YAML tri-state onto the sink's two-way
-  // body decision ('delegate' | 'noop'). The repo config boolean is a separate
-  // derivation in buildIntegrationSurface (prompt-extension.js); the sink only
-  // needs to know "delegate vs noop" — soft↔tombstone both delegate to the repo.
-  // Absent knob → 'delegate' (preserves today's exact behavior, spec Nit 1).
-  const deleteKnob = def.integration?.sink?.delete;
-  const deleteMode: SinkEmitInput["deleteMode"] =
-    deleteKnob === "noop" ? "noop" : "delegate";
-
   const compares: SinkCompare[] = [
     comparesOf('id', 'not_written'),
     comparesOf('externalId', 'not_written'),
@@ -1539,7 +1531,6 @@ export function buildSinkInput(
     hasTimestamps,
     compares,
     repoImportSpecifier,
-    deleteMode,
   };
 }
 

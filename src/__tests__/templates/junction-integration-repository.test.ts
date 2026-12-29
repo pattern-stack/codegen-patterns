@@ -122,7 +122,7 @@ describe('junction integration emission — role-bearing (opportunity_contact)',
     expect(out).toContain("import { contacts } from '../contacts/contact.entity';");
     expect(out).toContain('async findByOpportunityId(');
     expect(out).toContain('async findByContactId(');
-    expect(out).toContain('integrationUpsertOne, findByExternalIdProjected, softDeleteByExternalId');
+    expect(out).toContain('integrationUpsertOne, findByExternalIdProjected, deleteByExternalId');
   });
 });
 

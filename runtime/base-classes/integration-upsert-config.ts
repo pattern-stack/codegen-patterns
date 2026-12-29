@@ -3,7 +3,7 @@
  *
  * Declarative description of an entity's inbound-integration write surface, consumed
  * by `IntegratedEntityRepository.integrationUpsertOne` / `findByExternalIdProjected` /
- * `softDeleteByExternalId` / `toProjection`. Each `pattern: Integrated` repository
+ * `deleteByExternalId` / `toProjection`. Each `pattern: Integrated` repository
  * declares a concrete `integrationConfig: IntegrationUpsertConfig` (emitted by the template),
  * the same idiom as `behaviors: BehaviorConfig`.
  *
@@ -19,6 +19,7 @@
  * Which of the last two a `belongs_to` is depends on its parent (docs/specs/integration-local-parent-keys.md): an
  * integrated parent is named by its external id and resolved; a parent that is not integrated is named by its local id.
  */
+import type { SinkDelete } from './sink-delete';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { ConflictKey } from './base-repository';
 import type { TableScope } from './scope-filters';
@@ -90,6 +91,6 @@ export interface IntegrationUpsertConfig extends ConflictKey {
   projectionColumns: string[];
   /** When true, `integrationUpsertOne` calls `writeCustomFields` for a non-empty `fields` bag. */
   eav: boolean;
-  /** When true, deletes set `deletedAt`; when false, tombstone-by-clearing external_id/provider. */
-  softDelete: boolean;
+  /** What a delete at the source does to the row (`integration.sink.delete`). `soft` needs `soft_delete`, `hard` none. */
+  delete: SinkDelete;
 }

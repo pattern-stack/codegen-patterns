@@ -61,7 +61,7 @@ describe('integration.sink — absence (no regression)', () => {
 // ============================================================================
 
 describe('integration.sink.delete — valid enum values', () => {
-  for (const value of ['soft', 'tombstone', 'noop'] as const) {
+  for (const value of ['soft', 'hard', 'tombstone', 'noop'] as const) {
     it(`accepts delete: ${value}`, () => {
       const result = EntityDefinitionSchema.safeParse({
         ...base,
@@ -90,12 +90,12 @@ describe('integration.sink.delete — valid enum values', () => {
 // ============================================================================
 
 describe('integration.sink.delete — invalid value rejected', () => {
-  it('rejects delete: hard (not in enum)', () => {
+  it('rejects delete: archive (not in enum)', () => {
     const result = EntityDefinitionSchema.safeParse({
       ...base,
       integration: {
         ...base.integration,
-        sink: { delete: 'hard' },
+        sink: { delete: 'archive' },
       },
     });
     expect(result.success).toBe(false);

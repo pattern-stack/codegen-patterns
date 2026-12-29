@@ -77,8 +77,9 @@ class MapSink implements IIntegrationSink<CanonicalMsg> {
   async findByExternalId(
     _userId: string,
     externalId: string,
-  ): Promise<CanonicalMsg | null> {
-    return this.existing.get(externalId) ?? null;
+  ): Promise<{ record: CanonicalMsg; deleted: null } | null> {
+    const record = this.existing.get(externalId);
+    return record === undefined ? null : { record, deleted: null };
   }
   async upsertByExternalId(
     _userId: string,
@@ -86,7 +87,7 @@ class MapSink implements IIntegrationSink<CanonicalMsg> {
   ): Promise<{ id: string; saved: CanonicalMsg }> {
     return { id: `local-${record.external_id}`, saved: record };
   }
-  async softDeleteByExternalId(
+  async deleteByExternalId(
     _userId: string,
     externalId: string,
   ): Promise<{ id: string } | null> {

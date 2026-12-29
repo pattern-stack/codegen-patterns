@@ -59,7 +59,7 @@ const CHANGES: Array<[string, Run]> = [
 	['update', (repo) => repo.update(BOB, { name: 'X' })],
 	['delete', (repo) => repo.delete(BOB)],
 	['restore', (repo) => repo.restore(BOB)],
-	['softDeleteByExternalId', (repo) => repo.softDeleteByExternalId('x-bob', 'crm')],
+	['deleteByExternalId', (repo) => repo.deleteByExternalId('x-bob', 'crm')],
 ];
 const UPSERTS: Array<[string, Run]> = [
 	['upsertByNaturalKey', (repo) => repo.upsertByNaturalKey({ slug: 'bobs', name: 'X' })],

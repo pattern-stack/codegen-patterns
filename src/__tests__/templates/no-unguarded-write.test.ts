@@ -34,7 +34,19 @@ const EXCEPTIONS: ReadonlyArray<{ file: string; write: string; near: string; why
 		file: 'runtime/base-classes/integrated-entity-repository.ts',
 		write: '.update(this.tableRef)',
 		near: "id: this.col('id')",
-		why: 'the sync delete: likewise',
+		why: 'the sync delete, marking a row or taking its identity off: likewise',
+	},
+	{
+		file: 'runtime/base-classes/base-repository.ts',
+		write: '.delete(this.tableRef)',
+		near: '.where(where).returning()',
+		why: '`hardDelete`: `delete` calls it inside `changing`, and the sync on an entity in no version tree (SYNC-DELETE-1)',
+	},
+	{
+		file: 'runtime/base-classes/base-repository.ts',
+		write: '.delete(this.tableRef)',
+		near: "eq(this.col('id'), row.id)",
+		why: '`hardDelete` with the base rows of family children: likewise',
 	},
 	{
 		file: 'runtime/base-classes/base-repository.ts',
@@ -125,8 +137,8 @@ function locksIn(file: string): { file: string; at: string; guarded: boolean }[]
 const LOCK_EXCEPTIONS: ReadonlyArray<{ file: string; locks: number; why: string }> = [
 	{
 		file: 'runtime/base-classes/base-repository.ts',
-		locks: 1,
-		why: 'the owners of the rows a create numbers, locked by what `changing` runs before its write: after the version, before any row',
+		locks: 2,
+		why: 'the owners of the rows a create numbers, locked by what `changing` runs before its write (after the version, before any row), and `hardDelete`, which `delete` calls inside it and the sync on an entity in no version tree',
 	},
 	{
 		file: 'runtime/base-classes/inheritance.ts',
@@ -146,9 +158,6 @@ describe('no write on a repository’s table outside `changing`', () => {
 			'.insert(this.tableRef)',
 			'.update(this.tableRef)',
 			'.update(this.tableRef)',
-			// A hard delete's two forms: one statement, and the one that takes the base rows of its family children (FAM-1).
-			'.delete(this.tableRef)',
-			'.delete(this.tableRef)',
 			// `restore` (LAYER-3).
 			'.update(this.tableRef)',
 		]);
@@ -176,8 +185,8 @@ describe('no write on a repository’s table outside `changing`', () => {
 
 	it('no row is locked before its version: every row lock is taken inside `changing` too, or is a named exception (LAYER-3)', () => {
 		const locks = FILES.flatMap(locksIn);
-		// `findForWrite`, a hard delete that walks its cascades, and a family child's locked pair.
-		expect(locks.filter((lock) => lock.guarded)).toHaveLength(3);
+		// `findForWrite`, and a family child's locked pair.
+		expect(locks.filter((lock) => lock.guarded)).toHaveLength(2);
 		const named = (file: string) => LOCK_EXCEPTIONS.find((e) => e.file === file);
 		expect(locks.filter((lock) => !lock.guarded && !named(lock.file)).map((lock) => lock.at)).toEqual([]);
 		for (const e of LOCK_EXCEPTIONS) expect(locks.filter((lock) => lock.file === e.file && !lock.guarded), e.why).toHaveLength(e.locks);

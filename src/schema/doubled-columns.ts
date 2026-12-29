@@ -11,6 +11,7 @@
  */
 
 import { getBehavior } from '../behaviors/index.js';
+import { isSynced } from '../derived/integration/synced.js';
 import type { BehaviorConfig } from '../behaviors/types.js';
 import { camelCase } from '../config/file-naming.js';
 import { resolvedBehaviorNames, resolveImpliedBehaviors } from '../patterns/implied-behaviors.js';
@@ -43,6 +44,11 @@ export interface AddedColumn {
 	readonly without: string | null;
 	/** What may declare the column under this very name and not be refused here. */
 	readonly taken: readonly DeclaredBy[];
+	/**
+	 * Asked over the whole set, not of the file alone: whether the column is there can take a behavior that an app's
+	 * pattern implies, and patterns are loaded after the files are first read.
+	 */
+	readonly overTheSet?: true;
 }
 
 /** Every column codegen adds to the table from this YAML alone. */
@@ -61,6 +67,11 @@ export function addedColumns(def: DoubledColumnsInput): AddedColumn[] {
 				taken: field.declarable ? ['field', 'key', 'match'] : ['match'],
 			});
 		}
+	}
+	// SYNC-DELETE-1: a synced entity with `soft_delete` keeps who deleted a row.
+	const entity = def.entity;
+	if (entity?.name && resolvedBehaviorNames(def.behaviors ?? [], entity).includes('soft_delete') && isSynced({ ...entity, name: entity.name })) {
+		added.push({ column: 'deleted_at_source', owner: "the 'deleted_at_source' column that a synced entity with 'soft_delete' has", without: "the 'soft_delete' behavior", taken: ['match'], overTheSet: true });
 	}
 	if (Object.values(def.relationships ?? {}).some((rel) => rel && isVersionOf(rel as { type: string }))) {
 		for (const c of VERSION_COLUMNS) {
@@ -108,7 +119,8 @@ export function declaredColumns(def: DoubledColumnsInput): Declared[] {
 	return declared;
 }
 
-export function doubledColumnIssues(def: DoubledColumnsInput): { path: (string | number)[]; message: string }[] {
+/** What one file declares on top of what codegen adds; with `overTheSet`, only what is asked over the whole set. */
+export function doubledColumnIssues(def: DoubledColumnsInput, overTheSet = false): { path: (string | number)[]; message: string }[] {
 	const entity = def.entity?.name;
 	const added = addedColumns(def);
 	const issues: { path: (string | number)[]; message: string }[] = [];
@@ -117,12 +129,14 @@ export function doubledColumnIssues(def: DoubledColumnsInput): { path: (string |
 		const prop = camelCase(d.column);
 		const by = added.find((a) => camelCase(a.column) === prop);
 		if (by !== undefined && !(by.column === d.column && by.taken.includes(d.by))) {
+			if ((by.overTheSet ?? false) !== overTheSet) continue;
 			const twice =
 				by.column === d.column ? `'${d.column}' would be on the table twice` : `'${by.column}' and '${d.column}' both become the key '${prop}'`;
 			const remove = `${by.column === d.column ? 'Remove' : 'Rename or remove'} ${d.what}${by.without === null ? '' : `, or remove ${by.without}`}`;
 			issues.push({ path: d.path, message: `'${entity}': ${twice}: ${d.what} declares it, and ${by.owner} is added by codegen. ${remove}.` });
 			continue;
 		}
+		if (overTheSet) continue;
 		const other = first.get(prop);
 		if (other === undefined) first.set(prop, d);
 		else if (other.column !== d.column) {

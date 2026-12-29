@@ -95,13 +95,13 @@ export interface MessageIntegrationWrite {
   // conversationExternalId is excluded from write surface (#490)
 }
 export class MessageRepository {
-  async findByExternalIdProjected(_externalId: string, _provider: string): Promise<MessageIntegrationProjection | null> {
-    return null as unknown as MessageIntegrationProjection | null;
+  async findByExternalIdProjected(_externalId: string, _provider: string): Promise<{ record: MessageIntegrationProjection; deleted: null } | null> {
+    return null;
   }
   async integrationUpsertOne(_write: MessageIntegrationWrite, _provider: string, _tx?: unknown): Promise<MessageIntegrationProjection> {
     return null as unknown as MessageIntegrationProjection;
   }
-  async softDeleteByExternalId(_externalId: string, _provider: string, _tx?: unknown): Promise<{ id: string } | null> {
+  async deleteByExternalId(_externalId: string, _provider: string, _tx?: unknown): Promise<{ id: string } | null> {
     return null;
   }
 }
@@ -113,11 +113,12 @@ const STUB_SINK_PROTOCOL_TS = `
 export type DrizzleTx = { readonly transaction: unknown };
 export type Comparison = 'value' | 'decimal' | 'json' | 'uuid' | 'if_empty' | 'not_compared';
 export type Compares<T> = { readonly [K in keyof Required<T>]: Comparison };
+export interface Found<T> { readonly record: T; readonly deleted: { readonly at: Date; readonly by: 'source' | 'person' } | null }
 export interface IIntegrationSink<TCanonical> {
   readonly compares: Compares<TCanonical>;
-  findByExternalId(userId: string, externalId: string): Promise<TCanonical | null>;
+  findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null>;
   upsertByExternalId(userId: string, record: TCanonical, provider: string, tx?: DrizzleTx): Promise<{ id: string; saved: TCanonical }>;
-  softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
+  deleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
 }
 `;
 
@@ -221,6 +222,14 @@ export class WithoutLine extends MessageSinkBase {
   }
   protected buildWrite(record: MessageIntegrationProjection): MessageIntegrationWrite {
     return record;
+  }
+}
+
+// SYNC-DELETE-1: an override of the old name would never be called, so it does not compile.
+export abstract class OldName extends MessageSinkBase {
+  // @ts-expect-error -- \`softDeleteByExternalId\` is \`never\` on the base
+  async softDeleteByExternalId(): Promise<null> {
+    return null;
   }
 }
 `;

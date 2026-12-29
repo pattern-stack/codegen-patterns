@@ -243,6 +243,9 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'base-classes/integrated-entity-repository.ts', target: 'base-classes/integrated-entity-repository.ts' },
 	{ runtime: 'base-classes/integrated-entity-service.ts', target: 'base-classes/integrated-entity-service.ts' },
 	// Inbound-integration write surface (#374) — deps of integrated/junction repos
+	// What a delete at the source does (SYNC-DELETE-1), and the lookup its table is read through.
+	{ runtime: 'base-classes/sink-delete.ts', target: 'base-classes/sink-delete.ts' },
+	{ runtime: 'keyed-row.ts', target: 'keyed-row.ts' },
 	{ runtime: 'base-classes/integration-upsert-config.ts', target: 'base-classes/integration-upsert-config.ts' },
 	{ runtime: 'base-classes/junction-integration-repository.ts', target: 'base-classes/junction-integration-repository.ts' },
 	{ runtime: 'base-classes/activity-entity-repository.ts', target: 'base-classes/activity-entity-repository.ts' },

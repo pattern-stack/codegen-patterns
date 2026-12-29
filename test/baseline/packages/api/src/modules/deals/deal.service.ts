@@ -196,7 +196,7 @@ export class DealService extends WithAnalytics(
     );
     // `hasColumn` — the repository's own column test (an own-key check, so
     // `?sort_by=to_string` is unknown, not `Object.prototype.toString`).
-    const isKnownColumn = hasColumn(deals, sortColumn) && !['provider', 'providerMetadata'].includes(sortColumn);
+    const isKnownColumn = hasColumn(deals, sortColumn) && !['provider', 'providerMetadata', 'deletedAtSource'].includes(sortColumn);
     if (listQuery?.sort_by && !isKnownColumn) throw unknownSortColumn(listQuery.sort_by, 'deal');
     const sortTerms: RuntimeSortTerm[] = isKnownColumn
       ? [

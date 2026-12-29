@@ -138,7 +138,7 @@ export class SalesforceOpportunityChangeSource
 
 ```ts
 import { Inject, Injectable } from '@nestjs/common';
-import type { DrizzleTx, IIntegrationSink } from '@shared/subsystems/integration';
+import type { DrizzleTx, Found, IIntegrationSink } from '@shared/subsystems/integration';
 import { DRIZZLE } from '@shared/constants/tokens';
 import type { DrizzleClient } from '@shared/types/drizzle';
 
@@ -155,11 +155,11 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
   async findByExternalId(
     userId: string,
     externalId: string,
-  ): Promise<CanonicalOpportunity | null> {
+  ): Promise<Found<CanonicalOpportunity> | null> {
     const row = await this.opportunities.findByExternalId(userId, externalId);
     if (!row) return null;
     const eavBag = await this.fields.loadForEntity('opportunity', row.id);
-    return toCanonical(row, eavBag);
+    return { record: toCanonical(row, eavBag), deleted: null }; // or when and by whom the row was deleted
   }
 
   async upsertByExternalId(
@@ -174,12 +174,12 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
     return { id: row.id, saved: toCanonical(row, record.fields ?? {}) };
   }
 
-  async softDeleteByExternalId(
+  async deleteByExternalId(
     userId: string,
     externalId: string,
     tx?: DrizzleTx,
   ): Promise<{ id: string } | null> {
-    return this.opportunities.softDeleteByExternalId(externalId, 'salesforce-crm', tx);
+    return this.opportunities.deleteByExternalId(externalId, 'salesforce-crm', tx);
   }
 }
 ```

@@ -41,7 +41,7 @@ beforeAll(async () => {
       localFks: [],
       projectionColumns: ['id', 'externalId', 'name'],
       eav: false,
-      softDelete: true,
+      delete: 'soft',
     };
   }
 

@@ -128,6 +128,7 @@ export { BaseFindByIdUseCase, BaseListUseCase } from './base-read-use-cases';
 export type { IFindByIdService, IListService } from './base-read-use-cases';
 
 // Integration upsert config (consumed by IntegratedEntityRepository + JunctionIntegrationRepository)
+export { SINK_DELETE_NAMES, type SinkDelete, type DeletedBy, type Found } from './sink-delete';
 export type { IntegrationUpsertConfig, IntegrationFkResolver, IntegrationLocalFk } from './integration-upsert-config';
 
 // Family-specific repository base classes

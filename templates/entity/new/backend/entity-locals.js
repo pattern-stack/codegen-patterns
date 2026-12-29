@@ -165,6 +165,7 @@ import { resolveTenancy } from '../../../../src/schema/tenancy.js';
 import { TENANT_ENTITY_COLUMN } from '../../../../src/schema/tenant-entity.js';
 import { fieldsWithUserColumn, userColumnOf } from '../../../../src/schema/user-column.js';
 import { parentKeyOf } from '../../../../src/derived/integration/parent-keys.js';
+import { sinkDeleteOf } from '../../../../src/derived/integration/sink-delete.js';
 import { asksForFeed } from '../../../../src/derived/sync/mode.js';
 import { holdsKey, onDeleteOf, ownsTarget } from '../../../../src/schema/relationship-kinds.js';
 import { partsOf } from '../../../../src/schema/parts.js';
@@ -1382,29 +1383,6 @@ function processSearchQueries(apiSurface, queriesBlock, columns, entityName, ent
 // ============================================================================
 
 /**
- * Shared delete-knob → softDelete boolean mapping rule (#490).
- *
- * Applied at BOTH derivations (repo config + sink body) so the two always agree:
- *   soft      → true  (set deletedAt)
- *   tombstone → false (null externalId/provider)
- *   absent    → !!hasSoftDelete  (preserve today's default)
- *   noop      → !!hasSoftDelete  (repo config irrelevant for noop — sink short-circuits)
- *
- * The sink only needs 'delegate' | 'noop' for its body decision; this helper
- * is for the REPO config boolean. Mirrored verbatim in buildSinkInput caller
- * (adapter-emission-generator.ts) for the contract test (spec Tests §3d).
- *
- * @param {'soft'|'tombstone'|'noop'|undefined} deleteKnob
- * @param {boolean} hasSoftDelete
- * @returns {boolean}
- */
-export function resolveSoftDeleteBoolean(deleteKnob, hasSoftDelete) {
-  if (deleteKnob === 'soft') return true;
-  if (deleteKnob === 'tombstone') return false;
-  return !!hasSoftDelete; // absent OR noop → preserve current default
-}
-
-/**
  * What each lookup of a resolved parent key emits (`lookup` on a `PARENT_KEYS` row, src/derived/integration/
  * parent-keys.ts, which alone decides which kinds resolve), one row per lookup — the runtime's `FK_LOOKUPS` reads the
  * same names. `ref` is the entity (its table export) whose table AND scope the lookup reads, printed as the relations
@@ -1512,8 +1490,7 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
   ];
 
   // The integrationConfig object literal the template hand-emits.
-  // softDelete: use resolveSoftDeleteBoolean (delete knob takes precedence over
-  // !!hasSoftDelete default; noop/absent both preserve !!hasSoftDelete, spec §Delete).
+  // delete: what the sink's delete does to the row (SYNC-DELETE-1), the knob or its default.
   const integrationConfig = {
     // A tenant-scoped entity upserts on (<tenant column>, provider, external_id),
     // and a row with no tenant on the index of its own where the table has one:
@@ -1526,7 +1503,7 @@ export function buildIntegrationSurface(patternName, processedFields, belongsTo,
     writeColumns,
     projectionColumns,
     eav: !!eavEnabled,
-    softDelete: resolveSoftDeleteBoolean(sinkPolicy?.delete, hasSoftDelete),
+    delete: sinkDeleteOf(sinkPolicy?.delete, hasSoftDelete),
   };
 
   // TIntegrationProjection fields: id + externalId + copy-through (typed) + each local
@@ -3318,6 +3295,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     timestamps: outputs('behavior:timestamps'),
     softDelete: outputs('behavior:soft_delete'),
   };
+  const hasDeletedAtSource = tableColumnFacts.some((c) => c.origin === 'integration:deleted_at_source');
   const declaredOutput = new Set(outputFacts.filter((c) => c.origin === 'field').map((c) => c.name));
   const outputDtoFields = [
     ...nonFkFields.filter((f) => declaredOutput.has(f.name) && !(hasExternalIdTracking && EXTERNAL_ID_TRACKING_FIELDS.has(f.name))),
@@ -3653,6 +3631,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     hasSoftDelete,
     timestampsWithTimezone,
     softDeleteWithTimezone,
+    hasDeletedAtSource,
     hasUserTracking,
     hasExternalIdTracking,
 

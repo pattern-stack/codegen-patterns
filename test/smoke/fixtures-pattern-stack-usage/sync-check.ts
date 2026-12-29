@@ -60,13 +60,13 @@ function assemble(url: string, onEvent: (externalId: ExternalId) => Promise<void
     compares: { externalId: 'not_compared', name: 'value' },
     findByExternalId: async (_userId, externalId) => {
       const found = await db.select().from(reminders).where(eq(reminders.body, `from ${externalId}`));
-      return found.length > 0 ? { externalId: externalId as ExternalId, name: externalId } : null;
+      return found.length > 0 ? { record: { externalId: externalId as ExternalId, name: externalId }, deleted: null } : null;
     },
     upsertByExternalId: async (_userId, record, _provider, tx) => {
       await tx!.insert(reminders).values({ body: `from ${record.externalId}`, workspaceId: WORKSPACE });
       return { id: RECORDS[record.externalId], saved: record };
     },
-    softDeleteByExternalId: async () => null,
+    deleteByExternalId: async () => null,
   };
   const emitter: IIntegrationChangeEmitter = {
     emitChange: async ({ entityId, externalId, tx }) => {
@@ -145,7 +145,7 @@ function syncing(url: string, beforeSecond: () => Promise<void> = async () => {}
       await tx!.insert(reminders).values({ body: `from ${record.externalId}`, workspaceId: WORKSPACE });
       return { id: record.externalId, saved: record };
     },
-    softDeleteByExternalId: async () => null,
+    deleteByExternalId: async () => null,
   };
   const source: IChangeSource<Stopped> = {
     label: 'sync-stop',

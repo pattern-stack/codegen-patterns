@@ -155,10 +155,13 @@ stays inside:
 ```ts
 interface IIntegrationSink<TCanonical> {
   readonly compares: Compares<TCanonical>;   // how each key of the record is compared
-  findByExternalId(userId: string, externalId: string): Promise<TCanonical | null>;
+  findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null>;
   upsertByExternalId(userId: string, record: TCanonical, provider: string, tx?: DrizzleTx): Promise<{ id: string; saved: TCanonical }>;
-  softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
+  deleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
 }
+
+// The record, and when and by whom its row was deleted, or `null` for a row that wasn't.
+interface Found<T> { readonly record: T; readonly deleted: { readonly at: Date; readonly by: 'source' | 'person' } | null }
 ```
 
 The generated `<entity>.sink.generated.ts` already does this. A sink you write by hand has the same shape
@@ -177,8 +180,8 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
   constructor(private readonly opportunities: OpportunityRepository) {}
 
   async findByExternalId(_userId: string, externalId: string) {
-    const row = await this.opportunities.findByExternalIdProjected(externalId, 'salesforce-crm');
-    return row ? toCanonical(row) : null;  // MUST return canonical shape
+    const found = await this.opportunities.findByExternalIdProjected(externalId, 'salesforce-crm');
+    return found && { record: toCanonical(found.record), deleted: found.deleted };  // MUST return canonical shape
   }
 
   async upsertByExternalId(userId: string, record: CanonicalOpportunity, provider: string, tx?: DrizzleTx) {
@@ -186,8 +189,8 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
     return { id: row.id, saved: toCanonical(row) };
   }
 
-  softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx) {
-    return this.opportunities.softDeleteByExternalId(externalId, 'salesforce-crm', tx);
+  deleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx) {
+    return this.opportunities.deleteByExternalId(externalId, 'salesforce-crm', tx);
   }
 }
 ```
@@ -213,13 +216,68 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
   `change.record` (also canonical). Mixing canonical and local shapes makes
   every row look "changed." Project the local row before returning.
 - **Return the local id** so the orchestrator can record it on `integration_run_items.local_id`.
-- **`softDeleteByExternalId` returns `null` for a row that is already deleted**, so a delete read again does nothing (the
-  generated repository does).
+- **`deleteByExternalId` returns `null` when it changed no row**, so a delete read again does nothing (the generated
+  repository does). It is called `deleteByExternalId`, whatever the row then does: the generated base refuses an
+  override of the old name, `softDeleteByExternalId`, which would never be called.
+- **Say in `findByExternalId` whether the row is deleted, and who deleted it** (`deleted: null` when it isn't, and always
+  for a row that has no `soft_delete`). The runner reads it: see "A record deleted at its source".
 - **Re-entry tolerance is the sink's job.** A webhook retry, or a run that reads the last records again,
   can deliver the same record twice — make the upsert idempotent (the generated
   repository's `integrationUpsertOne` is: `ON CONFLICT` on the row's identity,
   `(provider, external_id)`, in the caller's tenant). A write with no external id
   is refused: it has no identity to match a later run by.
+
+### A record deleted at its source
+
+An adapter yields the change with `operation: 'deleted'`. What happens to the row is the entity's
+`integration.sink.delete`:
+
+| `delete` | The row | Allowed |
+|---|---|---|
+| `soft` | `deleted_at` and `deleted_at_source` are set | only with `soft_delete`, where it is the default |
+| `hard` | really deleted | only without `soft_delete`, where it is the default |
+| `tombstone` | keeps its columns, loses `external_id` and `provider`; a row already deleted is left as it is | always |
+| `noop` | nothing | always |
+
+```yaml
+integration:
+  sink:
+    delete: tombstone
+```
+
+**A real delete** takes what `repository.delete(id)` takes: parts, other rows with `on_delete: cascade`, a family
+child's row and its base's, custom-field values. They go with no log row or event of their own. A row behind a
+soft-deleted owner is found and deleted. It reaches only the run's tenant, and is refused inside `withAllTenants()`.
+A reference that holds on to the row (`restrict`, the default of `belongs_to`; `no_action`) makes that one record fail:
+the row stays, the log row is `deleted`, `failed`, with Postgres's sentence, which names both tables, and the run goes
+on. It isn't read again by itself (unless every record of the run failed). So:
+
+- **List deleted children before their parents**, the reverse of the order of creating, and sync a schedule's child
+  entities before their parents'. A tree in one table can say `on_delete: set_null`.
+- A `pattern: Junction` link refuses the delete of either end, and has no `on_delete:` to change that. Write the link as
+  an entity instead (the entities skill, `links.md`): `part_of` the side that owns it goes with that side, and a
+  `belongs_to` can say `on_delete: cascade`. Or write `delete: tombstone` on the entity. Where the source sends the link's
+  delete too, listing it before the entity's is enough.
+- `entity new` and `entity validate` warn once, naming every synced entity that a delete really deletes and what can
+  hold it. Written `on_delete:`, `restrict` too, silences it. It names direct references only: not a reference onto a part of the entity, or onto a row that a cascade takes with it.
+- **An entity that all tenants share (not `tenant_scoped`) is deleted by whichever tenant's sync hears of it first,** and
+  every `on_delete: cascade` takes the other tenants' rows along: `entity new` and `entity validate` warn of it, naming
+  whose. Write `restrict` or `set_null` on the reference, or `soft_delete` or `delete: tombstone` on the shared entity.
+
+**A row the source deleted comes back** when the source has it again: the same id, one `_edited` event whose
+`changedFields` names `deletedAt`, `updated` in the log. A hard delete leaves nothing to bring back: the source's next
+send makes a new row, with a new id and `_created`.
+
+A kind with a table of its own (`inherits:`) that the source deletes is marked, and the generated sink of its base can't
+bring it back: the upsert refuses that kind, as it does any other write of it.
+
+**What a person deleted stays deleted** (only with `soft_delete`; without it their delete removes the row, and the next
+send makes a new one). The sync keeps its columns up to date, sends no event, and logs `updated` or `noop`.
+`restore(id)` brings it back and empties `deleted_at_source`; an undelete of your own has to empty both columns. A row that was deleted before the upgrade to this counts as
+a person's. A row belongs to its external id, not to a subscription: deleted by one, it stays deleted until another that
+still has the record sends it again.
+
+A feed loses the row either way: Postgres reports a real delete, and a marked row no longer matches.
 
 ### Whose row a synced record is
 

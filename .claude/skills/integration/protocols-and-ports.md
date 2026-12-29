@@ -179,13 +179,14 @@ mapping stays inside.
 ```ts
 interface IIntegrationSink<TCanonical> {
   readonly compares: Compares<TCanonical>;
-  findByExternalId(userId: string, externalId: string): Promise<TCanonical | null>;
+  findByExternalId(userId: string, externalId: string): Promise<Found<TCanonical> | null>;
   upsertByExternalId(userId: string, record: TCanonical, provider: string, tx?: DrizzleTx): Promise<{ id: string; saved: TCanonical }>;
-  softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
+  deleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
 }
 ```
 
-**`findByExternalId` must return a canonical-shaped view of local state.**
+**`findByExternalId` must return a canonical-shaped view of local state,** with whether the row is deleted and by whom
+(`Found`: `{ record, deleted: { at, by: 'source' | 'person' } | null }`).
 The differ compares `existing` (from the sink) against
 `change.record` (from the adapter) — mixing canonical and local shapes
 makes every row look "changed." If the local row uses a different
@@ -245,7 +246,7 @@ interface IFieldDiffer<T> {
 }
 
 type Compares<T> = { readonly [K in keyof Required<T>]: Comparison };
-type Comparison = 'value' | 'decimal' | 'json' | 'uuid' | 'if_empty' | 'not_compared';
+type Comparison = 'value' | 'text' | 'boolean' | 'moment' | 'decimal' | 'json' | 'uuid' | 'parent_id' | 'if_empty' | 'not_compared';
 
 type DiffResult = FieldDiff | 'noop';
 type FieldDiff = { [fieldName: string]: { from: unknown; to: unknown } };

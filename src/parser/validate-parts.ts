@@ -80,18 +80,22 @@ function columnsOf(definition: EntityDefinition | undefined, definitionOf: Defin
 }
 
 /** A key from one row to another that the database holds on to: `restrict` or `no_action`. */
-interface HeldReference {
+export interface HeldReference {
 	/** The relationship's, the role's or the field's name. */
 	readonly name: string;
 	readonly target: ParsedEntity;
 	/** Where the YAML writes it, under the entity: `relationships.order_line`. */
 	readonly at: string;
+	/** The YAML writes the `on_delete:`, so holding on is the author's word. */
+	readonly written: boolean;
+	/** A key under `fields:`, which has no `on_delete:`. */
+	readonly ofAField: boolean;
 	/** What can stop the delete, and what to write. */
 	readonly says: (both: string) => string;
 }
 
 /** The entity's references that can refuse a delete of what they name. A part's owner edge is always `cascade`. */
-function heldReferences(entity: ParsedEntity, all: readonly ParsedEntity[], byName: ReadonlyMap<string, ParsedEntity>): HeldReference[] {
+export function heldReferences(entity: ParsedEntity, all: readonly ParsedEntity[], byName: ReadonlyMap<string, ParsedEntity>): HeldReference[] {
 	const out: HeldReference[] = [];
 	// `optional`: the column can be emptied, so `set_null` is a second choice.
 	const choices = (target: ParsedEntity, cascade: string, optional: boolean, setNull: string): string =>
@@ -120,6 +124,8 @@ function heldReferences(entity: ParsedEntity, all: readonly ParsedEntity[], byNa
 			name: rel.name,
 			target,
 			at: rel.role === undefined ? `relationships.${rel.name}` : `roles.${rel.role}`,
+			written: rel.onDeleteWritten === true,
+			ofAField: false,
 			// With `match:` the key can't be emptied (the match rule refuses `set_null`).
 			says: (both) =>
 				`${both}, and this '${rel.onDelete}' can stop it. ` +
@@ -137,6 +143,8 @@ function heldReferences(entity: ParsedEntity, all: readonly ParsedEntity[], byNa
 			name: field.name,
 			target,
 			at: `fields.${field.name}.foreign_key`,
+			written: false,
+			ofAField: true,
 			says: (both) =>
 				`${both}, and this key can stop it. A key under 'fields:' has no 'on_delete': declare it under 'relationships:'. ` +
 				choices(target, `Write ${line('on_delete: cascade')}`, field.nullable, line('on_delete: set_null, nullable: true')),

@@ -51,6 +51,8 @@ export interface TableColumnsInput {
 	readonly tenant: { readonly column: string; readonly prop: string; readonly nullable: boolean } | null;
 	readonly timestamps: { readonly withTimezone: boolean } | null;
 	readonly softDelete: { readonly withTimezone: boolean } | null;
+	/** A synced entity with `soft_delete` (SYNC-DELETE-1): the column only the sync writes, in `deleted_at`'s zone. */
+	readonly deletedAtSource: { readonly withTimezone: boolean } | null;
 }
 
 const FIELD_KINDS: Readonly<Record<string, ColumnKind>> = {
@@ -202,6 +204,19 @@ export function deriveTableColumns(input: TableColumnsInput): ColumnFact[] {
 			time: 'moment',
 		});
 	}
+	if (input.deletedAtSource) {
+		cols.push({
+			...plain,
+			name: 'deleted_at_source',
+			prop: 'deletedAtSource',
+			path: ['deleted_at_source'],
+			origin: 'integration:deleted_at_source',
+			kind: 'instant',
+			nullable: true,
+			withTimezone: input.deletedAtSource.withTimezone,
+			time: 'moment',
+		});
+	}
 	return cols;
 }
 
@@ -225,6 +240,7 @@ const IN_OUTPUT: Readonly<Record<ColumnOrigin, (name: string) => string | null>>
 	'behavior:external_id_tracking': (name) => (name === 'external_id' ? null : "'external_id_tracking' keeps it on the server"),
 	'behavior:timestamps': shown,
 	'behavior:soft_delete': shown,
+	'integration:deleted_at_source': stays('only the sync writes it, to know who deleted the row'),
 	// The tenant column codegen adds, and a child's copy of it. One the YAML declares is a field, and shown.
 	tenant: stays('it is the tenant column codegen adds'),
 };
@@ -260,6 +276,7 @@ const IN_INPUT: Readonly<Record<ColumnOrigin, (name: string) => boolean>> = {
 	'behavior:external_id_tracking': kept,
 	'behavior:timestamps': kept,
 	'behavior:soft_delete': kept,
+	'integration:deleted_at_source': kept,
 	// A version's `label` is a person's; its number and its three times are the operations' (VERSION-1).
 	version: (name) => VERSION_COLUMNS.some((c) => c.name === name && c.writable),
 	tenant: kept,

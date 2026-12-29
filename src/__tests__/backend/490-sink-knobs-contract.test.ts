@@ -18,7 +18,7 @@
  *       differ's `key in incoming` guard (deep-equal.differ.ts:159): the adapter
  *       never sources the excluded field → `incoming` lacks it → the
  *       existing-keys loop skips it → never compared, no spurious upsert.
- *   (d) resolveSoftDeleteBoolean and the sink deleteMode agree per the spec's
+ *   (d) integration.sink.delete: its default, its refusals and the sink's one body (SYNC-DELETE-1), per the spec's
  *       mapping table (the delete-agreement lock) — validated against the REAL
  *       buildSinkInput output, not an inline re-implementation.
  *
@@ -34,10 +34,10 @@
  * §(c) is now inverted: view KEEPS the field.
  */
 
+import { EntityDefinitionSchema } from '../../schema/entity-definition.schema';
 import { describe, it, expect } from 'bun:test';
 import {
   buildIntegrationSurface,
-  resolveSoftDeleteBoolean,
 } from '../../../templates/entity/new/backend/entity-locals.js';
 import {
   buildSinkInput,
@@ -259,99 +259,49 @@ describe('#490 contract (c): find VIEW KEEPS excluded conversationExternalId as 
 });
 
 // ============================================================================
-// (d) resolveSoftDeleteBoolean and sink deleteMode mapping table
-//
-// Validated against the REAL buildSinkInput output (not inline re-implementation).
+// (d) `integration.sink.delete` (SYNC-DELETE-1): its default and the one delete body of the sink. Its refusals are asked
+//     over the whole set (`parser/validate-sync-deletes.test.ts`).
 // ============================================================================
 
-describe('#490 contract (d): resolveSoftDeleteBoolean + deleteMode agree', () => {
-  // soft → softDelete: true + sink 'delegate'
-  it("soft → resolveSoftDeleteBoolean true (regardless of hasSoftDelete)", () => {
-    expect(resolveSoftDeleteBoolean('soft', false)).toBe(true);
-    expect(resolveSoftDeleteBoolean('soft', true)).toBe(true);
+describe('integration.sink.delete', () => {
+  const surfaceFor = (written: string | undefined, softDelete: boolean) =>
+    buildIntegrationSurface('Integrated', processedFields, belongsTo, true, false, softDelete, written ? { delete: written } : null) as {
+      integrationConfig: { delete: string };
+    };
+
+  it("defaults to 'soft' with soft_delete and 'hard' without", () => {
+    expect(surfaceFor(undefined, true).integrationConfig.delete).toBe('soft');
+    expect(surfaceFor(undefined, false).integrationConfig.delete).toBe('hard');
   });
 
-  it("soft → buildSinkInput().deleteMode is 'delegate'", () => {
-    const input = buildSinkInput(
-      { ...messageDef, integration: { sink: { delete: 'soft' } } } as Parameters<typeof buildSinkInput>[0],
-      'messaging', 'slack', '../messaging/message.repository',
+  it('a written value is the config', () => {
+    expect(surfaceFor('tombstone', true).integrationConfig.delete).toBe('tombstone');
+    expect(surfaceFor('noop', false).integrationConfig.delete).toBe('noop');
+  });
+
+  const parsed = (written: string, behaviors: string[]) =>
+    EntityDefinitionSchema.safeParse({
+      entity: { name: 'parcel', plural: 'parcels', pattern: 'Integrated' },
+      behaviors,
+      fields: { title: { type: 'string' } },
+      integration: { sink: { delete: written } },
+    });
+  it("allows 'tombstone' and 'noop' with and without", () => {
+    for (const written of ['tombstone', 'noop']) {
+      expect(parsed(written, []).success).toBe(true);
+      expect(parsed(written, ['soft_delete']).success).toBe(true);
+    }
+  });
+
+  it('the sink always asks the repository, and names an override of the old method', () => {
+    const sinkOut = generateSinkBase(
+      buildSinkInput(
+        { ...messageDef, integration: { sink: { delete: 'noop' } } } as Parameters<typeof buildSinkInput>[0],
+        'messaging', 'slack', '../messaging/message.repository',
+      ),
     );
-    expect(input.deleteMode).toBe('delegate');
-  });
-
-  // tombstone → softDelete: false + sink 'delegate'
-  it("tombstone → resolveSoftDeleteBoolean false (regardless of hasSoftDelete)", () => {
-    expect(resolveSoftDeleteBoolean('tombstone', false)).toBe(false);
-    expect(resolveSoftDeleteBoolean('tombstone', true)).toBe(false);
-  });
-
-  it("tombstone → buildSinkInput().deleteMode is 'delegate'", () => {
-    const input = buildSinkInput(
-      { ...messageDef, integration: { sink: { delete: 'tombstone' } } } as Parameters<typeof buildSinkInput>[0],
-      'messaging', 'slack', '../messaging/message.repository',
-    );
-    expect(input.deleteMode).toBe('delegate');
-  });
-
-  // noop → softDelete: !!hasSoftDelete (unchanged) + sink 'noop'
-  it("noop → resolveSoftDeleteBoolean returns !!hasSoftDelete (false)", () => {
-    expect(resolveSoftDeleteBoolean('noop', false)).toBe(false);
-  });
-
-  it("noop → resolveSoftDeleteBoolean returns !!hasSoftDelete (true)", () => {
-    expect(resolveSoftDeleteBoolean('noop', true)).toBe(true);
-  });
-
-  it("noop → buildSinkInput().deleteMode is 'noop'", () => {
-    const input = buildSinkInput(
-      { ...messageDef, integration: { sink: { delete: 'noop' } } } as Parameters<typeof buildSinkInput>[0],
-      'messaging', 'slack', '../messaging/message.repository',
-    );
-    expect(input.deleteMode).toBe('noop');
-  });
-
-  // absent → softDelete: !!hasSoftDelete + sink 'delegate'
-  it("absent → resolveSoftDeleteBoolean returns !!hasSoftDelete (false)", () => {
-    expect(resolveSoftDeleteBoolean(undefined, false)).toBe(false);
-  });
-
-  it("absent → resolveSoftDeleteBoolean returns !!hasSoftDelete (true)", () => {
-    expect(resolveSoftDeleteBoolean(undefined, true)).toBe(true);
-  });
-
-  it("absent → buildSinkInput().deleteMode is 'delegate'", () => {
-    const input = buildSinkInput(
-      { ...messageDef, integration: {} } as Parameters<typeof buildSinkInput>[0],
-      'messaging', 'slack', '../messaging/message.repository',
-    );
-    expect(input.deleteMode).toBe('delegate');
-  });
-
-  // Noop emitter output: return null (no repo call)
-  it("noop deleteMode → emitted softDeleteByExternalId returns null, no repo call", () => {
-    const sinkInput = buildSinkInput(
-      { ...messageDef, integration: { sink: { delete: 'noop' } } } as Parameters<typeof buildSinkInput>[0],
-      'messaging', 'slack', '../messaging/message.repository',
-    );
-    const sinkOut = generateSinkBase(sinkInput);
-    const deleteBody = sinkOut.slice(
-      sinkOut.indexOf('async softDeleteByExternalId('),
-      sinkOut.indexOf('\n  }\n', sinkOut.indexOf('async softDeleteByExternalId(')),
-    );
-    expect(deleteBody).toContain('return null;');
-    expect(deleteBody).not.toContain('repo.softDeleteByExternalId');
-  });
-
-  // Delegate emitter output: delegates to repo
-  it("delegate deleteMode → emitted softDeleteByExternalId delegates to repo", () => {
-    const sinkInput = buildSinkInput(
-      { ...messageDef, integration: { sink: { delete: 'soft' } } } as Parameters<typeof buildSinkInput>[0],
-      'messaging', 'slack', '../messaging/message.repository',
-    );
-    const sinkOut = generateSinkBase(sinkInput);
-    expect(sinkOut).toContain(
-      'return this.repo.softDeleteByExternalId(externalId, this.provider, tx);',
-    );
+    expect(sinkOut).toContain('return this.repo.deleteByExternalId(externalId, this.provider, tx);');
+    expect(sinkOut).toContain('declare readonly softDeleteByExternalId?: never;');
   });
 });
 
@@ -369,7 +319,7 @@ describe('#490 buildIntegrationSurface: exclusion scope fence (write-only)', () 
     false,
     sinkPolicyExclude,
   ) as {
-    integrationConfig: { writeColumns: string[]; projectionColumns: string[]; softDelete: boolean };
+    integrationConfig: { writeColumns: string[]; projectionColumns: string[]; delete: string };
     writeFields: { camelName: string }[];
     projectionFields: { camelName: string }[];
   };
@@ -392,7 +342,7 @@ describe('#490 buildIntegrationSurface: exclusion scope fence (write-only)', () 
     expect(names).toContain('conversationExternalId');
   });
 
-  it('softDelete reflects hasSoftDelete default when delete knob absent', () => {
-    expect(surface.integrationConfig.softDelete).toBe(false);
+  it('delete is the default when the knob is absent', () => {
+    expect(surface.integrationConfig.delete).toBe('hard');
   });
 });

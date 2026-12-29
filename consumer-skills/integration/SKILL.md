@@ -31,7 +31,7 @@ subsystem owns; step 1 is the only thing you write per provider:
 
 1. **detect** upstream change *(you — `IChangeSource<T>`)*
 2. **diff** against local state *(subsystem — `IFieldDiffer<T>`, default `DeepEqualDiffer`)*
-3. **apply** the upsert or soft-delete *(your sink, called by the orchestrator)*
+3. **apply** the upsert or the delete *(your sink, called by the orchestrator)*
 4. **record** the structured delta into `integration_run_items` *(subsystem)*
 5. **emit** an event on success *(subsystem with `emit_changes`, else your sink; optional)*
 
@@ -126,7 +126,7 @@ export class AppModule {}
    entity and codegen generates `<entity>_created` / `<entity>_edited` /
    `<entity>_deleted` typed events plus a `<entity>.change-emitter.ts` the
    assembly binds to `INTEGRATION_CHANGE_EMITTER`; the orchestrator then publishes
-   in the transaction of every real sink write/soft-delete (payload carries
+   in the transaction of every real sink write and delete (payload carries
    `source: 'integration'` for loop-breaking). Omit the flag (the default) and the
    orchestrator emits nothing — hand-roll emission in your sink if you need a
    bespoke payload, or override the generated event via a top-level

@@ -244,10 +244,10 @@ describe("E4 · sink base file (@generated) assertions — FK belongs_to + user_
     );
   });
 
-  test("delegates to findByExternalIdProjected / integrationUpsertOne / softDeleteByExternalId in base concrete methods", () => {
+  test("delegates to findByExternalIdProjected / integrationUpsertOne / deleteByExternalId in base concrete methods", () => {
     expect(base).toContain("this.repo.findByExternalIdProjected(externalId, this.provider)");
     expect(base).toContain("this.repo.integrationUpsertOne(this.buildWrite(record), this.provider, tx)");
-    expect(base).toContain("this.repo.softDeleteByExternalId(externalId, this.provider, tx)");
+    expect(base).toContain("this.repo.deleteByExternalId(externalId, this.provider, tx)");
   });
 
   test("FK external-key is null + SEAM comment in defaultContactBuildWrite (projection-default canonical has no external-key member)", () => {
@@ -521,7 +521,7 @@ describe("E4 · pattern: Integrated gate", () => {
 // ============================================================================
 
 /** thread — carries both YAML knobs:
- *   integration.sink.delete: noop         → softDeleteByExternalId body is a no-op return null
+ *   integration.sink.delete: noop         → the repository's business; the sink body is the same
  *   integration.sink.exclude_fields: [conversation_external_id]
  *                                          → write surface omits the field; find view retains it */
 const THREAD: EmitAdaptersEntity = {
@@ -542,15 +542,8 @@ describe("E4 · sink knobs through emitAdapters — delete:noop + exclude_fields
   const { read } = run({ providers: [SALESFORCE], entities: [THREAD] });
   const base = read("crm/sinks/thread.sink.generated.ts");
 
-  test("delete:noop emits a logged no-op body in softDeleteByExternalId (no repo delete delegation)", () => {
-    // The body must contain the noop marker and return null; must NOT delegate to repo.
-    expect(base).toContain("delete:noop (YAML integration.sink.delete: noop)");
-    expect(base).toContain("return null;");
-    // The delegate path must be absent.
-    const deleteMethodStart = base.indexOf("async softDeleteByExternalId(");
-    const deleteMethodEnd = base.indexOf("\n  }", deleteMethodStart);
-    const deleteBody = base.slice(deleteMethodStart, deleteMethodEnd);
-    expect(deleteBody).not.toContain("this.repo.softDeleteByExternalId");
+  test("delete:noop asks the repository as every knob does: what it does is the repository's (SYNC-DELETE-1)", () => {
+    expect(base).toContain("return this.repo.deleteByExternalId(externalId, this.provider, tx);");
   });
 
   test("exclude_fields omits the excluded field from the write mapping (copy-through write surface)", () => {

@@ -1,0 +1,16 @@
+# SYNC-DELETE-1: what a delete at the source takes, refuses or leaves (`tests/sync-delete-references.test.ts`).
+# A third row that holds a part of a kennel: it refuses the kennel's delete.
+entity:
+  name: kennel_label
+  plural: kennel_labels
+
+fields:
+  text:
+    type: string
+    required: true
+
+relationships:
+  photo:
+    type: belongs_to
+    target: kennel_photo
+    foreign_key: photo_id

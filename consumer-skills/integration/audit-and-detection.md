@@ -110,7 +110,7 @@ below), not a custom JSONB-extraction function per question.
 | Operation | `changed_fields` |
 |---|---|
 | `created` | `{ [field]: { from: null, to: <value> } }` for every compared value that isn't null (`{}` when all are) |
-| `updated` | `{ [field]: { from: <old>, to: <new> } }` for mutated fields only |
+| `updated` | `{ [field]: { from: <old>, to: <new> } }` for mutated fields only. A row that comes back after the source deleted it has `deletedAt: { from: <when>, to: null }` |
 | `deleted` | `{}` — the deletion itself is the change |
 | `noop` | `{}` — no change detected |
 
@@ -228,7 +228,9 @@ there, or none. The order is the sink's write, the event, the log row.
 
 - A record that didn't change opens no transaction. It writes one `noop` log row. (A sink with `reprojectsOnNoop`, and a
   delete, go in a transaction.)
-- A delete that is read again does nothing: a row that is already deleted is not stamped again, and no event is sent.
+- A delete that is read again does nothing: the row is gone, or already marked, and no event is sent.
+- A row that a person deleted and the source still has is written to (its columns stay up to date), sends no event, and
+  stays deleted (`change-sources-and-sinks.md`, "A record deleted at its source").
 - The log keeps Postgres's words and code, without the value it refused:
   `invalid input syntax for type numeric: "…" (22P02)`. A message your own code or trigger writes is stored as it
   came, and so is a provider's own error text (a source that throws `GET …?email=… 429`): keep values out of both.
@@ -267,7 +269,7 @@ the source. Don't write the cursor by hand: records that share its time would be
 **What a source gives twice.** A run that stops, or a source that breaks, reads the last records again. A source that
 gives each record once, in its latest state, gets every row once and every event once. One that gives several changes of
 a record in one run has them played again, older ones over newer: events can then double, and without `soft_delete` a
-delete followed by a create makes a new row. A source that always breaks while still inside its first time never moves
+delete followed by a create makes a new row, with a new id. A source that always breaks while still inside its first time never moves
 on: a source whose cursor is exact, such as a page token, has to give each record a time of its own.
 
 ## Orchestrator run lifecycle
@@ -290,7 +292,7 @@ execute(input)
   │        diff = differ.diff(existing, change.record, sink.compares)
   │        if diff === 'noop' and the sink has no reprojectsOnNoop: recordItem({ operation:'noop' }); done
   │      one transaction (recorder.transaction):
-  │        sink.upsertByExternalId(…, tx)         or sink.softDeleteByExternalId(…, tx)
+  │        sink.upsertByExternalId(…, tx)         or sink.deleteByExternalId(…, tx)
   │        emitter?.emitChange({ …, tx })         for a created, updated or deleted row
   │        recorder.recordItem({ … }, tx)
   │      recordsProcessed++

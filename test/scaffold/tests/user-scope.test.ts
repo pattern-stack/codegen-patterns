@@ -303,7 +303,7 @@ d('USER-1 — a user-tracked row is read as that user, or refused', () => {
 		// The same external id in B's own request: refused, whoever the record names.
 		expect(await as(USER_B, () => refusal(() => sync('m-1', 'x', USER_B)))).toContain('OutOfScopeWriteError');
 		expect(await as(USER_B, () => refusal(() => sync('m-1', 'x', USER_A)))).toContain('CrossUserWriteError');
-		expect(await as(USER_B, () => synced.softDeleteByExternalId('m-1', 'crm'))).toBeNull();
+		expect(await as(USER_B, () => synced.deleteByExternalId('m-1', 'crm'))).toBeNull();
 		expect(await rows()).toEqual([['m-1', USER_A, 'second']]);
 	});
 

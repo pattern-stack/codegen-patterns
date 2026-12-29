@@ -11,17 +11,20 @@ assembly module + sink emission this rides alongside).
 
 ## Overview
 
-When integration sync upserts/soft-deletes a row, the differ records
+> **Revision, 2026-12-28 (SYNC-DELETE-1).** The sink's method is `deleteByExternalId`, and a delete may be real.
+> A change to a row that a person deleted sends no event.
+
+When integration sync upserts or deletes a row, the differ records
 `changed_fields` on `integration_run_items` — but no **domain event** fires.
 Consumers building a trigger→action primitive need "a thing happened" events for
 every inbound entity. Today they hand-build emission in each sink. This seam
 generalizes that: an entity opts in with one YAML flag, and codegen wires the
 orchestrator to publish a typed `<entity>_created` / `<entity>_edited` /
-`<entity>_deleted` domain event after every sink write/soft-delete.
+`<entity>_deleted` domain event after every sink write and delete.
 
 ```
 ExecuteIntegrationUseCase.processChange(...)
-     │  sink.upsertByExternalId / softDeleteByExternalId   (existing)
+     │  sink.upsertByExternalId / deleteByExternalId       (existing)
      │  recorder.recordItem(... changed_fields ...)        (existing)
      ▼
   emitter?.emitChange({ entityId, externalId, provider, action, changedFields })  ← NEW (optional)

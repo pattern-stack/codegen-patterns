@@ -10,6 +10,7 @@
  * Pure, and hygen-safe (reached from `entity-locals.js`): it imports only shipped `src/` modules.
  */
 
+import { isSynced } from '../integration/synced.js';
 import { camelCase } from '../../config/file-naming.js';
 import { resolvedBehaviorNames } from '../../patterns/implied-behaviors.js';
 import { deriveRoleRelationships, type RoleDefinition } from '../../roles/derive.js';
@@ -206,6 +207,7 @@ export function entityTableColumns(input: EntityTableColumnsInput): ColumnFact[]
 		tenant: tenancy !== null && tenancy.adopted === null ? { column: tenancy.column, prop: tenancy.prop, nullable: tenancy.nullable } : null,
 		timestamps: at('timestamps'),
 		softDelete: at('soft_delete'),
+		deletedAtSource: isSynced(definition.entity) ? at('soft_delete') : null,
 	});
 }
 
