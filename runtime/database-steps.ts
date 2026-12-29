@@ -6,6 +6,7 @@
  *
  * Framework-free: nothing here imports Nest, the driver or the CLI. Whoever asks brings the query.
  */
+import { failureReason } from './failure-reason';
 import { createLogger, type Logger } from './logger';
 
 /** One thing to do to the database after the schema, or, with no statement, one thing only to check. */
@@ -103,11 +104,61 @@ export function databaseStepHint(err: unknown): string | null {
 }
 
 /**
- * Logs a crash of a way in (HTTP, tRPC, MCP), and beside it {@link databaseStepHint}'s sentence when there is one. Nest logs a crash
- * itself, so its filter adds the sentence alone.
+ * What the log says of an error: `what`, the error's name and message and its causes' (`failureReason`), Postgres's
+ * SQLSTATE with the table, column and constraint it named, and then the stack's frames alone.
+ *
+ * Never the error object, which holds a person's data: a query error's parameters and statement, the driver's `detail`
+ * and `where` ("Failing row contains (…)"), and the stack's first lines, which repeat the message.
+ */
+export function crashLine(what: string, err: unknown): string {
+  const frames = framesOf(err);
+  return `${what}: ${reasonOf(err)}${databaseFactsOf(err)}${frames === '' ? '' : `\n${frames}`}`;
+}
+
+/** The error's text, and each cause's that says something more. */
+function reasonOf(err: unknown): string {
+  const reasons = [failureReason(err)];
+  let current: unknown = err;
+  for (let depth = 0; depth < 8 && current !== null && typeof current === 'object'; depth += 1) {
+    current = (current as { cause?: unknown }).cause;
+    if (current === undefined || current === null) break;
+    const reason = failureReason(current);
+    if (!reasons.some((said) => said.includes(reason))) reasons.push(reason);
+  }
+  return reasons.join(', caused by ');
+}
+
+/** ` (23502, orders.id)`, `(23505, orders, orders_ref_key)`; nothing for an error Postgres didn't send. */
+function databaseFactsOf(err: unknown): string {
+  const refused = sqlStateOf(err) as Record<string, unknown> | null;
+  if (refused === null) return '';
+  const named = (key: string): string | null => {
+    const value = refused[key] ?? refused[`${key}_name`];
+    return typeof value === 'string' && value !== '' ? value : null;
+  };
+  const column = named('column');
+  const table = named('table');
+  const place = table !== null && column !== null ? `${table}.${column}` : (table ?? column);
+  return ` (${[refused.code, place, named('constraint')].filter((fact) => fact !== null).join(', ')})`;
+}
+
+/** The `at …` lines that end the stack. What comes before them repeats the message, over as many lines as it has. */
+function framesOf(err: unknown): string {
+  if (!(err instanceof Error) || typeof err.stack !== 'string') return '';
+  const at = err.message === '' ? -1 : err.stack.indexOf(err.message);
+  // Past the message first: a line of a value can look like a frame.
+  const lines = (at < 0 ? err.stack : err.stack.slice(at + err.message.length)).trimEnd().split('\n');
+  let from = lines.length;
+  while (from > 0 && /^\s+at /.test(lines[from - 1]!)) from -= 1;
+  return lines.slice(from).join('\n');
+}
+
+/**
+ * Logs a crash of a way in (HTTP, tRPC, MCP) as {@link crashLine}, and beside it {@link databaseStepHint}'s sentence when
+ * there is one. Nest logs a crash itself, so its filter hands Nest the line and adds the sentence.
  */
 export function logCrash(logger: Logger, what: string, err: unknown): void {
-  logger.error(`${what} crashed`, err);
+  logger.error(crashLine(`${what} crashed`, err));
   const hint = databaseStepHint(err);
   if (hint !== null) logger.error(hint);
 }

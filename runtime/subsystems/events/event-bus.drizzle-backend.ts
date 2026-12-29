@@ -53,7 +53,8 @@ import { createLogger } from '../../logger';
 import type { GrantResolver } from '../../access/grant-resolver';
 import { eventActor } from './event-actor';
 import { withEventTenant } from './event-tenant';
-import { failureReason, storableText } from './failure-reason';
+import { failureReason, storableText } from '../../failure-reason';
+import { crashLine } from '../../database-steps';
 import {
   EVENTS_WAKE_CHANNEL,
   PgNotifyListener,
@@ -250,7 +251,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
       try {
         await this.notifyListener.stop();
       } catch (err) {
-        this.logger.error(`notify listener stop failed: ${err}`);
+        this.logger.error(crashLine('notify listener stop failed', err));
       }
       this.notifyListener = null;
     }
@@ -281,7 +282,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
         await this.processBatch();
       } while (this.wakeRecheckPending && this.polling);
     } catch (err) {
-      this.logger.error(`wake drain error: ${err}`);
+      this.logger.error(crashLine('wake drain error', err));
     } finally {
       this.wakeDraining = false;
     }
@@ -597,7 +598,7 @@ export class DrizzleEventBus implements IEventBus, IEventReadPort {
       try {
         await this.processBatch();
       } catch (err) {
-        this.logger.error(`Poll cycle error: ${err}`);
+        this.logger.error(crashLine('Poll cycle error', err));
       } finally {
         this.schedulePoll();
       }

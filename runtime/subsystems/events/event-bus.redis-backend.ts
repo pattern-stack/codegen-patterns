@@ -31,7 +31,8 @@
  *   npm install ioredis   /   bun add ioredis
  */
 import { Injectable, OnModuleInit, OnModuleDestroy, Inject, Logger } from '@nestjs/common';
-import { failureReason } from './failure-reason';
+import { failureReason } from '../../failure-reason';
+import { crashLine } from '../../database-steps';
 import type { DomainEvent, DrizzleTransaction, IEventBus } from './event-bus.protocol';
 import type { GrantResolver } from '../../access/grant-resolver';
 import { ACCESS } from '../../constants/tokens';
@@ -111,7 +112,7 @@ export class RedisEventBus implements IEventBus, OnModuleInit, OnModuleDestroy {
     // Subscriptions are created lazily when the first handler is registered for a type.
     this.subscriber.on('message', (channel: string, message: string) => {
       this.handleMessage(channel, message).catch((err: unknown) =>
-        this.logger.error(`Failed to handle a message on channel "${channel}": ${err}`),
+        this.logger.error(crashLine(`Failed to handle a message on channel "${channel}"`, err)),
       );
     });
 

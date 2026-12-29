@@ -5,6 +5,7 @@ force: true
 <%- typeof generatedBanner !== 'undefined' ? generatedBanner : '' %>
 import { Injectable, Logger } from '@nestjs/common'
 import { OnEvent } from '@nestjs/event-emitter'
+import { crashLine } from '<%= databaseStepsImport %>'
 import { WebSocketBroadcastBackend } from './websocket-broadcast.backend'
 import { Channels } from './channel'
 <% eventImports.forEach((imp) => { -%>
@@ -60,9 +61,7 @@ export class BroadcastBridgeListener {
     try {
       await this.broadcast.broadcast(channel, eventType, payload)
     } catch (error) {
-      this.logger.error(
-        `Failed to broadcast ${eventType} on channel ${channel}: ${error}`,
-      )
+      this.logger.error(crashLine(`Failed to broadcast ${eventType} on channel ${channel}`, error))
     }
   }
 }

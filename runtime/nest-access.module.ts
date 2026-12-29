@@ -18,6 +18,7 @@ import { statusOf } from './errors';
 import { createLogger } from './logger';
 import { nobodyCanSignIn, refuseToServeNobody, signedIn, withoutCredentials, type Served, type SignInWords } from './requester';
 import type { IUserContext } from './user-context';
+import { crashLine } from './database-steps';
 
 const logger = createLogger('requester');
 
@@ -68,7 +69,7 @@ type Failed = (err: unknown) => void;
 /** Says it once for a request, unless it is a 401: else an outage would look like everybody signing out. */
 const logFailure: Failed = (err) => {
   if (statusOf(err) === 401) return;
-  logger.warn('the IUserContext threw, so the request is from nobody. For a request nobody signed, let it throw a 401 or name no user.', err);
+  logger.warn(crashLine('the IUserContext threw, so the request is from nobody. For a request nobody signed, let it throw a 401 or name no user', err));
 };
 
 /** What the sign-in says of a request. One that throws means nobody. */

@@ -32,7 +32,8 @@
 import { createLogger } from '../../logger';
 import type { IEventBus } from './event-bus.protocol';
 import { ScheduleConfigError } from './events-errors';
-import { failureReason } from './failure-reason';
+import { failureReason } from '../../failure-reason';
+import { crashLine } from '../../database-steps';
 
 // ─── Duration grammar ────────────────────────────────────────────────────────
 
@@ -295,9 +296,7 @@ export class EventScheduler {
           await this.materializeOne(s, slotStartFor(nowMs, s.everyMs, s.align, this.anchorMs));
         }
       } catch (err) {
-        this.logger.error(
-          `boot materialise for '${s.type}' failed: ${(err as Error).message}`,
-        );
+        this.logger.error(crashLine(`boot materialise for '${s.type}' failed`, err));
       }
     }
   }
@@ -312,9 +311,7 @@ export class EventScheduler {
         await this.materializeOne(s, current);
         await this.materializeOne(s, current + s.everyMs);
       } catch (err) {
-        this.logger.error(
-          `tick materialise for '${s.type}' failed: ${(err as Error).message}`,
-        );
+        this.logger.error(crashLine(`tick materialise for '${s.type}' failed`, err));
       }
     }
   }

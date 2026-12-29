@@ -69,6 +69,7 @@ import type {
 } from './integration-change-emitter.protocol';
 import { assertTenantId } from './integration-errors';
 import { RunCursor, type RunPosition } from './run-cursor';
+import { crashLine } from '../../database-steps';
 
 // ============================================================================
 // Inputs + result
@@ -266,9 +267,7 @@ export class IntegrationRunner<T> {
       // Persist it (below) so the next run resumes there.
       status = 'failed';
       runError = err instanceof Error ? err.message : String(err);
-      this.logger.error(
-        `integration source failed: subscription=${input.subscription.id}: ${runError}`,
-      );
+      this.logger.error(crashLine(`integration source failed: subscription=${input.subscription.id}`, err));
     }
 
     // Persist the cursor only when the run processed something and the position moved: with nothing processed, the next
@@ -287,9 +286,7 @@ export class IntegrationRunner<T> {
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        this.logger.error(
-          `cursor put failed: subscription=${input.subscription.id}: ${message}`,
-        );
+        this.logger.error(crashLine(`cursor put failed: subscription=${input.subscription.id}`, err));
         if (status !== 'failed') {
           status = 'failed';
           runError = `cursor put failed: ${message}`;

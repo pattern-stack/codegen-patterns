@@ -4,7 +4,8 @@
  * 500 Nest sends for an error it doesn't know.
  *
  * One global filter is the one owner: every path (the generated use cases, a service, a family repository's transaction,
- * hand-written code) surfaces here. Anything else goes to Nest's own handling unchanged (`BaseExceptionFilter`).
+ * hand-written code) surfaces here. Anything else goes to Nest's own handling (`BaseExceptionFilter`): its answer, its
+ * logger and its one line for a crash, which says `crashLine`'s text in the place of the error.
  *
  * One, not one per kind of error: Nest runs a single filter for each exception, the first that matches, so two that
  * match the same one answer by the order their modules are listed in.
@@ -14,7 +15,7 @@
  */
 import { Catch, Module, type ArgumentsHost } from '@nestjs/common';
 import { APP_FILTER, BaseExceptionFilter } from '@nestjs/core';
-import { databaseStepHint } from './database-steps';
+import { crashLine, databaseStepHint } from './database-steps';
 import { knownErrorAnswer } from './known-errors';
 import { createLogger } from './logger';
 
@@ -38,6 +39,21 @@ export class KnownErrorFilter extends BaseExceptionFilter {
     }
     adapter.reply(response, answer.body, answer.status);
   }
+
+  /** Nest logs the message and stack of what it is given, so it is given the line and no stack. */
+  override handleUnknownError(...[exception, host, applicationRef]: Parameters<BaseExceptionFilter['handleUnknownError']>): void {
+    if (this.isHttpError(exception)) return super.handleUnknownError(exception, host, applicationRef);
+    const crash = new Error(crashLine(`${requestOf(host)} crashed`, exception));
+    crash.stack = undefined;
+    super.handleUnknownError(crash, host, applicationRef);
+  }
+}
+
+/** `DELETE /orders/…`, without the query string, which holds what the caller sent. */
+function requestOf(host: ArgumentsHost): string {
+  if (host.getType() !== 'http') return 'a request';
+  const { method, originalUrl, url } = host.switchToHttp().getRequest<{ method?: string; originalUrl?: string; url?: string }>();
+  return `${method} ${(originalUrl ?? url ?? '').split('?')[0]}`;
 }
 
 @Module({

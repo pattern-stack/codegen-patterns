@@ -393,7 +393,7 @@ describe('subsystem — install (real)', () => {
 		const cli = buildCli();
 		cli.register(ProjectUpdateCommand);
 		await capture(() => cli.run(['subsystem', 'install', 'events', '--force', '--json', '--cwd', root]));
-		const file = path.join(root, 'src/shared/subsystems/events/failure-reason.ts');
+		const file = path.join(root, 'src/shared/failure-reason.ts');
 		expect(fs.existsSync(file)).toBe(true);
 		// An app that installed events before the file existed.
 		fs.rmSync(file);

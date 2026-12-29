@@ -657,13 +657,13 @@ describe('who is asking, on every request (ACCESS-2b-2)', () => {
 		const errors: unknown[] = [];
 		const original = getLoggerFactory();
 		const silent = () => {};
-		setLoggerFactory(() => ({ debug: silent, log: silent, warn: silent, error: (message, cause) => void errors.push([message, (cause as Error).message]) }));
+		setLoggerFactory(() => ({ debug: silent, log: silent, warn: silent, error: (message) => void errors.push(message) }));
 		try {
 			const app = served({ resolve: async () => Promise.reject(new Error('the database is down')) });
 			expect((await app.request('/tasks')).status).toBe(500);
-			expect(errors.splice(0)).toEqual([['GET /tasks crashed', 'the database is down']]);
+			expect(errors.splice(0)).toEqual([expect.stringContaining('GET /tasks crashed: Error: the database is down\n')]);
 			expect(await (await app.request('/mine')).json()).toEqual(['nobody', false]);
-			expect(errors).toEqual([[expect.stringContaining('GET /mine'), 'the database is down']]);
+			expect(errors).toEqual([expect.stringMatching(/^GET \/mine ran as nobody, .*: Error: the database is down\n/)]);
 		} finally {
 			setLoggerFactory(original);
 		}
@@ -674,7 +674,7 @@ describe('who is asking, on every request (ACCESS-2b-2)', () => {
 		const original = getLoggerFactory();
 		beforeEach(() => {
 			logged.length = 0;
-			const note = (level: string) => (message: string, cause?: unknown) => void logged.push([level, message, (cause as Error | undefined)?.message]);
+			const note = (level: string) => (message: string) => void logged.push([level, message.split('\n')[0]]);
 			setLoggerFactory(() => ({ debug: () => {}, log: () => {}, warn: note('warn'), error: note('error') }));
 		});
 		afterEach(() => setLoggerFactory(original));
@@ -682,7 +682,7 @@ describe('who is asking, on every request (ACCESS-2b-2)', () => {
 		/** As a generated service asks: the look-up runs as `system`, which holds nothing here. */
 		const ungranted: RequesterPort = { resolve: async () => (new Access<'api_key.read'>().require('api_key.read'), { requester: { userId: 'ada' } }) };
 		const CAUSE = "this needs the permission api_key.read, which the role system doesn't have";
-		const warning = (route: string) => ['warn', expect.stringContaining(`${route}: nobody is signed in`), expect.stringContaining(CAUSE)];
+		const warning = (route: string) => ['warn', expect.stringMatching(new RegExp(`^${route}: nobody is signed in.*: ForbiddenError: ${CAUSE}`))];
 
 		it('because `system` lacks a permission: one warning a request that names the route and the permission, and the answers as they were', async () => {
 			const app = served(ungranted);

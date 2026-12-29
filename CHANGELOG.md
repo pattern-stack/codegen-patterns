@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A crash's line in the log names the cause, and no value (RETRY-1)
+
+The log names the cause of a crash on Nest, and no longer prints a row's values on Hono, tRPC or MCP: one builder
+(`crashLine`, `database-steps.ts`) writes the error's name and message and its causes', what Postgres named, and the stack's
+frames.
+
 ### The database check asks for the subsystems' tables too (DATABASE-1)
 
 - **`codegen project database --check`** and the line at boot name a table of an installed subsystem (`events: domain_events`, the job

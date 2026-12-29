@@ -20,6 +20,7 @@ import type { GrantResolver } from '<%= accessImport %>'
 import { namesNobody } from '<%= tenantContextImport %>'
 import { ACCESS, AUTH_USER_CONTEXT, REQUESTER_OF } from '<%= tokensImport %>'
 import { statusOf } from '<%= errorsImport %>'
+import { crashLine } from '<%= databaseStepsImport %>'
 import type { RequesterOf } from '<%= nestAccessImport %>'
 import { BROADCAST_ACCESS, type BroadcastAccess } from './broadcast-access.interface'
 import type {
@@ -277,9 +278,7 @@ export class WebSocketBroadcastBackend
     if (channelHandlers && channelHandlers.size > 0) {
       const promises = Array.from(channelHandlers).map((handler) =>
         handler(eventType, payload).catch((error) => {
-          this.logger.error(
-            `Handler error on channel "${channel}": ${error.message}`,
-          )
+          this.logger.error(crashLine(`Handler error on channel "${channel}"`, error))
         }),
       )
       await Promise.all(promises)
