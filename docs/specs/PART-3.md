@@ -246,7 +246,7 @@ smoke's own set gains `tag_link`, a self-link.
 | `cli/link-beside-custom-fields.test.ts` | an owned link and one nobody owns, beside an entity with `custom_fields:`, generate and compile; a definition's option is no link | not covered |
 | `backend/declared-validity-fields.test.ts` | the create and update DTOs carry a declared `valid_from`, `valid_to`, `is_active`; `required: true` with a `default:` must be sent, `nullable: false` with one may be omitted | dropped |
 | `studio/link-form.test.ts` | the file the form previews **generates** (`entity new --all`, exit 0): plain, a tenant-scoped pair with `types`, a self-link on a long name; the link is scoped for a scoped `from`, a scoped `to` and a family child; it is one user's when either end is, through a base and an owner too; it says `sync: api` beside an end that isn't live, and `expose:` beside one hidden from a way in, and those sets generate; a name an entity or junction holds is refused | writes `relationships/…`; before the merge's fix, a link to a user's rows was everyone's, and one beside a `sync: api` end or an `expose:` one didn't generate |
-| `docs/links-page.test.ts` | the files `links.md` shows, generated together: scope, requester list, indexes, feeds, permissions, tRPC, MCP, bodies, `linkEnds`; the refusal and the warnings it shows are the generator's own, word for word; an `order:` on one end's finder is lost, as it says; and `person_organization` is the copy the smoke and the scaffold have | no such page |
+| `docs/links-page.test.ts` | the files `links.md` shows, generated together: scope, requester list, indexes, feeds, permissions, tRPC, MCP, bodies, `linkEnds`; the refusal and the warnings it shows are the generator's own, word for word; an `order:` on one end's finder is taken by the end's own finder, as it says; and `person_organization` is the copy the smoke and the scaffold have | no such page |
 | `schema/link-ends.test.ts` | which entities are links, and their two ends; `project graph --json` carries them | no such fact |
 | `tools/studio` `selector.test.ts` | crossing a link entity is one hop, either way; a third key isn't crossed; a walk down reaches what depends on the link | the far end is unreachable for an entity |
 | `crm-usage/links.type-test.ts` (smoke) | each link's output DTO is its row; `CreateEmploymentDto` has `validFrom: Date`; both `status` enums come from the schema barrel; the owner's `with` reaches the link and its far end | no `validFrom` |
@@ -317,9 +317,8 @@ none of the deleted names.
 | `confidence` is `numeric`, not `numeric(3,2)`, with a CHECK from 0 to 1, the range the kind's create DTO had | fix rows outside it |
 
   `is_current` can stay as a boolean; better, drop it and read `valid_to IS NULL`.
-- **An old file's `queries:` entry by one end's key loses its `order:`.** Every `belongs_to` has a finder of that name, with no
-  order, and it wins. That holds for any entity and is older than this change; `links.md` gives the repository's
-  `list({ where, sort })` instead.
+- **An old file's `queries:` entry by one end's key is the end's own finder.** Every `belongs_to` has a finder of that
+  name, and it takes the entry's `order:`, with `id` settling ties (#903).
 - **Its API changes, reads included.**
 
 | | The kind | An entity |
@@ -345,4 +344,3 @@ none of the deleted names.
 - The rest of #958, and #739 and #831.
 - A row that follows an end it doesn't belong to, for its soft delete (`visibility:`, SYNC-4 "Left").
 - `entity validate` finding an over-long index name, as `entity new` does (#925).
-- An `order:` on a `queries:` entry that a `belongs_to`'s own finder replaces: carried onto that finder, or refused.

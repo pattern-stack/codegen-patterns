@@ -241,8 +241,8 @@ export class TicketRepository extends BaseRepository<Ticket, typeof tickets, Rel
       where: { RAW: this.rootFilter((t) => eq(t.accountId, id)) },
       columns: this.checkColumns<C>(opts?.columns),
       with: opts?.with,
-      // A `limit` without an order is an arbitrary subset; `id` makes it one.
-      orderBy: opts?.limit === undefined ? undefined : { id: 'asc' },
+      // The order `queries:` declares; `id` settles ties, so a `limit` takes the same rows each time.
+      orderBy: { createdAt: 'desc', id: 'asc' },
       limit: opts?.limit,
     });
     return rows as Array<TicketResult<W, C>>;

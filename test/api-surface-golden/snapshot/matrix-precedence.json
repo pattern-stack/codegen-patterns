@@ -218,6 +218,10 @@
 									]
 								}
 							]
+						},
+						"order": {
+							"column": "created_at",
+							"direction": "desc"
 						}
 					},
 					{

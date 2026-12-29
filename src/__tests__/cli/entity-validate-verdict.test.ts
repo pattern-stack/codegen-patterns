@@ -82,6 +82,33 @@ const FAULTS: Record<string, Fault> = {
 		why: "emits 'note_exploded' has no matching events/note_exploded.yaml",
 		perEntity: true,
 	},
+	'an `order:` that two queries of one name both say': {
+		project: {
+			files: {
+				...NOTE,
+				'entities/memo.yaml': entity(
+					'memo',
+					'memos',
+					`${TITLE}relationships:\n  note: { type: belongs_to, target: note, foreign_key: note_id }\n` +
+						'queries:\n  - { by: [note_id], order: title desc }\n  - { by: [note_id], unique: true }\n',
+				),
+			},
+		},
+		names: 'memo.yaml',
+		why: "'queries[0]' and 'queries[1]' are each 'findByNoteId'",
+	},
+	'an `order:` that says no direction': {
+		project: { files: { 'entities/note.yaml': entity('note', 'notes', `${TITLE}queries:\n  - { by: [title], order: title descending }\n`) } },
+		names: 'note.yaml',
+		why: "'queries[0].order' is 'title descending': write one column, then 'asc', 'desc' or nothing.",
+		perEntity: true,
+	},
+	'an `order:` on a `unique:` finder': {
+		project: { files: { 'entities/note.yaml': entity('note', 'notes', `${TITLE}queries:\n  - { by: [title], unique: true, order: title }\n`) } },
+		names: 'note.yaml',
+		why: "a 'unique:' finder gives one row: leave out 'order:'.",
+		perEntity: true,
+	},
 	'a junction to a missing entity': {
 		project: { files: { ...NOTE, 'junctions/note_ghost.yaml': 'pattern: Junction\nbetween: [note, ghost]\n' } },
 		names: 'note_ghost.yaml',
@@ -451,6 +478,17 @@ const FAULTS: Record<string, Fault> = {
 };
 
 describe('entity validate refuses what entity new refuses', () => {
+	test('SQLite gets tables and no finder, so an `order:` no finder could carry stops nothing', async () => {
+		const dir = make({
+			config: 'target: { database: sqlite, orm: drizzle }\n',
+			files: { 'entities/note.yaml': entity('note', 'notes', `${TITLE}queries:\n  - { by: [title], order: title descending }\n`) },
+		});
+		const [validate, dry] = await Promise.all([codegen(dir, 'entity', 'validate'), codegen(dir, 'entity', 'new', '--all', '--dry-run')]);
+		expect(validate.out).not.toContain("'queries[0].order'");
+		expect(validate.code).toBe(0);
+		expect(dry.code).toBe(0);
+	}, 60_000);
+
 	for (const [name, { project, names, why, perEntity }] of Object.entries(FAULTS)) {
 		test(name, async () => {
 			const dir = make(project);

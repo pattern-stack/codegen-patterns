@@ -412,15 +412,7 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 
 	// ── queries: ───────────────────────────────────────────────────────────
 	const queries = (definition.queries ?? []).map((q, index) => ({ q, index }));
-	const finders = queries
-		.filter(({ q }) => q != null && q.by !== undefined)
-		.map(({ q, index }) => {
-			const by = q.by ?? [];
-			const select = q.select ?? [];
-			const unique = q.unique ?? false;
-			const projection = q.via != null || select.length > 0;
-			return { q, index, by, select, unique, projection, name: finderName({ by, select }) };
-		});
+	const finders = findersOf(definition);
 	const searchQuery = queries.find(({ q }) => q != null && q.name === 'search');
 	const hasSearch = searchQuery !== undefined && (searchQuery.q.filters ?? []).length > 0;
 
@@ -429,10 +421,10 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	// superset). A unique / via: / select: finder is the more specific intent and wins over the FK finder.
 	const fkNames = new Set(belongsTo.map((b) => fkFinderName(b.foreignKey)));
 	const winningFinderNames = new Set(finders.filter((f) => f.unique || f.projection).map((f) => f.name));
-	const finderLosesToFk = (f: (typeof finders)[number]) => fkNames.has(f.name) && !f.unique && !f.projection;
+	const finderLosesToFk = (f: Finder) => fkNames.has(f.name) && isPlainFinder(f);
 
 	const finderParams = (by: readonly string[]): Param[] => by.map((field) => ({ name: paramName(field), field }));
-	const finderReturns = (f: (typeof finders)[number]): Shape =>
+	const finderReturns = (f: Finder): Shape =>
 		f.unique ? 'one' : f.select.length > 0 ? 'projection' : 'many';
 
 	const repository: RepositoryMethod[] = [
@@ -641,8 +633,8 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 	for (const b of belongsTo) {
 		const name = fkFinderName(b.foreignKey);
 		if (winningFinderNames.has(name)) continue;
-		const shadows = finders.filter((f) => f.name === name && finderLosesToFk(f)).map((f) => ref(['queries', f.index]));
-		repository.push({
+		const shadowed = finders.filter((f) => f.name === name && finderLosesToFk(f));
+		const method: RepositoryMethod = {
 			name,
 			kind: 'fk_finder',
 			emitted: true,
@@ -650,8 +642,12 @@ export function deriveEntityApiSurface(input: EntityApiInput): EntityApiSurface 
 			returns: 'many',
 			readOptions,
 			limit: true,
-			origin: fromYaml(b.path, shadows),
-		});
+			origin: fromYaml(b.path, shadowed.map((f) => ref(['queries', f.index]))),
+		};
+		// The query it takes the name of says what order the rows come in.
+		const order = parseOrder(shadowed[0]?.q.order);
+		if (order) method.order = order;
+		repository.push(method);
 	}
 
 	if (definition.eav_value_table === true) {
@@ -1279,6 +1275,66 @@ const COMMAND_SHAPES: Readonly<
 		binding: { path: ['id'], query: [], body: false },
 	},
 };
+
+/** The `queries:` entries that are a finder by columns, each with its place in the block and the name it takes. */
+function findersOf(definition: EntityDefinitionInput) {
+	return (definition.queries ?? []).flatMap((q, index) => {
+		if (q == null || q.by === undefined) return [];
+		const by = q.by;
+		const select = q.select ?? [];
+		const unique = q.unique ?? false;
+		const projection = q.via != null || select.length > 0;
+		return [{ q, index, by, select, unique, projection, name: finderName({ by, select }) }];
+	});
+}
+
+type Finder = ReturnType<typeof findersOf>[number];
+
+/** A finder that only says which columns, and in what order: a `belongs_to`'s finder of the same name is printed for it. */
+const isPlainFinder = (f: Finder) => !f.unique && !f.projection;
+
+export interface FinderIssue {
+	readonly message: string;
+	/** What is there, or what to write instead, one line each. */
+	readonly instead: readonly string[];
+}
+
+/**
+ * What a `queries:` block says that no generated finder can carry (#903), so it is refused and never dropped: two entries
+ * that take one name, since an entity has one finder of a name; an `order:` that is not one column and then `asc`, `desc`
+ * or nothing; and an `order:` on a `unique:` finder, which gives one row.
+ */
+export function finderIssues(definition: EntityDefinitionInput): FinderIssue[] {
+	const entity = definition.entity.name;
+	const finders = findersOf(definition);
+	const said = (f: Finder) =>
+		Object.entries(f.q)
+			.map(([key, value]) => `${key}: ${Array.isArray(value) ? `[${value.join(', ')}]` : String(value)}`)
+			.join(', ');
+
+	const clashes = [...new Set(finders.map((f) => f.name))].flatMap((name): FinderIssue[] => {
+		const same = finders.filter((f) => f.name === name);
+		if (same.length < 2) return [];
+		const paths = same.map((f) => `'queries[${f.index}]'`);
+		return [
+			{
+				message: `'${entity}': ${paths.slice(0, -1).join(', ')} and ${paths.at(-1)} are each '${name}', and an entity has one finder of a name. Keep one of them, with what you want on it:`,
+				instead: same.map((f) => `queries[${f.index}]: { ${said(f)} }`),
+			},
+		];
+	});
+
+	const orders = finders.flatMap((f): FinderIssue[] => {
+		const { order } = f.q;
+		if (!order) return [];
+		const says = `'${entity}': 'queries[${f.index}].order' is '${order}'`;
+		if (f.unique) return [{ message: `${says}, and a 'unique:' finder gives one row: leave out 'order:'.`, instead: [] }];
+		const [column, direction, ...rest] = order.trim().split(/\s+/);
+		if (/^\w+$/.test(column!) && rest.length === 0 && ['asc', 'desc', undefined].includes(direction)) return [];
+		return [{ message: `${says}: write one column, then 'asc', 'desc' or nothing.`, instead: [] }];
+	});
+	return [...clashes, ...orders];
+}
 
 function inherited(name: string, origin: Origin): RepositoryMethod {
 	return { name, kind: 'inherited', emitted: false, params: [], returns: 'forwarded', readOptions: 'none', origin };

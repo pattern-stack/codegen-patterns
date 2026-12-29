@@ -15,7 +15,7 @@ import { Injectable, Inject } from '@nestjs/common';
 const _methods = apiSurface.repository.methods.filter((m) => m.emitted);
 // READ-1: a plain ordered finder now orders through RQBv2's `orderBy` object, so
 // `asc`/`desc` are needed only by an ordered `via:` / `select:` finder.
-const _needsOrderFns = _methods.some((m) => m.kind === 'finder_projection' && queryTypes[m.name].order);
+const _needsOrderFns = _methods.some((m) => m.kind === 'finder_projection' && m.order);
 const _firstFkFinder = _methods.find((m) => m.kind === 'fk_finder');
 const E = classNames.entity;
 // READ-1 §2.3 — the generic parameters, options and result of every shaped read.
@@ -1173,7 +1173,7 @@ _%>
       .limit(1);
     return (rows[0] as <%= classNames.entity %>) ?? null;
 <% } else { -%>
-    const rows = await this.baseQuery(<%- _multi ? 'and(' : '' %><%- _cols.map(p => `eq(this.table['${p.name}'], ${p.name})`).join(', ') %><%- _multi ? ')' : '' %>)<%- _t.order ? `.orderBy(${_t.order.direction}(this.table['${_t.order.property}']))` : '' %>;
+    const rows = await this.baseQuery(<%- _multi ? 'and(' : '' %><%- _cols.map(p => `eq(this.table['${p.name}'], ${p.name})`).join(', ') %><%- _multi ? ')' : '' %>)<%- m.order ? `.orderBy(${m.order.direction}(this.table['${columnProperty(m.order.column)}']))` : '' %>;
     return rows as <%= classNames.entity %>[];
 <% } -%>
   }
@@ -1193,7 +1193,7 @@ _%>
     const rows = await this.db.query.<%= entityNamePlural %>.findMany({
       where: { RAW: this.rootFilter((t) => <%- _predExpr %>) },
       columns: this.checkColumns<C>(opts?.columns),<%- _withLine %>
-<%- _t.order ? `      orderBy: { ${_t.order.property}: '${_t.order.direction}' },\n` : '' %>    });
+<%- m.order ? `      orderBy: { ${columnProperty(m.order.column)}: '${m.order.direction}' },\n` : '' %>    });
     return rows as Array<<%- _readResult %>>;
 <% } -%>
   }
@@ -1203,6 +1203,7 @@ _%>
 // The FK column's property is the `belongs_to` entry's own, found by the
 // foreign key the derivation names.
 const _fkColumn = belongsTo.find((rel) => rel.field === m.params[0].field).camelField;
+const _orderBy = m.order ? columnProperty(m.order.column) : null;
 _%>
 <%_ if (m === _firstFkFinder) { _%>
 
@@ -1221,8 +1222,13 @@ _%>
     const rows = await this.db.query.<%= entityNamePlural %>.findMany({
       where: { RAW: this.rootFilter((t) => eq(t.<%= _fkColumn %>, <%= m.params[0].name %>)) },
       columns: this.checkColumns<C>(opts?.columns),<%- _withLine %>
+<%_ if (m.order) { _%>
+      // The order `queries:` declares; `id` settles ties, so a `limit` takes the same rows each time.
+      orderBy: { <%= _orderBy %>: '<%= m.order.direction %>'<%- _orderBy === 'id' ? '' : ", id: 'asc'" %> },
+<%_ } else { _%>
       // A `limit` without an order is an arbitrary subset; `id` makes it one.
       orderBy: opts?.limit === undefined ? undefined : { id: 'asc' },
+<%_ } _%>
       limit: opts?.limit,
     });
     return rows as Array<<%- _readResult %>>;

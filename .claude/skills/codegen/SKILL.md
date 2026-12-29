@@ -450,7 +450,7 @@ family bases' own reads (READ-1 §3.1). `rootFilter` and `scopeAnd` share one as
 (`no-untethered-raw-callback.test.ts` bans a non-callback `RAW:`). `findByIds`: no
 statement for `[]` (but the `strict` boundary check still runs), de-duplicated by the
 key's SQL type (`uuid`, integer), input order, absent ids dropped, an unclaimed row
-throws. A `belongs_to` finder takes `limit` (ordered by `id`), no `cursor`. The manifest
+throws. A `belongs_to` finder takes `limit`, no `cursor`; it is ordered by `id`, or by the `order:` of a plain `queries:` entry on the same key and then `id`. The manifest
 exports every scoped table's `<TABLE>_SCOPE`, and ALWAYS a `SCOPES` map (unscoped tables
 as `tableScope(schema.<t>, UNSCOPED)`) and `inScope.<table>(table, owner)` — that scope as
 `SQL`, for `db.select()` and writes. Both database scaffolds wrap the client with

@@ -4,7 +4,7 @@
 # Differences from contact-v2.yaml:
 #   - pattern: Base (instead of CrmEntity) — CrmEntityRepository does not exist yet
 #   - No external_id_tracking behavior — not yet supported in templates
-#   - No queries/sync/events blocks — those are v2-only schema additions
+#   - No sync/events blocks — those are v2-only schema additions
 #
 # REL-1 (#586) added `account_id` + `belongs_to account` so the suite can prove
 # the emitted `defineRelations()` manifest round-trips against real Postgres.
@@ -51,6 +51,12 @@ fields:
 behaviors:
   - timestamps
   - soft_delete
+
+# #903: the reference `account` prints `findByAccountId`, in the order this query of the same name declares
+# (test/scaffold/tests/finder-order.test.ts).
+queries:
+  - by: [account_id]
+    order: created_at desc
 
 relationships:
   account:
