@@ -118,7 +118,7 @@ async function send<T>(method: string, path: string, body: unknown, dates: DateP
 	});
 
 	if (!res.ok) {
-		throw new Error(`${method} ${path} → ${res.status} ${res.statusText}`);
+		throw Object.assign(new Error(`${method} ${path} → ${res.status} ${res.statusText}`), { status: res.status });
 	}
 
 	const text = await res.text();

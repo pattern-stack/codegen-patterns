@@ -163,7 +163,7 @@ async function send<T>(method: string, path: string, body: unknown, dates: DateP
 \t});
 
 \tif (!res.ok) {
-\t\tthrow new Error(\`\${method} \${path} → \${res.status} \${res.statusText}\`);
+\t\tthrow Object.assign(new Error(\`\${method} \${path} → \${res.status} \${res.statusText}\`), { status: res.status });
 \t}
 
 \tconst text = await res.text();
