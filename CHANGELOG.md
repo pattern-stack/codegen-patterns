@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### `entity new` names a package in another version (HONO-5)
+
+#### Added
+
+- **On `wiring: pattern-stack`, `entity new` warns when Hono, its Node server, tRPC or MCP's server is installed in a version codegen doesn't
+  work with,** and prints the line to type: `hono 5.0.6 is installed, and codegen works with ^4.13.0. Run bun add 'hono@^4.13.0'`. It is in
+  `needs` of `--json` too. Until now `bun add hono`, which brings Hono 5, or an older Hono 4 showed as the package manager's warning at most.
+
 ### A search's filter takes a range (RANGE-1)
 
 #### Added
