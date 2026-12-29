@@ -112,6 +112,8 @@ export class FieldOptionRepository extends BaseRepository<FieldOption, typeof fi
     tenantColumn: 'tenantId',
     // PART-2: in scope only while the owner's row is (the owner's own scope, its tenant axis pinned by the key).
     ownerScope: FIELD_OPTIONS_SCOPE.ownerScope,
+    // A create that leaves `position` out gets the next one among the rows with the same `fieldId`.
+    numbered: { key: 'position', within: 'fieldId', owner: field_definitions },
   };
 
   constructor(@Inject(DRIZZLE) db: DrizzleClient<Relations>) {

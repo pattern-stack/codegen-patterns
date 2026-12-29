@@ -421,9 +421,9 @@ export async function mcpCheck(url: string): Promise<void> {
       (await asAda.call('create_record', { entity: 'field_definition', values: { entityType: 'customer', key, type, label: key.toUpperCase() } })).record.id;
     const budget = await define('budget', 'number');
     const stage = await define('stage', 'option');
-    for (const [key, position] of [['won', 1], ['lost', 2]] as const) {
-      await asAda.call('create_record', { entity: 'field_option', values: { fieldId: stage, key, position, label: key.toUpperCase() } });
-    }
+    await asAda.call('create_record', { entity: 'field_option', values: { fieldId: stage, key: 'won', position: 1, label: 'WON' } });
+    // Without a position: after the last one.
+    same((await asAda.call('create_record', { entity: 'field_option', values: { fieldId: stage, key: 'lost', label: 'LOST' } })).record['position'], 2, 'an option left without a position');
     const options = [{ key: 'won', label: 'WON' }, { key: 'lost', label: 'LOST' }];
     interface WithFields {
       readonly custom_fields?: unknown;

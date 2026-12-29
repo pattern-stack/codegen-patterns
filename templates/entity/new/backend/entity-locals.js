@@ -3262,6 +3262,18 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // Build zodChain for each create DTO field
   // RFC-0006 §5: a base's discriminator accepts only its base-only kinds (`z.never()` when every kind has a child:
   // the field stays so a child's `.omit({ kind: true })` has something to omit, and the base has no create route).
+  // A column the server numbers when a create leaves it out (FIELDS-1: an option's `position`). One entry here says it
+  // for the create DTO, its example and the repository. The column stays NOT NULL; an update takes it as any other.
+  const [numberedName, numberedDef] = Object.entries(fields).find(([, f]) => f.numbered_within) ?? [];
+  const numbered = numberedName === undefined
+    ? null
+    : {
+        key: camelCase(numberedName),
+        within: camelCase(numberedDef.numbered_within),
+        owner: belongsTo.find((r) => r.field === numberedDef.numbered_within).relatedTable,
+      };
+  const numberedSays = "Its place among the field's options. Left out: after the last one.";
+
   const createDtoFieldsWithZod = createDtoFields.map((f) => ({
     ...f,
     zodChainCreate:
@@ -3269,9 +3281,11 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
         ? baseOnlyKinds.length === 0
           ? 'z.never()'
           : `z.enum([${baseOnlyKinds.map(quoteLiteral).join(', ')}])`
-        : zodChainForCreate(f)) + describedAs(zodWriteDescription(f)),
+        : zodChainForCreate(f.name === numberedName ? { ...f, required: false } : f)) +
+      describedAs(f.name === numberedName ? numberedSays : zodWriteDescription(f)),
     zodChainUpdate: zodChainForUpdate(f) + describedAs(zodWriteDescription(f)),
-    createAppliesDefault: createChainAppliesDefault(f),
+    // What the create's schema says of a field and its update's must not: a default, or how a number left out is given.
+    restatedInUpdate: createChainAppliesDefault(f) || f.name === numberedName,
   }));
 
   // What the DTO files import from the request module. A child's create extends its base's schema, so it needs no
@@ -3279,7 +3293,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const createChains = [...createFkFields, ...createDtoFieldsWithZod].map((f) => f.zodChainCreate);
   const updateChains = family.child
     ? [...createFkFields, ...createDtoFieldsWithZod].map((f) => f.zodChainUpdate)
-    : createDtoFieldsWithZod.filter((f) => f.createAppliesDefault).map((f) => f.zodChainUpdate);
+    : createDtoFieldsWithZod.filter((f) => f.restatedInUpdate).map((f) => f.zodChainUpdate);
   const dtoRequestImports = {
     create: [...(family.child ? [] : ['requestSchema']), ...requestImportsOf(createChains)].sort(),
     update: requestImportsOf(updateChains),
@@ -3307,6 +3321,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   const discriminatorCamel = family.base !== null ? camelCase(family.base.discriminator) : null;
   const createExampleOverrides = {};
   const createExampleOmit = new Set();
+  // A prefilled number would give every try of the create the same one.
+  if (numbered !== null) createExampleOmit.add(numbered.key);
   if (discriminatorCamel !== null) {
     if (baseOnlyKinds.length > 0) createExampleOverrides[discriminatorCamel] = baseOnlyKinds[0];
     else createExampleOmit.add(discriminatorCamel);
@@ -3740,7 +3756,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     }),
     openApiDocs: { nestDecorators, openApiPathSpec, openApiPath },
     // ZOD-1a: the create fields whose chain applies a default; the update DTO restates them without it.
-    updateDefaultOverrides: createDtoFieldsWithZod.filter((f) => f.createAppliesDefault),
+    updateRestated: createDtoFieldsWithZod.filter((f) => f.restatedInUpdate),
     outputDtoFields: outputDtoFields,
     outputBehaviors,
     belongsTo: belongsTo,
@@ -3817,6 +3833,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     childTenantProp: isChild && inheritedChild.tenant ? inheritedChild.tenant.prop : null,
     scopeTenantScoped,
     followedScopes,
+    numbered,
     references,
     walksCascades,
     versionTree,

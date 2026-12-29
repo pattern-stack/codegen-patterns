@@ -55,6 +55,14 @@ The two entities get columns added after their own, in the set, by `withCustomFi
 Uniques and checks on them hold the keys' targets, one key per field and per option, and which types an entity's fields may be.
 Every entity a key points at gets `unique(id, tenant)`.
 
+`position` is NOT NULL, and a create may leave it out: the option goes after the field's last one, and a definition created
+with its options numbers them in the order they are listed. A given `position` is stored as given. The repository numbers
+the rows (`behaviors.numbered`) in the write's transaction: it locks the definitions (`FOR NO KEY UPDATE`), and only then
+reads each field's highest position. One statement would not do, because two creates at once would each read what was there
+before the other. So two creates for one field go one after the other, and a row that only points at the field does not
+wait. An upsert numbers each row that names no position, and a row that is there keeps its own. Sync writes
+(`integrationUpsert*`) don't number: they must give one.
+
 `soft_delete` on the definitions is required: a field in use can't be deleted, so it is how one is retired.
 
 ## Indexes

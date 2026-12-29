@@ -162,7 +162,7 @@ import { <%= cap.mixin %> } from '<%= cap.importPath %>';
 <% if (hasIntegrationSurface) { -%>
 import type { IntegrationUpsertConfig } from '<%= integrationUpsertConfigImport %>';
 <% } -%>
-import type { <% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes || references || versionTree || insertOnly) { %>BehaviorConfig, <% } %>ListOptions, ReadOptions, RowFilter } from '<%= baseRepositoryImport %>';
+import type { <% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes || references || versionTree || insertOnly || numbered) { %>BehaviorConfig, <% } %>ListOptions, ReadOptions, RowFilter } from '<%= baseRepositoryImport %>';
 <% if (_inhValues.length > 0) { -%>
 import { <%- [..._inhValues, ..._inhTypes.map((t) => `type ${t}`)].join(', ') %> } from '<%= inheritanceImport %>';
 <% } -%>
@@ -470,7 +470,7 @@ const <%= _C('DERIVED') %>: readonly DerivedColumn[] = [
       carries the manifest exactly as a bare spine does. */ _%>
 export class <%= classNames.repository %> extends <%- repositoryExtendsClause %> {
   readonly table = <%= entityNamePlural %>;
-<% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes || references || versionTree || insertOnly) { -%>
+<% if (hasTimestamps || hasSoftDelete || hasUserTracking || scopeTenantScoped || followedScopes || references || versionTree || insertOnly || numbered) { -%>
 
 <% if (_child) { -%>
   // Behaviors of a joined-table child (RFC-0006 §2.3). The child declares none of the lifecycle behaviors
@@ -515,6 +515,10 @@ export class <%= classNames.repository %> extends <%- repositoryExtendsClause %>
 <% if (versionTree) { -%>
     // VERSION-1: every write of this repository reads the version first, and is refused when that is frozen.
     version: <%= versionTree.treeConst %>,
+<% } -%>
+<% if (numbered) { -%>
+    // A create that leaves `<%= numbered.key %>` out gets the next one among the rows with the same `<%= numbered.within %>`.
+    numbered: { key: '<%= numbered.key %>', within: '<%= numbered.within %>', owner: <%= numbered.owner %> },
 <% } -%>
 <% if (insertOnly) { -%>
     // insert_only: rows are only ever added, so an update or a delete is refused by name.

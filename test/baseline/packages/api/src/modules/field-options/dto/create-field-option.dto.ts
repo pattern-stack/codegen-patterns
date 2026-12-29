@@ -8,10 +8,10 @@ export const CreateFieldOptionSchema = requestSchema({
   fieldId: z.guid().meta({ description: 'The id of an existing field_definition (GET /field_definitions lists them). The example is a placeholder: replace it with a real id before sending.' }),
   label: z.string(),
   key: z.string().min(1).max(255),
-  position: requestInteger,
+  position: requestInteger.optional().describe('Its place among the field\'s options. Left out: after the last one.'),
 })
   // What Swagger's "Try it out" prefills (src/derived/examples/).
-  .meta({ example: { fieldId: '00000000-0000-4000-8000-000000000001', label: 'Example label', key: 'won', position: 1 } });
+  .meta({ example: { fieldId: '00000000-0000-4000-8000-000000000001', label: 'Example label', key: 'won' } });
 
 // The same body inside its owner's create (PART-4), which gives the owner's id.
 export const CreateFieldOptionWithOwnerSchema = CreateFieldOptionSchema

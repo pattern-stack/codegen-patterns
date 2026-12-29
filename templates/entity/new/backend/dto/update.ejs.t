@@ -37,10 +37,10 @@ export const <%= classNames.updateSchema %> = <%= familyChild.baseUpdateSchema %
 <% if (createParts.length > 0) { -%>
 // PART-4: only a create takes parts. A list in an update is refused by name (HTTP-1).
 <% } -%>
-export const <%= classNames.updateSchema %> = <%= classNames.createSchema %><% if (_omitted.length > 0) { %>.omit({ <%- _omitted.map((k) => `${k}: true`).join(', ') %> })<% } %>.partial()<% if (updateDefaultOverrides.length > 0) { %>.extend({
-  // A PATCH leaves an omitted field as it is: these restate the create schema's defaulted fields without the default
-  // (ZOD-1a).
-<%_ updateDefaultOverrides.forEach(field => { _%>
+export const <%= classNames.updateSchema %> = <%= classNames.createSchema %><% if (_omitted.length > 0) { %>.omit({ <%- _omitted.map((k) => `${k}: true`).join(', ') %> })<% } %>.partial()<% if (updateRestated.length > 0) { %>.extend({
+  // A PATCH leaves an omitted field as it is: these restate the create schema's fields without what only a create says
+  // of them, a default (ZOD-1a) or how a number left out is given.
+<%_ updateRestated.forEach(field => { _%>
   <%= field.camelName %>: <%- field.zodChainUpdate %>,
 <%_ }) _%>
 })<% } %>

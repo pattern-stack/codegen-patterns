@@ -637,3 +637,79 @@ d('search by range', () => {
 		await as(A, 'reads').get('/customers/search?balance.over=1').expect(200);
 	});
 });
+
+/** A tenant of its own, so that the fields made here are in no other test's lists. */
+const C = 'cccccccc-0000-4000-8000-000000000002';
+
+d('custom fields, an option created without a position', () => {
+	const field = (key: string, extra: object = {}) =>
+		as(C).post('/field_definitions', { entityType: 'customer', key, type: 'option', label: key, ...extra });
+	const newField = async (key: string): Promise<string> => (await field(key).expect(201)).body.id;
+	const option = async (fieldId: string, key: string, position?: number) =>
+		(await as(C).post('/field_options', { fieldId, key, label: key, ...(position === undefined ? {} : { position }) }).expect(201)).body;
+	const positions = async (fieldId: string) =>
+		(await pool.query('select key, position from field_options where field_id = $1 order by position, key', [fieldId])).rows.map(
+			(r) => [r.key, r.position] as const,
+		);
+
+	test('it goes after the last one, a given one counting, and each field counts apart', async () => {
+		const one = await newField('one');
+		const two = await newField('two');
+		expect((await option(one, 'a')).position).toBe(1);
+		expect((await option(one, 'b')).position).toBe(2);
+		expect((await option(two, 'a')).position).toBe(1);
+		expect((await option(one, 'c')).position).toBe(3);
+		expect((await option(one, 'ten', 10)).position).toBe(10);
+		expect((await option(one, 'early', 2)).position).toBe(2);
+		expect((await option(one, 'd')).position).toBe(11);
+		expect((await option(two, 'b')).position).toBe(2);
+	});
+
+	test('one left out after the largest number a column holds stays there', async () => {
+		const full = await newField('full');
+		await option(full, 'last', 2_147_483_647);
+		expect((await option(full, 'more')).position).toBe(2_147_483_647);
+	});
+
+	test('a definition created with its options numbers them in the order they are listed', async () => {
+		const options = [{ key: 'z', label: 'z' }, { key: 'y', label: 'y' }, { key: 'x', label: 'x', position: 7 }, { key: 'w', label: 'w' }, { key: 'v', label: 'v' }];
+		const res = await field('listed', { options }).expect(201);
+		expect(res.body.options.map((o: any) => [o.key, o.position])).toEqual([['z', 1], ['y', 2], ['x', 7], ['w', 8], ['v', 9]]);
+		expect(await positions(res.body.id)).toEqual([['z', 1], ['y', 2], ['x', 7], ['w', 8], ['v', 9]]);
+	});
+
+	test('twenty creates at the same moment get twenty positions', async () => {
+		const busy = await newField('busy');
+		const made = await Promise.all(Array.from({ length: 20 }, (_, at) => option(busy, `k${at}`)));
+		expect(made.map((o) => o.position).sort((x, y) => x - y)).toEqual(Array.from({ length: 20 }, (_, at) => at + 1));
+	});
+
+	test('an upsert numbers a row that is new, and one that is there keeps its own', async () => {
+		const { withRequester } = await import('@shared/base-classes/tenant-context');
+		const { FieldOptionRepository } = await import('@gen/modules/field-options/field-option.repository');
+		const repository: any = app.get(FieldOptionRepository, { strict: false });
+		const upsert = (rows: object[]) =>
+			withRequester({ userId: USER, organizationId: null, tenantId: C }, () =>
+				repository.upsertRows(rows, { conflictTarget: ['fieldId', 'key'] }),
+			);
+		const synced = await newField('synced');
+		await option(synced, 'there', 5);
+		// Given out of the order an upsert writes in: the numbers follow the order they are given.
+		await upsert([
+			{ fieldId: synced, key: 'z', label: 'z' },
+			{ fieldId: synced, key: 'a', label: 'a' },
+		]);
+		expect(await positions(synced)).toEqual([['there', 5], ['z', 6], ['a', 7]]);
+		await upsert([{ fieldId: synced, key: 'there', label: 'renamed' }]);
+		expect(await positions(synced)).toEqual([['there', 5], ['z', 6], ['a', 7]]);
+	});
+
+	test("another tenant's field is refused as a field that is not there", async () => {
+		const before = await rowsOf(A);
+		const send = (fieldId: string) => as(C).post('/field_options', { fieldId, key: 'x', label: 'x' });
+		const theirs = answered(await send(a.stage), a.stage);
+		expect(theirs).toEqual(answered(await send(NOBODY), NOBODY));
+		expect(theirs.status).toBe(422);
+		expect(await rowsOf(A)).toEqual(before);
+	});
+});

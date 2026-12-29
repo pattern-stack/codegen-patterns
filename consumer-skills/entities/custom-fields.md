@@ -65,8 +65,10 @@ A field and its options are rows of those two entities, made through their own r
 ```
 POST /field_definitions  { "entityType": "purchase", "key": "budget", "label": "Budget", "type": "number" }
 POST /field_definitions  { "entityType": "purchase", "key": "tags", "label": "Tags", "type": "options" }
-POST /field_options      { "fieldId": "<the id of tags>", "key": "food", "label": "Food", "position": 1 }
+POST /field_options      { "fieldId": "<the id of tags>", "key": "food", "label": "Food" }
 ```
+
+An option goes after the field's last one when you leave `position` out; give one to put it elsewhere.
 
 ## Values
 
@@ -199,7 +201,7 @@ page.items;                                                                    /
 | Its label or position | any time |
 | Its key | any time. Whoever sends the old one gets a 400 |
 | Its type | only while no record has a value and it has no options: 409. So **start a tag field as `options`**, not `option` |
-| Retire it: delete the definition | it leaves every answer and takes no value. The values are kept, and are back when `FieldDefinitionRepository.restore(id)` brings it back: no route does. That fails while a newer field has its key |
+| Retire it: delete the definition | **This hides the field's values on every record, and no screen or route brings them back, so ask before you delete.** It takes no value either. The values are kept, and `FieldDefinitionRepository.restore(id)` in your own code brings them back. That fails while a newer field has its key |
 | Delete an option | only when no record has it: 409 |
 
 ## Who may
@@ -229,7 +231,7 @@ access:
 ## Not yet
 
 - **No "contains".**
-- **A sync doesn't save them.**
+- **A sync doesn't save them,** and leaves the values people saved as they are.
 - Postgres only. Not together with `eav: true` on one entity, `insert_only`, a family (`inherits:`) or a version.
 
 ## From `eav:`

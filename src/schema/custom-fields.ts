@@ -223,7 +223,8 @@ export function definitionTypesOf(references: Iterable<string>): string[] {
 }
 
 /**
- * What marks a column codegen added to the YAML's own fields. Neither is a YAML key.
+ * What marks a column codegen added to the YAML's own fields, and, with `numbered_within`, one the server numbers within
+ * the rows that share that column when a create leaves it out. Neither is a YAML key.
  */
 const ADDED = { added_for_custom_fields: true, required: true } as const;
 
@@ -249,7 +250,7 @@ export function withCustomFieldColumns<T extends CustomFieldsMember>(def: T, def
 	} else if (set?.definitions.defines_custom_fields?.options === def.entity.name) {
 		added = {
 			key: { type: 'string', min_length: 1, max_length: MAX_OPTION_KEY, example: 'won', ...ADDED },
-			position: { type: 'integer', ...ADDED },
+			position: { type: 'integer', numbered_within: 'field_id', ...ADDED },
 		};
 	} else {
 		return def;
