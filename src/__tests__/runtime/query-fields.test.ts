@@ -239,7 +239,7 @@ test("a decimal's filter refuses a list, as each parser writes one", () => {
 	// Hono keeps the brackets in the name; Express reads a list, and one of more than 20 as an object of its places.
 	const sent = [{ 'balance[]': '5' }, { 'balance[0]': '5' }, { 'balance.over[]': '6' }, thirty('balance'), { balance: ['5'] }, { balance: places }, { 'balance.over': places }];
 	for (const query of sent) {
-		expect([query, schema.safeParse(read(query)).error?.issues.map((issue) => issue.message)]).toEqual([query, ['expected a number']]);
+		expect([query, schema.safeParse(read(query)).error?.issues.map((issue) => issue.message)]).toEqual([query, ['expected a number, as 12.50']]);
 	}
 	for (const query of [{ balance: '5' }, { 'balance.over': '6' }]) expect(schema.safeParse(read(query)).success).toBe(true);
 });

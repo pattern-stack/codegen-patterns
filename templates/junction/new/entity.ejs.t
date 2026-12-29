@@ -82,7 +82,7 @@ export const <%= tableVarName %> = pgTable(
 <%_ payloadIndexes.forEach(ix => { _%>
     <%- ix.expr %>,
 <%_ }) _%>
-<%_ choiceChecks.forEach(c => { _%>
+<%_ checks.forEach(c => { _%>
     <%- c.expr %>,
 <%_ }) _%>
   ],

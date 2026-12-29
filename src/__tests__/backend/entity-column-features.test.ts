@@ -501,13 +501,13 @@ describe('column nullability (#736, #613)', () => {
 
   it('a NOT NULL column with a default is optional on create and non-null on read', () => {
     const { locals } = render(definition);
-    expect(byName(locals.createDtoFields, 'zodChainCreate').pts).toBe('z.number().int().optional()');
+    expect(byName(locals.createDtoFields, 'zodChainCreate').pts).toBe('requestInteger.optional()');
     expect(byName(locals.outputDtoFields, 'zodChainOutput').pts).toBe('z.number().int()');
   });
 
   it('an undeclared nullable column reads as nullable, matching its column', () => {
     const { locals } = render(definition);
-    expect(byName(locals.createDtoFields, 'zodChainCreate').ast).toBe('z.number().int().nullable().optional()');
+    expect(byName(locals.createDtoFields, 'zodChainCreate').ast).toBe('requestInteger.nullable().optional()');
     expect(byName(locals.outputDtoFields, 'zodChainOutput').ast).toBe('z.number().int().nullable()');
   });
 

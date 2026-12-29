@@ -8,7 +8,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { DECIMAL, digitsIn, exactDecimal, LONG_NUMBER, MAX_DIGITS, MOMENT_END, requestDay, requestMoment } from '../http/request';
+import { LONG_NUMBER, MAX_DIGITS, MOMENT_END, readDecimal, requestDay, requestMoment, type NotDecimal } from '../http/request';
 
 /** A value read: as its column keeps it, or what it should have been. */
 export type ReadValue<T = unknown> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly takes: string };
@@ -56,13 +56,15 @@ const TRUTH: ReadonlyMap<unknown, boolean> = new Map([['true', true], ['false', 
  */
 export const isStorable = (text: string): boolean => !/[\0\p{Surrogate}]/u.test(text);
 
+const NUMBER_TAKES: Readonly<Record<NotDecimal, string>> = {
+  form: 'a number, as 1200.5 or "1200.50"',
+  rounded: LONG_NUMBER,
+  long: `a number of at most ${MAX_DIGITS} digits`,
+};
+
 function readNumber(sent: unknown): ReadValue {
-  if (typeof sent === 'number') {
-    const text = exactDecimal(sent);
-    return text === null ? takes(LONG_NUMBER) : is(text);
-  }
-  if (typeof sent !== 'string' || !DECIMAL.test(sent)) return takes('a number, as 1200.5 or "1200.50"');
-  return digitsIn(sent) <= MAX_DIGITS ? is(sent) : takes(`a number of at most ${MAX_DIGITS} digits`);
+  const read = readDecimal(sent);
+  return 'text' in read ? is(read.text) : takes(NUMBER_TAKES[read.not]);
 }
 
 function readText(sent: unknown): ReadValue {

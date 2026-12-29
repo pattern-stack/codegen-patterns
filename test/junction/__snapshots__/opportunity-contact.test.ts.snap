@@ -62,6 +62,7 @@ export const opportunityContacts = pgTable(
     primaryKey({ columns: [tCols.opportunityId, tCols.contactId, tCols.role] }),
     index('opportunity_contacts_right_idx').on(tCols.contactId),
     check('opportunity_contacts_role_in', sql\`\${tCols.role} IN ('champion', 'decision_maker', 'influencer')\`),
+    check('opportunity_contacts_confidence_range_check', sql\`\${tCols.confidence} not in ('NaN', 'Infinity', '-Infinity')\`),
   ],
 );
 

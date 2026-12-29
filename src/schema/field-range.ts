@@ -10,10 +10,13 @@
  *     the column cannot store;
  *   - a bound of 2^53 or more → refused: a YAML number that large is not held exactly;
  *   - `min` above `max` → refused: nothing satisfies both;
+ *   - a `default:` of an `integer` or `decimal` that a request couldn't send is refused, range or not (NUM-1);
  *   - a `default:` outside the range → refused: the database would refuse the row that takes it.
  *
- * Kept dependency-free: the hygen prompts reach it from the shipped `src/` tree (listed in `package.json` `files`).
+ * The hygen prompts reach it from the shipped `src/` tree (listed in `package.json` `files`).
  */
+
+import { requestDecimal, requestInteger } from '../../runtime/http/request.js';
 
 export type FieldRangeKey = 'min' | 'max';
 
@@ -43,11 +46,22 @@ export interface NumericRange {
 export const INTEGER_LIMITS = { min: -2147483648, max: 2147483647 } as const;
 
 /**
- * A decimal as text: what a field with a range accepts, in the DTO and as an `example:`. An exponent is part of it, since a
- * small JSON number arrives with one (`0.0000005` is the string `5e-7`). Hex and `Infinity` are not: Postgres would store
- * them.
+ * A decimal as text: what a request takes, and so what a field's `example:` and `default:` may be. The runtime's, which
+ * can't import from here. Hex and `Infinity` are not one: Postgres would store them.
  */
-export const DECIMAL_TEXT = /^-?\d+(\.\d+)?(e[+-]?\d{1,3})?$/i;
+export { DECIMAL_TEXT } from '../../runtime/http/request.js';
+
+/** The schema a request's value of each number type is read by, which is what a `default:` of one has to pass. */
+const NUMBER_TYPES = { decimal: requestDecimal, integer: requestInteger } as const;
+
+/** Why the `default:` of a number field is no number of its type; `null` when it is one, or the field is of another type. */
+function defaultNumberProblem(field: FieldRangeDeclaration): string | null {
+	const { type, default: value } = field;
+	if ((type !== 'decimal' && type !== 'integer') || field.choices !== undefined || field.choices_from !== undefined) return null;
+	if (value === undefined || value === null) return null;
+	const read = NUMBER_TYPES[type].safeParse(value);
+	return read.success ? null : `'default' ${typeof value === 'number' ? value : JSON.stringify(value)} is no ${type}: ${read.error.issues[0]!.message}`;
+}
 
 const RANGE_KEYS: readonly FieldRangeKey[] = ['min', 'max'];
 
@@ -77,6 +91,8 @@ export function fieldRangeIssues(field: FieldRangeDeclaration): FieldRangeIssue[
 	if (typeof field.min === 'number' && typeof field.max === 'number' && field.min > field.max) {
 		return [{ key: 'min', message: `'min' ${field.min} is above 'max' ${field.max}: no value could satisfy both` }];
 	}
+	const notANumber = defaultNumberProblem(field);
+	if (notANumber !== null) return [{ key: 'default', message: notANumber }];
 	const problem = rangeProblem('default', numericRange(field, String(field.type), false), field.default);
 	return problem === null ? [] : [{ key: 'default', message: problem }];
 }

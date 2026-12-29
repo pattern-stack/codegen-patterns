@@ -199,15 +199,14 @@ it (`declared.ts`, `uniques.ts`), and a test holds its lists to the names the ta
 ## Ranges
 
 - `>= min AND <= max`, whichever are declared, in the database and both DTOs. As in any CHECK, a NULL passes, and a soft-deleted
-  row is checked like any other. An integer prints `z.number().int().min(0).max(23)`; a decimal `z.coerce.string().refine((v)
-  => /^-?\d+(\.\d+)?(e[+-]?\d{1,3})?$/i.test(v) && globalThis.Number(v) >= 0 && globalThis.Number(v) <= 100, { error: 'must
-  be a number from 0 to 100' }).meta({ description: 'A number from 0 to 100.' })`: the API docs drop a refinement.
+  row is checked like any other. An integer prints `requestInteger.min(0).max(23)`; a decimal `requestDecimal.refine((v)
+  => globalThis.Number(v) >= 0 && globalThis.Number(v) <= 100, { error: 'must be a number from 0 to 100' }).meta({ description:
+  'A number from 0 to 100.' })`: the API docs drop a refinement. That a value is a number is its type's schema (NUM-1).
 - **Decimals stay strings; only the comparison is a float.** Rounding never reorders two numbers, so a valid value is never
   refused (151,540 valid values within 1e-14 of a bound: 0 refused). A value past the bound by less than a float can tell
   passes the DTO, and the exact CHECK refuses it with the 422.
-- **What the DTO passes, the database takes.** A ranged decimal reads as a number: with an exponent (`0.0000005` arrives as
-  `5e-7`), without `0x10` or `Infinity`, which Postgres would store. A ranged integer with one bound gets the column's own
-  limit as the other: `.max(2147483647)`. "Greater than 0" on a decimal is a `checks:` entry, `sql: "rate > 0"`.
+- **What the DTO passes, the database takes,** range or not (NUM-1): `0.0000005` arrives as `5e-7`; `0x10` and `Infinity`,
+  which Postgres would store, are refused. "Greater than 0" on a decimal is a `checks:` entry, `sql: "rate > 0"`.
 - The derived example is 1 or `'10.00'`, or the nearer bound. On SQLite a decimal's range reads `CAST(<col> AS REAL)`; an
   author's own text is copied, so they write that cast.
 
@@ -244,7 +243,7 @@ it (`declared.ts`, `uniques.ts`), and a test holds its lists to the names the ta
 
 - `NOT VALID`, `CONCURRENTLY`: one-time steps, written in the migration. Other index methods, `INCLUDE`, storage parameters,
   exclusion constraints: no model needs one yet. Turning a `checks:` text into Zod: raw SQL can't be translated.
-- Junctions keep refusing `min` / `max`, now because "a junction prints no CHECK".
+- Junctions keep refusing `min` / `max`, because a junction has no DTOs. (Since NUM-1 its decimals have a CHECK that they are numbers.)
 - A decimal or integer with no range still takes any string, or a number past int4, as today. Worth its own issue.
 
 **Docs to update:** `yaml-reference.md`, the entity JSON schema, `CHANGELOG.md`, `CLAUDE.md`'s constraint, inheritance and 4xx

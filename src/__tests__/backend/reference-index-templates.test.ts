@@ -269,7 +269,8 @@ describe('a junction', () => {
 
 	// The name is short whatever the right end is called: a junction has no `indexes:` to write a shorter one in.
 	it('names the right end by the table alone', async () => {
-		expect(await junction('', between)).toEqual(['purchase_requisition_cost_allocation_rules_right_idx']);
+		// `sourced: false`: with `confidence`, the name of its check would be over the limit.
+		expect(await junction('sourced: false\n', between)).toEqual(['purchase_requisition_cost_allocation_rules_right_idx']);
 	});
 
 	it('leaves the right end without an index, with a warning, where even that is over 63 bytes', async () => {
@@ -277,7 +278,7 @@ describe('a junction', () => {
 		const long: [string, string] = ['quarterly_reconciliation_statement', 'originating_purchase_order'];
 		const table = 'quarterly_reconciliation_statement_originating_purchase_orders';
 		try {
-			expect(await junction('', long)).toEqual([]);
+			expect(await junction('sourced: false\n', long)).toEqual([]);
 			expect(warn.mock.calls.flat().join('\n')).toContain(`'${table}' has no index '${table}_right_idx'`);
 		} finally {
 			warn.mockRestore();

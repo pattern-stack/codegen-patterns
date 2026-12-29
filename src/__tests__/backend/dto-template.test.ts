@@ -66,12 +66,13 @@ const agentDefinition = {
 };
 
 describe('backend DTO templates — Zod type leaks (issue #35)', () => {
-  describe('decimal field → z.coerce.string()', () => {
-    it('create DTO emits z.coerce.string() for decimal', () => {
+  describe('decimal field → requestDecimal in, string out', () => {
+    it('create DTO reads a decimal by the request schema and imports it', () => {
       const locals = buildBackendLocals(agentDefinition, withEntities());
       const output = render(CREATE_TEMPLATE, locals);
 
-      expect(output).toContain('temperature: z.coerce.string<string | number>()');
+      expect(output).toContain('temperature: requestDecimal,');
+      expect(output).toMatch(/import \{[^}]*\brequestDecimal\b[^}]*\} from/);
       // Drizzle returns PG numeric as a string — string all the way through
       // keeps DTO/entity types aligned and avoids precision loss.
       expect(output).not.toMatch(/temperature:\s*z\.number\(\)/);
@@ -86,7 +87,7 @@ describe('backend DTO templates — Zod type leaks (issue #35)', () => {
       expect(output).not.toMatch(/temperature:\s*z\.number\(\)/);
     });
 
-    it('update DTO inherits coerced decimal via createSchema.partial()', () => {
+    it('update DTO inherits the decimal via createSchema.partial()', () => {
       const locals = buildBackendLocals(agentDefinition, withEntities());
       const output = render(UPDATE_TEMPLATE, locals);
 

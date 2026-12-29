@@ -87,40 +87,76 @@ export const requestWallClock = z.iso
   .transform((sent, ctx) => inYears(new Date(sent.endsWith('Z') ? sent : `${sent}Z`), ctx, WALL_CLOCK))
   .meta({ sentAs: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?Z?)?$' } });
 
-export const DECIMAL = /^-?\d+(\.\d+)?$/;
-/** The digits a decimal's text may have. Far longer ones are more than Postgres reads. */
+/** A decimal as text. An exponent is part of it, since a small JSON number arrives with one. */
+export const DECIMAL_TEXT = /^-?\d+(\.\d+)?([eE][+-]?\d{1,3})?$/;
+/** The digits a decimal's text may have before its exponent. Far longer ones are more than Postgres reads. */
 export const MAX_DIGITS = 100;
-export const digitsIn = (text: string): number => text.replace(/\D/g, '').length;
+const mantissa = (text: string): string => text.split(/[eE]/)[0]!;
+const digitsIn = (text: string): number => mantissa(text).replace(/\D/g, '').length;
 /** Those that carry something: without the zeros in front, nor a whole number's at the end. */
-const significant = (text: string) => digitsIn(text.replace(/^[-0.]+/, '').replace(/^(\d+?)0+$/, '$1'));
+const significant = (text: string) =>
+  mantissa(text).replace(/^[-0.]+/, '').replace(/^(\d+?)0+$/, '$1').replace(/\D/g, '').length;
 /** A JSON number is a double: up to here every decimal comes out of one as it went in. */
 const EXACT_DIGITS = 15;
 
-/** A JSON number as the text of its decimal; `null` where a double may not hold what was written. */
-export function exactDecimal(sent: number): string | null {
-  const text = String(sent);
-  return DECIMAL.test(text) && significant(text) <= EXACT_DIGITS ? text : null;
-}
+/** Why what was sent is no decimal: its form, a JSON number a double may have rounded, or too long a text. */
+export type NotDecimal = 'form' | 'rounded' | 'long';
 
-/** What a number that {@link exactDecimal} refuses should have been. */
+/** What a JSON number that a double may not hold should have been. */
 export const LONG_NUMBER = 'a number; one this long or this large goes as text, "1200.50"';
 
-const NUMBER = 'expected a number';
 /**
- * A decimal as a search's filter is sent it: text of at most {@link MAX_DIGITS} digits, or a JSON number that a double
- * holds. A list is neither. A tool is shown text, which nothing rounds.
+ * What was sent for a decimal, as the text that is saved: text of at most {@link MAX_DIGITS} digits, or a JSON number
+ * that a double holds. The one rule of a write, a filter and a custom field. A fraction that a double rounds to fewer
+ * digits (`12.3000000000000000001`) can't be told from the shorter one: only text is never rounded.
+ */
+export function readDecimal(sent: unknown): { readonly text: string } | { readonly not: NotDecimal } {
+  if (typeof sent === 'number') {
+    if (!Number.isFinite(sent)) return { not: 'form' };
+    // Past the safe integers a double skips whole numbers, and prints the one it took with zeros at the end.
+    if (Number.isInteger(sent) && !Number.isSafeInteger(sent)) return { not: 'rounded' };
+    const text = String(sent);
+    return significant(text) <= EXACT_DIGITS ? { text } : { not: 'rounded' };
+  }
+  if (typeof sent !== 'string' || !DECIMAL_TEXT.test(sent)) return { not: 'form' };
+  return digitsIn(sent) <= MAX_DIGITS ? { text: sent } : { not: 'long' };
+}
+
+const NUMBER = 'expected a number, as 12.50';
+const NOT_DECIMAL: Readonly<Record<NotDecimal, string>> = {
+  form: NUMBER,
+  rounded: `expected ${LONG_NUMBER}`,
+  long: `expected a number of at most ${MAX_DIGITS} digits`,
+};
+
+/**
+ * A decimal, as a write and a search's filter are sent it; its text comes out ({@link readDecimal}). A list is neither
+ * text nor a number. A tool and the API document are shown text, which nothing rounds.
  */
 export const requestDecimal = z
-  .union([z.string().regex(DECIMAL, NUMBER), z.number()], NUMBER)
+  .union([z.string(), z.number()], NUMBER)
   .transform((sent, ctx) => {
-    const refuse = (message: string) => {
-      ctx.addIssue({ code: 'custom', message });
-      return z.NEVER;
-    };
-    if (typeof sent === 'number') return exactDecimal(sent) ?? refuse(`expected ${LONG_NUMBER}`);
-    return digitsIn(sent) <= MAX_DIGITS ? sent : refuse(`expected a number of at most ${MAX_DIGITS} digits`);
+    const read = readDecimal(sent);
+    if ('text' in read) return read.text;
+    ctx.addIssue({ code: 'custom', message: NOT_DECIMAL[read.not] });
+    return z.NEVER;
   })
-  .meta({ sentAs: { type: 'string' } });
+  .meta({ sentAs: { type: 'string', pattern: DECIMAL_TEXT.source } });
+
+const [INT32_MIN, INT32_MAX] = [-2147483648, 2147483647];
+const WHOLE_NUMBER = `expected a whole number from ${INT32_MIN} to ${INT32_MAX}`;
+
+/**
+ * A whole number a 32-bit column holds. A JSON number, no text. The words are for its type and the column's limits: a
+ * bound that was declared (`.min(0)`) keeps Zod's, which name it.
+ */
+export const requestInteger = z.int32({
+  error: (issue) => {
+    if (issue.code === 'too_big') return issue.maximum >= INT32_MAX ? WHOLE_NUMBER : undefined;
+    if (issue.code === 'too_small') return issue.minimum <= INT32_MIN ? WHOLE_NUMBER : undefined;
+    return WHOLE_NUMBER;
+  },
+});
 
 /**
  * Refuses a key `__proto__` of what was sent. Zod drops one from a record, and a filter that is dropped answers with rows

@@ -203,9 +203,9 @@ function assertNotContains(haystack: string, needle: RegExp, source: string): vo
  * DRZ-1 (#583) — assert an emitted entity file carries no v1 Drizzle
  * `relations()` surface: neither the const nor the `drizzle-orm` root import
  * that Drizzle 1.0 removes. The only drizzle-orm root import left is the
- * type-only `InferSelectModel`, with `sql` beside it where a choice field has a CHECK.
+ * type-only `InferSelectModel`, with `sql` beside it where a choice field or a decimal has a CHECK.
  */
-function assertNoV1Relations(source: string, label: string, { choices = false } = {}): void {
+function assertNoV1Relations(source: string, label: string, { checks = false } = {}): void {
 	// NB: `\w+Relations`, not `\bRelations` — the emitted name is
 	// `<plural>Relations` (e.g. `accountsRelations`), so there is no word
 	// boundary before the capital R and `\b` would never match.
@@ -221,7 +221,7 @@ function assertNoV1Relations(source: string, label: string, { choices = false } 
 	);
 	assertContains(
 		source,
-		choices ? /import \{ sql, type InferSelectModel \} from 'drizzle-orm';/ : /import \{ type InferSelectModel \} from 'drizzle-orm';/,
+		checks ? /import \{ sql, type InferSelectModel \} from 'drizzle-orm';/ : /import \{ type InferSelectModel \} from 'drizzle-orm';/,
 		`${label} drizzle-orm root import`,
 	);
 }
@@ -592,7 +592,7 @@ function assertRelationshipEmission(tmpDir: string): void {
 		'accounts.entity.ts self-ref belongs_to FK column',
 	);
 	// DRZ-1 (#583): no v1 relations() const, no drizzle-orm root `relations` import.
-	assertNoV1Relations(accountSchema, 'accounts.entity.ts');
+	assertNoV1Relations(accountSchema, 'accounts.entity.ts', { checks: true });
 	// has_many contributes no entity-file emission, and (LAYER-1) no service method either.
 	assertNotContains(
 		accountSchema,
@@ -652,7 +652,7 @@ function assertRelationshipEmission(tmpDir: string): void {
 		/accountId:\s*uuid\('account_id'\)[^\n]*?\.references\(\(\): AnyPgColumn => accounts\.id/,
 		'opportunities.entity.ts belongs_to account FK column',
 	);
-	assertNoV1Relations(opportunitySchema, 'opportunities.entity.ts', { choices: true });
+	assertNoV1Relations(opportunitySchema, 'opportunities.entity.ts', { checks: true });
 
 	// ── generated/relations.ts — the v2 manifest (REL-1, #586) ──────────────
 	const manifest = reads('generated/relations.ts');

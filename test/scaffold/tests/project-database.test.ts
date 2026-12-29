@@ -1250,6 +1250,91 @@ ${more}`;
   }, 300_000);
 });
 
+/** NUM-1: every decimal column refuses what is no number, for what is written past a request. */
+d('a decimal is a number in the database', () => {
+  const PAYMENT = `
+entity: { name: payment, plural: payments }
+fields:
+  amount: { type: decimal }
+  fee: { type: decimal, min: 0 }
+`;
+  const DOCUMENT = `
+entity: { name: document, plural: documents }
+discriminator: kind
+fields:
+  kind: { type: enum, choices: [receipt], required: true }
+  total: { type: decimal }
+`;
+  const RECEIPT = `
+entity: { name: receipt, plural: receipts }
+inherits: document
+fields:
+  tip: { type: decimal }
+`;
+  const NOT_NUMBERS = ['NaN', 'Infinity', '-Infinity'];
+
+  test('on an entity, a family base and its child, with a bound and without; an empty column passes', async () => {
+    const p = await project('numbers', { payment: PAYMENT, document: DOCUMENT, receipt: RECEIPT });
+    expect(p.codegen('project database --push').code).toBe(0);
+    await p.client.query(`INSERT INTO payments (id, amount, fee) VALUES ('${id(1)}', NULL, NULL), ('${id(2)}', -5, 0)`);
+    await p.client.query(`INSERT INTO documents (id, kind, total) VALUES ('${id(3)}', 'receipt', NULL); INSERT INTO receipts (id, tip) VALUES ('${id(3)}', NULL)`);
+    for (const [table, column] of [['payments', 'amount'], ['payments', 'fee'], ['documents', 'total'], ['receipts', 'tip']] as const) {
+      for (const value of NOT_NUMBERS) {
+        const refused = await p.client.query(`UPDATE ${table} SET ${column} = '${value}'`).then(() => null, (err: { code: string; constraint: string }) => err);
+        expect([refused?.code, refused?.constraint]).toEqual(['23514', `${table}_${column}_range_check`]);
+      }
+    }
+  }, 120_000);
+
+  test('on a junction: a declared decimal and `confidence`', async () => {
+    const entity = (name: string, plural: string) => `\nentity: { name: ${name}, plural: ${plural} }\nfields:\n  name: { type: string }\n`;
+    const p = await project('numbers_link', { payment: entity('payment', 'payments'), ledger: entity('ledger', 'ledgers') });
+    mkdirSync(path.join(p.dir, 'junctions'));
+    writeFileSync(path.join(p.dir, 'junctions', 'payment_ledger.yaml'), 'pattern: Junction\nbetween: [payment, ledger]\nfields:\n  share: { type: decimal }\n');
+    // The parents are generated again: their code reaches the junction.
+    p.generate({});
+    expect(p.codegen('junction new --all').code).toBe(0);
+    expect(p.codegen('project database --push').code).toBe(0);
+    await p.client.query(`INSERT INTO payments (id) VALUES ('${id(1)}'); INSERT INTO ledgers (id) VALUES ('${id(2)}')`);
+    await p.client.query(`INSERT INTO payment_ledgers (payment_id, ledger_id, share, confidence) VALUES ('${id(1)}', '${id(2)}', NULL, NULL)`);
+    for (const column of ['share', 'confidence']) {
+      // `numeric(5,4)` refuses an infinity itself.
+      for (const value of column === 'share' ? NOT_NUMBERS : ['NaN']) {
+        const refused = await p.client.query(`UPDATE payment_ledgers SET ${column} = '${value}'`).then(() => null, (err: { code: string; constraint: string }) => err);
+        expect([refused?.code, refused?.constraint]).toEqual(['23514', `payment_ledgers_${column}_range_check`]);
+      }
+    }
+  }, 120_000);
+
+  test('a push adds it to a table that exists, names it over a row that holds a NaN, and pushed again changes nothing', async () => {
+    const p = await project('numbers_upgrade', { payment: PAYMENT });
+    expect(p.codegen('project database --push').code).toBe(0);
+    const checks = async () =>
+      (await p.client.query(`SELECT conname, pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conrelid = 'payments'::regclass AND contype = 'c' ORDER BY 1`)).rows;
+    const generated = await checks();
+    // The table as it was before a decimal had a check of its own: none for `amount`, only the bound for `fee`.
+    await p.client.query(`
+      ALTER TABLE payments DROP CONSTRAINT payments_amount_range_check, DROP CONSTRAINT payments_fee_range_check;
+      ALTER TABLE payments ADD CONSTRAINT payments_fee_range_check CHECK (fee >= 0);
+      INSERT INTO payments (id, amount, fee) VALUES ('${id(1)}', 'NaN', NULL)`);
+
+    const unmade = p.codegen('project database --push');
+    expect(unmade.code).toBe(1);
+    expect(unmade.out).toContain('check constraint "payments_amount_range_check" of relation "payments" is violated by some row');
+
+    await p.client.query(`UPDATE payments SET amount = 1, fee = 'NaN'`);
+    const unswapped = p.codegen('project database --push');
+    expect(unswapped.code).toBe(1);
+    expect(unswapped.out).toContain('payments.payments_fee_range_check: 1 row of payments refuses the new rule');
+
+    await p.client.query('UPDATE payments SET fee = 1');
+    expect(p.codegen('project database --push').code).toBe(0);
+    expect(await checks()).toEqual(generated);
+    const again = p.codegen('project database --push');
+    expect([again.code, again.out.includes('replaced'), await checks()]).toEqual([0, false, generated]);
+  }, 180_000);
+});
+
 /** UNIQUE-1, step B: drizzle-kit leaves an index whose `where:`, order or expression changed out of a push too. */
 d('a push brings a changed index', () => {
   const badge = ({ word = '', order = 'asc', expression = 'lower(name)' } = {}) => `

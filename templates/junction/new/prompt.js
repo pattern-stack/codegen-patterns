@@ -33,6 +33,7 @@ import {
 import { checkedReferencesOfPayload, referencesConstName } from "../../../src/emitters/relations/scope.js";
 import { loadRuntimeMode, runtimeImport } from "../../../src/config/runtime-mode.mjs";
 import { assertDistinctConstraints, indexRecord, processFieldFeatures, processFields } from "../../entity/new/backend/entity-locals.js";
+import { deriveRanges } from "../../../src/derived/constraints/range.js";
 import { columnIndex, defaultIndexName, lookupOn, referencesToIndex } from "../../../src/derived/constraints/declared.js";
 import { targetPairRow } from "../../../src/targets/pairs.js";
 import { renderersFor } from "../../../src/targets/renderers.js";
@@ -314,14 +315,27 @@ export default {
         pair.identifierMaxBytes,
       )
       .map(({ column, fact }) => ({ name: fact.name, expr: constraints.check(fact, TABLE_CALLBACK_PARAM), builder: 'check', source: `the choices of '${column}'` }));
-    assertDistinctConstraints([...payloadIndexes, ...choiceChecks], junctionName, pair);
-    const drizzleOrmImports = choiceChecks.length > 0 ? ['sql'] : [];
+    // NUM-1: every decimal column is a number, the provenance `confidence` among them. A junction field has no `min:` /
+    // `max:` (`JunctionDefinitionSchema` refuses them).
+    const rangeChecks = deriveRanges(
+      junctionTable(parsed.data).columns.map((c) => ({ name: c.name, camelName: camelCase(c.name), type: c.kind, hasChoices: false, min: null, max: null })),
+      tableName,
+      pair.identifierMaxBytes,
+    ).map((fact) => ({
+      name: fact.name,
+      expr: constraints.range(fact, TABLE_CALLBACK_PARAM),
+      builder: 'check',
+      source: `the database check of '${fact.column}'`,
+    }));
+    const checks = [...choiceChecks, ...rangeChecks];
+    assertDistinctConstraints([...payloadIndexes, ...checks], junctionName, pair);
+    const drizzleOrmImports = checks.length > 0 ? ['sql'] : [];
 
     // ======================================================================
     // Drizzle imports
     // ======================================================================
 
-    const drizzleImports = buildDrizzleImports(hasRole, processedCustomFields, payloadIndexes.length > 0, choiceChecks.length > 0);
+    const drizzleImports = buildDrizzleImports(hasRole, processedCustomFields, payloadIndexes.length > 0, checks.length > 0);
 
     // ======================================================================
     // Output paths
@@ -581,7 +595,7 @@ export default {
       generatedTimeWithTimezone,
       hasCustomFields,
       payloadIndexes,
-      choiceChecks,
+      checks,
       // Tables a payload `foreign_key:` references, minus the two endpoint
       // tables the entity file already imports.
       payloadFkImports: payload.fkImports.filter(

@@ -73,8 +73,9 @@ describe('drizzle/sqlite constraints', () => {
 
 	it('a decimal range compares a number, not the TEXT it is stored as; an integer needs no cast', () => {
 		const range = { name: 'r', column: 'pct', prop: 'pct', min: 0, max: 100 };
+		const number = "${tCols.pct} NOT GLOB '*[^0-9.eE+-]*' AND ${tCols.pct} GLOB '*[0-9]*'";
 		expect(sqlite.range({ ...range, type: 'decimal' }, 'tCols')).toBe(
-			"check('r', sql`CAST(${tCols.pct} AS REAL) >= 0 AND CAST(${tCols.pct} AS REAL) <= 100`)",
+			"check('r', sql`" + number + ' AND CAST(${tCols.pct} AS REAL) >= 0 AND CAST(${tCols.pct} AS REAL) <= 100`)',
 		);
 		expect(sqlite.range({ ...range, type: 'integer' }, 'tCols')).toBe("check('r', sql`${tCols.pct} >= 0 AND ${tCols.pct} <= 100`)");
 	});

@@ -130,7 +130,7 @@ const DEFINITIONS = {
   },
   checks: {
     invoices_line_count_range_check: 'CHECK ((line_count >= 1))',
-    invoices_discount_percent_range_check: 'CHECK (((discount_percent >= (0)::numeric) AND (discount_percent <= (100)::numeric)))',
+    invoices_discount_percent_range_check: "CHECK (((discount_percent <> ALL (ARRAY['NaN'::numeric, 'Infinity'::numeric, '-Infinity'::numeric])) AND (discount_percent >= (0)::numeric) AND (discount_percent <= (100)::numeric)))",
     invoices_paid_has_a_date: "CHECK (((status <> 'paid'::text) OR (paid_at IS NOT NULL)))",
     invoices_status_in: "CHECK ((status = ANY (ARRAY['open'::text, 'paid'::text])))",
     invoices_due_not_before_issued: 'CHECK (((due_at IS NULL) OR (due_at >= issued_at)))',

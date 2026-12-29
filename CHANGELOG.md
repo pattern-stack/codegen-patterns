@@ -12,6 +12,40 @@ All notable changes to this project will be documented in this file.
   work with,** and prints the line to type: `hono 5.0.6 is installed, and codegen works with ^4.13.0. Run bun add 'hono@^4.13.0'`. It is in
   `needs` of `--json` too. Until now `bun add hono`, which brings Hono 5, or an older Hono 4 showed as the package manager's warning at most.
 
+### A number is a number, on every way in (NUM-1)
+
+#### Changed
+
+- **A `decimal` in a create or an update is a text (`"12.50"`, `"1e-7"`) or a JSON number,** with or without `min:` / `max:`. `"NaN"`,
+  `"Infinity"`, `"0x10"`, `"1_000"`, `["1"]`, `""`, `".5"` and `"+1"` were saved, or a 500; each is a 400 that names the field. So is a text of
+  more than 100 digits, and a JSON number with more than 15 or past 9007199254740991, which may have been rounded on the way. Send an amount
+  as text: a JSON fraction such as `12.3000000000000000001` is `12.3` before anybody can see it, and a sum in floats
+  (`59.969999999999995`) is refused.
+- **An `integer` is a whole JSON number that a 32-bit column holds.** One past it was a 500.
+- A search's filter by a decimal and a custom field's number take the same forms, so both take an exponent (`1e3`, `1e-7`). The API document
+  shows a decimal filter as text with a pattern, not as a number. The words of a refused decimal are `expected a number, as 12.50`.
+- An `example:` that a create would refuse is refused, and so is a `default:` of an `integer` or a `decimal` that a request couldn't send
+  (`abc`, `"NaN"`, `"7"` or `1.5` on an integer).
+- **A NUL character in a text or in JSON is a 400**, code `invalid_character`, over REST, tRPC and MCP, in a write and in a search. It was a
+  500, or over MCP "part of the change may have been made". The log has a warning with what Postgres said.
+- Every `decimal` column has a CHECK, `<table>_<column>_range_check`, that refuses `NaN`, `Infinity` and `-Infinity`, with
+  or without `min:` / `max:`, a junction's `confidence` and declared decimals among them. A sync, an import and a
+  repository don't pass a request's schema, so this is what holds them. On SQLite it also refuses text that is no number.
+- Where that name is over 63 bytes, the column in it is eight hex characters, and the table too if need be. A long name with `min:` / `max:`
+  was a generation error.
+
+To upgrade: with `runtime: vendored` run `codegen project update` first, then `codegen entity new --all`, then `codegen junction new --all`
+if you have junctions (without it their tables get no CHECK), and make a migration. It adds or changes one CHECK for each decimal column, and fails on a table that already holds a NaN, so look first, in each
+such column:
+
+```sql
+select id from payments where amount in ('NaN', 'Infinity', '-Infinity');
+```
+
+A junction has no `id`: select its two keys. Put each row found right (the number it should have been, or `NULL` where the
+column takes it), then migrate. With a push (`codegen project database --push`) do the same: a push stops on such a row,
+and what drizzle-kit changed before it stopped stays. `sum()` over a column that holds a NaN is `NaN`.
+
 ### A search's filter takes a range (RANGE-1)
 
 #### Added
@@ -26,7 +60,7 @@ All notable changes to this project will be documented in this file.
 - An entity whose search has such a column generates other code: the filter's type is the value or a range of it. With `runtime: vendored` run
   `codegen project update` first, then `codegen entity new --all`. No migration.
 - A custom field's filter written as an object is read as a range, so `{ eq: 'won' }` is refused by the word, or by the field's type.
-- A decimal's filter is text or a number: a list, a text of more than 100 digits and a JSON number with more than 15
+- A decimal's filter is text or a number: a list, a text of more than 100 digits and a JSON number that may have been rounded
   are a 400.
 - A custom field takes a moment without seconds, `2027-03-12T09:30Z`, as a column does.
 

@@ -1,7 +1,7 @@
 /** The keys an entity's relationships hold (KEY-1): the one derivation the tables, the parents and the check all read. */
 import { describe, expect, it } from 'bun:test';
 
-import { deriveEntityKeys, familyKeys, keyName, neededColumnCheckName, uniqueTargetName, type KeyContext, type KeyDefinition } from '../../../derived/constraints/keys';
+import { deriveEntityKeys, familyKeys, keyName, neededColumnCheckName, rangeCheckName, uniqueTargetName, type KeyContext, type KeyDefinition } from '../../../derived/constraints/keys';
 import { deriveProjectKeys } from '../../../derived/constraints/project-keys';
 import { customFieldTablesOf } from '../../../derived/tables/custom-fields';
 import { exampleDefinitions } from '../../_custom-fields';
@@ -194,6 +194,18 @@ describe('names', () => {
 		// The columns decide the short form, so two sets on one table stay two names, and a database without a limit has none.
 		expect(uniqueTargetName(`${at63}t`, ['other_id'], 63)).not.toBe(short);
 		expect(uniqueTargetName(`${at63}t`, ['tenant_id'], null)).toBe(`${at63}t_id_tenant_id_uniq`);
+	});
+
+	it("a numeric column's check keeps its full name where it fits; then the column is shortened, then the table too (NUM-1)", () => {
+		// `_amount_range_check` is 19 bytes, `_<8 hex>_range_check` 21.
+		expect(rangeCheckName('t'.repeat(44), 'amount', 63)).toBe(`${'t'.repeat(44)}_amount_range_check`);
+		const column = 'a_long_column_name';
+		const short = rangeCheckName('t'.repeat(42), column, 63);
+		expect(short).toMatch(/^t{42}_[0-9a-f]{8}_range_check$/);
+		expect(short).toHaveLength(63);
+		expect(rangeCheckName('t'.repeat(42), 'another_long_column', 63)).not.toBe(short);
+		expect(rangeCheckName('t'.repeat(63), column, 63)).toMatch(/^[0-9a-f]{8}_[0-9a-f]{8}_range_check$/);
+		expect(rangeCheckName('t'.repeat(63), column, null)).toBe(`${'t'.repeat(63)}_${column}_range_check`);
 	});
 });
 

@@ -280,6 +280,111 @@ async function times(send: Send, stated: (status: number, ...request: Parameters
 }
 
 /**
+ * NUM-1: a decimal and an integer are read by their type, range or not: a body, a flat child's, a part's and a filter.
+ * Each refusal names the field and writes nothing. An exponent comes back as Postgres writes it, and a NUL, which only
+ * the database refuses, is a 400 too.
+ */
+async function numbers(send: Send, stated: (status: number, ...request: Parameters<Send>) => Promise<Answer>, { recorded }: AppDatabase): Promise<void> {
+	const DECIMAL = 'expected a number, as 12.50';
+	const ROUNDED = 'expected a number; one this long or this large goes as text, "1200.50"';
+	const INTEGER = 'expected a whole number from -2147483648 to 2147483647';
+	const refused = async (step: string, method: string, path: string, json: object | undefined, field: string, said: string) => {
+		const answer = await stated(400, step, method, path, json && ('raw' in json ? (json as { raw: string }) : { json }));
+		says(said, answer, step);
+		const named = (answer.body as { issues: { path?: unknown }[] }).issues.map((issue) => [issue.path].flat().join('.')).join();
+		if (named !== field) throw new Error(`requests: '${step}' named '${named}', not '${field}'`);
+	};
+	const holds = (step: string, answer: Answer, expected: Record<string, unknown>): string => {
+		const row = answer.body as Record<string, unknown>;
+		for (const [key, value] of Object.entries(expected)) {
+			if (row[key] !== value) throw new Error(`requests: '${step}' answered ${key} ${JSON.stringify(row[key])}, not ${JSON.stringify(value)}`);
+		}
+		return row.id as string;
+	};
+	const create = (more: object) => ({ name: 'Refused', status: 'active', ...more });
+
+	const made = 'numbers: create with a decimal as a JSON number';
+	// Its status isn't stated: the gate's self-test answers this create with 200, and the comparison names that.
+	const id = holds(made, await send(made, 'POST', '/accounts', { json: { name: 'Counted', status: 'active', amount: 12.5, seats: 2 } }), { amount: '12.5', seats: 2 });
+	const small = 'numbers: an update with a small number, which JSON writes with an exponent';
+	holds(small, await stated(200, small, 'PATCH', `/accounts/${id}`, { json: { amount: 0.0000001 } }), { amount: '0.0000001' });
+	for (const query of ['amount=1e-7', 'amount.from=1e-7&amount.to=1E-7']) {
+		const step = `numbers: search ${query}`;
+		const { items } = (await stated(200, step, 'GET', `/accounts/search?${query}`)).body as { items: { id: string }[] };
+		if (items.map((row) => row.id).join() !== id) throw new Error(`requests: '${step}' found ${JSON.stringify(items)}`);
+	}
+	const long = 'numbers: an update with more digits than a number holds, as text';
+	holds(long, await stated(200, long, 'PATCH', `/accounts/${id}`, { json: { amount: '12345678901234567890.12' } }), { amount: '12345678901234567890.12' });
+
+	for (const [what, amount, said] of [
+		['NaN', 'NaN', DECIMAL],
+		['Infinity', 'Infinity', DECIMAL],
+		['a hexadecimal', '0x10', DECIMAL],
+		['an underscore', '1_000', DECIMAL],
+		['a comma', '12,50', DECIMAL],
+		['no text', '', DECIMAL],
+		['a list', ['1'], DECIMAL],
+		['a boolean', true, DECIMAL],
+		['an object', {}, DECIMAL],
+		['null', null, DECIMAL],
+		['101 digits', '9'.repeat(101), 'expected a number of at most 100 digits'],
+	] as const) {
+		await refused(`numbers: create, a decimal that is ${what}, is 400`, 'POST', '/accounts', create({ amount }), 'amount', said);
+		await refused(`numbers: update, a decimal that is ${what}, is 400`, 'PATCH', `/accounts/${id}`, { amount }, 'amount', said);
+	}
+	await refused('numbers: a JSON number a double has rounded is 400', 'POST', '/accounts', { raw: '{"name":"Refused","status":"active","amount":12345678901234567890.12}' }, 'amount', ROUNDED);
+	await refused('numbers: a ranged decimal that is NaN is 400', 'POST', '/accounts', create({ discountPercent: 'NaN' }), 'discountPercent', DECIMAL);
+	await refused('numbers: search by NaN is 400', 'GET', '/accounts/search?amount=NaN', undefined, 'amount', DECIMAL);
+
+	// An integer: a letter's, a family child's flat body, with no range.
+	const letter = holds('numbers: create a letter', await stated(201, 'numbers: create a letter', 'POST', '/letters', { json: { subject: 'Count', pages: 2147483647 } }), { pages: 2147483647 });
+	for (const [what, pages] of [['a fraction', 1.5], ['past 32 bits', 2147483648], ['a text', '7'], ['null', null], ['a list', [1]]] as const) {
+		await refused(`numbers: create a letter, pages that are ${what}, is 400`, 'POST', '/letters', { subject: 'Refused', pages }, 'pages', INTEGER);
+		await refused(`numbers: update a letter, pages that are ${what}, is 400`, 'PATCH', `/letters/${letter}`, { pages }, 'pages', INTEGER);
+	}
+	await refused('numbers: past the lower limit of a ranged integer', 'POST', '/accounts', create({ seats: 1.5 }), 'seats', INTEGER);
+	const below = 'numbers: a declared bound keeps the words that name it';
+	says('Too small: expected number to be >=0', await stated(400, below, 'POST', '/accounts', { json: create({ seats: -1 }) }), below);
+
+	// A part's own create and update are the way into its numbers.
+	const contact = idOf(await stated(201, 'numbers: create a contact', 'POST', '/contacts', { json: { email: 'counted@initech.test', accountId: id } }), 'create a contact');
+	const note = idOf(await stated(201, 'numbers: create a note', 'POST', '/notes', { json: { body: 'counted', contactId: contact } }), 'create a note');
+	const lined = 'numbers: create a line with an exponent';
+	const line = holds(lined, await stated(201, lined, 'POST', '/note_lines', { json: { text: 'one', noteId: note, quantity: '1e3' } }), { quantity: '1000' });
+	await refused('numbers: create a line with NaN is 400', 'POST', '/note_lines', { text: 'two', noteId: note, quantity: 'NaN' }, 'quantity', DECIMAL);
+	await refused('numbers: update a line with a comma is 400', 'PATCH', `/note_lines/${line}`, { quantity: '1,5' }, 'quantity', DECIMAL);
+	const cleared = 'numbers: null where the column takes none';
+	holds(cleared, await stated(200, cleared, 'PATCH', `/note_lines/${line}`, { json: { quantity: null } }), { quantity: null });
+
+	// A NUL is found by Postgres, in a text, in JSON and in a search.
+	for (const [step, method, path, json] of [
+		['numbers: a NUL in a name is 400', 'POST', '/accounts', create({ name: 'a\u0000b' })],
+		['numbers: a NUL in a JSON value is 400', 'PATCH', `/accounts/${id}`, { extra: { a: 'b\u0000' } }],
+		['numbers: a NUL in a search is 400', 'GET', '/accounts/search?search=%00', undefined],
+	] as const) {
+		const { body } = await stated(400, step, method, path, json && { json });
+		if ((body as { code?: string }).code !== 'invalid_character') throw new Error(`requests: '${step}' answered ${JSON.stringify(body)}`);
+	}
+	const row = 'numbers: what was refused wrote nothing';
+	holds(row, await stated(200, row, 'GET', `/accounts/${id}`), { amount: '12345678901234567890.12', seats: 2, name: 'Counted', extra: null });
+	await recorded('events: numbers, and none for what was refused', [
+		'account.created',
+		'account.updated',
+		'account.field_changed',
+		'account.updated',
+		'account.field_changed',
+		'letter.created',
+		'message.created',
+		'contact.created',
+		'contact_created',
+		'note.created',
+		'note_line.created',
+		'note_line.updated',
+		'note_line.field_changed',
+	]);
+}
+
+/**
  * A write names only a row its writer can read (REF-2). Cy, in Ann's workspace, and Bob, in another, each point a row of
  * their own at one they can't see: Ann's, another workspace's, a deleted one. Each is answered as an id that names nothing
  * is, nothing is written, and Ann can still delete hers. Bob does it from a row that is in no workspace.
@@ -535,9 +640,9 @@ export async function requests(send: Send, database: AppDatabase): Promise<void>
 	// HTTP-1: a read takes the keys its route declares, and says so.
 	const LIST = 'page, cursor, pageSize, sort_by, sort_order';
 	const filtered = 'list: a key it does not take is 400, and named';
-	says(`Unknown 'status'. This request takes ${LIST}, include. Its filters are on its search: status, createdAt, opensAt, openedOn, search.`, await stated(400, filtered, 'GET', '/accounts?status=active'), filtered);
+	says(`Unknown 'status'. This request takes ${LIST}, include. Its filters are on its search: status, createdAt, opensAt, openedOn, amount, search.`, await stated(400, filtered, 'GET', '/accounts?status=active'), filtered);
 	const misspelt = 'search: a key it does not take is 400, and named';
-	says(`Unknown 'stauts'. This request takes ${LIST}, status, createdAt, opensAt, openedOn, search.`, await stated(400, misspelt, 'GET', '/accounts/search?stauts=inactive'), misspelt);
+	says(`Unknown 'stauts'. This request takes ${LIST}, status, createdAt, opensAt, openedOn, amount, search.`, await stated(400, misspelt, 'GET', '/accounts/search?stauts=inactive'), misspelt);
 	const stray = 'find: a key it does not take is 400, and named';
 	says(`Unknown 'status', 'id'. This request takes include.`, await stated(400, stray, 'GET', `/accounts/${initech}?status=active&id=${initrode}`), stray);
 	const unsearched = 'list contacts: a key it does not take, with no search to name';
@@ -579,7 +684,7 @@ export async function requests(send: Send, database: AppDatabase): Promise<void>
 	await saysJson('update: not JSON, under a malformed id', 'PATCH', '/accounts/not-a-uuid', { raw: 'x', type: 'text/plain' });
 	await asIs('a refused body', unknown);
 	// HTTP-1: a body holds the keys its route takes, and says so: a misspelt one, and those the server owns.
-	const ACCOUNT_KEYS = 'name, status, seats, discountPercent, opensAt, signedAt, openedOn';
+	const ACCOUNT_KEYS = 'name, status, seats, discountPercent, opensAt, signedAt, openedOn, amount, extra';
 	const refusesKeys = async (step: string, method: string, path: string, json: object, unknownKeys: string, takes: string): Promise<void> => {
 		says(`Unknown ${unknownKeys}. This request takes ${takes}.`, await stated(400, step, method, path, { json }), step);
 	};
@@ -765,6 +870,8 @@ export async function requests(send: Send, database: AppDatabase): Promise<void>
 		'account.updated',
 		'account.field_changed',
 	]);
+
+	await numbers(send, stated, database);
 
 	await customFields(send, database);
 

@@ -328,10 +328,10 @@ describe('backend search templates — controller rendering', () => {
       ['size', 5.5, 'expected a whole number'],
       ['size', '99999999999', 'Too big: expected number to be <=2147483647'],
       // Postgres can't read these as the column's type: past the schema they would be a 500.
-      ['price', '', 'expected a number'],
-      ['price', 'abc', 'expected a number'],
-      ['price', null, 'expected a number'],
-      ['price', ['5'], 'expected a number'],
+      ['price', '', 'expected a number, as 12.50'],
+      ['price', 'abc', 'expected a number, as 12.50'],
+      ['price', null, 'expected a number, as 12.50'],
+      ['price', ['5'], 'expected a number, as 12.50'],
       ['price', 12345678901234567000, 'expected a number; one this long or this large goes as text, "1200.50"'],
       ['dueOn', '', 'expected a day, as 2027-03-12'],
       ['dueOn', 'friday', 'expected a day, as 2027-03-12'],
@@ -461,13 +461,15 @@ describe('backend search templates — a filter whose type has an order', () => 
   it('lists the four words of each in the API document', () => {
     const { filterParams } = withFilters(['price', 'provider']).searchQuery;
     expect(filterParams.map((p: any) => [p.name, p.type, p.description])).toEqual([
-      ['price', 'number', 'Only rows whose price is this.'],
-      ['price.from', 'number', 'Only rows whose price is this or more.'],
-      ['price.to', 'number', 'Only rows whose price is this or less.'],
-      ['price.over', 'number', 'Only rows whose price is more than this.'],
-      ['price.under', 'number', 'Only rows whose price is less than this.'],
+      ['price', 'string', 'Only rows whose price is this.'],
+      ['price.from', 'string', 'Only rows whose price is this or more.'],
+      ['price.to', 'string', 'Only rows whose price is this or less.'],
+      ['price.over', 'string', 'Only rows whose price is more than this.'],
+      ['price.under', 'string', 'Only rows whose price is less than this.'],
       ['provider', 'string', 'Only rows whose provider is this.'],
     ]);
+    // A decimal is documented as the text a body sends for one (NUM-1).
+    expect(filterParams[0].pattern).toBe((requestDecimal.meta() as any).sentAs.pattern);
   });
 });
 

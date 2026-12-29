@@ -96,14 +96,20 @@ describe('drizzle/postgres indexes (DDL-1)', () => {
 	});
 });
 
-describe('drizzle/postgres ranges (DDL-1)', () => {
-	const range = (min: number | null, max: number | null) =>
-		pg.range({ name: 'r', column: 'pct', prop: 'pct', type: 'decimal', min, max }, 'tCols');
+describe('drizzle/postgres ranges (DDL-1, NUM-1)', () => {
+	const range = (type: 'integer' | 'decimal', min: number | null, max: number | null) =>
+		pg.range({ name: 'r', column: 'pct', prop: 'pct', type, min, max }, 'tCols');
+	const number = "${tCols.pct} not in ('NaN', 'Infinity', '-Infinity')";
 
-	it('both bounds, or the one declared; zero is a bound', () => {
-		expect(range(0, 100)).toBe("check('r', sql`${tCols.pct} >= 0 AND ${tCols.pct} <= 100`)");
-		expect(range(-5, null)).toBe("check('r', sql`${tCols.pct} >= -5`)");
-		expect(range(null, 0)).toBe("check('r', sql`${tCols.pct} <= 0`)");
+	it('a decimal is a number, then within the bounds declared; zero is a bound', () => {
+		expect(range('decimal', 0, 100)).toBe("check('r', sql`" + number + ' AND ${tCols.pct} >= 0 AND ${tCols.pct} <= 100`)');
+		expect(range('decimal', -5, null)).toBe("check('r', sql`" + number + ' AND ${tCols.pct} >= -5`)');
+		expect(range('decimal', null, null)).toBe("check('r', sql`" + number + '`)');
+	});
+
+	it("an integer's type holds nothing but numbers, so its check is its bounds", () => {
+		expect(range('integer', 0, 100)).toBe("check('r', sql`${tCols.pct} >= 0 AND ${tCols.pct} <= 100`)");
+		expect(range('integer', null, 0)).toBe("check('r', sql`${tCols.pct} <= 0`)");
 	});
 });
 

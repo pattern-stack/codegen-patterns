@@ -42,7 +42,7 @@ describe("a reference's key, named without declaring it again under fields:", ()
 
 	it("is accepted beside the index a part's key has unasked: the entry serves the key, so there is one index", () => {
 		const l = locals('opportunity_line_item', { indexes: [{ fields: ['opportunity_id'], name: 'mine' }] });
-		expect(l.tableConstraints.map((c) => c.name)).toEqual(['mine']);
+		expect(l.tableConstraints.map((c) => c.name)).toEqual(['mine', 'opportunity_line_items_unit_price_range_check']);
 	});
 });
 
@@ -126,6 +126,36 @@ describe('a family child has its own table', () => {
 		for (const over of [{ checks: [{ name: 'x', sql: where }] }, { unique_indexes: [{ fields: ['link'], name: 'x', where }] }]) {
 			expect(() => locals('meeting', over)).toThrow("a rule over the base's goes on 'communication'.");
 		}
+	});
+});
+
+describe('a decimal is a number in the database (NUM-1)', () => {
+	const fields = (over: Raw) => ({ name: { type: 'string', required: true }, ...over });
+	const names = (l: Locals) => l.tableConstraints.map((c) => c.name).filter((n) => n.endsWith('_range_check'));
+
+	it('every decimal has a check, with or without bounds; an integer only with one', () => {
+		const l = locals('tenant', { fields: fields({ balance: { type: 'decimal' }, seats: { type: 'integer' }, limit_count: { type: 'integer', max: 9 } }) });
+		expect(names(l)).toEqual(['tenants_balance_range_check', 'tenants_limit_count_range_check']);
+		expect(printed(l, 'tenants_balance_range_check')).toBe(
+			"check('tenants_balance_range_check', sql`${tCols.balance} not in ('NaN', 'Infinity', '-Infinity')`)",
+		);
+	});
+
+	it('not one with choices: its column is text, held to them', () => {
+		const l = locals('tenant', { fields: fields({ rate: { type: 'decimal', choices: ['1.0', '2.5'] } }) });
+		expect(names(l)).toEqual([]);
+	});
+
+	it('a long name stops no app: the column in it is shortened, and only there', () => {
+		const long = 'a_decimal_field_whose_name_goes_on_and_on_and_on';
+		const l = locals('tenant', { fields: fields({ [long]: { type: 'decimal' }, balance: { type: 'decimal' } }) });
+		expect(names(l)).toEqual([expect.stringMatching(/^tenants_[0-9a-f]{8}_range_check$/), 'tenants_balance_range_check']);
+	});
+
+	it("the API docs promise no check_violation for it: no request reaches the check", () => {
+		const l = locals('tenant', { fields: fields({ balance: { type: 'decimal' } }) });
+		const described = l.openApiOperations.flatMap((o) => o.items.filter((i) => i.status === 422).map((i) => i.description));
+		expect(described.slice(0, 2)).toEqual(Array(2).fill('A foreign key names no existing row (code foreign_key_violation).'));
 	});
 });
 

@@ -4,7 +4,8 @@
  * the same error with the same status and body. Each body is built by the error's own owner.
  */
 import { CrossTenantDeleteError, MissingTenantIdError, MissingUserIdError, type Caller } from './base-classes/tenant-context';
-import { constraintViolationBody, constraintViolationOf, type ConstraintViolationCode } from './db-constraint-errors';
+import { crashLine } from './database-steps';
+import { constraintViolationBody, constraintViolationOf, driverErrorOf, type ConstraintViolationCode } from './db-constraint-errors';
 import { placeOf } from './each-at';
 import { AppError, BadRequestError, ConflictError, errorBody, type AppErrorStatus, type ErrorBodyStatus } from './errors';
 import { givenUpCauseOf, triesOf } from './given-up';
@@ -66,6 +67,14 @@ function warnOfMissingTenant(err: MissingTenantIdError | MissingEventTenantError
 }
 
 /**
+ * What Postgres says of a text or JSON with a NUL, or with a character the database's encoding lacks (NUM-1): no generated
+ * statement can cause either, so the caller's value did.
+ * The other codes for a wrong value (22P02, 22003, 22007, 22008) stay a crash, as a fault of the app's raises them too.
+ */
+const INVALID_CHARACTER_CODES = ['22021', '22P05'];
+const INVALID_CHARACTER = "A text in the request has a character that can't be saved, such as NUL. Take it out and try again.";
+
+/**
  * The same answer about one row of a list the request sent (PART-4): every place it names in the body is that row's. A
  * body that names none is given the row itself as its `fields`, or nothing would say which row it was.
  */
@@ -115,6 +124,10 @@ function answerOf(err: unknown): KnownErrorAnswer | null {
     return { key: 'invalid_input', status: err.status, body: validationErrorBody(err.issues), message: err.message, detail: err.message };
   }
   if (err instanceof AppError) return appErrorAnswer(err);
+  if (driverErrorOf(err, INVALID_CHARACTER_CODES)) {
+    logger.warn(crashLine('the database refused a character of a request', err));
+    return appErrorAnswer(new BadRequestError(INVALID_CHARACTER, { code: 'invalid_character' }));
+  }
   // By SQLSTATE, not class: a raw statement of the app's own is answered too, and a `GivenUpError` holds the driver's.
   const givenUp = givenUpCauseOf(err);
   if (givenUp) {

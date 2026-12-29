@@ -9,6 +9,8 @@ fields:
   text:
     type: string
     required: true
+  quantity:
+    type: decimal
   # PART-4: a value one line has (the unique below), so a second is a 409 inside a note's create.
   code:
     type: string

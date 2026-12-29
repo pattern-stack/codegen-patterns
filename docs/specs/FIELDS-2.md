@@ -34,8 +34,9 @@ One table, a row for each type (`runtime/base-classes/custom-field-values.ts`; a
 
 - **Empty is no row.** `null`, `""` and `[]` clear a field. An answer leaves a field with no value out: `fields` is `{}` for a record with
   none. It is always there, so a reader needs no check.
-- **A decimal is digits, with a minus and a point at most:** no `1e5`, no space, no `1_000`. A JSON number with more than 15 significant digits,
-  or one JavaScript prints with an exponent, is refused: `JSON.parse` has rounded it before we see it. Its text is taken.
+- **A decimal is what a column's is** (`readDecimal`, `runtime/http/request.ts`, NUM-1): digits with a minus, a point and an exponent at most,
+  no space, no `1_000`. A JSON number with more than 15 significant digits is refused: `JSON.parse` has rounded it before we see it. Its text is
+  taken. The column is `numeric`, so `1e-7` comes back as `0.0000001`.
 - **At most 200 custom fields in one request:** each is a parameter of the look-up, and Postgres has a limit on those.
 - **The look-up asks only for what could be a key:** a text Postgres can't take, or a list longer than a field takes, names nothing, and is then refused by its type or as unknown.
   Before that, a zero byte or 65,600 texts in one list ended in the driver's error (found by the attack on `b4c0f5b8f`).

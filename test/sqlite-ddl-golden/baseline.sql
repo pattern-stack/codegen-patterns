@@ -135,6 +135,7 @@ CREATE TABLE IF NOT EXISTS "deals" (
   "created_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   "updated_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   "deleted_at" TEXT,
+  CONSTRAINT "deals_amount_range_check" CHECK ("amount" NOT GLOB '*[^0-9.eE+-]*' AND "amount" GLOB '*[0-9]*'),
   CONSTRAINT "deals_name_len" CHECK (length("name") <= 255),
   CONSTRAINT "deals_stage_in" CHECK ("stage" IN ('prospecting', 'qualification', 'proposal', 'negotiation', 'closed_won', 'closed_lost')),
   CONSTRAINT "deals_close_date_date" CHECK ("close_date" is date("close_date"))
@@ -176,7 +177,7 @@ CREATE TABLE IF NOT EXISTS "invoices" (
   "updated_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   "deleted_at" TEXT,
   CONSTRAINT "invoices_line_count_range_check" CHECK ("line_count" >= 1),
-  CONSTRAINT "invoices_discount_percent_range_check" CHECK (CAST("discount_percent" AS REAL) >= 0 AND CAST("discount_percent" AS REAL) <= 100),
+  CONSTRAINT "invoices_discount_percent_range_check" CHECK ("discount_percent" NOT GLOB '*[^0-9.eE+-]*' AND "discount_percent" GLOB '*[0-9]*' AND CAST("discount_percent" AS REAL) >= 0 AND CAST("discount_percent" AS REAL) <= 100),
   CONSTRAINT "invoices_paid_has_a_date" CHECK ("status" <> 'paid' OR "paid_at" IS NOT NULL),
   CONSTRAINT "invoices_due_not_before_issued" CHECK ("due_at" IS NULL OR "due_at" >= "issued_at"),
   CONSTRAINT "invoices_number_len" CHECK (length("number") <= 32),
@@ -271,6 +272,7 @@ CREATE TABLE IF NOT EXISTS "opportunities" (
   "currency" TEXT(3) DEFAULT 'USD',
   "expected_close_date" TEXT,
   "closed_at" TEXT,
+  CONSTRAINT "opportunities_amount_range_check" CHECK ("amount" NOT GLOB '*[^0-9.eE+-]*' AND "amount" GLOB '*[0-9]*'),
   CONSTRAINT "opportunities_name_len" CHECK (length("name") <= 255),
   CONSTRAINT "opportunities_currency_len" CHECK (length("currency") <= 3),
   CONSTRAINT "opportunities_expected_close_date_date" CHECK ("expected_close_date" is date("expected_close_date"))
@@ -285,6 +287,7 @@ CREATE TABLE IF NOT EXISTS "opportunity_line_items" (
   "product_name" TEXT(255) NOT NULL,
   "quantity" INTEGER NOT NULL,
   "unit_price" TEXT,
+  CONSTRAINT "opportunity_line_items_unit_price_range_check" CHECK ("unit_price" NOT GLOB '*[^0-9.eE+-]*' AND "unit_price" GLOB '*[0-9]*'),
   CONSTRAINT "opportunity_line_items_product_name_len" CHECK (length("product_name") <= 255)
 );
 CREATE INDEX IF NOT EXISTS "opportunity_line_items_opportunity_id_idx" ON "opportunity_line_items" ("opportunity_id");
@@ -328,6 +331,7 @@ CREATE TABLE IF NOT EXISTS "price_list_lines" (
   "price_list_version_id" TEXT NOT NULL REFERENCES "price_list_versions"("id") ON DELETE CASCADE,
   "code" TEXT(32) NOT NULL,
   "price" TEXT NOT NULL,
+  CONSTRAINT "price_list_lines_price_range_check" CHECK ("price" NOT GLOB '*[^0-9.eE+-]*' AND "price" GLOB '*[0-9]*'),
   CONSTRAINT "price_list_lines_code_len" CHECK (length("code") <= 32)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "price_list_lines_price_list_version_id_code_uniq" ON "price_list_lines" ("price_list_version_id", "code");

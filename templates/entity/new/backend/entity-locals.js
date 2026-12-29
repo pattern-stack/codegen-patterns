@@ -120,7 +120,6 @@ import { onDeleteAction } from '../../../../src/derived/constraints/on-delete.js
 import { answerColumns, declaredTimes, hiddenColumns, inputColumns, outputColumns } from '../../../../src/derived/tables/columns.js';
 import { entityTableColumns } from '../../../../src/derived/tables/entity.js';
 import { eavValueNames, identityNames, NO_TENANT_SUFFIX, keysBesideTenant, liveOfRule, personOfRule, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
-import { DECIMAL_TEXT, INTEGER_LIMITS } from '../../../../src/schema/field-range.js';
 import { quoteLiteral, textChoicesColumn } from '../../../../src/targets/drizzle/postgres/columns.js';
 import { quoteSql } from '../../../../src/derived/constraints/choices.js';
 import { renderSqliteTable } from '../../../../src/targets/drizzle/sqlite/table.js';
@@ -403,16 +402,16 @@ const pluralize = (s) => pluralizePkg.plural(s);
 /** A value a write and a read take by the same schema. */
 const same = (schema) => ({ request: schema, row: schema });
 
-/** The Zod schema of each type, by `time` where it has one: `request` for what a write sends, `row` for what a row holds. */
+/**
+ * The Zod schema of each type, by `time` where it has one: `request` for what a write sends, `row` for what a row holds.
+ * A name that is no `z.` expression is an export of `runtime/http/request.ts`.
+ */
 const VALUE_SCHEMAS = {
   string: same('z.string()'),
-  integer: same('z.number().int()'),
-  // PG numeric is returned by Drizzle as a string (precision preservation);
-  // z.coerce.string() accepts either JSON string or number and coerces to string
-  // so the DTO type aligns with the entity type. Do arithmetic at the consumer
-  // via Number(value) or a BigNumber library.
-  // A coercion says what a caller may send: its input is `unknown` otherwise, and a typed client (tRPC) would take anything.
-  decimal: same('z.coerce.string<string | number>()'),
+  integer: { request: 'requestInteger', row: 'z.number().int()' },
+  // PG numeric is returned by Drizzle as a string (precision preservation): a request's number comes out as text too,
+  // so the DTO type aligns with the entity type. Do arithmetic at the consumer via Number(value) or a BigNumber library.
+  decimal: { request: 'requestDecimal', row: 'z.coerce.string<string | number>()' },
   boolean: same('z.boolean()'),
   uuid: same('z.guid()'),
   day: { request: TIME_VALUES.day.request, row: TIME_VALUES.day.row },
@@ -473,19 +472,17 @@ function decimalRangeWords(min, max) {
 }
 
 /**
- * What a numeric field's range adds to its write-DTO value (DDL-1), by field type: the checks, and what the API docs must
- * be told in words (null where JSON Schema already says it). What the checks pass, the database takes:
- * - an integer with one bound gets the column's own limit as the other, so a value no Postgres `integer` holds is a 400;
- * - a decimal is a string in the DTO, so it must read as a number (`DECIMAL_TEXT`), and only the comparison is a float.
- *   Rounding never reorders two numbers, so a value inside the range is never refused; one past a bound by less than a
- *   float can tell is refused by the CHECK, which is exact. The API docs drop a `.refine`, so the range is also in the
- *   field's description there.
+ * What a numeric field's range adds to its write-DTO value (DDL-1), by field type: the comparisons, and what the API docs
+ * must be told in words (null where JSON Schema already says it). That the value is a number, and an integer one that a
+ * column holds, is its type's schema (`requestDecimal`, `requestInteger`), range or not.
+ * A decimal is a string in the DTO, and only the comparison is a float. Rounding never reorders two numbers, so a value
+ * inside the range is never refused; one past a bound by less than a float can tell is refused by the CHECK, which is
+ * exact. The API docs drop a `.refine`, so the range is also in the field's description there.
  */
 const ZOD_RANGE = {
-  integer: ({ min, max }) => ({ checks: `.min(${min ?? INTEGER_LIMITS.min}).max(${max ?? INTEGER_LIMITS.max})`, sentence: null }),
+  integer: ({ min, max }) => ({ checks: (min == null ? '' : `.min(${min})`) + (max == null ? '' : `.max(${max})`), sentence: null }),
   decimal: ({ min, max }) => {
     const tests = [
-      `${DECIMAL_TEXT}.test(v)`,
       ...(min == null ? [] : [`globalThis.Number(v) >= ${min}`]),
       ...(max == null ? [] : [`globalThis.Number(v) <= ${max}`]),
     ];
@@ -970,6 +967,9 @@ function eavValueEntries({ eavValueTable, tableName }) {
 /** Postgres keeps 63 bytes of an identifier and truncates the rest without a word. */
 export const PG_IDENTIFIER_MAX_BYTES = 63;
 
+/** What a numeric column's CHECK is there for, by its type, as a message names it. */
+const RANGE_SOURCES = { decimal: 'its database check: a number, within min / max', integer: 'min / max' };
+
 /** An entry of a YAML list that has a `name:` key, so a message may tell its author to write one. */
 const TAKES_A_NAME = /^(unique_)?indexes\[/;
 
@@ -1321,7 +1321,7 @@ function processSearchQueries(apiSurface, queriesBlock, columns, entityName, ent
       tsType: () => 'string',
       request: 'requestDecimal',
       chain: () => 'requestDecimal',
-      document: () => ({ type: 'number' }),
+      document: () => requestSchemas.requestDecimal.meta().sentAs,
     },
     day: timeKind('day'),
     moment: timeKind('moment'),
@@ -2720,8 +2720,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
 
   // The rules a caller's values can break (DDL-1): each numeric field's `min` / `max`, then the `checks:` entries.
   const valueRules = [
-    ...deriveRanges(nonFkFields.map((f) => fieldFactsByName.get(f.name)), entityTableName).map((fact) =>
-      checkRecord(constraints.range(fact, T), fact.name, `field '${fact.column}' (min / max)`),
+    ...deriveRanges(nonFkFields.map((f) => fieldFactsByName.get(f.name)), entityTableName, targetRow.identifierMaxBytes).map((fact) =>
+      checkRecord(constraints.range(fact, T), fact.name, `field '${fact.column}' (${RANGE_SOURCES[fact.type]})`),
     ),
     ...deriveChecks(definition.checks ?? [], ruledTable).map(({ fact, source }) =>
       checkRecord(constraints.check(fact, T), fact.name, source),
