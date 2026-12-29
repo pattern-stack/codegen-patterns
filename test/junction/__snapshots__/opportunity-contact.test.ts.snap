@@ -187,10 +187,12 @@ export class OpportunityContactRepository extends JunctionIntegrationRepository<
    */
   async deleteLink(opportunityId: string, contactId: string, tx?: DrizzleTx): Promise<OpportunityContact[]> {
     this.assertTenantWritable('delete');
-    const rows = await this.runner(tx)
-      .delete(this.table)
-      .where(this.scopeAnd(and(eq(this.table.opportunityId, opportunityId), eq(this.table.contactId, contactId))!))
-      .returning();
+    const rows = await this.retried(tx, () =>
+      this.runner(tx)
+        .delete(this.table)
+        .where(this.scopeAnd(and(eq(this.table.opportunityId, opportunityId), eq(this.table.contactId, contactId))!))
+        .returning(),
+    );
     return rows as OpportunityContact[];
   }
 
@@ -212,11 +214,13 @@ export class OpportunityContactRepository extends JunctionIntegrationRepository<
       { ...this.guardScopeOnUpdate(this.withTimestamps(input as globalThis.Record<string, unknown>, 'update')), ...kept },
       'update',
     );
-    const rows = await this.runner(tx)
-      .update(this.table)
-      .set(data)
-      .where(matched)
-      .returning();
+    const rows = await this.retried(tx, () =>
+      this.runner(tx)
+        .update(this.table)
+        .set(data)
+        .where(matched)
+        .returning(),
+    );
     return rows as OpportunityContact[];
   }
 
@@ -366,7 +370,7 @@ export class OpportunityContactService extends WithAnalytics(
     await this.writing(tx, async (handle) => {
       const [removed] = await this.repository.deleteLink(opportunityId, contactId, handle);
       if (removed) await this.recordWrite('deleted', removed, undefined, handle);
-    });
+    }, undefined, { again: true });
   }
 
   /**
@@ -425,7 +429,7 @@ export class OpportunityContactService extends WithAnalytics(
         handle,
       );
       for (const row of rows) await this.recordWrite('updated', row, undefined, handle);
-    });
+    }, undefined, { again: true });
   }
 
   // Inherited from BaseService:

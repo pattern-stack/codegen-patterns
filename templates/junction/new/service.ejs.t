@@ -151,7 +151,7 @@ export class <%= classNames.service %> extends WithAnalytics(
     await this.writing(tx, async (handle) => {
       const [removed] = await this.repository.deleteLink(<%= leftEntityCamel %>Id, <%= rightEntityCamel %>Id, handle);
       if (removed) await this.recordWrite('deleted', removed, undefined, handle);
-    });
+    }, undefined, { again: true });
   }
 
   /**
@@ -211,7 +211,7 @@ export class <%= classNames.service %> extends WithAnalytics(
         handle,
       );
       for (const row of rows) await this.recordWrite('updated', row, undefined, handle);
-    });
+    }, undefined, { again: true });
   }
 <%_ } _%>
 

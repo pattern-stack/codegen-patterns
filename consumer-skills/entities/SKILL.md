@@ -166,6 +166,9 @@ hand-written code to the rules, except where a line says it can't be done yet.
   module tree + barrels are codegen-owned.
 - **Validate before generating** when unsure: `codegen entity validate --strict`.
 
+A write another write was in the way of is **409** `try_again`: send it again. In your own transaction it is a
+`GivenUpError`, which you don't catch inside (`docs/CONSUMER-SETUP.md`, "Two writes in each other's way").
+
 ## Taking an entity out
 
 1. Delete its YAML, and the YAML of every junction that names it.

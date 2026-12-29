@@ -13,6 +13,7 @@
  */
 import { requireAnyOf } from '../../access/access';
 import { TENANT_LEVEL } from '../../access/names';
+import { inTransactionAgain } from '../../base-classes/inheritance';
 import { namesNobody, namesUser, requireRequester, withAllTenants, withTenantScope } from '../../base-classes/tenant-context';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors';
 import { constraintViolationOf } from '../../db-constraint-errors';
@@ -100,7 +101,7 @@ export class WorkspaceService<TUser = unknown, TOwn = unknown> {
 
   /** A membership change: in one transaction with the cache's invalidation, then evicted here once it committed. */
   private async change<T>(key: MembershipKey, write: (tx: DrizzleTx) => Promise<T>): Promise<T> {
-    const result = await this.deps.db.transaction(async (tx) => {
+    const result = await inTransactionAgain(this.deps.db, undefined, async (tx) => {
       const out = await write(tx);
       await this.deps.cache.invalidate(key, tx);
       return out;
@@ -114,7 +115,7 @@ export class WorkspaceService<TUser = unknown, TOwn = unknown> {
     const principalId = principal();
     // The workspace's id is the database's, so the key is known only inside: invalidate and evict around it by hand.
     let key: MembershipKey | null = null;
-    const workspace = await this.deps.db.transaction(async (tx) => {
+    const workspace = await inTransactionAgain(this.deps.db, undefined, async (tx) => {
       const created = await this.deps.workspaces.create(input, tx);
       // Written in the new workspace: a row may name only what its writer can read (REF-2), and the request names another or none.
       await withTenantScope(created.id, () => this.deps.memberships.create({ workspaceId: created.id, userId: principalId, role: 'owner' }, tx));

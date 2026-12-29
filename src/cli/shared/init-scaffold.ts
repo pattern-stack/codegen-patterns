@@ -383,6 +383,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'database-steps.ts', target: 'database-steps.ts' },
 	// A thrown value as text: the line a crash is logged with (database-steps.ts) and the event bus's both read it.
 	{ runtime: 'failure-reason.ts', target: 'failure-reason.ts' },
+	// RETRY-1: the one owner of a write Postgres gave up. The base classes, the ladders, identity and known-errors.ts read it.
+	{ runtime: 'given-up.ts', target: 'given-up.ts' },
 	{ runtime: 'nest-database-steps.ts', target: 'nest-database-steps.ts', wirings: ['nest'] },
 	// OPENAPI-3: shared error response schema referenced by every generated
 	// controller's 4xx `@ApiResponse` `$ref`. Auto-registered in the registry

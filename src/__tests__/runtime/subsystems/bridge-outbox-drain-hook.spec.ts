@@ -28,6 +28,7 @@ import {
 import { BridgeOutboxDrainer } from '../../../../runtime/subsystems/bridge/core';
 import { NO_TENANT } from '../../../../runtime/base-classes/tenant-context';
 import { ForbiddenError } from '../../../../runtime/errors';
+import { GivenUpError } from '../../../../runtime/given-up';
 import type { DomainEvent } from '../../../../runtime/subsystems/events/event-bus.protocol';
 import type { JobStarter } from '../../../../runtime/subsystems/jobs/job-starter';
 
@@ -285,6 +286,14 @@ describe('BridgeOutboxDrainHook — tenant propagation and failure', () => {
     expect(starts.map((s) => s.jobKey)).toEqual(['integration_contact_to_hubspot']);
     expect(updates[0]!.set).toEqual({ status: 'failed', error: { type: 'RunPlanningError', message: 'input refused' } });
     expect(updates[1]!.set).toMatchObject({ status: 'delivered', userRunId: 'run-ok' });
+  });
+
+  it('a start that Postgres gave up is no fault of the trigger: the event stays for the next drain (RETRY-1)', async () => {
+    const given = new GivenUpError(0, Object.assign(new Error('deadlock detected'), { code: '40P01' }));
+    const hook = new BridgeOutboxDrainHook(fakeStarter({ fail: given }).starter, ledger, REGISTRY_TWO_TRIGGERS);
+    const { tx, updates } = makeTx([['del-1'], ['del-2']]);
+    await expect(hook.processEvent(event(), tx as never)).rejects.toBe(given);
+    expect(updates).toEqual([]);
   });
 
   it("a permission the job's admit is refused is the trigger's own fault: failed, and the event is not retried for good", async () => {

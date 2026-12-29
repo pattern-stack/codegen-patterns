@@ -55,7 +55,9 @@ const idParam = (paramExamples) => ({
 const errors = (...statuses) => statuses.map((s) => (typeof s === 'number' ? { kind: 'response', status: s, schema: ERROR_REF } : s));
 /** Every route's service asks who is there and what they may do (ACCESS-2c-2): nobody signed in, or no role that grants it. */
 const ASKS = [401, 403];
-const UNIQUE = { kind: 'response', status: 409, description: 'A unique value is already taken (code unique_violation).', schema: ERROR_REF };
+/** Every write can be given up for another one (RETRY-1), so the 409 of every write route names it beside its own code. */
+const TRY_AGAIN = 'or another write was in the way, and the same request can be sent again (code try_again).';
+const UNIQUE = { kind: 'response', status: 409, description: `A unique value is already taken (code unique_violation), ${TRY_AGAIN}`, schema: ERROR_REF };
 /** The values themselves refused: a foreign key always can be; a rule only on a table that has one (DDL-1). */
 const UNPROCESSABLE = ({ hasValueRules }) => ({
 	kind: 'response',
@@ -67,7 +69,7 @@ const UNPROCESSABLE = ({ hasValueRules }) => ({
 });
 /** A delete clears the keys that point at the row (`on_delete: set_null`), and a referring row's rule may need its key (DDL-1). */
 const CLEARED = { kind: 'response', status: 422, description: 'Clearing the references to this row would break a rule of another table (code check_violation).', schema: ERROR_REF };
-const STILL = { kind: 'response', status: 409, description: 'Another row still references this one (code still_referenced).', schema: ERROR_REF };
+const STILL = { kind: 'response', status: 409, description: `Another row still references this one (code still_referenced), ${TRY_AGAIN}`, schema: ERROR_REF };
 
 /** A search's own keys: each filter it declares, as its schema reads it, and the text search. */
 const FILTER_PARAMS = ({ filterParams }) => filterParams.map((f) => ({ kind: 'query', ...f, descriptionLiteral: lit(f.description) }));

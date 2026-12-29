@@ -113,7 +113,7 @@ export class PriceListLineService extends WithAnalytics(
       const result = await this.repository.upsertByNaturalKey(input, handle);
       await this.emitUpserted(result.row, result.created, result.created, handle);
       return result;
-    });
+    }, undefined, { again: true });
   }
 
   /**

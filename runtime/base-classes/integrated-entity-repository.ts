@@ -9,6 +9,8 @@
  * params default to the entity, so a non-integrated subclass names only the
  * first two. `pattern: Integrated` repos declare all four plus `integrationConfig`.
  */
+import { onceMore } from '../given-up';
+import { inTransactionAgain } from './inheritance';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { AnyRelations } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
@@ -246,7 +248,7 @@ export abstract class IntegratedEntityRepository<
       return this.toProjection(saved as TEntity);
     };
 
-    return tx ? run(tx) : this.db.transaction((t) => run(t));
+    return inTransactionAgain(this.db, tx, run);
   }
 
   /**
@@ -297,18 +299,20 @@ export abstract class IntegratedEntityRepository<
     const set = this.integrationConfig.softDelete
       ? { deletedAt: new Date(), updatedAt: new Date() }
       : { externalId: null, provider: null, updatedAt: new Date() };
-    const rows = await db
-      .update(this.tableRef)
-      .set(set)
-      .where(
-        this.scopeAnd(
-          and(
-            eq(this.col('provider'), provider),
-            eq(this.col('externalId'), externalId),
+    const rows = await onceMore(tx, () =>
+      db
+        .update(this.tableRef)
+        .set(set)
+        .where(
+          this.scopeAnd(
+            and(
+              eq(this.col('provider'), provider),
+              eq(this.col('externalId'), externalId),
+            ),
           ),
-        ),
-      )
-      .returning({ id: this.col('id') });
+        )
+        .returning({ id: this.col('id') }),
+    );
     return rows[0] ? { id: rows[0].id as string } : null;
   }
 
@@ -320,7 +324,7 @@ export abstract class IntegratedEntityRepository<
    */
   async integrationUpsert(inputs: Array<Partial<TEntity>>): Promise<TEntity[]> {
     if (inputs.length === 0) return [];
-    return this.db.transaction(async (tx) => {
+    return inTransactionAgain(this.db, undefined, async (tx) => {
       const out: TEntity[] = [];
       for (const input of inputs) {
         const rec = input as Record<string, unknown>;

@@ -132,10 +132,12 @@ export class <%= classNames.repository %> extends JunctionIntegrationRepository<
    */
   async deleteLink(<%= leftColumnCamel %>: string, <%= rightColumnCamel %>: string, tx?: DrizzleTx): Promise<<%= classNames.entity %>[]> {
     this.assertTenantWritable('delete');
-    const rows = await this.runner(tx)
-      .delete(this.table)
-      .where(this.scopeAnd(and(eq(this.table.<%= leftColumnCamel %>, <%= leftColumnCamel %>), eq(this.table.<%= rightColumnCamel %>, <%= rightColumnCamel %>))!))
-      .returning();
+    const rows = await this.retried(tx, () =>
+      this.runner(tx)
+        .delete(this.table)
+        .where(this.scopeAnd(and(eq(this.table.<%= leftColumnCamel %>, <%= leftColumnCamel %>), eq(this.table.<%= rightColumnCamel %>, <%= rightColumnCamel %>))!))
+        .returning(),
+    );
     return rows as <%= classNames.entity %>[];
   }
 
@@ -157,11 +159,13 @@ export class <%= classNames.repository %> extends JunctionIntegrationRepository<
       { ...this.guardScopeOnUpdate(this.withTimestamps(input as globalThis.Record<string, unknown>, 'update')), ...kept },
       'update',
     );
-    const rows = await this.runner(tx)
-      .update(this.table)
-      .set(data)
-      .where(matched)
-      .returning();
+    const rows = await this.retried(tx, () =>
+      this.runner(tx)
+        .update(this.table)
+        .set(data)
+        .where(matched)
+        .returning(),
+    );
     return rows as <%= classNames.entity %>[];
   }
 

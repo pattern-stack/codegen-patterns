@@ -27,7 +27,7 @@ import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { constraintViolationOf, MissingReferenceError } from '../db-constraint-errors';
 import { BadRequestError, ConflictError, NotFoundError } from '../errors';
 import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
-import { inTransaction } from './inheritance';
+import { inTransactionAgain } from './inheritance';
 import { column } from './table-columns';
 import { versionState, versionStateConditions, type VersionState, type VersionStateRow } from './version-states';
 
@@ -570,7 +570,7 @@ export class VersionOperations<TVersion> {
     fn: (tx: DrizzleTx, row: VersionRow) => Promise<T>,
   ): Promise<T> {
     const { tree } = this;
-    return inTransaction(this.db, tx, async (t) => {
+    return inTransactionAgain(this.db, tx, async (t) => {
       const mine = this.scoped(eq(this.col('id'), id));
       const missing = () => new NotFoundError(`${words(tree.entity)} ${id} not found`);
       // A version never changes owner, so the owner read here is still its owner once the lock is held.

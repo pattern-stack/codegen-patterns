@@ -140,7 +140,7 @@ export class PriceChangeController {
   @ApiBody({ schema: { $ref: '#/components/schemas/CreatePriceChangeDto' } })
   @ApiResponse({ status: 201, schema: { $ref: '#/components/schemas/PriceChangeOutputDto' } })
   @ApiResponse({ status: 400, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
-  @ApiResponse({ status: 409, description: 'A unique value is already taken (code unique_violation).', schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
+  @ApiResponse({ status: 409, description: 'A unique value is already taken (code unique_violation), or another write was in the way, and the same request can be sent again (code try_again).', schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 422, description: 'A foreign key names no existing row (code foreign_key_violation).', schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 401, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })
   @ApiResponse({ status: 403, schema: { $ref: '#/components/schemas/ErrorResponseDto' } })

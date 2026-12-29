@@ -9,6 +9,7 @@
  *
  * NOT @Injectable — concrete repositories are @Injectable and inject DRIZZLE.
  */
+import { onceMore } from '../given-up';
 import { and, asc, desc, eq, getColumns, getTableName, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type {
   AnyPgSelectQueryBuilder,
@@ -25,7 +26,9 @@ import {
   EmptyKeyError,
   holdsInserted,
   insertedValue,
+  inSavepointAgain,
   inTransaction,
+  inTransactionAgain,
   KindMismatchError,
   MatchColumnImmutableError,
   OutOfScopeWriteError,
@@ -759,7 +762,7 @@ export abstract class BaseRepository<
       (inputs.length === 1 || (statements.length === 1 && this.conflictGuard(statements[0]!.conflict.targetWhere) === undefined));
     try {
       if (wholeByItself) return await this.writeUpsert(undefined, statements, key);
-      return await this.runner(tx).transaction((t) => this.writeUpsert(t as unknown as DrizzleTx, statements, key));
+      return await inSavepointAgain(this.db, tx, (t) => this.writeUpsert(t, statements, key));
     } catch (error) {
       if (driverErrorOf(error, ['21000']) === null) throw error;
       throw new RepeatedKeyError(this.entityName, this.keyColumns(key), { cause: error });
@@ -778,7 +781,7 @@ export abstract class BaseRepository<
   ): Promise<{ row: TEntity; created: boolean }> {
     const statements = this.upsertStatements([input], key);
     const [written] = this.namesItsOwnRows([input])
-      ? await this.runner(tx).transaction((t) => this.writeUpsert(t as unknown as DrizzleTx, statements, key))
+      ? await inSavepointAgain(this.db, tx, (t) => this.writeUpsert(t, statements, key))
       : await this.writeUpsert(tx, statements, key);
     return written!;
   }
@@ -1154,6 +1157,16 @@ export abstract class BaseRepository<
   }
 
   /**
+   * A write that is one bare statement and doesn't go through {@link changing}: run once more when Postgres gave it up and
+   * there is no `tx` (RETRY-1).
+   */
+  protected retried<T>(tx: DrizzleTx | undefined, run: () => Promise<T>): Promise<T> {
+    return onceMore(tx, run);
+  }
+
+  /**
+   * With no `tx`, `write` runs again when Postgres gave it up (`onceMore`, RETRY-1): it holds statements only.
+   *
    * Every write of this repository goes through here: `change` says what it is about to do (a batch says it for each
    * row), `write` does it, on the handle it is given. For an entity under no version (`behaviors.version` absent) the write runs at once, on the
    * caller's handle, as if this were not here. Under one, it runs in a transaction — the caller's, or one opened here —
@@ -1181,10 +1194,12 @@ export abstract class BaseRepository<
     const asked: readonly RowChange[] = [change].flat();
     // Under no version too, and for a write by hand: the methods here have asked it before their first read.
     for (const { kind } of asked) this.refuseInsertOnly(kind);
-    if (tree === undefined) return write(tx);
+    // Under either rule the write is this transaction's or one statement's: without a `tx` it runs again when Postgres gave
+    // it up (RETRY-1).
+    if (tree === undefined) return onceMore(tx, () => write(tx));
     const changes = asked.filter((one) => changeNeedsVersion(tree, this.tableRef, one));
-    if (changes.length === 0) return write(tx);
-    return inTransaction(this.db, tx, async (handle) => {
+    if (changes.length === 0) return onceMore(tx, () => write(tx));
+    return inTransactionAgain(this.db, tx, async (handle) => {
       for (const one of askedOnce(tree, this.tableRef, changes)) {
         const there = await assertChangeable(handle, tree, this.tableRef, one, {
           // The row the write matches, and as strongly as it locks it. A deleted row under a frozen version is not there,

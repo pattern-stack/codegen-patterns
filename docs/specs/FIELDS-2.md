@@ -83,7 +83,7 @@ the values (32 of 40, measured for the older storage).
 | a value of the wrong type or too long, one option twice | 400, `fields.<key>`: what it takes. The value is not repeated |
 | an option that isn't there | 400, `fields.<key>`: names the option, and what to add to have it, so an agent can offer to make the tag |
 | a reference to a row that isn't there, that is another tenant's, that is deleted, or that the caller can't read (somebody's private one) | 400, `fields.<key>`: the same words for all four, or the answer would say that a hidden row exists. The look-up asks the target's whole scope, from the relations manifest (`SCOPES.<table>`). **A value the record has already passes,** so a form can send the whole record back after its row was deleted |
-| the field's type changed, or the option or the row was deleted, between step 2 and step 4; or Postgres ended the save because it and such a delete waited for each other | 409 `custom_field_changed`: send it again. It names no constraint, no table and no key of another field |
+| the field's type changed, or the option or the row was deleted, between step 2 and step 4 (a save Postgres ended because it and such a delete waited for each other is `try_again`: RETRY-1) | 409 `custom_field_changed`: send it again. It names no constraint, no table and no key of another field |
 
 The 400 is the body a wrong column value gets (`validationErrorBody`: `issues`, each with its `path`), so a form shows both the same way. A new
 error carries it, `InvalidInputError` (`runtime/validation-error.ts`), with its row in `known-errors.ts`, so both targets send it and a command refuses with

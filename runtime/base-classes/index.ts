@@ -51,6 +51,9 @@ export {
   flattenBase,
   inSavepoint,
   inTransaction,
+  // For generated repositories: their own statements, run again when Postgres gave them up.
+  inSavepointAgain,
+  inTransactionAgain,
   KindImmutableError,
   KindMismatchError,
   KindRequiresChildError,

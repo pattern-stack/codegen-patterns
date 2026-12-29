@@ -69,6 +69,8 @@ export const REFUSALS = {
   unauthenticated: 'sign in, then try again',
   forbidden: 'ask a member who may do this, or use a workspace you can',
   conflict: 'change the request so it no longer conflicts, as the message says',
+  // RETRY-1: nothing was saved, and nothing is wrong with the request.
+  'try-again': 'send the same request again, as it is',
 } as const;
 
 export type RefusalReason = keyof typeof REFUSALS;
@@ -81,6 +83,7 @@ const REASONS: Readonly<Record<KnownErrorKey, RefusalReason>> = {
   foreign_key_violation: 'foreign-key-violation',
   still_referenced: 'still-referenced',
   check_violation: 'check-violation',
+  try_again: 'try-again',
   400: 'bad-request',
   401: 'unauthenticated',
   403: 'forbidden',

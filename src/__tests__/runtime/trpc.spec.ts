@@ -127,6 +127,22 @@ describe('a refusal', () => {
 		expect(Object.keys(TRPC_CODES)).toEqual(Object.keys(HTTP_REASONS).filter((status) => !gateway.includes(status)));
 	});
 
+	it('a write the database gave up is CONFLICT `try_again`, with the body REST sends (RETRY-1)', async () => {
+		const given = new Error('Failed query', { cause: Object.assign(new Error('deadlock detected'), { code: '40P01' }) });
+		const { status, answer } = await ask(throwing(given), 'things.create', { body: { name: 'a' } });
+		expect([status, answer.error!.data.code]).toEqual([409, 'CONFLICT']);
+		expect(answer.error!.data.refusal).toMatchObject({
+			reason: 'try-again',
+			instead: 'send the same request again, as it is',
+			body: {
+				statusCode: 409,
+				error: 'Conflict',
+				code: 'try_again',
+				message: "This request and another got in each other's way, and the database undid this one. Send it again.",
+			},
+		});
+	});
+
 	it('a crash answers with nothing from inside', async () => {
 		const { status, answer } = await ask(throwing(new Error('password=hunter2')), 'things.open', { sent: { name: 'a' } });
 		expect([status, answer.error!.data.code, answer.error!.message]).toEqual([500, 'INTERNAL_SERVER_ERROR', 'Internal server error']);

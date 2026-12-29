@@ -33,6 +33,8 @@ const KNOWN: Record<KnownErrorKey, { error: Error; status: number }> = {
 	unique_violation: { error: pg('23505', 'Key (name)=(Apollo) already exists.'), status: 409 },
 	foreign_key_violation: { error: pg('23503', 'Key (project_id)=(p) is not present in table "projects".'), status: 422 },
 	still_referenced: { error: pg('23503', 'Key (id)=(p) is still referenced from table "tasks".'), status: 409 },
+	// RETRY-1: by SQLSTATE, so a statement of the app's own is answered too.
+	try_again: { error: pg('40P01', 'Process 1 waits.'), status: 409 },
 	400: { error: new BadRequestError('no', { code: 'odd', details: { path: 'x' } }), status: 400 },
 	401: { error: new UnauthorizedError('nobody is signed in'), status: 401 },
 	403: { error: new ForbiddenError('no', { code: 'not_granted', details: { permission: 'task.read' } }), status: 403 },

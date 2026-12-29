@@ -57,7 +57,7 @@ export const CASCADES = {
   same photos, gave no deadlock.
 - **Two writes lock the other way round, and can deadlock with it.** A child's `update` or upsert that gives it another owner locks its base row first and that
   owner last, by its key's check: a photo moved between two rolls while their shelf is deleted. So does a caller's transaction that writes several of the children
-  one after another. Postgres ends one of the two (`40P01`): what it ended is undone whole, no orphan is left, and it can be tried again. Over HTTP it is a 500.
+  one after another. Postgres ends one of the two (`40P01`): what it ended is undone whole, no orphan is left, and it can be tried again. A write of its own is run once more (RETRY-1); still given up, it is a 409 `try_again`.
   Giving a child no other owner, creating one and upserting one by itself never did (60 rounds each).
 - **Base and child are never joined**, only read one after the other. Ids travel as one array parameter, so there is no parameter limit.
 - **Below the first row lifecycle is ignored**, as the database ignores it: a soft-deleted base row whose child is cascaded away is really deleted.

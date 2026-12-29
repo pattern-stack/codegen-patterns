@@ -22,6 +22,7 @@ import { refuseOlderGeneratedCode } from './read-surface';
 import { tenantAxisPredicate, type TableScope } from './scope-filters';
 import { column } from './table-columns';
 import { CrossTenantDeleteError } from './tenant-context';
+import { onceMore } from '../given-up';
 
 /**
  * The row a flat read returns: the root minus its base relation, plus the base's columns.
@@ -300,6 +301,19 @@ export function inSavepoint<T>(
   fn: (tx: DrizzleTx) => Promise<T>,
 ): Promise<T> {
   return (tx ?? db).transaction((t) => fn(t as unknown as DrizzleTx));
+}
+
+/**
+ * {@link inTransaction} and {@link inSavepoint} for a repository's own statements: in a transaction opened here they run
+ * once more when Postgres gives it up (`onceMore`, RETRY-1). `fn` may run twice, so it holds statements and nothing that
+ * leaves the database. The two above run once, whatever is in them.
+ */
+export function inTransactionAgain<T>(db: DrizzleClient, tx: DrizzleTx | undefined, fn: (tx: DrizzleTx) => Promise<T>): Promise<T> {
+  return onceMore(tx, () => inTransaction(db, tx, fn));
+}
+
+export function inSavepointAgain<T>(db: DrizzleClient, tx: DrizzleTx | undefined, fn: (tx: DrizzleTx) => Promise<T>): Promise<T> {
+  return onceMore(tx, () => inSavepoint(db, tx, fn));
 }
 
 /**

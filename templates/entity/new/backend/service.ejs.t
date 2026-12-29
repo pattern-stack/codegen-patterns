@@ -573,7 +573,7 @@ _%>
       const result = await this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>, handle);
       await this.emitUpserted(result.row, result.created, result.baseCreated, handle);
       return result;
-    });
+    }, undefined, { again: true });
   }
 <%_ } else if (m.kind === 'upsert_own' || m.kind === 'upsert_add') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
@@ -592,7 +592,7 @@ _%>
       const result = await this.repository.<%= m.delegatesTo.method %>(<%= _p[0] %>, handle);
       <% if (m.kind === 'upsert_add') { %>if (result.created) <% } %>await this.emitUpserted(result.row, result.created, result.created, handle);
       return result;
-    });
+    }, undefined, { again: true });
   }
 <%_ } else if (m.kind === 'version_operation') { _%>
 <%_ const _p = m.params.map((x) => x.name); _%>
@@ -630,6 +630,7 @@ _%>
         return version;
       },
       '<%= _op.announces %>',
+      { again: true },
     );
   }
 <%_ } _%>
