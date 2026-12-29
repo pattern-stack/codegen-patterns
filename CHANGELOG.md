@@ -166,6 +166,13 @@ or two tabs of one person. The page was empty until Electric gave up on it, and 
 A generated hook's `error`, and what an api call rejects with, said `POST /receipts → 400 Bad Request` whatever the server had answered. It is a `RequestProblem` now, with the server's own words as its
 `message` (`lines.0.amount: expected a number, as 12.50`), and `status`, `code`, `fields` and `issues` for a form. Generate again. Where your code reads the old text, read `status`.
 
+### A live list shows what others add
+
+`use<Entity>List` of an entity with `sync: electric` never showed a row that was added after the page had loaded, by somebody else or in another tab, and said nothing: the row was in the feed and in
+`useLiveQuery`, and the list was the page it had asked for once. It asks for that page again now when the feed's rows change, so it has the server's rows, order and count. Generate again.
+
+**It costs requests:** while rows change, at most two list requests a second from each open page, none from a tab in the background. A query of your own over the collection (`useLiveQuery`) needs none.
+
 ### A save on a page with no list open no longer says that it failed
 
 `useCreate…` and `useUpdate…` of an entity read over REST ended in `SyncNotInitializedError` when nothing on the page had

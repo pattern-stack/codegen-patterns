@@ -163,6 +163,9 @@ An entity called `Session`, `SessionOver`, `FeedProblem` or `FeedId` has that na
 
 ### When a feed fails
 
+A live entity's `use<Entity>List` is a page the server sorted and counted. When the feed's rows change it is asked for again over REST, so what others add, rename and delete is on it: from each open page at once for the first change, then at most twice a second while rows
+change, and none from a tab in the background. `useLiveQuery` over the collection has every row of the feed at once and asks the server for nothing more.
+
 A live entity's `use<Entity>List` and `use<Entity>` say that its feed is refused or can't be reached (`isError`, `error`), the graph's accessors say it in `problem`, and `useFeedProblem('tasks')` says it beside a query you write yourself.
 A feed that can't be reached is asked for again until it comes back, and the problem then goes. So is one whose first answer hasn't begun after 20 seconds: a very large table without an index for its rule can say `unavailable` for a while, and then show its rows. A refused one isn't asked for again by itself: it is when the session changes, or the page is loaded anew.
 Until the page says whose rows it holds the problem is `no_session`. An answer that ends half way counts as none and is asked for again from the same place, so no row is lost.

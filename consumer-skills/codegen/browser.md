@@ -86,7 +86,7 @@ that is only known at run time.
 - **Change the sign-in first, then `of`.** Where a write may be waiting to be sent (a page that was offline), go through `of={null}`: else it is sent as the next person.
 - What the app keeps itself is the app's to empty: state outside `<Session>`, a cache it stores in the browser, a query client of its own that no generated hook goes through (`emptyWithSession(client)`).
 
-A live entity's hooks need nothing more: turn it on as `live-rows.md` says. When its feed is refused or can't be reached, `use<Entity>List` and `use<Entity>` say so in `isError` and
+A live entity's hooks need nothing more: turn it on as `live-rows.md` says. Its list asks for its page again when somebody else adds, changes or deletes a row. When its feed is refused or can't be reached, `use<Entity>List` and `use<Entity>` say so in `isError` and
 `error`, a graph accessor in `problem`, and `useFeedProblem('tasks')` beside a query of your own. The whole of it: [The generated frontend](https://github.com/pattern-stack/codegen-patterns/blob/main/docs/consumer/sync-gateway.md#the-generated-frontend).
 
 ## Rows and dates

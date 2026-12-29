@@ -5,7 +5,8 @@ import type { Row, ShapeStreamOptions } from '@electric-sql/client';
 import type { EntityHooks } from '@pattern-stack/frontend-patterns';
 import { electricCollectionOptions } from '@tanstack/electric-db-collection';
 import type { CollectionConfig } from '@tanstack/react-db';
-import { useSyncExternalStore } from 'react';
+import { type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { toServer } from '../server';
 import { currentSession, onSession, sessionNumber } from '../session';
 import { eachSession } from '../session-holders';
@@ -54,6 +55,8 @@ const listeners = new globalThis.Set<() => void>();
 /** The rows a feed had when it was closed, by `closings`, for the names a page still looks up. They are the session's of now. */
 const closed = new globalThis.Map<string, { rows: globalThis.ReadonlyMap<string | number, unknown>; closing: number }>();
 let closings = 0;
+/** How often each feed's rows have changed on this page, and which of those times was its first load. */
+const turns = new globalThis.Map<FeedId, { now: number; loaded: number }>();
 /** The feeds whose rows a page has over REST too, to look names up: what they had is kept for no others. */
 const lookedUp = new globalThis.Set<string>();
 onSession(() => closed.clear());
@@ -524,15 +527,35 @@ export function liveCollection<TRow extends Row<unknown>>(feed: FeedId, { parser
 						(...args: TArgs): void => {
 							if (!opening.stopped && !opening.over) step(...args);
 						};
+					/** Said of a commit that brought something: most only say that the feed is up to date. */
+					let brought = false;
+					const turned = (first: boolean): void => {
+						const now = (turns.get(feed)?.now ?? 0) + 1;
+						turns.set(feed, { now, loaded: first ? now : (turns.get(feed)?.loaded ?? 0) });
+					};
 					const left = library.sync.sync({
 						...page,
 						begin: whileOpen(page.begin),
-						write: whileOpen(page.write),
-						commit: whileOpen(page.commit),
-						truncate: whileOpen(page.truncate),
+						write: whileOpen((...args: globalThis.Parameters<typeof page.write>) => {
+							brought = true;
+							page.write(...args);
+						}),
+						commit: whileOpen(() => {
+							page.commit();
+							if (!brought || !loaded.has(feed)) return;
+							brought = false;
+							turned(false);
+							for (const listener of listeners) listener();
+						}),
+						truncate: whileOpen(() => {
+							brought = true;
+							page.truncate();
+						}),
 						markReady: () => {
 							if (opening.over) return;
 							page.markReady();
+							if (!loaded.has(feed)) turned(true);
+							brought = false;
 							loaded.add(feed);
 							for (const listener of listeners) listener();
 						},
@@ -554,9 +577,69 @@ export function liveCollection<TRow extends Row<unknown>>(feed: FeedId, { parser
 	};
 }
 
+/** For each query client: up to which turn of a feed its lists were asked for again. */
+const followed = new globalThis.WeakMap<QueryClient, globalThis.Map<FeedId, number>>();
+/** The feeds whose lists are being asked for again, and whether they have to be once more after that. */
+const asking = new globalThis.WeakMap<QueryClient, globalThis.Map<FeedId, boolean>>();
+
+function ofClient<TValue>(all: globalThis.WeakMap<QueryClient, globalThis.Map<FeedId, TValue>>, client: QueryClient): globalThis.Map<FeedId, TValue> {
+	const own = all.get(client) ?? new globalThis.Map<FeedId, TValue>();
+	all.set(client, own);
+	return own;
+}
+
+/** The pause after a list was asked for again. The first change is on the page at once, and a hundred in a row are a few requests. */
+const LIST_PAUSE = 500;
+
+/** One request at a time for each list, and a pause after it: what changes meanwhile is asked for then, however much it is. */
+async function askListsAgain(client: QueryClient, feed: FeedId, lists: QueryKey): Promise<void> {
+	const own = ofClient(asking, client);
+	const running = own.has(feed);
+	own.set(feed, running);
+	if (running) return;
+	do {
+		own.set(feed, false);
+		await client.invalidateQueries({ queryKey: lists });
+		await new Promise((resolve) => setTimeout(resolve, LIST_PAUSE));
+	} while (own.get(feed));
+	own.delete(feed);
+}
+
 /**
- * A live entity's hooks: its list and its single row say what is wrong with the feed as they say what is wrong with a
- * request. What the request itself failed with comes first.
+ * Has a live entity's list keep up with its feed. The list is a page the server sorted and counted, shown with the feed's rows.
+ * A row somebody else adds is in the feed, and only the server knows on which page it belongs: so when the feed's rows change,
+ * the lists are asked for again. The feed's first load is no change. After it they are asked again only if the page and
+ * the feed don't agree, which is so when a row came between the two answers. A tab in the background asks for nothing: its feeds rest.
+ */
+function useKeepingUp(
+	feed: FeedId | false,
+	lists: QueryKey,
+	held: { readonly size: number },
+	{ data, isLoading, isError, page, pageSize, total }: { data: readonly unknown[]; isLoading: boolean; isError: boolean; page: number; pageSize: number; total: number },
+): void {
+	const client = useQueryClient();
+	const now = useSyncExternalStore(subscribe, () => (feed ? (turns.get(feed)?.now ?? 0) : 0), () => 0);
+	const compared = useRef(0);
+	const agree = isError || (total === held.size && data.length === globalThis.Math.min(pageSize, globalThis.Math.max(0, total - (page - 1) * pageSize)));
+	useEffect(() => {
+		if (!feed || now === 0) return;
+		if (now > (turns.get(feed)?.loaded ?? 0)) {
+			const own = ofClient(followed, client);
+			if ((own.get(feed) ?? 0) >= now) return;
+			own.set(feed, now);
+		} else {
+			if (isLoading || compared.current === now) return;
+			compared.current = now;
+			if (agree) return;
+		}
+		void askListsAgain(client, feed, lists);
+	}, [client, feed, now, isLoading]);
+}
+
+/**
+ * A live entity's hooks: its list keeps up with the feed, and its list and its single row say what is wrong with the feed as
+ * they say what is wrong with a request. The feed's comes first: it has a `reason`, and a list that asks again because of the
+ * feed is refused with it.
  */
 export function withFeedProblem<TEntity extends object & { id?: string | null }, TCreate, TUpdate>(
 	feed: FeedId,
@@ -564,7 +647,12 @@ export function withFeedProblem<TEntity extends object & { id?: string | null },
 ): EntityHooks<TEntity, TCreate, TUpdate> {
 	return {
 		...hooks,
-		useList: (options) => useTold(hooks.useList(options), options?.enabled !== false && feed),
+		useList: (options) => {
+			const list = hooks.useList(options);
+			const read = options?.enabled !== false && feed;
+			useKeepingUp(read, hooks.keys.lists(), hooks.collection, list);
+			return useTold(list, read);
+		},
 		useGet: (id, options) => useTold(hooks.useGet(id, options), id && options?.enabled !== false ? feed : null),
 	};
 }
@@ -599,6 +687,6 @@ function useTold<TResult extends { isLoading: boolean; isError: boolean; error: 
 	feed: FeedId | false | null,
 ): TResult {
 	const problem = useFeedProblem(feed);
-	if (problem) return { ...result, isLoading: false, isError: true, error: result.error ?? problem };
+	if (problem) return { ...result, isLoading: false, isError: true, error: problem };
 	return result;
 }
