@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### The first ten minutes: the version, the secrets, and what to install
+
+- **`codegen --version` said `0.0.0`** in every installed package. It reads the package's own `package.json` now.
+- **`project init` writes a `.gitignore`** (`node_modules/`, `dist/`, `.env` and `.env.*`, but not `.env.example`) where the folder has none.
+  One that is there is left alone: see that `.env` is in it.
+- **`entity new` names what the generated frontend needs installed,** with the line to type: a package that is missing, and one in another
+  version. `bun add @pattern-stack/frontend-patterns` with no version gives an older one, and the tree didn't compile. In `--json` it is
+  `frontend.needs`. The browser guide has the whole line too.
+- The README begins with Nest and Hono side by side, and the guide of each.
+- The generated frontend's `index.ts` says that the `overrides` entry does nothing in a project that is installed already, until its lock
+  file and `node_modules` are deleted and installed again.
+
 ### `entity new` names a package in another version (HONO-5)
 
 #### Added

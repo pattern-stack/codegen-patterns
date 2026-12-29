@@ -19,6 +19,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { packageRoot } from '../../utils/package-root.js';
+
 export interface CliEntry {
 	/** Executable to spawn. */
 	command: string;
@@ -43,30 +45,6 @@ export interface CliResult<T> {
 	stderr: string;
 }
 
-/**
- * Walk up from `from` to the directory holding this package's `package.json`.
- * Returns null when none is found — the caller turns that into a clear error
- * rather than spawning something arbitrary.
- */
-function findPackageRoot(from: string): string | null {
-	let dir = path.resolve(from);
-	const root = path.parse(dir).root;
-	while (true) {
-		if (fs.existsSync(path.join(dir, 'package.json'))) {
-			try {
-				const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf-8'));
-				if (pkg.name === '@pattern-stack/codegen') return dir;
-			} catch {
-				// Unreadable package.json — keep walking.
-			}
-		}
-		if (dir === root) return null;
-		const parent = path.dirname(dir);
-		if (parent === dir) return null;
-		dir = parent;
-	}
-}
-
 let cachedEntry: CliEntry | null = null;
 
 /**
@@ -83,7 +61,7 @@ export function resolveCliEntry(): CliEntry {
 	}
 	if (cachedEntry) return cachedEntry;
 
-	const pkgRoot = findPackageRoot(import.meta.dirname);
+	const pkgRoot = packageRoot();
 	if (!pkgRoot) {
 		throw new Error(
 			'Could not locate the @pattern-stack/codegen package root from ' +

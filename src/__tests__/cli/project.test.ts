@@ -460,6 +460,19 @@ describe('buildInitPlan', () => {
 		expect(plan.entries.find((e) => e.relPath === 'drizzle.config.ts')?.action).toBe('skip');
 	});
 
+	test('writes a .gitignore that keeps the settings’ values out of git, and leaves one that is there', async () => {
+		const cwd = mkTempDir('plan-gitignore');
+		const ctx = await loadContext({ cwd, skipDetection: true });
+		const planned = async (force = false) => (await buildInitPlan(ctx, { cwd, skipScan: true, force })).entries.find((e) => e.relPath === '.gitignore')!;
+		const entry = await planned();
+		expect(entry.action).toBe('create');
+		fs.writeFileSync(entry.path, entry.content!);
+		spawnSync('git', ['init', '-q'], { cwd });
+		const { stdout } = spawnSync('git', ['check-ignore', '.env', '.env.local', '.env.example', 'node_modules/a/index.js', 'src/generated/schema.ts'], { cwd, encoding: 'utf8' });
+		expect(stdout.trim().split('\n')).toEqual(['.env', '.env.local', 'node_modules/a/index.js']);
+		expect((await planned(true)).action).toBe('skip');
+	});
+
 	test('vendored mode: writes runtime: vendored into the config (ADR-037)', async () => {
 		const cwd = mkTempDir('plan-vendored-cfg');
 		const ctx = await loadContext({ cwd, skipDetection: true });

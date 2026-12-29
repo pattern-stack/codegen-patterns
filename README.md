@@ -1,14 +1,21 @@
 # codegen-patterns
 
-Define entities in YAML. Generate a full NestJS + Drizzle backend — repositories, services, controllers, DTOs, use cases, module wiring — in one command.
+Define entities in YAML. Generate the whole backend in one command: Drizzle tables, repositories, services, DTOs, use cases and routes, for **NestJS** or for **Hono**. The browser's code too, if you ask for it.
 
 ```bash
 codegen entity new entities/contact.yaml
 ```
 
-Built for teams that want consistent architecture without hand-writing the same CRUD scaffolding for every entity. Generates one backend layout (backend: a NestJS module folder per entity) and infrastructure subsystems (events, jobs, cache, storage) following Protocol → Backend → Factory patterns.
+## Start an app
 
-## Install
+| Your app | Make it with | Its guide |
+|---|---|---|
+| **NestJS**: a module folder per entity | `codegen project init --yes --with-tsconfig` | [Start a project](docs/CONSUMER-SETUP.md#start-a-project), then [codegen on NestJS](consumer-skills/codegen/on-nest.md) |
+| **Hono**: plain classes, no decorators and no container | `codegen project init --yes --with-tsconfig --wiring pattern-stack --http hono` | [codegen on Hono](consumer-skills/codegen/on-hono.md) |
+
+The YAML is the same for both. Events, jobs, sign-in to outside accounts and syncs install on both; cache, storage and observability on NestJS only, users and workspaces (`identity`) on Hono only. Both can have [the browser's code](consumer-skills/codegen/browser.md) generated.
+
+To work on codegen itself:
 
 ```bash
 bun install                       # install deps

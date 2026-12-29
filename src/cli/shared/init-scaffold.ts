@@ -1229,6 +1229,9 @@ export default defineConfig({
 `;
 }
 
+/** What a new app keeps out of git. `.env.example` has names and no values, and is committed. */
+const GITIGNORE = 'node_modules/\ndist/\n.env\n.env.*\n!.env.example\n';
+
 function fileEntry(
 	cwd: string,
 	absPath: string,
@@ -1425,6 +1428,10 @@ export async function buildInitPlan(
 			{ force },
 		),
 	);
+
+	// 1c. .gitignore: the settings' values go in `.env`, so an app has to keep it out of git from its first commit. One that is
+	// there is the project's own.
+	entries.push(fileEntry(cwd, path.join(cwd, '.gitignore'), GITIGNORE, { skipReason: 'exists — keep `.env` in it' }));
 
 	// 2. tsconfig.json — idempotent merge
 	{

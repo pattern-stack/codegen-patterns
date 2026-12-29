@@ -79,5 +79,7 @@ test('which versions a row takes', () => {
 	const versions = ['3.12.12', '4.0.0', '4.9.12', '4.12.99', '4.13.0', '4.13.23', '4.14.0', '5.0.0', '14.0.0'];
 	expect(refused('hono@^4.13.0', versions)).toEqual(['3.12.12', '4.0.0', '4.9.12', '4.12.99', '5.0.0', '14.0.0']);
 	expect(refused('hono@4', versions)).toEqual(['3.12.12', '5.0.0', '14.0.0']);
+	expect(refused('hono@0.6.17', ['0.6.16', '0.6.17', '0.6.18', '1.6.17'])).toEqual(['0.6.16', '0.6.18', '1.6.17']);
+	expect(refused('hono@^0.2.0-alpha.18', ['0.2.0-alpha.12', '0.2.0-alpha.18', '0.2.0-alpha.20', '0.2.0', '0.2.1', '0.3.0', '1.0.0'])).toEqual(['0.2.0-alpha.12', '0.3.0', '1.0.0']);
 	expect(otherVersionsInstalled(['not-installed-anywhere@1'], dir)).toEqual([]);
 });

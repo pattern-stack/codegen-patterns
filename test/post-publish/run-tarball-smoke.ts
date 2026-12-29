@@ -272,6 +272,8 @@ console.log(`\n${rootPkg.name} — bins execute:`);
 for (const bin of ['codegen', 'cdp']) {
   const res = tryRun([join(projectDir, 'node_modules', '.bin', bin), '--help'], projectDir);
   check(`${bin} --help`, res.ok, res.ok ? undefined : res.output);
+  const version = tryRun([join(projectDir, 'node_modules', '.bin', bin), '--version'], projectDir);
+  check(`${bin} --version is ${rootPkg.version}`, version.output === rootPkg.version, version.output);
 }
 
 // ─── 5. Verify each surface package's exports ───────────────────────────────

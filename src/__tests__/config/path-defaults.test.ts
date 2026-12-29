@@ -292,7 +292,7 @@ describe('project init honours an existing config (#566, #612)', () => {
 		const rel = plan.entries.map((e) => e.relPath);
 		for (const r of rel) {
 			// Project-root config files sit beside codegen.config.yaml; their contents follow paths.* (below).
-			if (r === 'codegen.config.yaml' || r === 'tsconfig.json' || r === 'drizzle.config.ts') continue;
+			if (r === 'codegen.config.yaml' || r === 'tsconfig.json' || r === 'drizzle.config.ts' || r === '.gitignore') continue;
 			expect(r).toMatch(/^(apps\/backend\/(src|codegen)\/|definitions\/entities)/);
 		}
 		const content = (r: string) => plan.entries.find((e) => e.relPath === r)!.content!;
