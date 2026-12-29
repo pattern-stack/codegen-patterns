@@ -18,8 +18,8 @@
  *   - `findByIds`' contract: no statement for `[]`, de-duplication, input order.
  */
 import { describe, expect, it } from 'bun:test';
-import { defineRelations, eq, inArray, like } from 'drizzle-orm';
-import type { InferSelectModel } from 'drizzle-orm';
+import { defineRelations, eq, inArray, like, sql } from 'drizzle-orm';
+import type { InferSelectModel, SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import type { BuildQueryResult, DBQueryConfig } from 'drizzle-orm';
@@ -37,6 +37,7 @@ import {
 	tableScope,
 } from '../../../../runtime/base-classes/scope-filters';
 import { withRequester } from '../../../../runtime/base-classes/tenant-context';
+import { scopedClient } from '../../../../runtime/base-classes/scoped-client';
 import { BaseService, type CreateInput, type IBaseRepository, type WrittenRow } from '../../../../runtime/base-classes/base-service';
 import { VERSION_OPERATIONS } from '../../../derived/api/versions';
 import { IntegratedEntityService, type IIntegratedEntityRepository } from '../../../../runtime/base-classes/integrated-entity-service';
@@ -134,6 +135,9 @@ type WidgetResult<
 	C extends WidgetColumns | undefined = undefined,
 > = ResultOf<'widgets', W, C>;
 
+type WidgetExtras = { shout: (t: typeof widgets) => SQL<string> };
+const SHOUT: WidgetExtras = { shout: (t) => sql<string>`upper(${t.name})` };
+
 class WidgetRepository extends BaseRepository<Widget, typeof widgets, Relations> {
 	readonly table = widgets;
 	protected override readonly behaviors: BehaviorConfig = {
@@ -148,6 +152,11 @@ class WidgetRepository extends BaseRepository<Widget, typeof widgets, Relations>
 		super(db);
 		this.requireRelationalQuery('widgets');
 		this.claimGeneratedReads(WidgetRepository);
+	}
+
+	/** `list` as it was before `pageByIds`, to say what a near page still sends. */
+	async listAsItWas(query: Record<string, unknown>) {
+		await this.db.query.widgets.findMany({ ...query, where: { RAW: this.rootFilter() } });
 	}
 
 	/** Exposed for the review-#1 guard test. */
@@ -204,16 +213,18 @@ class WidgetRepository extends BaseRepository<Widget, typeof widgets, Relations>
 	}
 
 	override async list<W extends WidgetInclude = WidgetNoInclude, C extends WidgetColumns | undefined = undefined>(
-		query?: ListOptions<typeof widgets> & ReadOptions<W, C>,
+		query?: ListOptions<typeof widgets> & ReadOptions<W, C> & { extras?: WidgetExtras },
 	): Promise<Array<WidgetResult<W, C>>> {
 		const sort = query?.sort;
+		const page = this.pageByIds(query);
 		const rows = await this.db.query.widgets.findMany({
-			where: { RAW: this.rootFilter(query?.where) },
+			where: { RAW: this.rootFilter(page.where) },
 			columns: this.checkColumns<C>(query?.columns),
 			with: query?.with,
+			extras: query?.extras,
 			orderBy: sort === undefined || sort.length === 0 ? undefined : (t) => this.orderByOn(t, sort) ?? [],
 			limit: query?.limit,
-			offset: query?.offset,
+			offset: page.offset,
 		});
 		return rows as Array<WidgetResult<W, C>>;
 	}
@@ -479,6 +490,75 @@ describe('READ-1 review #7 — activeParentFilter renders on the handle it is gi
 		await asT1(() => repo.list({ where: repo.activeOwner() }));
 		expect(statements[0]!.text).toContain('p.id = "d0"."owner_id"');
 		expect(statements[0]!.text).not.toContain('"widgets".');
+	});
+});
+
+describe('a far page costs its own rows: the ids are picked first (`pageByIds`)', () => {
+	const ASKS: Array<[string, Parameters<WidgetRepository['list']>[0]]> = [
+		['with', { with: { owner: true } }],
+		['extras', { extras: SHOUT }],
+	];
+	const list = async (query: Parameters<WidgetRepository['list']>[0], scoped = false) => {
+		const { db, statements } = fakeDb();
+		const client = scoped ? scopedClient(db, { widgets: WIDGETS_SCOPE, owners: OWNERS_SCOPE }) : db;
+		await asT1(() => new WidgetRepository(client).list(query));
+		expect(statements).toHaveLength(1);
+		return statements[0]!;
+	};
+	/** The outer statement and its `id in (…)` subquery, apart. */
+	const split = (sql: string) => {
+		const found = /"d0"\."id" in \((select "id" from "widgets" "page_ids" .*? offset \$\d+)\)/.exec(sql);
+		if (!found) throw new Error(`no page of ids in: ${sql}`);
+		return { inner: found[1]!, outer: sql.replace(found[1]!, '') };
+	};
+
+	for (const [asked, extra] of ASKS) {
+		for (const scoped of [false, true]) {
+			it(`${asked}${scoped ? ', on the scoped client' : ''}: the outer read has no OFFSET, the inner one only the id, both the filter and the scope`, async () => {
+				const sent = await list(
+					{ ...extra, where: (t) => like(t.name, 'a%'), sort: [{ column: 'name', direction: 'asc' }], limit: 5, offset: 10 },
+					scoped,
+				);
+				const { inner, outer } = split(sent.text);
+				expect(outer).not.toContain(' offset ');
+				expect(outer).toMatch(/order by "d0"\."name" asc limit \$\d+/);
+				expect(outer).toContain('"d0"."name" like $');
+				expect(outer).toContain('"d0"."deleted_at" is null');
+				expect(outer).toContain('"d0"."tenant_id" = $');
+				// Nothing of the fields or the joined rows is worked out for a row the subquery skips.
+				expect(inner.startsWith('select "id" from ')).toBe(true);
+				expect(inner).not.toContain('upper(');
+				expect(inner).not.toContain('lateral');
+				expect(inner).toContain('"page_ids"."name" like $');
+				expect(inner).toContain('"page_ids"."deleted_at" is null');
+				expect(inner).toContain('"page_ids"."tenant_id" = $');
+				expect(inner).toMatch(/order by "page_ids"\."name" asc limit \$\d+ offset \$\d+$/);
+				expect(sent.values).toContain(10);
+			});
+		}
+	}
+
+	it('an offset with no limit is picked the same way', async () => {
+		const sent = await list({ extras: SHOUT, offset: 10 });
+		const { inner, outer } = split(sent.text);
+		expect(inner).not.toContain(' limit ');
+		expect(outer).not.toContain(' limit ');
+		expect(outer).not.toContain(' offset ');
+	});
+
+	it('without an offset, or with nothing asked, the statement is what it was', async () => {
+		for (const query of [
+			{ with: { owner: true }, limit: 5 },
+			{ with: { owner: true }, limit: 5, offset: 0 },
+			{ extras: SHOUT, limit: 5 },
+			{ extras: SHOUT, offset: 0 },
+			{ limit: 5, offset: 10 },
+			{ offset: 10 },
+		]) {
+			const { db, statements } = fakeDb();
+			await asT1(() => new WidgetRepository(db).listAsItWas(query));
+			expect(await list(query)).toEqual(statements[0]!);
+		}
 	});
 });
 

@@ -167,14 +167,15 @@ export class TaskRepository extends BaseRepository<Task, typeof tasks, Relations
     tx?: DrizzleTx,
   ): Promise<Array<TaskResult<W, C>>> {
     const sort = query?.sort;
+    const page = this.pageByIds(query, tx);
     // A caller's transaction was opened by this client, so it carries the same relations.
     const rows = await (this.runner(tx) as typeof this.db).query.tasks.findMany({
-      where: { RAW: this.rootFilter(query?.where) },
+      where: { RAW: this.rootFilter(page.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,
       orderBy: sort === undefined || sort.length === 0 ? undefined : (t) => this.orderByOn(t, sort) ?? [],
       limit: query?.limit,
-      offset: query?.offset,
+      offset: page.offset,
     });
     return rows as Array<TaskResult<W, C>>;
   }

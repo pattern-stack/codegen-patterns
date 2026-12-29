@@ -10,7 +10,7 @@
  * NOT @Injectable — concrete repositories are @Injectable and inject DRIZZLE.
  */
 import { onceMore } from '../given-up';
-import { and, asc, desc, eq, getColumns, getTableName, inArray, is, isNotNull, isNull, ne, or, sql, SQL } from 'drizzle-orm';
+import { aliasedTable, and, asc, desc, eq, getColumns, getTableName, inArray, is, isNotNull, isNull, ne, or, sql, SQL } from 'drizzle-orm';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import type {
   AnyPgSelectQueryBuilder,
@@ -1689,6 +1689,45 @@ export abstract class BaseRepository<
   protected rootFilter<T extends PgTable>(where?: RowFilter<T>): (table: T) => SQL {
     return (table: T) =>
       this.scopeAndOn(table, where?.(table), { softDelete: true }) ?? sql`true`;
+  }
+
+  /**
+   * The row filter and the `offset` of a generated `list` that can ask for `extras` or `with`. The `list` hands the
+   * filter to {@link rootFilter}, as it does its caller's.
+   *
+   * Postgres works a statement's output out for every row an OFFSET then drops, so a far page would pay for the custom
+   * fields and the joined rows of every page before it. With an offset above 0 and either asked for, the page's ids are
+   * picked first, by a subquery that selects nothing but `id` under the same filter, scope, order, `limit` and `offset`,
+   * and the outer read is filtered to those ids, with no offset of its own. It is still one statement, so a page is one
+   * moment's rows. The outer read keeps the caller's filter and the scope: an id alone never reads a row. Any other read
+   * is as it was.
+   *
+   * The caller keeps its `orderBy`: `in (…)` gives no order.
+   */
+  protected pageByIds<T extends PgTable>(
+    query: (ListOptions<T> & { with?: unknown; extras?: unknown }) | undefined,
+    tx?: DrizzleTx,
+  ): { where: RowFilter<T> | undefined; offset: number | undefined } {
+    const where = query?.where;
+    const offset = query?.offset;
+    if (offset === undefined || offset <= 0 || (query?.extras === undefined && query?.with === undefined)) {
+      return { where, offset };
+    }
+    // Its own name for the table: `where` and `sort` may correlate a subquery of theirs to the row they are handed.
+    const inner = aliasedTable(this.tableRef, 'page_ids') as unknown as T;
+    let ids = this.runner(tx)
+      .select({ id: column(inner, 'id', this.constructor.name) })
+      .from(inner as PgTable)
+      .where(this.rootFilter<T>(where)(inner))
+      .$dynamic();
+    const sorted = this.orderByOn(inner, query?.sort);
+    if (sorted) ids = ids.orderBy(...sorted);
+    if (query?.limit !== undefined) ids = ids.limit(query.limit);
+    ids = ids.offset(offset);
+    return {
+      where: (table) => and(where?.(table), inArray(column(table, 'id', this.constructor.name), ids)),
+      offset: undefined,
+    };
   }
 
   /**

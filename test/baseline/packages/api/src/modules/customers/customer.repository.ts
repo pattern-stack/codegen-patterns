@@ -187,14 +187,15 @@ export class CustomerRepository extends BaseRepository<Customer, typeof customer
     tx?: DrizzleTx,
   ): Promise<Array<(CustomerResult<CustomerNoInclude, C> & RuntimeFieldsRead<X>)>> {
     const sort = query?.sort;
+    const page = this.pageByIds(query, tx);
     // A caller's transaction was opened by this client, so it carries the same relations.
     const rows = await (this.runner(tx) as typeof this.db).query.customers.findMany({
-      where: { RAW: this.rootFilter(query?.where) },
+      where: { RAW: this.rootFilter(page.where) },
       columns: this.checkColumns<C>(query?.columns),
       extras: query?.extras,
       orderBy: sort === undefined || sort.length === 0 ? undefined : (t) => this.orderByOn(t, sort) ?? [],
       limit: query?.limit,
-      offset: query?.offset,
+      offset: page.offset,
     });
     return rows as Array<(CustomerResult<CustomerNoInclude, C> & RuntimeFieldsRead<X>)>;
   }

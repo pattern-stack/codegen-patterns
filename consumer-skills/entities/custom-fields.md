@@ -201,6 +201,7 @@ page.items;                                                                    /
 | Its label or position | any time |
 | Its key | any time. Whoever sends the old one gets a 400 |
 | Its type | only while no record has a value and it has no options: 409. So **start a tag field as `options`**, not `option` |
+| Its entity (`entityType`) | only while no record has a value: 409. It then leaves the one entity and shows on the other |
 | Retire it: delete the definition | **This hides the field's values on every record, and no screen or route brings them back, so ask before you delete.** It takes no value either. The values are kept, and `FieldDefinitionRepository.restore(id)` in your own code brings them back. That fails while a newer field has its key |
 | Delete an option | only when no record has it: 409 |
 
@@ -211,7 +212,7 @@ sees the names and options of its fields, the id of every row its references poi
 its columns. Defining a field is `field_definition.create`; adding an option, a new tag, is
 `field_definition.update`, since an option is a part of its field. **To let everybody in a household make tags, grant their role this,** in
 `codegen.config.yaml`. It lets them do everything the table above says to a field and its options, but not make a field or retire one: rename a tag for everybody, change a key, delete an
-option nobody uses:
+option nobody uses. It also lets them move a field that no record has a value in to another entity:
 
 ```yaml
 access:
