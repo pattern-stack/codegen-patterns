@@ -1,0 +1,41 @@
+# The project `feeds-and-rest` generates, once for each HTTP target: `target:` is added by the test. Every kind of row whose
+# reader is decided by another row, and roles that each lack something.
+runtime: vendored
+paths:
+  backend_src: src
+  entities: entities
+tenancy:
+  column: workspace_id
+tables:
+  prefix: app_
+generate:
+  frontend: true
+frontend:
+  sync:
+    mode: electric
+access:
+  default_role: member
+  roles:
+    member:
+      about: Does everything.
+      grants:
+        - { entity: note, actions: [read, create, update, delete] }
+        - { entity: topic, actions: [read, create, update, delete] }
+        - { entity: memo, actions: [read, create, update, delete] }
+        - { entity: communication, actions: [read, update, delete] }
+        - { entity: meeting, actions: [read, create, update, delete] }
+        - { entity: call, actions: [read, create, update, delete] }
+        - { entity: diary, actions: [read, create, update, delete] }
+    topics_only:
+      about: Reads one end of each link.
+      grants:
+        - { entity: topic, actions: [read] }
+    notes_only:
+      about: Reads notes, and so their parts.
+      grants:
+        - { entity: note, actions: [read] }
+    no_calls:
+      about: Reads communications, and of their kinds the meetings alone.
+      grants:
+        - { entity: communication, actions: [read] }
+        - { entity: meeting, actions: [read] }

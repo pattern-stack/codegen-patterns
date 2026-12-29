@@ -407,6 +407,30 @@ const CASES: Readonly<Record<string, (target: Target) => Promise<void>>> = {
 		expect(new Set(said.landed)).toEqual(new Set([false, true]));
 		expect(said.unheard).toEqual([]);
 	},
+	'an app that never says somebody else signed in: each feed goes over to them by itself, and what was read over REST stays': async (target) => {
+		const [north, south] = [await workspace('north'), await workspace('south')];
+		const [ada, ben] = [member(`ada-7-${target}`, north), member(`ben-7-${target}`, south)];
+		const page = await Page.open(target, ada);
+		await page.shows(ada, shownOf(north));
+
+		// The page is Ada's as before, and what it sends is Ben's.
+		const since = Date.now();
+		await page.tell({ do: 'become', person: { ...ada, signIn: ben.signIn } });
+		const queries = (rows: Rows): Rows => Object.fromEntries(FEEDS.map((feed) => [`a query over ${feed}`, rows[`a query over ${feed}`]!]));
+		const said = await page.until((now) => differences(now, ada, { ...queries(shownOf(south)), ...REST(north) }), 40);
+
+		// One feed goes over at once, and never row by row; two feeds go each in their own time.
+		const others = said.renders.flatMap(({ where, rows }) =>
+			Object.entries(queries(rows)).filter(([, held]) => new Set(held.map((row) => row.split(': ')[0])).size > 1).map(([place, held]) => `${where}, ${place} held ${held.join(', ')}`),
+		);
+		expect(others).toEqual([]);
+		const stood = FEEDS.map((feed) => {
+			const hers = said.renders.findLastIndex(({ where, rows }) => where === 'inside' && rows[`a query over ${feed}`]!.some((row) => row.startsWith('north: ')));
+			return said.renders.slice(hers + 1).find(({ where }) => where === 'inside')!.at - since;
+		});
+		const mixed = said.renders.filter(({ rows }) => ['north: ', 'south: '].every((whose) => Object.values(queries(rows)).flat().some((row) => row.startsWith(whose)))).length;
+		measured.push(`${target}: where the app says nothing, the rows of the one before stood for up to ${(Math.max(...stood) / 1000).toFixed(1)} s, and ${mixed} renders had rows of both, in different feeds`);
+	},
 };
 /** When the change of person comes, in steps of the promises' queue after an answer's last byte: from the first to past the one in which its row is on the page. */
 const MOMENTS = [0, 1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 40] as const;

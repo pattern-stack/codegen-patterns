@@ -1,0 +1,8 @@
+# A part of a part: in sight while the note is, two rows away.
+entity: { name: line_mark, plural: line_marks, sync: electric }
+tenant_scoped: true
+fields:
+  workspace_id: { type: uuid, required: true }
+  text: { type: string, required: true }
+relationships:
+  line: { type: part_of, target: note_line, foreign_key: note_line_id, inverse: marks }

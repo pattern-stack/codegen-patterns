@@ -231,6 +231,13 @@ feeds: `entity new` writes them with the first entity that syncs, `project updat
 - Commands (`src/__tests__/cli/feed-routes.test.ts`): what each target is given, that `http: none` and a project where nothing syncs get none of it, a change of target, and
   `project update`; that a link's feed can be opened when both its ends sync and is `unknown_feed` when one doesn't; that the generated repository of an entity or a link that syncs refuses an override of what decides its rows; and that every feed of two fixture
   projects has the columns of the Zod schema its entity answers with. The generated `createApp` under `workspace_from: path`, where a member of two workspaces reads in each path that workspace's feed and nothing of the other's, and its refusal to start with nobody to ask (`targets/http.test.ts`).
+- **Each feed holds the rows, the columns and the values of the same person's REST list** (`test/integration/feeds-and-rest.integration.test.ts`, in `just test-electric`; the project is
+  `test/fixtures/feeds-and-rest`, generated for each target). Five people in two workspaces: two who may read everything, one who reads one end of each link, one who reads notes and their parts, one who reads
+  a base and one of its kinds. What each reads at the start is written by hand as well, because the list and the feed's rule come from one scope: a test lost in it leaves the two equal, and wrong.
+  - After each of nine changes made in plain SQL and after each is undone, and after 25 steps of random ones (`FEEDS_SEED=<n>` makes the same again), every feed holds what REST gives then.
+  - What a feed leaves out is a list by entity: a part's owner row, and for a kind its base's columns. A base's feed is refused to somebody who lacks the `read` of a kind that a grant on the base doesn't reach; REST gives them the base's list.
+  - Somebody taken out, and a role that loses a right, while every feed waits: no answer after that has a row, and the longest wait is printed.
+  - **The comparison can fail:** each feed without one test of its rule, for every test, holds a row REST doesn't give; so it is with a column nobody gets, and without the permission the feed asks for.
 - **A generated app on each HTTP target, a real Postgres and a real Electric** (`test/integration/feeds.integration.test.ts`, in `just test-electric`; the project is
   `test/fixtures/feeds`, `project init`, `entity new` and `junction new` run for each target, and `tsc` over the result). Electric runs as `electric_user`, over what the
   generated `electric.sql` published:

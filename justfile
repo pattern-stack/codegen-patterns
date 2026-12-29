@@ -259,12 +259,13 @@ test-jobs-integration:
 test-project-sync:
     bun test "{{justfile_directory()}}/test/integration/project-sync.integration.test.ts"
 
-# Electric (SYNC-0, SYNC-2, SYNC-4), on a Postgres and an Electric of its own (testcontainers, needs Docker; ~4 min): what the
+# Electric (SYNC-0, SYNC-2, SYNC-4), on a Postgres and an Electric of its own (testcontainers, needs Docker; ~5 min): what the
 # pinned Electric takes in a `where`, that a caller's feed holds the rows the generated repository returns, that a generated
-# app on each HTTP target serves its feeds and nothing else of the database, that a row leaves the page once its reader
+# app on each HTTP target serves its feeds and nothing else of the database, and in each feed the rows of the same person's REST
+# list, that a row leaves the page once its reader
 # may no longer see it, and that a generated page on each target's app never shows a row of somebody else. In CI's test-integration job. Without Docker it fails.
 test-electric:
-    bun test "{{justfile_directory()}}/test/integration/electric-where.integration.test.ts" "{{justfile_directory()}}/test/integration/feed-same-rows.integration.test.ts" "{{justfile_directory()}}/test/integration/feed-follows.integration.test.ts" "{{justfile_directory()}}/test/integration/feeds.integration.test.ts" "{{justfile_directory()}}/test/integration/feeds-leave-the-page.integration.test.ts" "{{justfile_directory()}}/test/integration/live-page.integration.test.ts"
+    bun test "{{justfile_directory()}}/test/integration/electric-where.integration.test.ts" "{{justfile_directory()}}/test/integration/feed-same-rows.integration.test.ts" "{{justfile_directory()}}/test/integration/feed-follows.integration.test.ts" "{{justfile_directory()}}/test/integration/feeds.integration.test.ts" "{{justfile_directory()}}/test/integration/feeds-and-rest.integration.test.ts" "{{justfile_directory()}}/test/integration/feeds-leave-the-page.integration.test.ts" "{{justfile_directory()}}/test/integration/live-page.integration.test.ts"
 
 # LISTEN-NOTIFY-2 (0.17.2) — `app.close()` leaves ZERO surviving LISTEN %wake%
 # backends. Boots a real Nest context with the events drainer's listen_notify ON

@@ -1,0 +1,4 @@
+entity: { name: meeting, plural: meetings, sync: electric }
+inherits: communication
+fields:
+  place: { type: string, required: true }

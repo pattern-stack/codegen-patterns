@@ -1,0 +1,7 @@
+# Hidden when it is deleted. It comes from another system too, so its table has columns that nobody gets.
+entity: { name: note, plural: notes, sync: electric }
+tenant_scoped: true
+behaviors: [timestamps, soft_delete, external_id_tracking]
+fields:
+  workspace_id: { type: uuid, required: true }
+  title: { type: string, required: true }

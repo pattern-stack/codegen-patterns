@@ -1,0 +1,4 @@
+entity: { name: call, plural: calls, sync: electric }
+inherits: communication
+fields:
+  dialled: { type: string, required: true }
