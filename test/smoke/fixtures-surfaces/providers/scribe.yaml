@@ -1,0 +1,10 @@
+slug: scribe
+display_name: Scribe
+auth:
+  type: oauth2
+  strategy: '@app/integrations/providers/scribe/scribe-oauth.strategy#ScribeOAuthStrategy'
+  scopes: [read]
+client:
+  class: '@app/integrations/providers/scribe/scribe.client#ScribeClient'
+  base_url: https://scribe.example
+surfaces: [transcript]

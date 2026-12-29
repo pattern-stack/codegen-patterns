@@ -241,8 +241,8 @@ drift-detection queries) actually read the old log.
 
 - **What is compared is what is written.** Each sink says of every key of the record how it is compared
   (`compares`, required; see `consumer-skills/integration/audit-and-detection.md`, "Diffing"). A sink you write by
-  hand names every key, `'not_compared'` for one it doesn't write; a key it doesn't name stops the run. A column the
-  sync should leave alone goes in `integration.sink.exclude_fields`.
+  hand names every key, `'not_compared'` for one it doesn't write; a change in a key it doesn't name is not noticed,
+  and the log warns of it once a run. A column the sync should leave alone goes in `integration.sink.exclude_fields`.
 
 - **Loopback-fingerprint suppression is opt-in.** If your pipeline has an
   outbound writeback path that echoes back on the next inbound poll,

@@ -205,8 +205,8 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
   (`tx.transaction`). Postgres refuses everything after a failed statement.
 - **Don't call a provider's API inside the two writes.** The transaction stays open meanwhile. Fetch what you need in
   the source.
-- **Name every key of the record in `compares`**, `'not_compared'` for one the sink doesn't write. A key it doesn't name
-  stops the run.
+- **Name every key of the record in `compares`**, `'not_compared'` for one the sink doesn't write. A change
+  in a key it doesn't name is not noticed; the log warns of it once a run.
 - **A field of a `pattern: Integrated` entity can't be named `fields` or `id`,** which the synced record has already, nor
   `<relation>_external_id` beside a `belongs_to` of that name to a synced parent. Generation refuses it, by name.
 - **`findByExternalId` MUST return canonical.** The differ compares it against

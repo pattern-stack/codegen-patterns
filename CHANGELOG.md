@@ -227,8 +227,8 @@ was never created.
 
 - **What is compared is what is written.** Each sink says of every key of the record how it is compared
   (`IIntegrationSink.compares`, required); the generator prints it. A runner over a sink without it, or with a word
-  there is no comparison for, is refused when it is made. A key of a record that nobody names stops the run before that
-  record, with an error in the log.
+  there is no comparison for, is refused when it is made. A key of a record that nobody names is not compared:
+  one warning a run names it, since a change in it alone is not noticed.
 - A record with no row here is always a change.
 - A decimal is compared by its amount, a moment by its instant (to the millisecond, whatever the offset), a boolean as
   `true`, `'true'`, `'t'`, `1` or `'1'` (and the same for false), a `json` value by its content (`"10"` and `10`
@@ -252,8 +252,12 @@ was never created.
 - Each `<entity>.sink.ts` you have needs `readonly compares = default<Entity>Compares;` (import it from
   `./<entity>.sink.generated`). TypeScript names each file, and a run over a sink without it is refused. A sink with a
   widened record, or one you wrote by hand, names its own keys, `'not_compared'` for one it doesn't write.
-- A record of your own with `providerMetadata`, `fields`, `deletedAt` or `lastModifiedAt` stops on the first run until
-  its sink names them: the old differ passed over these names.
+- **You may see a new warning, once a run:** "not in EmailSink's `compares`: threadId, …". An adapter of a surface package
+  (calendar, mail, transcript, messaging) gives its whole record, and your sink writes only your columns. Nothing is wrong
+  with the run. To end it, name these keys in `<entity>.sink.ts`:
+  `readonly compares = { ...defaultEmailCompares, threadId: 'not_compared' };`. If your sink does write one, name how it is
+  compared instead: a change in it alone is lost until you do. The line also says which of your columns the record has no
+  key for, and which key is a synced parent that `buildWrite` doesn't hand on: those columns stay empty.
 - A differ of your own has to take `compares` as its third argument. One that still takes the list of changed fields
   there compiles where it is bound untyped, and nothing can see it at run time: change it.
 - Remove `integration.differ` from `codegen.config.yaml` and `differ` from a job's YAML, and any

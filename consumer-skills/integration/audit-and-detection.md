@@ -354,9 +354,17 @@ readonly compares = defaultContactCompares;
 
 - A key the record leaves out (`undefined`) is not compared. `null` is a value.
 - A record with no row here is always a change, also when every value is empty.
-- **A record with a key that `compares` doesn't name stops the run before that record** (`UncomparedFieldError`). A widened
-  record names its own keys (`Compares<YourCanonical>`); TypeScript asks for a missing one. To keep the generated keys and
-  add one: `readonly compares: Compares<YourCanonical> = { ...defaultContactCompares, nickname: 'text' };`.
+- **A key of the record that `compares` doesn't name is not compared,** so a change in it alone is not noticed. The run goes
+  on, and one warning a run names such keys. An adapter of a surface package gives its whole record (`CanonicalEmail`), so
+  you may see `threadId` there. If your sink writes the key, name how it is compared. If not, name it `not_compared` in
+  `<entity>.sink.ts`, and the warning ends:
+  `readonly compares = { ...defaultEmailCompares, threadId: 'not_compared' };`. **Read that line at the first run of a new
+  sync:** it also names each column the record has no key for. A column `starts_at` stays empty while the package calls its
+  key `startAt`: give the column the package's name, or set `startsAt` in `buildWrite`. And a synced parent's key
+  (`channelExternalId` beside a `belongs_to` `channel`) stays empty until `buildWrite` hands it on
+  ("FK activation" in `<entity>.sink.generated.ts`).
+- A widened record names its own keys (`Compares<YourCanonical>`); TypeScript asks for a missing one. To keep the generated
+  keys and add one: `readonly compares: Compares<YourCanonical> = { ...defaultContactCompares, nickname: 'text' };`.
 - Custom fields (`fields`): a sink that writes them says `fields: 'not_compared'` and sets `reprojectsOnNoop`.
 - A sink written by hand, such as a junction's, names every key itself.
 - The runner refuses, when it is made, a sink without `compares` or with a word that isn't in this table.

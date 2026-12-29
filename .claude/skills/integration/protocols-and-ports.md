@@ -255,8 +255,8 @@ type FieldDiff = { [fieldName: string]: { from: unknown; to: unknown } };
 `deep-equal.differ.ts`; `not_compared` is never compared, `if_empty` changes only a column with no value.
 
 - A key the record leaves out (`undefined`) is not compared; `null` is a value.
-- A key on the record that `compares` doesn't name throws `UncomparedFieldError` (`nonRetryable`): the run stops before
-  the record.
+- A key on the record that `compares` doesn't name is not compared. The runner names it in a warning, once a run
+  (`tellUnnamed`): an adapter of a surface package gives more than the sink writes.
 - `existing === null` answers a map, possibly empty, never `'noop'`.
 - `value` compares a `Date` as its ISO text, a number and its text as equal, a text as it is stored
   (`storableText`), lists by content.

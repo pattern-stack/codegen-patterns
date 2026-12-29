@@ -1,0 +1,14 @@
+entity:
+  name: account
+  plural: accounts
+  surface: crm
+  pattern: Integrated
+behaviors: [timestamps]
+fields:
+  name: { type: string, required: true }
+  industry: { type: string, nullable: true }
+  employees: { type: integer, nullable: true }
+  tags: { type: string_array, nullable: true }
+integration:
+  sink:
+    emit_changes: true

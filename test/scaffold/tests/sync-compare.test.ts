@@ -251,13 +251,12 @@ d('a sync compares every column it writes (SYNC-DIFF-1)', () => {
     expect(await row()).toMatchObject({ type: null, room_id: null, seats: '1' });
   });
 
-  test('a key `compares` does not name stops the run before its record, and the cursor does not move', async () => {
-    const run = await h.sync(subscription, [
-      { externalId: 't-1', operation: 'created', record: { externalId: 't-1', fullName: 'Ada' } as never, cursor: { at: 1 }, source: 'poll' as const },
-      h.change('t-2', 2),
-    ]);
-    expect(run).toMatchObject({ status: 'failed', recordsProcessed: 0, recordsPassedOver: 0, cursorAfter: null });
-    expect(run.error).toContain("`fullName` is on the record and not in TicketSink's `compares`");
-    expect(await h.tickets()).toEqual([]);
+  test('a key `compares` does not name is written past: the row is there, and a change in it alone is a noop', async () => {
+    const wide = (id: string, at: number, more: object) => h.change(id, at, { title: id, ...more } as never);
+    expect(await h.sync(subscription, [wide('t-1', 1, { fullName: 'Ada' }), wide('t-2', 2, {})])).toMatchObject({ status: 'success', recordsProcessed: 2 });
+    expect(await h.tickets()).toHaveLength(2);
+    const again = await h.sync(subscription, [wide('t-1', 3, { fullName: 'Bo' })]);
+    expect(again.status).toBe('success');
+    expect((await h.items(again.runId)).map((i) => i.operation)).toEqual(['noop']);
   });
 });

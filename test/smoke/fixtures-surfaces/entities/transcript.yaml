@@ -1,0 +1,16 @@
+entity:
+  name: transcript
+  plural: transcripts
+  surface: transcript
+  pattern: Integrated
+behaviors: [timestamps]
+fields:
+  title: { type: string, required: true }
+  full_text: { type: string, nullable: true }
+  occurred_at: { type: datetime }
+  duration: { type: integer, nullable: true }
+  segments: { type: json, nullable: true }
+  attendee_emails: { type: string_array, nullable: true }
+integration:
+  sink:
+    emit_changes: true

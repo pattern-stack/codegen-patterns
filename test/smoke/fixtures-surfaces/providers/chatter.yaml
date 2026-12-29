@@ -1,0 +1,10 @@
+slug: chatter
+display_name: Chatter
+auth:
+  type: oauth2
+  strategy: '@app/integrations/providers/chatter/chatter-oauth.strategy#ChatterOAuthStrategy'
+  scopes: [read]
+client:
+  class: '@app/integrations/providers/chatter/chatter.client#ChatterClient'
+  base_url: https://chatter.example
+surfaces: [messaging]

@@ -157,8 +157,8 @@ meaningful.
 
 4. **What is compared is what is written** (SYNC-DIFF-1). `IIntegrationSink.compares` names every key of the
    record with a row of `COMPARISONS` (`deep-equal.differ.ts`); the generator prints it from the field's type and its
-   part in the write (`src/derived/integration/compares.ts`). No list of names leaves a column out, and a key that
-   isn't named stops the run (`UncomparedFieldError`). A record with no row here is always a change.
+   part in the write (`src/derived/integration/compares.ts`). No list of names leaves a column out. A key that
+   isn't named is not compared, and one warning a run names it. A record with no row here is always a change.
 
 5. **`IntegrationModule` does NOT provide `ExecuteIntegrationUseCase`.** Providing it
    there would force Nest to resolve `INTEGRATION_CHANGE_SOURCE` +

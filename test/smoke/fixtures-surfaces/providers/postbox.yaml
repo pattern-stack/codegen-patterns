@@ -1,0 +1,10 @@
+slug: postbox
+display_name: Postbox
+auth:
+  type: oauth2
+  strategy: '@app/integrations/providers/postbox/postbox-oauth.strategy#PostboxOAuthStrategy'
+  scopes: [read]
+client:
+  class: '@app/integrations/providers/postbox/postbox.client#PostboxClient'
+  base_url: https://postbox.example
+surfaces: [mail]

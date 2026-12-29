@@ -61,7 +61,7 @@ import { isPassing, type FailureFrom } from '../../passing-error';
 import type { DrizzleTx } from '../../types/drizzle';
 import type { IChangeSource, Change } from './integration-change-source.protocol';
 import type { ICursorStore } from './integration-cursor-store.protocol';
-import type { IFieldDiffer, FieldDiff, DiffResult } from './integration-field-diff.protocol';
+import type { Comparison, IFieldDiffer, FieldDiff } from './integration-field-diff.protocol';
 import { COMPARISONS } from './deep-equal.differ';
 import type { IIntegrationSink } from './integration-sink.protocol';
 import type { IIntegrationRunRecorder } from './integration-run-recorder.protocol';
@@ -69,7 +69,7 @@ import type {
   IIntegrationChangeEmitter,
   IntegrationChangeAction,
 } from './integration-change-emitter.protocol';
-import { SinkComparesError, UncomparedFieldError, assertTenantId } from './integration-errors';
+import { SinkComparesError, assertTenantId } from './integration-errors';
 import { RunCursor, type RunPosition } from './run-cursor';
 import { crashLine } from '../../database-steps';
 
@@ -259,16 +259,30 @@ export class IntegrationRunner<T> {
     };
   }
 
-  /** The differ's answer. A key `compares` doesn't name stops the run, and only here is the sink known. */
-  private diffOf(existing: T | null, change: Change<T>): DiffResult {
-    try {
-      return this.differ.diff(existing, change.record, this.sink.compares);
-    } catch (err) {
-      if (!(err instanceof UncomparedFieldError)) throw err;
-      const named = new UncomparedFieldError(err.field, this.sink.constructor.name);
-      this.logger.error(`integration run stops at externalId=${change.externalId}: ${named.message}`);
-      throw named;
-    }
+  /**
+   * Tells of the keys a record has and `compares` doesn't name, each once a run (`told`). An adapter may give more than
+   * the sink writes, as one of a surface package does with its whole record; but if the sink does write the key, a change
+   * in it alone is lost, so it is never passed over in silence.
+   */
+  private tellUnnamed(input: ExecuteIntegrationInput<T>, record: T, told: Set<string>): void {
+    const given = (record ?? {}) as Record<string, unknown>;
+    const compares: Readonly<Record<string, Comparison>> = this.sink.compares;
+    const fresh = Object.keys(given).filter((key) => given[key] !== undefined && !told.has(key) && !Object.hasOwn(compares, key));
+    if (fresh.length === 0) return;
+    for (const key of fresh) told.add(key);
+    const sink = this.sink.constructor.name;
+    // A column the record has no key for stays empty. It may be there by another name (`startsAt`, `startAt`).
+    const without = Object.keys(compares).filter((key) => compares[key] !== 'not_compared' && compares[key] !== 'if_empty' && given[key] === undefined);
+    // `accountExternalId`, where the sink has `accountId`: the row's synced parent, which a generated sink doesn't hand on.
+    const parents = fresh.filter((key) => key.endsWith('ExternalId') && Object.hasOwn(compares, key.replace(/ExternalId$/, 'Id')));
+    this.logger.warn(
+      [
+        `not in ${sink}'s \`compares\`: ${fresh.join(', ')}. A change in these alone is not noticed: subscription=${input.subscription.id}.`,
+        `Name each there: how it is compared if ${sink} writes it, \`not_compared\` if it doesn't.`,
+        ...(without.length === 0 ? [] : [`${sink} writes ${without.join(', ')}, which the record doesn't have: is it there by another name?`]),
+        ...(parents.length === 0 ? [] : [`${parents.join(', ')}: the row's parent, which stays empty until \`buildWrite\` hands it on.`]),
+      ].join(' '),
+    );
   }
 
   private readTakesTx(method: keyof typeof SINK_WRITES): boolean {
@@ -331,8 +345,10 @@ export class IntegrationRunner<T> {
 
     try {
       let previous: string | null = null;
+      const told = new Set<string>();
       for await (const change of source.listChanges(input.subscription, cursorBefore)) {
         recordsFound++;
+        if (change.operation !== 'deleted') this.tellUnnamed(input, change.record, told);
 
         // A record nobody can name is never written. Its log row says where it stood, under an id that can be stored.
         const unusable = unusableId(change.externalId);
@@ -516,7 +532,7 @@ export class IntegrationRunner<T> {
       input.userId,
       change.externalId,
     );
-    const diff = this.diffOf(existing, change);
+    const diff = this.differ.diff(existing, change.record, this.sink.compares);
 
     // Sinks that declare `reprojectsOnNoop` reproject side data the differ can't see (e.g. EAV field_values), so they
     // are called anyway. The canonical state is unchanged: the audit `operation` stays `'noop'` and no event is sent.
