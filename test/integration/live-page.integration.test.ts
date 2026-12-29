@@ -235,7 +235,7 @@ class Page {
 			const said = await this.tell({ do: 'say' });
 			const wrong = missing(said);
 			if (wrong.length === 0) return said;
-			if (Date.now() > giveUp) throw new Error(`after ${seconds} seconds the page still differs:\n${wrong.slice(0, 20).join('\n')}\nIt says: ${lastOf(said, 'inside')?.problems.join(', ') || 'no problem'}`);
+			if (Date.now() > giveUp) throw new Error(`after ${seconds} seconds the page still differs:\n${wrong.slice(0, 20).join('\n')}\nIt says: ${lastOf(said, 'inside')?.problems.join(', ') || 'no problem'}\nLoading: ${lastOf(said, 'inside')?.loading.join(', ') || 'nothing'}\nWithout an answer: ${said.asked.filter((one) => one.to === undefined && !one.waits).map((one) => `${one.feed ?? one.path} for ${Date.now() - one.from} ms`).join(', ') || 'no question'}`);
 		}
 	}
 

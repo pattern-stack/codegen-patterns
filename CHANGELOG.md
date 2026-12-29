@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A live list no longer stays empty for 45 seconds without a word
+
+Electric can forget a request that comes in the moment it makes a feed: the second of two at once, as React's strict mode sends them,
+or two tabs of one person. The page was empty until Electric gave up on it, and said nothing.
+
+- **The server asks once more** when Electric hasn't begun to answer after 3 seconds, and is answered at once.
+  Each time is a line in the server's log, with how many there were since it started.
+- **A page says `unavailable` when a feed's question has had no answer for 20 seconds,** whatever the reason, and asks anew after 60.
+  An answer that has begun is never cut, so a big table may take as long as it needs.
+- Generate again; with a vendored runtime, `codegen project update` first.
+
 ### A save on a page with no list open no longer says that it failed
 
 `useCreate…` and `useUpdate…` of an entity read over REST ended in `SyncNotInitializedError` when nothing on the page had

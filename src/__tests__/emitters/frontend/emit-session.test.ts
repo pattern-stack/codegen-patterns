@@ -26,7 +26,7 @@ const PROJECTS = {
  * use of those in types of their own.
  */
 const OLDEST_NODE_GLOBALS = [
-	...['AbortSignal', 'Blob', 'Headers', 'Response', 'URL', 'URLSearchParams', 'console'].map((name) => `declare var ${name}: any; type ${name} = any;`),
+	...['AbortController', 'AbortSignal', 'Blob', 'Headers', 'Response', 'URL', 'URLSearchParams', 'console'].map((name) => `declare var ${name}: any; type ${name} = any;`),
 	'declare function fetch(input: any, init?: any): Promise<any>;',
 	'declare function setTimeout(run: (...args: any[]) => void, ms?: number): any;',
 	'declare function clearTimeout(timer: any): void;',

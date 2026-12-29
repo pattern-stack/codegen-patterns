@@ -93,7 +93,7 @@ point a browser at Electric, and never write a route that proxies it.
 **With the generated browser code (`browser.md`) there is nothing to write:** a live entity's collection, hooks and graph ask for its feed by name, once the page says whose it is
 (`<Session of={…}>`, "Whose page it is" there). Until then the problem is `no_session` and the lists are empty.
 
-- A refused feed is emptied and says why. One that can't be reached keeps its rows and is asked for again until it comes back.
+- A refused feed is emptied and says why. One that can't be reached, or hasn't begun to answer after 20 seconds, says `unavailable`, keeps its rows and is asked for again until it comes back.
 - An entity with `load: on_demand`, and its whole family, is read over REST there for now: a table too big to load whole.
 - **Serve the page over HTTP/2 when it reads five or more live tables.** Over HTTP/1.1 only four of its feeds wait for a change; each of the others is asked every 5 seconds, so a change there, your own save too, shows up to
   about 5 seconds later. The console says once which these are. On a plain `http:` address that isn't `localhost` it is two for each window.

@@ -386,6 +386,97 @@ describe('how long it stays open', () => {
 		});
 	});
 
+	describe('a request that is to be answered now', () => {
+		/** A question Electric says nothing to, until whoever asked lets go of it. */
+		const left = () => new Promise<Response>((_, reject) => asked.at(-1)!.init.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+		const again = (ms: number, times: number) => `the feed tasks: Electric had not begun to answer after ${ms} ms and is asked once more (number ${times} since the app started)`;
+		/** An Electric that forgets the first who asks, and answers whoever asks next. */
+		const forgetful = (over: Partial<ShapeGatewayOptions> = {}) =>
+			gateway(async () => {
+				if (asked.length > 1) return answers()();
+				return left();
+			}, { askAgainMs: 20, ...over });
+
+		it.each([
+			['a first load', () => request(WHOLE, '&offset=-1')],
+			['a subset', () => post(ON_DEMAND, { limit: 1 })],
+		])('is asked once more when Electric has forgotten it: %s', async (_what, ask) => {
+			const answer = await forgetful()(ask());
+			expect([answer.status, await answer.text()]).toEqual([200, ROWS]);
+			expect(asked.map(({ url }) => String(url))).toEqual([String(asked[0]!.url), String(asked[0]!.url)]);
+			expect(asked.map(({ init }) => init.body)).toEqual([asked[0]!.init.body, asked[0]!.init.body]);
+			expect(asked.map(({ init }) => init.signal!.aborted)).toEqual([true, false]);
+			expect(logged).toEqual([again(20, 1)]);
+		});
+
+		it('is a line in the log each time, with how many there were, and none when Electric answers in time', async () => {
+			// Every other question is forgotten.
+			const load = gateway(() => (asked.length % 2 === 0 ? answers()() : left()), { askAgainMs: 10 });
+			for (let i = 0; i < 2; i += 1) expect((await load(request(WHOLE, '&offset=-1'))).status).toBe(200);
+			expect(logged).toEqual([again(10, 1), again(10, 2)]);
+			logged = [];
+			await gateway(answers(), { askAgainMs: 10 })(request(WHOLE, '&offset=-1'));
+			await Bun.sleep(30);
+			expect(logged).toEqual([]);
+		});
+
+		it('gets its rows when the second question takes long too, and is not asked a third time', async () => {
+			const load = gateway(() => (asked.length === 1 ? left() : Bun.sleep(80).then(answers())), { askAgainMs: 10 });
+			const answer = await load(request(WHOLE, '&offset=-1'));
+			expect([answer.status, await answer.text()]).toEqual([200, ROWS]);
+			expect(asked).toHaveLength(2);
+		});
+
+		it('is asked once more and no oftener: the second waits as long as it takes', async () => {
+			const caller = new AbortController();
+			const load = gateway(left, { askAgainMs: 10 })(
+				request(WHOLE, '&offset=-1', { signal: caller.signal }),
+			);
+			await Bun.sleep(80);
+			expect(asked.map(({ init }) => init.signal!.aborted)).toEqual([true, false]);
+			caller.abort();
+			expect((await load).status).toBe(502);
+			expect(asked.map(({ init }) => init.signal!.aborted)).toEqual([true, true]);
+			expect(logged).toEqual([again(10, 1)]);
+		});
+
+		it('is not asked again once it is answered, however long the answer takes, or once its caller has left', async () => {
+			let end = (): void => {};
+			const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('[')); end = () => { c.enqueue(new TextEncoder().encode(']')); c.close(); }; } });
+			const answer = await gateway(answers(200, {}, body), { askAgainMs: 20 })(request(WHOLE, '&offset=-1'));
+			setTimeout(end, 80);
+			expect(await answer.text()).toBe('[]');
+			expect(asked).toHaveLength(1);
+
+			const caller = new AbortController();
+			asked.length = 0;
+			const load = forgetful()(request(WHOLE, '&offset=-1', { signal: caller.signal }));
+			await Bun.sleep(1);
+			caller.abort();
+			await load;
+			await Bun.sleep(40);
+			expect(asked).toHaveLength(1);
+			expect(logged).toEqual([]);
+		});
+
+		it('an Electric that is not there is told at once, and one that is gone by the second time as well', async () => {
+			const refused = Object.assign(new Error('x'), { code: 'ConnectionRefused' });
+			expect((await gateway(async () => { throw refused; }, { askAgainMs: 20 })(request(WHOLE, '&offset=-1'))).status).toBe(502);
+			expect(asked).toHaveLength(1);
+			asked.length = 0;
+			expect((await gateway(() => (asked.length === 1 ? left() : Promise.reject(refused)), { askAgainMs: 20 })(request(WHOLE, '&offset=-1'))).status).toBe(502);
+			expect(asked).toHaveLength(2);
+			const gone = "the feed tasks: Electric can't be reached (ConnectionRefused)";
+			expect(logged).toEqual([gone, again(20, 1), gone]);
+		});
+
+		it('one that waits for a change is not asked again', async () => {
+			const answer = await gateway(left, { askAgainMs: 10, longestWaitMs: 60 })(request(WHOLE, '&live=true'));
+			expect(answer.status).toBe(502);
+			expect(asked).toHaveLength(1);
+		});
+	});
+
 	it('a caller who leaves closes Electric too, waiting or reading, and one who has left already never opens it', async () => {
 		const { seen, answer } = endless();
 		const response = await gateway(answer)(request(WHOLE, '&live=true'));
