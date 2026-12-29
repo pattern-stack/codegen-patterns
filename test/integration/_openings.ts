@@ -4,6 +4,7 @@
  */
 import type { ElectricStack } from './_electric';
 import type { FeedRule } from '../../runtime/sync/feed-rule';
+import { ASK_AGAIN_MS } from '../../runtime/sync/gateway';
 import type { FeedDefinition } from '../../runtime/sync/open-feed';
 import type { FeedPosition, FeedSource } from './_feed';
 
@@ -43,17 +44,39 @@ async function said(source: FeedSource, { query, body }: Way): Promise<string> {
 	for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
 	const waits = query.live === 'true';
 	const signal = AbortSignal.timeout(waits ? WAIT_MS : ANSWER_MS);
-	try {
-		const response = await fetch(url, {
-			signal,
+	const ask = (until: AbortSignal) =>
+		fetch(url, {
+			signal: until,
 			headers: { ...source.headers, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
 			...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
 		});
+	try {
+		const response = await (source.direct && !waits ? askTwice(ask, signal) : ask(signal));
 		// What an answer says in its headers is said too.
 		return `${JSON.stringify([...response.headers])} ${await response.text()}`;
 	} catch (error) {
 		if (waits && signal.aborted) return '';
 		throw error;
+	}
+}
+
+/**
+ * Electric can forget a question that comes in the moment it makes a feed, and all the ways are asked at once. The gateway lets go
+ * of such a question and asks once more; asked of Electric itself, the test does it. A feed behind the gateway is asked once, so a
+ * gateway that forgets as well is still a red.
+ */
+async function askTwice(ask: (until: AbortSignal) => Promise<Response>, signal: AbortSignal): Promise<Response> {
+	const first = new AbortController();
+	const letGo = setTimeout(() => first.abort(), ASK_AGAIN_MS);
+	try {
+		return await ask(AbortSignal.any([first.signal, signal]));
+	} catch (error) {
+		if (!first.signal.aborted || signal.aborted) throw error;
+		console.warn(`[test] Electric had not begun to answer a question of the test's own after ${ASK_AGAIN_MS} ms and is asked once more`);
+		return await ask(signal);
+	} finally {
+		// An answer that has begun is never cut.
+		clearTimeout(letGo);
 	}
 }
 
@@ -75,6 +98,7 @@ export async function readBack(
  */
 export function sharedFeed(stack: ElectricStack, { table, where, params }: FeedRule, { columns, load }: Pick<FeedDefinition, 'columns' | 'load'>): FeedSource {
 	return {
+		direct: true,
 		shapeUrl() {
 			const url = stack.shapeUrl();
 			url.searchParams.set('table', table);
