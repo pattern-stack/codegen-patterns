@@ -11,7 +11,7 @@
  */
 import { onceMore } from '../given-up';
 import { inTransactionAgain } from './inheritance';
-import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { AnyRelations } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { DrizzleTx } from '../types/drizzle';
@@ -281,7 +281,8 @@ export abstract class IntegratedEntityRepository<
 
   /**
    * Integration "delete" by external id, provider-scoped. When `softDelete: true`,
-   * sets `deletedAt`. When `softDelete: false`, tombstone-by-clearing: null out
+   * sets `deletedAt` on a row that isn't deleted yet, so a delete that is read
+   * again changes nothing and returns `null`. When `softDelete: false`, tombstone-by-clearing: null out
    * `external_id`/`provider` so the row no longer matches future inbound
    * changes while preserving local-id references. Returns `{ id }` or `null`.
    */
@@ -308,6 +309,7 @@ export abstract class IntegratedEntityRepository<
             and(
               eq(this.col('provider'), provider),
               eq(this.col('externalId'), externalId),
+              this.integrationConfig.softDelete ? isNull(this.col('deletedAt')) : undefined,
             ),
           ),
         )

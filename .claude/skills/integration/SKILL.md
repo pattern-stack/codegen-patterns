@@ -79,7 +79,7 @@ subsystems with different lifecycles. Don't collapse them.
 2. diff against local state
 3. apply (upsert or soft-delete)
 4. record delta
-5. emit event (consumer-owned wiring)
+5. emit event (with `emit_changes`, else consumer wiring)
 
 Steps 2–5 are machinery the subsystem owns. Step 1 is the `IChangeSource<T>`
 port — per-provider, per-entity, per-detection-mode. Three detection
@@ -149,7 +149,9 @@ meaningful.
    doesn't interpret the cursor shape.
 
 3. **The cursor never passes a record the run had no right to skip**
-   (CURSOR-1). A refused record (its error is about who is asking)
+   (CURSOR-1). A record's row, event and audit row are one transaction
+   (SYNC-TX-1); an error that isn't the record's own, twice, stops the run
+   before it. A refused record (its error is about who is asking)
    stops the run with the cursor before it. When every record fails the
    cursor stays where it was. When some fail beside others that were
    processed, the run moves on and `recordsPassedOver` says how many it
@@ -358,8 +360,8 @@ Generator pieces:
 
 ## Cross-links
 
-- Events SKILL.md — integration can `TypedEventBus.publish(...)` after each
-  successful upsert (consumer wires this; the subsystem doesn't).
+- Events SKILL.md — the runner publishes change events in the record's
+  transaction (`emit_changes`); a sink can publish its own on the same `tx`.
 - Jobs SKILL.md — integration is typically triggered by a scheduled job
   (polling) or on-demand via `action: 'manual'` from a CLI / operator
   action.

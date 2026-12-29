@@ -419,6 +419,14 @@ export * from '@gen/modules/receipt-categories/receipt-category.entity';
 // UNIQUE-1: a unique per person, with the tenant and the person each empty or not.
 export * from '@gen/modules/tasks/task.entity';
 export * from '@gen/modules/todos/todo.entity';
+// SYNC-TX-1: an entity a sync writes, and the sync's own tables.
+export * from '@gen/modules/tickets/ticket.entity';
+export * from '@shared/subsystems/integration/integration-audit.schema';
+// Installed with it, and `project database --apply` checks every installed subsystem's tables.
+export * from '@shared/subsystems/auth/auth-oauth-state.schema';
+// SYNC-TX-1: a synced entity with custom fields, and its value table.
+export * from '@gen/modules/dossiers/dossier.entity';
+export * from '@gen/modules/field-values/field-value.entity';
 // UNIQUE-1: a unique over the live rows, and a one-to-one key beside one.
 export * from '@gen/modules/bookmarks/bookmark.entity';
 export * from '@gen/modules/bookmark-covers/bookmark-cover.entity';

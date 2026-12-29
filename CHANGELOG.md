@@ -4,6 +4,40 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A synced record is one transaction (SYNC-TX-1)
+
+Spec: `docs/specs/SYNC-TX-1.md`. In a sync, a record's row, its change event and its log row are written together or not
+at all. Before, a process killed or a publish failing between them lost the event for good, and a cut connection passed
+the record over with the run `success`.
+
+- A record's own error is passed over, as before. Any other (a cut connection, a deadlock, a timeout, a missing column, a
+  failed publish) is tried once more; then the run **stops before that record**, `failed`, and says which and why. The
+  next run goes on there.
+- The log keeps Postgres's words and code, without the value it refused.
+- After a source that breaks, the next run reads the records of the last time again, as `noop`. A source that gives
+  several changes of one record in a run has them played again: events can double, and without `soft_delete` a delete
+  followed by a create makes a new row.
+- A value Postgres can't read is the record's own, wherever it was refused. Half a character in a changed field becomes
+  U+FFFD in the event and the log row, so a title cut inside an emoji no longer stops a sync.
+- A record with no usable external id is passed over and logged as `(no id)`, with the record before it.
+- Custom fields (`eav: true`) are read on the write's transaction, not on a second connection. A generated repository's
+  `list` takes the transaction as a second argument.
+- A delete that is read again does nothing: no second stamp, no second event.
+- On the `redis` bus an event can now go out twice, or without its row, where before it could be lost. The memory
+  backends roll nothing back.
+
+#### Upgrading
+
+- **Breaking:** a sink you wrote, or a sink method you override, takes `tx` last and uses it for every statement. It
+  still compiles without it: the runner warns once and calls it before the transaction, and its row can then be kept
+  without its event. Don't catch a database error on `tx`, and don't call a provider's API inside the write.
+- With `runtime: vendored` run `codegen project update` first. Then run `codegen entity new --all`: the generated sinks
+  take `tx`.
+- **Breaking:** a test double of the run recorder adds `transaction(work)`.
+- A stopped run is returned, not thrown. A job that runs a sync has to throw when `status` is `failed`, or its step
+  counts as done.
+- No migration.
+
 ### A live list no longer stays empty for 45 seconds without a word
 
 Electric can forget a request that comes in the moment it makes a feed: the second of two at once, as React's strict mode sends them,

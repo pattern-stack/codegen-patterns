@@ -239,9 +239,11 @@ export class ContactRepository extends IntegratedEntityRepository<
    */
   override async list<W extends ContactInclude = ContactNoInclude, C extends ContactColumns | undefined = undefined>(
     query?: ListOptions<typeof contacts> & ReadOptions<W, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<ContactResult<W, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.contacts.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.contacts.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,

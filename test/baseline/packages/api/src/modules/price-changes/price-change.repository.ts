@@ -174,9 +174,11 @@ export class PriceChangeRepository extends BaseRepository<PriceChange, typeof pr
    */
   override async list<W extends PriceChangeInclude = PriceChangeNoInclude, C extends PriceChangeColumns | undefined = undefined>(
     query?: ListOptions<typeof price_changes> & ReadOptions<W, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<PriceChangeResult<W, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.price_changes.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.price_changes.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,

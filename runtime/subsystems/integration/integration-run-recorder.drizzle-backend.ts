@@ -28,7 +28,7 @@
  *     the run-id for downstream mutations.
  */
 import { and, desc, eq, isNull, type SQL } from 'drizzle-orm';
-import type { DrizzleClient } from '../../types/drizzle';
+import type { DrizzleClient, DrizzleTx } from '../../types/drizzle';
 import type {
   CompleteRunInput,
   IIntegrationRunRecorder,
@@ -78,7 +78,12 @@ export class DrizzleIntegrationRunRecorder implements IIntegrationRunRecorder {
     return { id };
   }
 
-  async recordItem(input: RecordItemInput): Promise<void> {
+  transaction<R>(work: (tx?: DrizzleTx) => Promise<R>): Promise<R> {
+    // A plain transaction, not `onceMore`: the runner's second try runs the record again from its read (SYNC-TX-1).
+    return this.db.transaction((tx) => work(tx as DrizzleTx));
+  }
+
+  async recordItem(input: RecordItemInput, tx?: DrizzleTx): Promise<void> {
     assertTenantId(input.tenantId, {
       multiTenant: this.multiTenant,
       operation: 'recordItem',
@@ -89,7 +94,7 @@ export class DrizzleIntegrationRunRecorder implements IIntegrationRunRecorder {
     // the validation failure, not a DB constraint error.
     FieldDiffSchema.parse(input.changedFields);
 
-    await this.db.insert(integrationRunItems).values({
+    await (tx ?? this.db).insert(integrationRunItems).values({
       integrationRunId: input.integrationRunId,
       entityType: input.entityType,
       externalId: input.externalId,

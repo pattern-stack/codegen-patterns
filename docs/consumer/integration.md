@@ -203,9 +203,9 @@ export class SalesforceOpportunityChangeSource
 }
 ```
 
-The orchestrator persists `change.cursor` as the iterator advances; on a
-successful run the last-yielded cursor becomes `integration_subscriptions.cursor`
-for the next run.
+The orchestrator saves the cursor once, at the end of the run, in `integration_subscriptions.cursor`: after a whole read,
+the last record's. A run that stops before a record saves a position before it, and one whose source throws the one
+before the last settled time.
 
 ### `IIntegrationSink<T>` — the write surface
 
@@ -214,15 +214,21 @@ externally; internal mapping (canonical → local columns, EAV dual-write,
 FK resolution) stays inside the implementation.
 
 ```ts
-import type { IIntegrationSink } from '@shared/subsystems/integration';
+import type { DrizzleTx, IIntegrationSink } from '@shared/subsystems/integration';
 
 @Injectable()
 export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpportunity> {
   async findByExternalId(userId: string, externalId: string) { /* ... */ }
-  async upsertByExternalId(userId: string, record: CanonicalOpportunity, provider: string) { /* ... */ }
-  async softDeleteByExternalId(userId: string, externalId: string) { /* ... */ }
+  async upsertByExternalId(userId: string, record: CanonicalOpportunity, provider: string, tx?: DrizzleTx) { /* ... */ }
+  async softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx) { /* ... */ }
 }
 ```
+
+A record's row, change event and log row are one transaction, so both writes use `tx` for every statement. A record is
+all there or not at all; an error that isn't the record's own is tried once more, then the run stops before it, `failed`.
+`execute` returns that, it doesn't throw: a job that runs a sync has to throw when `status` is `failed`. The rules for a
+sink, and what to do when a run stops at the same record each time, are in the integration consumer skill
+(`consumer-skills/integration/`).
 
 ### Audit model
 
@@ -231,7 +237,7 @@ Every run produces:
 - One `integration_runs` row with `direction` (`inbound|outbound`), `action`
   (`poll|cdc|webhook|manual|writeback`), `status`, counts, cursor
   before/after, and duration.
-- One `integration_run_items` row per record processed. `changed_fields` is a
+- One `integration_run_items` row per record processed or failed (none for the record a run stopped before). `changed_fields` is a
   structured `{ fieldName: { from, to } }` jsonb per ADR-0003 — rejected
   at the recorder if it doesn't parse against `FieldDiffSchema`. This
   means queries like *"when did this opportunity first become Closed

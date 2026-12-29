@@ -132,7 +132,7 @@ export {
   INTEGRATION_CHANGE_SOURCE,
   INTEGRATION_SINK,
 } from './integration';
-export type { IIntegrationSink } from './integration';
+export type { IIntegrationSink, DrizzleTx } from './integration';
 
 // Integration — EMIT-CHANGES seam. The generated per-entity change-emitter
 // (`<entity>.change-emitter.ts`) imports the `INTEGRATION_CHANGE_EMITTER` token

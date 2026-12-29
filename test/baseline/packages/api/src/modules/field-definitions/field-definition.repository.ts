@@ -171,9 +171,11 @@ export class FieldDefinitionRepository extends BaseRepository<FieldDefinition, t
    */
   override async list<W extends FieldDefinitionInclude = FieldDefinitionNoInclude, C extends FieldDefinitionColumns | undefined = undefined>(
     query?: ListOptions<typeof field_definitions> & ReadOptions<W, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<FieldDefinitionResult<W, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.field_definitions.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.field_definitions.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,

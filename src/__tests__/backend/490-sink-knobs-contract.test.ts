@@ -350,7 +350,7 @@ describe('#490 contract (d): resolveSoftDeleteBoolean + deleteMode agree', () =>
     );
     const sinkOut = generateSinkBase(sinkInput);
     expect(sinkOut).toContain(
-      'return this.repo.softDeleteByExternalId(externalId, this.provider);',
+      'return this.repo.softDeleteByExternalId(externalId, this.provider, tx);',
     );
   });
 });

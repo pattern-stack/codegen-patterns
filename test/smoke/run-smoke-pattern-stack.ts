@@ -44,6 +44,7 @@ const FIXTURES_DIR = path.join(import.meta.dirname, 'fixtures-pattern-stack');
 /** PW-3c: the junctions, a sibling folder so the entity loaders never read them as entities. */
 const JUNCTIONS_DIR = path.join(import.meta.dirname, 'fixtures-pattern-stack-junctions');
 const USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'crud-check.ts');
+const SYNC_USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'sync-check.ts');
 /** J-1: the jobs check (the bridge, the kill and restart) and the jobs it runs, copied into `src/` and `src/jobs/`. */
 const JOBS_USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'jobs-check.ts');
 const ACCESS_USAGE_FILE = path.join(import.meta.dirname, 'fixtures-pattern-stack-usage', 'access-check.ts');
@@ -113,6 +114,20 @@ function tripwireCanFail(tmpDir: string, dbUrl: string, publish: () => string): 
 		if (!problem.includes(named)) fail(`with no actor in a job's steps, the tripwire should name "${named}":\n${problem || JSON.stringify(lines)}`);
 	}
 	log("actor tripwire: with the run scope's runAs taken out, it names the read of invoices and the write of people in its transaction");
+}
+
+/**
+ * SYNC-TX-1: a sync killed between a record's event and its log row, then a run that stops before that record, then
+ * one that finishes, each record's row and event there once (`fixtures-pattern-stack-usage/sync-check.ts`).
+ */
+function killAndReadAgain(tmpDir: string, dbUrl: string): void {
+	const { flag, env, report } = watched(tmpDir, 'sync-kill', 'own-work');
+	const killed = spawnSync('bun', [...flag, 'src/sync-check.ts', 'kill', dbUrl], { cwd: tmpDir, env, encoding: 'utf8', timeout: 30_000 });
+	const subscriptionId = /subscription (\S+)/.exec(killed.stdout)?.[1];
+	if (killed.signal !== 'SIGKILL' || !subscriptionId) fail(`the sync should have been killed in its second record (${killed.signal ?? killed.status}):\n${killed.stdout}${killed.stderr}`);
+	holdActors('sync-kill', report);
+	runWatched(tmpDir, 'sync-resume', 'own-work', ['src/sync-check.ts', 'resume', dbUrl, subscriptionId!]);
+	log('sync: a process killed in a record left nothing of it; a failing publish stopped the run before it, and the next run wrote each row and event once');
 }
 
 /**
@@ -298,6 +313,7 @@ async function main(): Promise<number> {
 		run(`${CLI} junction new --all --force`, tmpDir);
 		// The consumer's usage, compiled with the project: every key it reads is the composition's real API.
 		fs.copyFileSync(USAGE_FILE, path.join(tmpDir, 'src', 'crud-check.ts'));
+		fs.copyFileSync(SYNC_USAGE_FILE, path.join(tmpDir, 'src', 'sync-check.ts'));
 		fs.copyFileSync(JOBS_USAGE_FILE, path.join(tmpDir, 'src', 'jobs-check.ts'));
 		// ACCESS-1: the permission catalog and the resolved grants, as a consumer reads them (its `@ts-expect-error`s
 		// hold "an unknown permission is a compile error").
@@ -438,6 +454,8 @@ async function main(): Promise<number> {
 				log('jobs: invoice_created started invoice.follow_up through the bridge, and it completed; a run killed mid-step resumed in a new process');
 				log('actors: every statement on an entity ran as somebody whose grants were resolved, and in the bridge and job processes as the app itself');
 				tripwireCanFail(tmpDir, dbUrl, publish);
+				// Last: its events name invoices that don't exist, which no bridge process should drain before its own.
+				killAndReadAgain(tmpDir, dbUrl);
 			} finally {
 				admin(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
 			}

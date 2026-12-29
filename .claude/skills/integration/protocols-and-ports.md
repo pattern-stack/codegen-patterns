@@ -185,8 +185,8 @@ mapping stays inside.
 ```ts
 interface IIntegrationSink<TCanonical> {
   findByExternalId(userId: string, externalId: string): Promise<TCanonical | null>;
-  upsertByExternalId(userId: string, record: TCanonical, provider: string): Promise<{ id: string; saved: TCanonical }>;
-  softDeleteByExternalId(userId: string, externalId: string): Promise<{ id: string } | null>;
+  upsertByExternalId(userId: string, record: TCanonical, provider: string, tx?: DrizzleTx): Promise<{ id: string; saved: TCanonical }>;
+  softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
 }
 ```
 
@@ -196,11 +196,11 @@ The differ compares `existing` (from the sink) against
 makes every row look "changed." If the local row uses a different
 column name or shape, project it inside the sink.
 
-**`upsertByExternalId` owns the transactional envelope.** Canonical
-columns, FK resolution (`account_id` from `accountExternalId`), EAV
-dual-write (when the entity has `fields`), `user_id` + `provider`
-stamping — all happen inside the sink's transaction. The subsystem
-never reaches around the sink to write to local tables.
+**The two writes run in the runner's transaction, `tx`** (SYNC-TX-1). Canonical columns, FK resolution (`account_id`
+from `accountExternalId`), EAV dual-write (when the entity has `fields`), `user_id` + `provider` stamping all happen
+inside the sink, on `tx`, never in a transaction of its own. A method that declares no `tx` still fits the port; the
+runner calls it before the transaction and warns. Don't catch a database error on `tx` (except inside `tx.transaction`),
+and don't call a provider's API inside the writes. The subsystem never reaches around the sink to write local tables.
 
 **Return the local id from `upsert`.** The orchestrator records it on
 `integration_run_items.local_id` for later drill-down joins between the audit
@@ -313,7 +313,8 @@ once per record.
 ```ts
 interface IIntegrationRunRecorder {
   startRun(input: StartRunInput): Promise<{ id: string }>;
-  recordItem(input: RecordItemInput): Promise<void>;
+  recordItem(input: RecordItemInput, tx?: DrizzleTx): Promise<void>;
+  transaction<R>(work: (tx?: DrizzleTx) => Promise<R>): Promise<R>;  // once; memory: work(undefined)
   completeRun(runId: string, input: CompleteRunInput): Promise<void>;
 }
 ```

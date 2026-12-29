@@ -1,0 +1,12 @@
+# SYNC-TX-1: what gives `ticket` its sink and change emitter. The two classes are stand-ins: generation checks that
+# they are there, resolved from the generated project's root, which is the repo root here.
+slug: helpdesk
+display_name: Helpdesk
+auth:
+  type: oauth2
+  strategy: './test/scaffold/definitions/stubs/helpdesk-oauth.strategy#HelpdeskOAuthStrategy'
+  scopes: [api]
+client:
+  class: './test/scaffold/definitions/stubs/helpdesk.client#HelpdeskClient'
+  base_url: https://helpdesk.example
+surfaces: [crm]

@@ -162,9 +162,11 @@ export class NoticeRepository extends BaseRepository<Notice, typeof notices, Rel
    */
   override async list<C extends NoticeColumns | undefined = undefined>(
     query?: ListOptions<typeof notices> & ReadOptions<never, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<NoticeResult<NoticeNoInclude, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.notices.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.notices.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       orderBy: sort === undefined || sort.length === 0 ? undefined : (t) => this.orderByOn(t, sort) ?? [],

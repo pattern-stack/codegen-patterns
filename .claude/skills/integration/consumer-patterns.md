@@ -145,7 +145,7 @@ export class SalesforceOpportunityChangeSource
 
 ```ts
 import { Inject, Injectable } from '@nestjs/common';
-import type { IIntegrationSink } from '@shared/subsystems/integration';
+import type { DrizzleTx, IIntegrationSink } from '@shared/subsystems/integration';
 import { DRIZZLE } from '@shared/constants/tokens';
 import type { DrizzleClient } from '@shared/types/drizzle';
 
@@ -172,53 +172,33 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
     userId: string,
     record: CanonicalOpportunity,
     provider: string,
+    tx?: DrizzleTx,
   ): Promise<{ id: string; saved: CanonicalOpportunity }> {
-    // Single transaction spanning FK resolve + row upsert + EAV dual-write.
-    return this.db.transaction(async (tx) => {
-      const accountId = record.accountExternalId
-        ? await this.accounts.findByExternalIdRequired(
-            userId,
-            record.accountExternalId,
-            tx,
-          ).then((a) => a.id)
-        : null;
-
-      const { id, saved } = await this.opportunities.upsert(
-        userId,
-        { ...record, accountId, provider },
-        { tx },
-      );
-
-      await this.fields.integrationFromCanonical(
-        'opportunity',
-        id,
-        record.fields ?? {},
-        tx,
-      );
-
-      return { id, saved: toCanonical(saved, record.fields ?? {}) };
-    });
+    // Every statement on the runner's `tx`: FK resolve, row upsert, EAV dual-write.
+    const row = await this.opportunities.integrationUpsertOne(toWrite(record, userId), provider, tx);
+    await this.fields.integrationFromCanonical('opportunity', row.id, record.fields ?? {}, tx);
+    return { id: row.id, saved: toCanonical(row, record.fields ?? {}) };
   }
 
   async softDeleteByExternalId(
     userId: string,
     externalId: string,
+    tx?: DrizzleTx,
   ): Promise<{ id: string } | null> {
-    const result = await this.opportunities.softDeleteByExternalId(
-      userId,
-      externalId,
-    );
-    return result ? { id: result.id } : null;
+    return this.opportunities.softDeleteByExternalId(externalId, 'salesforce-crm', tx);
   }
 }
 ```
 
+(`opportunities` is the generated `OpportunityRepository`; `integrationUpsertOne` resolves parents by external id.)
+
 **The sink is where provider-specific write policy lives:**
 
 - EAV dual-write (canonical columns + `field_values` rows for custom
-  fields) — a single transaction spanning both.
-- FK resolution — `accountExternalId` → local `account.id` via a
-  repository lookup.
+  fields) — both on the runner's `tx`, the one transaction of the record.
+- FK resolution — `accountExternalId` → local `account.id`.
+- Never catching a database error on `tx` (unless in `tx.transaction`), and
+  never calling a provider's API inside the two writes: the transaction is open.
 - `provider` stamping on the saved row so downstream consumers can
   filter "show me all opportunities integrated from Salesforce vs.
   HubSpot."
@@ -238,22 +218,19 @@ the differ.
 
 ### Scheduled job (typical polling)
 
-```ts
-@JobHandler({ type: 'integration_opportunity_poll', pool: 'events_inbound' })
-export class IntegrationOpportunityPollHandler {
-  constructor(private readonly execute: ExecuteIntegrationUseCase<CanonicalOpportunity>) {}
+A `defineJob` factory whose step calls `execute` (the whole shape is in
+`consumer-skills/integration/change-sources-and-sinks.md`):
 
-  async handle(input: { subscriptionId: string; tenantId?: string }) {
-    return this.execute.execute({
-      subscription: { id: input.subscriptionId, domain: 'opportunity' },
-      userId: 'system',
-      provider: 'salesforce-crm',
-      direction: 'inbound',
-      action: 'poll',
-      tenantId: input.tenantId ?? null,
-    });
-  }
-}
+```ts
+run: async ({ input, tenantId }) => {
+  const result = await execute.execute({
+    subscription: { id: input.subscriptionId, domain: 'opportunity' },
+    userId: 'system', provider: 'salesforce-crm', direction: 'inbound', action: 'poll', tenantId,
+  });
+  // A stopped run is returned, not thrown: throw, or the step counts as done.
+  if (result.status === 'failed') throw new Error(`sync ${result.runId} failed: ${result.error}`);
+  return { recordsProcessed: result.recordsProcessed };
+},
 ```
 
 Schedule the job with a cron trigger (see jobs SKILL.md §scheduling).
@@ -300,26 +277,21 @@ await this.execute.execute({
 
 ## Emitting events on successful integration
 
-The orchestrator does not emit events — that's a consumer concern.
-Wire `TypedEventBus.publish(...)` inside your sink's `upsertByExternalId`
-transaction, after the row is saved:
+With `integration.sink.emit_changes: true` the runner publishes `<entity>_created` / `_edited` / `_deleted` in the
+record's transaction. For an event of your own, publish it from the sink on the `tx` it is given:
 
 ```ts
-async upsertByExternalId(userId, record, provider) {
-  return this.db.transaction(async (tx) => {
-    const { id, saved } = await this.opportunities.upsert(userId, record, { tx });
+async upsertByExternalId(userId: string, record: CanonicalOpportunity, provider: string, tx?: DrizzleTx) {
+  const row = await this.opportunities.integrationUpsertOne(toWrite(record, userId), provider, tx);
 
-    // Emit the change event in the same transaction as the write.
-    // If the transaction rolls back, the event is never persisted.
-    await this.events.publish('opportunity_updated', id, {
-      opportunityId: id,
-      amount: saved.amount,
-      stageName: saved.stageName,
-      actorUserId: userId,
-    }, { tx });
+  await this.events.publish('opportunity_updated', row.id, {
+    opportunityId: row.id,
+    amount: row.amount,
+    stageName: row.stageName,
+    actorUserId: userId,
+  }, { tx });
 
-    return { id, saved: toCanonical(saved) };
-  });
+  return { id: row.id, saved: toCanonical(row) };
 }
 ```
 

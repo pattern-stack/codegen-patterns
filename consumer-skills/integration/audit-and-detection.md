@@ -182,6 +182,54 @@ ORDER BY sri.created_at DESC;
 
 When `multi_tenant: true`, add `AND tenant_id = $1` to any of these.
 
+## A record is all there or not at all
+
+A record's row, its change event and its `integration_run_items` row are written in one transaction: all three are
+there, or none. The order is the sink's write, the event, the log row.
+
+- A record that didn't change opens no transaction. It writes one `noop` log row. (A sink with `reprojectsOnNoop`, and a
+  delete, go in a transaction.)
+- A delete that is read again does nothing: a row that is already deleted is not stamped again, and no event is sent.
+- The log keeps Postgres's words and code, without the value it refused:
+  `invalid input syntax for type numeric: "…" (22P02)`. A message your own code or trigger writes is stored as it
+  came, and so is a provider's own error text (a source that throws `GET …?email=… 429`): keep values out of both.
+- Half a character in a changed field (a title a provider cut inside an emoji) becomes U+FFFD in the event and the log
+  row, and a NUL is left out.
+
+**Three places where it isn't all or nothing**
+
+- A sink you wrote whose method takes no `tx` (see `change-sources-and-sinks.md`): its row can stay without its event,
+  when the event or the log row fails twice. The run's error then says so.
+- The `redis` event bus: the event is sent before the commit and can't be taken back. It can go out twice (a record
+  tried again), or go out for a row that was rolled back. A subscriber can hear of a row before it is committed, and
+  not find it yet. With the `drizzle` bus the event is in the outbox if and only if the row is there.
+- The memory backends (tests) roll nothing back. A subscriber on the memory bus runs inside the publish: one that throws
+  stops the run, and one that writes the same row in a real database waits for ever.
+
+**Whose error is it**
+
+An error the record's own values cause (a value, a constraint, a row too large, a trigger's `RAISE`), and one your sink
+throws itself, is the record's: the record is rolled back, logged `failed`, and the run goes on. An error that isn't the
+record's own is tried once more, from the read: a cut connection, a deadlock, a serialization failure, a timeout, a
+column that isn't migrated yet, any database error not listed above, and any failure of the publish. One exception: a
+value Postgres can't read (class 22) is the record's wherever it was refused, the publish included. If it fails again
+the run **stops before that record**. The run is `failed`, the record gets no log row, and `integration_runs.error` (and
+the result's `error`) says which record and why: `stopped before record 'L2': deadlock detected (40P01)`. The next run
+goes on there. An error about who is asking stops the run at once. A record with no usable external id (none, empty,
+or with a NUL) is never written: the run goes on, and its `failed` log row, as `(no id)`, names the record before it.
+
+**A run that stops at the same record each time.** `integration_runs.error` names the record and the error. Mend the
+cause and run again: nothing was lost. If it can't be mended, leave the record out once:
+`execute({ …, action: 'manual', sourceOverride })` with a source that yields everything the usual one does but that
+record. The cursor then moves past it, once something newer has arrived. The record stays unsynced until it changes at
+the source. Don't write the cursor by hand: records that share its time would be skipped.
+
+**What a source gives twice.** A run that stops, or a source that breaks, reads the last records again. A source that
+gives each record once, in its latest state, gets every row once and every event once. One that gives several changes of
+a record in one run has them played again, older ones over newer: events can then double, and without `soft_delete` a
+delete followed by a create makes a new row. A source that always breaks while still inside its first time never moves
+on: a source whose cursor is exact, such as a page token, has to give each record a time of its own.
+
 ## Orchestrator run lifecycle
 
 ```
@@ -193,25 +241,22 @@ execute(input)
   │
   ├─ for await (change of source.listChanges(sub, cursorBefore)):
   │    recordsFound++
-  │    try:
-  │      if loopback.isEchoOfOwnWrite(…): recordItem({ operation:'noop', status:'skipped' }); continue
-  │      if change.operation === 'deleted':
-  │        result = sink.softDeleteByExternalId(…)
-  │        recordItem({ operation: result ? 'deleted' : 'noop', status:'success', localId: result?.id })
-  │      else:
+  │    try:                                       ← run a second time when the error isn't the record's own
+  │      if change.operation !== 'deleted':
   │        existing = sink.findByExternalId(…)
   │        diff = differ.diff(existing, change.record, change.providerChangedFields)
-  │        if diff === 'noop': recordItem({ operation:'noop', status:'success' })
-  │        else:
-  │          { id } = sink.upsertByExternalId(…)
-  │          recordItem({ operation: existing===null ? 'created' : 'updated',
-  │                       status:'success', localId: id, changedFields: diff })
+  │        if diff === 'noop' and the sink has no reprojectsOnNoop: recordItem({ operation:'noop' }); done
+  │      one transaction (recorder.transaction):
+  │        sink.upsertByExternalId(…, tx)         or sink.softDeleteByExternalId(…, tx)
+  │        emitter?.emitChange({ …, tx })         for a created, updated or deleted row
+  │        recorder.recordItem({ … }, tx)
   │      recordsProcessed++
-  │    catch: recordsFailed++; recordItem({ status:'failed', error })
+  │    not the record's error, twice: stop the run before this record
+  │    the record's own: recordsFailed++; recordItem({ status:'failed', error })
   │           a refusal (an error about who is asking) stops the run before this record
   │    settle the record's cursor
   │
-  ├─ if any record was processed: cursors.put(subId, <the last settled>, tenantId)
+  ├─ if any record was processed: cursors.put(subId, <position>, tenantId)
   └─ recorder.completeRun(runId, { status, counts, cursorAfter, durationMs, error })   ← finally
 ```
 
@@ -222,8 +267,8 @@ execute(input)
    re-validate at their write boundary (defense in depth).
 
 2. **The cursor follows the records settled**, processed or failed, and is saved
-   once at the end. A source that yields 10 then throws on 11 still persists the
-   cursor of record 10; re-running resumes at 11.
+   once at the end. A run that stops saves a position before the record it stopped
+   at.
 
 3. **The cursor never passes a record the run had no right to skip.**
    - *Every* record failed (an outage, a bad deploy): the run is
@@ -241,8 +286,9 @@ execute(input)
    - A record that always fails, alone, is tried again by every run until another
      one is processed beside it.
 
-4. **Source throws mid-iteration** → run `status='failed'`, last-good cursor
-   persisted, completion runs in `finally`. Partial runs don't lose progress.
+4. **Source throws mid-iteration** → run `status='failed'`, and the cursor saved
+   is the one before the last settled time, because a record not yet read may share
+   it. The next run reads those records again, as `noop`.
    **Source throws before any yield** (connect timeout) → cursor is not advanced;
    `cursors.put` is skipped; the run completes with `cursorAfter: cursorBefore`.
 
@@ -250,10 +296,10 @@ execute(input)
    stuck `status='running'` rows. Operator cleanup queries can rely on
    `completed_at IS NULL`.
 
-6. **Per-item failure does not fail the run.** The try/catch is per-record. A
-   run with 9 successes + 1 failure is `status='success'` with
-   `recordsProcessed: 9, recordsFailed: 1, recordsPassedOver: 1`. The run goes
-   `failed` when *every* record fails, or when one is refused (decision 3).
+6. **A record's own failure does not fail the run.** A run with 9 successes + 1
+   such failure is `status='success'` with `recordsProcessed: 9, recordsFailed: 1,
+   recordsPassedOver: 1`. The run goes `failed` when *every* record fails, when one
+   is refused (decision 3), or when it stops before a record (above).
 
 7. **`cursors.put` failure promotes a successful run to `failed`** with
    `error: 'cursor put failed: ...'`. A successful run-log but no cursor advance
@@ -262,12 +308,14 @@ execute(input)
 
 ### What the orchestrator does NOT do
 
-- **Does not emit events** — wire `TypedEventBus.publish(...)` inside your
-  sink's `upsertByExternalId` transaction (see the change-sources L1 file).
+- **Does not invent events** — it publishes only when the entity has
+  `integration.sink.emit_changes: true`; otherwise publish from your sink (see the
+  change-sources L1 file).
 - **Does not schedule itself** — scheduling is a job, cron, or webhook handler
   you own.
-- **Does not retry** — per-item failures are recorded and skipped; run-level
-  failures bubble to the caller.
+- **Does not retry a run** — a record gets the one second try above. A run that
+  ends `failed` is returned, not thrown: a job that runs a sync has to throw when
+  `status` is `failed`, or its step counts as done.
 - **Does not resolve subscriptions** — `input.subscription` is passed in by the
   caller; subscription lookup / enabled-checks are your concern.
 

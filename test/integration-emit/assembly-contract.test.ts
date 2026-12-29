@@ -246,8 +246,8 @@ describe("E4 · sink base file (@generated) assertions — FK belongs_to + user_
 
   test("delegates to findByExternalIdProjected / integrationUpsertOne / softDeleteByExternalId in base concrete methods", () => {
     expect(base).toContain("this.repo.findByExternalIdProjected(externalId, this.provider)");
-    expect(base).toContain("this.repo.integrationUpsertOne(this.buildWrite(record), this.provider)");
-    expect(base).toContain("this.repo.softDeleteByExternalId(externalId, this.provider)");
+    expect(base).toContain("this.repo.integrationUpsertOne(this.buildWrite(record), this.provider, tx)");
+    expect(base).toContain("this.repo.softDeleteByExternalId(externalId, this.provider, tx)");
   });
 
   test("FK external-key is null + SEAM comment in defaultContactBuildWrite (projection-default canonical has no external-key member)", () => {

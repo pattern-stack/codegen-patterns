@@ -6,7 +6,7 @@
  *
  * Framework-free: nothing here imports Nest, the driver or the CLI. Whoever asks brings the query.
  */
-import { failureReason } from './failure-reason';
+import { failureText, sqlStateOf } from './failure-reason';
 import { createLogger, type Logger } from './logger';
 
 /** One thing to do to the database after the schema, or, with no statement, one thing only to check. */
@@ -75,17 +75,6 @@ export async function reportDatabaseGaps(
   }
 }
 
-/** The error Postgres itself returned, under whatever wrapped it: only that has a SQLSTATE, five characters with a digit in them (`EPIPE` is the socket's). `null`: none did. */
-function sqlStateOf(err: unknown): { code: string; message?: string; where?: unknown; table?: unknown } | null {
-  let current: unknown = err;
-  for (let depth = 0; depth < 8 && current !== null && typeof current === 'object'; depth += 1) {
-    const { code } = current as { code?: unknown };
-    if (typeof code === 'string' && /^(?=.*\d)[0-9A-Z]{5}$/.test(code)) return current as { code: string };
-    current = (current as { cause?: unknown }).cause;
-  }
-  return null;
-}
-
 /**
  * A delete that Postgres refused because `database.sql` was never applied: the plain `ON DELETE SET NULL` of a key over
  * several columns empties all of them, and one can't be NULL (23502). It is not the caller's mistake, so it stays a 500, and
@@ -104,7 +93,7 @@ export function databaseStepHint(err: unknown): string | null {
 }
 
 /**
- * What the log says of an error: `what`, the error's name and message and its causes' (`failureReason`), Postgres's
+ * What the log says of an error: `what`, the error's name and message and its causes' (`failureText`), Postgres's
  * SQLSTATE with the table, column and constraint it named, and then the stack's frames alone.
  *
  * Never the error object, which holds a person's data: a query error's parameters and statement, the driver's `detail`
@@ -117,12 +106,12 @@ export function crashLine(what: string, err: unknown): string {
 
 /** The error's text, and each cause's that says something more. */
 function reasonOf(err: unknown): string {
-  const reasons = [failureReason(err)];
+  const reasons = [failureText(err)];
   let current: unknown = err;
   for (let depth = 0; depth < 8 && current !== null && typeof current === 'object'; depth += 1) {
     current = (current as { cause?: unknown }).cause;
     if (current === undefined || current === null) break;
-    const reason = failureReason(current);
+    const reason = failureText(current);
     if (!reasons.some((said) => said.includes(reason))) reasons.push(reason);
   }
   return reasons.join(', caused by ');

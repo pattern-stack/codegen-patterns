@@ -96,6 +96,9 @@ class FakeRunRecorder implements IIntegrationRunRecorder {
   startRun(): Promise<{ id: string }> {
     throw new Error('not used');
   }
+  transaction<R>(work: () => Promise<R>): Promise<R> {
+    return work();
+  }
   recordItem(): Promise<void> {
     throw new Error('not used');
   }

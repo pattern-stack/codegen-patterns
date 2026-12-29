@@ -232,9 +232,11 @@ export class LeadRepository extends IntegratedEntityRepository<
    */
   override async list<C extends LeadColumns | undefined = undefined>(
     query?: ListOptions<typeof leads> & ReadOptions<never, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<LeadResult<LeadNoInclude, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.leads.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.leads.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       orderBy: sort === undefined || sort.length === 0 ? undefined : (t) => this.orderByOn(t, sort) ?? [],

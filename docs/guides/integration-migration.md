@@ -138,19 +138,17 @@ export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpp
     userId: string,
     record: CanonicalOpportunity,
     provider: string,
+    tx?: DrizzleTx,
   ) {
-    // Open a transaction spanning the row write + EAV field writes.
-    // Return the local id + canonical projection of the saved row.
-    return this.db.transaction(async (tx) => {
-      const { id, saved } = await this.svc.upsert(userId, record, { tx });
-      await this.fields.syncFromCanonical(id, record.fields ?? {}, tx);
-      return { id, saved: toCanonical(saved) };
-    });
+    // `tx` is the runner's: the row, the event and the log row commit together. Every statement
+    // here uses it (the EAV field writes too), and you open no transaction of your own.
+    const row = await this.repo.integrationUpsertOne(toWrite(record, userId), provider, tx);
+    await this.fields.syncFromCanonical(row.id, record.fields ?? {}, tx);
+    return { id: row.id, saved: toCanonical(row) };
   }
 
-  async softDeleteByExternalId(userId: string, externalId: string) {
-    const deleted = await this.svc.softDeleteByExternalId(userId, externalId);
-    return deleted ? { id: deleted.id } : null;
+  async softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx) {
+    return this.repo.softDeleteByExternalId(externalId, 'salesforce-crm', tx);
   }
 }
 ```
@@ -196,6 +194,7 @@ const result = await this.executeIntegration.execute({
 
 if (result.status === 'failed') {
   // result.error is the cause; partial progress is in result.recordsProcessed
+  throw new Error(`sync ${result.runId} failed: ${result.error}`);
 }
 ```
 
@@ -228,19 +227,15 @@ drift-detection queries) actually read the old log.
 
 ## Things you will notice
 
-- **Cursor advance is per-successful-yield, not per-successful-batch.**
-  The orchestrator persists the last-yielded `change.cursor` when the
-  iterator completes. A source iterator that throws mid-run still
-  advances to the last-good cursor — re-running picks up from the
-  furthest delivered record, not the beginning of the batch.
+- **The cursor is saved once, at the end of a run.** A run that stops before a
+  record saves a position before it. A source that throws mid-run leaves the
+  cursor before the last settled time, and the next run reads those records again,
+  as `noop`.
 
-- **All-failed runs still advance the cursor.** If every record in a
-  run failed, the subsystem marks the run `status: 'failed'` but
-  persists the new cursor anyway. Rationale: the source kept yielding;
-  re-running would not re-deliver those records. Retry semantics
-  (dead-letter replay, manual re-sync with `action: 'manual'`) are the
-  caller's concern. If this isn't what you want, wrap the orchestrator
-  with your own retry policy layer.
+- **A failed run is returned, not thrown.** An error that isn't the record's own
+  stops the run before that record; a record's own error is logged and passed
+  over, unless every record fails, when the cursor stays. A job that runs a sync
+  has to throw when `status` is `failed`.
 
 - **Created-record diffs include every non-null user field** — including
   domain identifiers like `external_id`. The default `DeepEqualDiffer`

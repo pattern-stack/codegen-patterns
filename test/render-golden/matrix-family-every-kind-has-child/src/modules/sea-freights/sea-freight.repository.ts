@@ -182,9 +182,11 @@ export class SeaFreightRepository extends BaseRepository<SeaFreight, typeof sea_
    */
   override async list<W extends SeaFreightInclude = SeaFreightNoInclude, C extends SeaFreightColumns | undefined = undefined>(
     query?: ListOptions<typeof sea_freights> & ReadOptions<W, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<SeaFreightResult<W, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.sea_freights.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.sea_freights.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,

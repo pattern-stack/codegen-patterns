@@ -244,7 +244,8 @@ export class FieldValueService extends WithAnalytics(
     this.access.require('field_value.create');
     this.access.require('field_value.update');
     if (!fields || globalThis.Object.keys(fields).length === 0) return;
-    const allDefs = await this.definitionRepo.list();
+    // On the caller's transaction: a second connection while it holds one can stop a small pool.
+    const allDefs = await this.definitionRepo.list(undefined, tx);
     const defs = allDefs.filter((d) => (d as any).entityType === entityType);
     const defIdByKey = new globalThis.Map(defs.map((d) => [d.key, d.id]));
     const rows = toEavRows(entityId, entityType, userId, fields, defIdByKey);

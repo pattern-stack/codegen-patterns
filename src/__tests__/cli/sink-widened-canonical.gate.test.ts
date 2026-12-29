@@ -89,10 +89,10 @@ export class MessageRepository {
   async findByExternalIdProjected(_externalId: string, _provider: string): Promise<MessageIntegrationProjection | null> {
     return null as unknown as MessageIntegrationProjection | null;
   }
-  async integrationUpsertOne(_write: MessageIntegrationWrite, _provider: string): Promise<MessageIntegrationProjection> {
+  async integrationUpsertOne(_write: MessageIntegrationWrite, _provider: string, _tx?: unknown): Promise<MessageIntegrationProjection> {
     return null as unknown as MessageIntegrationProjection;
   }
-  async softDeleteByExternalId(_externalId: string, _provider: string): Promise<{ id: string } | null> {
+  async softDeleteByExternalId(_externalId: string, _provider: string, _tx?: unknown): Promise<{ id: string } | null> {
     return null;
   }
 }
@@ -101,10 +101,11 @@ export class MessageRepository {
 // Minimal IIntegrationSink stub (the emitted base imports from @pattern-stack/codegen/subsystems).
 // We stub it out with a tsconfig paths alias pointing to a local file.
 const STUB_SINK_PROTOCOL_TS = `
+export type DrizzleTx = { readonly transaction: unknown };
 export interface IIntegrationSink<TCanonical> {
   findByExternalId(userId: string, externalId: string): Promise<TCanonical | null>;
-  upsertByExternalId(userId: string, record: TCanonical, provider: string): Promise<{ id: string; saved: TCanonical }>;
-  softDeleteByExternalId(userId: string, externalId: string): Promise<{ id: string } | null>;
+  upsertByExternalId(userId: string, record: TCanonical, provider: string, tx?: DrizzleTx): Promise<{ id: string; saved: TCanonical }>;
+  softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
 }
 `;
 

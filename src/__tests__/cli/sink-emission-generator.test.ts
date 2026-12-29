@@ -131,7 +131,7 @@ describe("generateSinkBase — FK-free entity: base file structure", () => {
     );
     expect(out).toContain("async upsertByExternalId(");
     expect(out).toContain(
-      "async softDeleteByExternalId(_userId: string, externalId: string): Promise<{ id: string } | null>",
+      "async softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>",
     );
   });
 
@@ -158,10 +158,10 @@ describe("generateSinkBase — FK-free entity: base file structure", () => {
       "this.repo.findByExternalIdProjected(externalId, this.provider)",
     );
     expect(out).toContain(
-      "this.repo.integrationUpsertOne(this.buildWrite(record), this.provider)",
+      "this.repo.integrationUpsertOne(this.buildWrite(record), this.provider, tx)",
     );
     expect(out).toContain(
-      "this.repo.softDeleteByExternalId(externalId, this.provider)",
+      "this.repo.softDeleteByExternalId(externalId, this.provider, tx)",
     );
   });
 
@@ -381,7 +381,7 @@ describe("generateSinkBase — a user-tracked entity's record names its owner (U
     expect(out).toContain("userId: record.userId,");
     expect(out).toContain("userId: row.userId,");
     expect(out).toContain(filled);
-    expect(out).toContain("this.repo.integrationUpsertOne(owned, this.provider)");
+    expect(out).toContain("this.repo.integrationUpsertOne(owned, this.provider, tx)");
   });
 
   it("a belongs_to onto a synced user names the owner by that user's external id, so the sink fills nothing", () => {
@@ -392,7 +392,7 @@ describe("generateSinkBase — a user-tracked entity's record names its owner (U
   });
 
   it("an entity that is not user-tracked writes what its record says, user_id or not", () => {
-    expect(sinkOf({})).toContain("this.repo.integrationUpsertOne(this.buildWrite(record), this.provider)");
+    expect(sinkOf({})).toContain("this.repo.integrationUpsertOne(this.buildWrite(record), this.provider, tx)");
     expect(sinkOf({ fields: { user_id: { type: "uuid" } } })).not.toContain(filled);
   });
 });
@@ -889,7 +889,7 @@ describe("generateSinkBase — #490 deleteMode: 'delegate' (default — unchange
 
   it("softDeleteByExternalId delegates to repo.softDeleteByExternalId (deleteMode absent → delegate)", () => {
     expect(out).toContain(
-      "return this.repo.softDeleteByExternalId(externalId, this.provider);",
+      "return this.repo.softDeleteByExternalId(externalId, this.provider, tx);",
     );
   });
 
@@ -903,7 +903,7 @@ describe("generateSinkBase — #490 deleteMode: 'delegate' (explicit)", () => {
 
   it("softDeleteByExternalId delegates to repo when deleteMode: 'delegate'", () => {
     expect(out).toContain(
-      "return this.repo.softDeleteByExternalId(externalId, this.provider);",
+      "return this.repo.softDeleteByExternalId(externalId, this.provider, tx);",
     );
   });
 });
@@ -919,6 +919,11 @@ describe("generateSinkBase — #490 deleteMode: 'noop'", () => {
     expect(deleteMethodBody(out)).not.toContain("repo.softDeleteByExternalId");
   });
 
+  // The runner reads a method's parameter count to see whether it takes a `tx` (SYNC-TX-1).
+  it("still declares tx", () => {
+    expect(out).toContain("async softDeleteByExternalId(_userId: string, externalId: string, _tx?: DrizzleTx)");
+  });
+
   it("noop body has an explaining comment (delete:noop / tombstone-preserving)", () => {
     expect(deleteMethodBody(out)).toContain("delete:noop");
   });
@@ -929,7 +934,7 @@ describe("generateSinkBase — #490 deleteMode: 'noop'", () => {
 
   it("find-side and upsert-side are unchanged when deleteMode: 'noop'", () => {
     expect(out).toContain("this.repo.findByExternalIdProjected(externalId, this.provider)");
-    expect(out).toContain("this.repo.integrationUpsertOne(this.buildWrite(record), this.provider)");
+    expect(out).toContain("this.repo.integrationUpsertOne(this.buildWrite(record), this.provider, tx)");
   });
 });
 

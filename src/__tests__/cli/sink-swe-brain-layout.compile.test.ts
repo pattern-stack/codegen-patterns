@@ -79,10 +79,10 @@ export class TranscriptRepository {
   async findByExternalIdProjected(_externalId: string, _provider: string): Promise<TranscriptIntegrationProjection | null> {
     return null;
   }
-  async integrationUpsertOne(_write: TranscriptIntegrationWrite, _provider: string): Promise<TranscriptIntegrationProjection> {
+  async integrationUpsertOne(_write: TranscriptIntegrationWrite, _provider: string, _tx?: unknown): Promise<TranscriptIntegrationProjection> {
     return null as unknown as TranscriptIntegrationProjection;
   }
-  async softDeleteByExternalId(_externalId: string, _provider: string): Promise<{ id: string } | null> {
+  async softDeleteByExternalId(_externalId: string, _provider: string, _tx?: unknown): Promise<{ id: string } | null> {
     return null;
   }
 }
@@ -91,10 +91,11 @@ export class TranscriptRepository {
 // Stub IIntegrationSink (the base imports it from @pattern-stack/codegen/subsystems);
 // redirected via a tsconfig paths alias so the temp tsc resolves it locally.
 const STUB_SINK_PROTOCOL_TS = `
+export type DrizzleTx = { readonly transaction: unknown };
 export interface IIntegrationSink<TCanonical> {
   findByExternalId(userId: string, externalId: string): Promise<TCanonical | null>;
-  upsertByExternalId(userId: string, record: TCanonical, provider: string): Promise<{ id: string; saved: TCanonical }>;
-  softDeleteByExternalId(userId: string, externalId: string): Promise<{ id: string } | null>;
+  upsertByExternalId(userId: string, record: TCanonical, provider: string, tx?: DrizzleTx): Promise<{ id: string; saved: TCanonical }>;
+  softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
 }
 `;
 
@@ -195,7 +196,7 @@ describe('#528 — emitted sink base compiles against the swe-brain layout', () 
     );
     expect(writeBlock).toContain('userId: record.userId,');
     expect(writeBlock).not.toMatch(/^\s*userId,\s*$/m);
-    expect(base).toContain('integrationUpsertOne(owned, this.provider)');
+    expect(base).toContain('integrationUpsertOne(owned, this.provider, tx)');
   });
 
   it('tsc --noEmit exits 0 against the swe-brain layout (both defects fixed)', () => {

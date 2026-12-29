@@ -7,9 +7,7 @@
  * reaches a terminal status.
  *
  * The Drizzle backend (SYNC-4) persists against `integration_runs` / `integration_run_items`
- * from the SYNC-1 schema. Tests use lightweight in-memory fakes — no
- * dedicated memory backend ships; the surface is small enough that inline
- * fakes keep the intent local to each spec.
+ * from the SYNC-1 schema; `MemoryRunRecorder` is the memory backend.
  *
  * `changed_fields` on `recordItem` is validated by the implementation via
  * `FieldDiffSchema.parse` (ADR-0003 contract). Orchestrator callers pass the
@@ -17,6 +15,7 @@
  * orchestrator before reaching the recorder, so the recorder's input is
  * always a `FieldDiff`.
  */
+import type { DrizzleTx } from '../../types/drizzle';
 import type { FieldDiff } from './integration-field-diff.protocol';
 
 // ============================================================================
@@ -104,8 +103,17 @@ export interface IIntegrationRunRecorder {
   /** Opens a new `integration_runs` row in `status = 'running'`. Returns the run id. */
   startRun(input: StartRunInput): Promise<{ id: string }>;
 
-  /** Appends one `integration_run_items` row. Throws if `changedFields` is malformed. */
-  recordItem(input: RecordItemInput): Promise<void>;
+  /**
+   * Appends one `integration_run_items` row, on `tx` when given one. Throws if `changedFields` is malformed.
+   */
+  recordItem(input: RecordItemInput, tx?: DrizzleTx): Promise<void>;
+
+  /**
+   * Runs `work` in one transaction of the database the log is in, which is the one the synced rows are in, and runs it
+   * once: what a failed one costs is the caller's to decide. A backend with no transaction calls `work(undefined)`, and
+   * then nothing is rolled back.
+   */
+  transaction<R>(work: (tx?: DrizzleTx) => Promise<R>): Promise<R>;
 
   /**
    * Finalizes the run. Must be called from a `finally` block so an in-flight

@@ -239,9 +239,11 @@ export class DealRepository extends IntegratedEntityRepository<
    */
   override async list<W extends DealInclude = DealNoInclude, C extends DealColumns | undefined = undefined>(
     query?: ListOptions<typeof deals> & ReadOptions<W, C>,
+    tx?: DrizzleTx,
   ): Promise<Array<DealResult<W, C>>> {
     const sort = query?.sort;
-    const rows = await this.db.query.deals.findMany({
+    // A caller's transaction was opened by this client, so it carries the same relations.
+    const rows = await (this.runner(tx) as typeof this.db).query.deals.findMany({
       where: { RAW: this.rootFilter(query?.where) },
       columns: this.checkColumns<C>(query?.columns),
       with: query?.with,

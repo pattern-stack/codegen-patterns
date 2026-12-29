@@ -129,16 +129,19 @@ export class SalesforceOpportunityChangeSource
 
 **Three rules for adapters:**
 
+A source should give each record once a run, in its latest state: after a stop the last records are read again, and
+several changes of one record are then played again (`audit-and-detection.md`, "What a source gives twice").
+
 1. **Yield `operation: 'updated'` for existing-row changes.** The orchestrator
    computes `'created'` vs `'updated'` itself, based on whether
    `sink.findByExternalId` returns null. Don't pre-compute it in the adapter —
    you have no cheap way to check local state, and duplicating the check wastes
    DB round-trips. Yield `'deleted'` only for genuine upstream deletions.
 
-2. **The cursor must be strictly increasing per yield.** Order by your cursor
-   column ASC. If you yield out of cursor order, a mid-run crash persists the
-   cursor of the last record *settled*, and the next run skips everything between
-   the crash point and that record.
+2. **The cursor must never go backwards.** Order by your cursor column ASC.
+   Records may share a cursor (a modified time, say): a run that stops among them
+   reads them all again. Yielded out of order, a run that stops saves a position
+   past records it never wrote.
 
 3. **Auth refresh belongs in the adapter, not the orchestrator.** The
    orchestrator has no notion of session expiry. Wrap upstream client calls
@@ -160,55 +163,56 @@ stays inside:
 ```ts
 interface IIntegrationSink<TCanonical> {
   findByExternalId(userId: string, externalId: string): Promise<TCanonical | null>;
-  upsertByExternalId(userId: string, record: TCanonical, provider: string): Promise<{ id: string; saved: TCanonical }>;
-  softDeleteByExternalId(userId: string, externalId: string): Promise<{ id: string } | null>;
+  upsertByExternalId(userId: string, record: TCanonical, provider: string, tx?: DrizzleTx): Promise<{ id: string; saved: TCanonical }>;
+  softDeleteByExternalId(userId: string, externalId: string, tx?: DrizzleTx): Promise<{ id: string } | null>;
 }
 ```
 
+The generated `<entity>.sink.generated.ts` already does this. A sink you write by hand has the same shape
+(`toCanonical` and `toWrite` are yours; the latter returns the repository's `OpportunityIntegrationWrite`):
+
 ```ts
+import type { DrizzleTx, IIntegrationSink } from '@shared/subsystems/integration';
+
 @Injectable()
 export class OpportunityIntegrationSink implements IIntegrationSink<CanonicalOpportunity> {
-  constructor(
-    @Inject(DRIZZLE) private readonly db: DrizzleClient,
-    private readonly opportunities: OpportunityService,
-    private readonly accounts: AccountRepository,  // FK resolution
-  ) {}
+  constructor(private readonly opportunities: OpportunityRepository) {}
 
-  async findByExternalId(userId: string, externalId: string) {
-    const row = await this.opportunities.findByExternalId(userId, externalId);
+  async findByExternalId(_userId: string, externalId: string) {
+    const row = await this.opportunities.findByExternalIdProjected(externalId, 'salesforce-crm');
     return row ? toCanonical(row) : null;  // MUST return canonical shape
   }
 
-  async upsertByExternalId(userId: string, record: CanonicalOpportunity, provider: string) {
-    // One transaction spanning FK resolve + row upsert (+ EAV dual-write if used).
-    return this.db.transaction(async (tx) => {
-      const accountId = record.accountExternalId
-        ? (await this.accounts.findByExternalIdRequired(userId, record.accountExternalId, tx)).id
-        : null;
-      const { id, saved } = await this.opportunities.upsert(
-        userId, { ...record, accountId, provider }, { tx },
-      );
-      return { id, saved: toCanonical(saved) };
-    });
+  async upsertByExternalId(userId: string, record: CanonicalOpportunity, provider: string, tx?: DrizzleTx) {
+    const row = await this.opportunities.integrationUpsertOne(toWrite(record, userId), provider, tx);
+    return { id: row.id, saved: toCanonical(row) };
   }
 
-  async softDeleteByExternalId(userId: string, externalId: string) {
-    const result = await this.opportunities.softDeleteByExternalId(userId, externalId);
-    return result ? { id: result.id } : null;
+  softDeleteByExternalId(_userId: string, externalId: string, tx?: DrizzleTx) {
+    return this.opportunities.softDeleteByExternalId(externalId, 'salesforce-crm', tx);
   }
 }
 ```
 
 **Rules for sinks:**
 
+- **Take `tx` last, and use it for every statement** of the two writes. The runner opens the transaction that holds the
+  row, the event and the log row. A statement that takes another connection from the pool can wait for ever. Don't open
+  a transaction of your own on `this.db`. Declare `tx` with no default value: the runner counts the method's parameters.
+- **A method that takes no `tx` is warned of once** and called before the transaction opens. Its row is then kept when
+  the event or the log row fails. The second try doesn't write again: it sends what the first wrote. If that fails too,
+  the row is there, its event is not, and the run's error says so. After a commit whose answer was lost the record is
+  read again instead. A method that takes `tx` and ignores it isn't noticed.
+- **Don't catch a database error on `tx`**, unless the statement stands in a transaction of its own on it
+  (`tx.transaction`). Postgres refuses everything after a failed statement.
+- **Don't call a provider's API inside the two writes.** The transaction stays open meanwhile. Fetch what you need in
+  the source.
 - **`findByExternalId` MUST return canonical.** The differ compares it against
   `change.record` (also canonical). Mixing canonical and local shapes makes
   every row look "changed." Project the local row before returning.
-- **`upsertByExternalId` owns the transactional envelope** — FK resolution, EAV
-  dual-write (canonical columns + custom-field rows) and `provider`
-  stamping all happen inside its transaction. The subsystem never reaches around
-  the sink to write local tables. **Return the local id** so the orchestrator
-  can record it on `integration_run_items.local_id`.
+- **Return the local id** so the orchestrator can record it on `integration_run_items.local_id`.
+- **`softDeleteByExternalId` returns `null` for a row that is already deleted**, so a delete read again does nothing (the
+  generated repository does).
 - **Re-entry tolerance is the sink's job.** A webhook retry or polling overlap
   can deliver the same record twice — make the upsert idempotent (the generated
   repository's `integrationUpsertOne` is: `ON CONFLICT` on the row's identity,
@@ -371,6 +375,8 @@ export const opportunityPoll = jobFactory({
               subscription: { id: input.subscriptionId, domain: 'opportunity' },
               userId: 'system', provider: 'salesforce-crm', direction: 'inbound', action: 'poll', tenantId,
             });
+            // A run that stopped is returned, not thrown: throw, or the step counts as done.
+            if (result.status === 'failed') throw new Error(`sync ${result.runId} failed: ${result.error}`);
             return { recordsProcessed: result.recordsProcessed };
           },
         })),
@@ -404,21 +410,23 @@ await this.execute.execute({
 
 ## Emitting events on successful integration
 
-The orchestrator does not emit events — wire `TypedEventBus.publish(...)`
-inside your sink's `upsertByExternalId` transaction, after the row is saved, so
-the event and the write commit (or roll back) together:
+With `integration.sink.emit_changes: true` on the entity, the runner publishes `<entity>_created`, `<entity>_edited` and
+`<entity>_deleted` in the record's transaction; you write nothing. For an event of your own, publish it from the sink on
+the `tx` it was given:
 
 ```ts
-async upsertByExternalId(userId, record, provider) {
-  return this.db.transaction(async (tx) => {
-    const { id, saved } = await this.opportunities.upsert(userId, record, { tx });
-    await this.events.publish('opportunity_updated', id, {
-      opportunityId: id, amount: saved.amount, stageName: saved.stageName, actorUserId: userId,
-    }, { tx });
-    return { id, saved: toCanonical(saved) };
-  });
+async upsertByExternalId(userId: string, record: CanonicalOpportunity, provider: string, tx?: DrizzleTx) {
+  const row = await this.opportunities.integrationUpsertOne(toWrite(record, userId), provider, tx);
+  await this.events.publish('opportunity_updated', row.id, {
+    opportunityId: row.id, amount: row.amount, stageName: row.stageName, actorUserId: userId,
+  }, { tx });
+  return { id: row.id, saved: toCanonical(row) };
 }
 ```
+
+An error from a publish inside your sink is judged like the sink's other errors (a constraint on the event's row counts
+as the record's); one from the generated emitter is not, unless Postgres can't read a value in it (class 22). On the
+`redis` bus `tx` can't hold the event back, and a subscriber can hear of a row before it is committed.
 
 The change-direction event lands in the `events_change` pool; downstream
 consumers subscribe via their own handlers. See the `events` skill.
