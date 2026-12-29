@@ -354,7 +354,7 @@ type, key and nullability.
 
 - **Every read and write needs a requester** (`withRequester`), or throws `No requester context active`, naming the
   repository or the include. `scope: 'user'` (the default) sees its own rows, `'org'` the rows of `orgUserIds` (list
-  the requester too, or their own rows aren't theirs to read or write), and
+  the requester too, or their own rows aren't theirs to read, and a create is a 403 `row_of_somebody_else`), and
   `'superuser'` everyone's. The auth middleware sets it for a request, and the runtime for a job, an event's handler and a
   sync; a seed, a script, a timer or a webhook does it itself, on the app's access step:
   `access.runAs(systemActor(null), fn)` for the app's own work, `systemActor(tenantId)` for one
@@ -886,7 +886,8 @@ are one row. It adds
 `{ row, created, changed }` (a child: `{ row, created, changed, baseCreated }` through its base's key; a child of a keyless base has no upsert). One transaction. An existing
 soft-deleted row is updated and **stays deleted**; under `tenant_scoped` the tenant is part of the key; a key that
 already exists under another kind throws `KindMismatchError` and writes nothing. So does one on a row the caller may not
-change (another user's, or a part of one): `OutOfScopeWriteError`. An input key that is no column is refused by name.
+change (another user's, or a part of one): `OutOfScopeWriteError`, which a route of yours answers with a 409
+`key_out_of_reach`. An input key that is no column is refused by name.
 On a `user_tracking` entity the person is part of the key too, unless the entry says `user: false`: each person upserts their
 own row, a job names `userId` (`MissingUserIdError`), and `userId: null` on a column that allows it is `EmptyKeyError`.
 With `generate: { writes: false }` only the repository has it.

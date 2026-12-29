@@ -99,6 +99,19 @@ and what drizzle-kit changed before it stopped stays. `sum()` over a column that
 - **An address with an `@` after its host is refused at the start.** A `/`, `?` or `#` in a user or password that isn't
   percent-encoded puts it there. An `@` in the query (`?password=a@b`) is written `%40`.
 
+### Three answers that were a 500, and a name that is taken twice
+
+#### Changed
+
+- **A row that must be in a workspace, created by somebody whose sign-in says `tenantId: null`,** is a 400
+  `workspace_required`, as when the sign-in names none.
+- **A new row that would belong to somebody whose rows the caller can't write** is a 403 `row_of_somebody_else`. A
+  sign-in with `scope: 'org'` that leaves the person out of `orgUserIds` runs into it; the log says so once.
+- **An upsert onto a key that a row the caller can't change already has** is a 409 `key_out_of_reach` from a route of yours.
+- **A field with the name of a relation of its table is a generation error**: a relationship `account` beside a field
+  `account`, a link's field named like one of its ends, a field `contacts` on an entity that a link joins to contacts.
+  Before, codegen generated it and the app didn't start. Rename one of the two.
+
 ### An import records what it changed, and only that (IMPORT-1)
 
 Spec: `docs/specs/IMPORT-1.md`; the author's view is "`natural_key: true`" in `consumer-skills/entities/yaml-reference.md`.

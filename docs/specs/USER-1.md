@@ -61,6 +61,7 @@ rows a requester reads and writes (`null`: everyone's). The predicate and the wr
 **Writes: `BaseRepository.stampScope(input)` and `guardScopeOnUpdate(input)`** apply the tenant's rule, then the user's. Every caller of
 `stampTenant` / `guardTenantOnUpdate` calls these instead: `create`, `update`, `integrationUpsertOne`, the generated `upsertByNaturalKey`, a
 junction's `updateLink`. `CrossUserWriteError` sits beside `CrossTenantWriteError`.
+A request that meets it is answered 403 `row_of_somebody_else` (28 December; it was a 500), unless the id names the app itself, which is the app's mistake.
 
 **A part names an owner its writer can read.** A part of a user-tracked owner has no user column, so nothing above guards it: as A, a checklist item
 created in B's checklist, or moved there, would leave A and appear in B's. LINK-1's end check moves from the junction repository to `BaseRepository`

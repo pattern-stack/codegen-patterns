@@ -132,6 +132,25 @@ export function sortEntities(entities: EntityRegistryEntry[]): EntityRegistryEnt
 export { camelCase } from '../../config/file-naming.js';
 
 /**
+ * Raised when a relation would have the name of a column of its table. The row can't hold both, and Drizzle refuses the
+ * manifest when the app starts.
+ */
+export class RelationNamesColumnError extends Error {
+	constructor(
+		readonly table: string,
+		readonly key: string,
+		readonly column: string,
+		readonly origin: string,
+	) {
+		super(
+			`'${key}' on table '${table}' would be both the column '${column}' and the relation from ${origin}. ` +
+				'Rename the field or the relation: a row has one value under one name, and the app would not start.',
+		);
+		this.name = 'RelationNamesColumnError';
+	}
+}
+
+/**
  * Raised when two relations would claim the same key on the same table.
  * The manifest is load-bearing for compilation (the emitted `database.module.ts`
  * imports it), so a collision fails the command rather than warning — a silently

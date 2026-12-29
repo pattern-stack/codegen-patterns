@@ -592,6 +592,9 @@ export class TenantRequiredError extends Error implements NonRetryable {
   override readonly name = 'TenantRequiredError';
   readonly nonRetryable = true as const;
 
+  /** Whose request this was thrown in, when their sign-in says they are in no tenant; null when the mistake is the app's (`callerNow`). */
+  readonly caller: Caller | null = tryGetRequester()?.tenantId === null ? callerNow() : null;
+
   constructor(
     public readonly owner: string,
     public readonly column: string,
@@ -715,6 +718,9 @@ export class MissingUserIdError extends Error {
 export class CrossUserWriteError extends Error {
   override readonly name = 'CrossUserWriteError';
 
+  /** Whose request this was thrown in, or null when the mistake is the app's: as `MissingTenantIdError` keeps it. */
+  readonly caller: Caller | null;
+
   constructor(
     public readonly owner: string,
     public readonly userId: string | null,
@@ -724,6 +730,8 @@ export class CrossUserWriteError extends Error {
         "which is outside the requester's scope. A user writes its own rows, 'org' scope its members', " +
         "'superuser' anyone's. See tenant-context.ts.",
     );
+    // An id that names the app comes from the app's code, whoever is asking.
+    this.caller = userId !== null && personOf(userId) === undefined ? null : callerNow();
   }
 }
 

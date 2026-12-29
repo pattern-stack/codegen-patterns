@@ -179,7 +179,7 @@ Who calls them:
   `conflictSet` does neither, so `writeColumns` stays the owner there.
 - A family child's second statement, on `id`, is still printed, with USER-1's guard where the scope has a user axis. Its savepoint is for every child now.
 
-`RepeatedKeyError` sits beside `OutOfScopeWriteError` (`inheritance.ts`). `db-constraint-errors.ts` exports its search of the `cause` chain
+`RepeatedKeyError` sits beside `OutOfScopeWriteError` (`inheritance.ts`), which a request is answered with as a 409 `key_out_of_reach` (28 December). `db-constraint-errors.ts` exports its search of the `cause` chain
 (`driverErrorOf`), so a driver's error is found one way. RFC-0006's "no repository translates driver errors" gets this one exception: `23502` and `23503`
 name a column, `21000` names nothing.
 An upsert's errors name the entity (`communication`), as they did when they were printed, on a base and on a child alike. A sync's named the class.
