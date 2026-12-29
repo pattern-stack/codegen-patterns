@@ -316,6 +316,11 @@ test-studio:
     # (#691), so it is parallel-safe however this recipe is invoked.
     cd "{{justfile_directory()}}" && bun test/studio/run-studio-e2e.ts
 
+# The graph library's own tests (cards, badges, themes; Studio draws with it), and `tsc` over them: many hold only a type.
+test-graph-components:
+    cd "{{justfile_directory()}}/packages/graph-components" && ./node_modules/.bin/tsc -p tsconfig.check.json
+    cd "{{justfile_directory()}}/packages/graph-components" && ./node_modules/.bin/vitest run
+
 # Migrations see every table (SCHEMA-1, #348): real projects, `project init`'s own drizzle.config.ts, the repo's drizzle-kit
 # `generate`, and the SQL read back. drizzle-kit reads @pattern-stack/jobs' built tables. No Docker. ~60s.
 test-migrations: build-jobs
@@ -330,7 +335,7 @@ test-part-unit-2: build-jobs build-wiring (test-unit "2/4")
 test-part-unit-3: build-jobs build-wiring (test-unit "3/4")
 test-part-unit-4: build-jobs build-wiring (test-unit "4/4")
 test-part-checks: typecheck test-jobs test-migrations test-drizzle-next test-baseline test-smoke test-smoke-subsystems test-smoke-relationship test-smoke-junction
-test-part-smokes: build-jobs build-wiring test-smoke-junction-cross-domain test-smoke-capability test-junction test-sqlite test-integration-emit test-smoke-integration test-smoke-frontend test-studio test-wiring test-smoke-pattern-stack test-smoke-hono test-smoke-access
+test-part-smokes: build-jobs build-wiring test-smoke-junction-cross-domain test-smoke-capability test-junction test-sqlite test-integration-emit test-smoke-integration test-smoke-frontend test-studio test-graph-components test-wiring test-smoke-pattern-stack test-smoke-hono test-smoke-access
 
 # Run all tests. Docker-free by design — `just test-integration` needs Docker
 # and runs as its own CI job (see .github/workflows/ci.yml) so a Docker flake

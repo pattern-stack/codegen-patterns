@@ -82,11 +82,9 @@ describe('Icon', () => {
 
 describe('Tooltip', () => {
   it('should render with content and children', () => {
-    const el = createElement(
-      Tooltip,
-      { content: 'Details', side: 'top' },
-      createElement('span', null, 'hover me'),
-    );
-    expect(el).toBeDefined();
+    const children = createElement('span', null, 'hover me');
+    const el = createElement(Tooltip, { content: 'Details', side: 'top', children });
+    expect(el.props.content).toBe('Details');
+    expect(el.props.children).toBe(children);
   });
 });
