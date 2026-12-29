@@ -322,7 +322,7 @@ analytics: { ... }              # composite metrics: ratio | derived | cumulativ
 
 Full field reference: `consumer-skills/entities/yaml-reference.md`.
 
-**EAV.** `eav: true` gives the service `findByIdWithFields` (throws not-found on a missing row) / `listWithFields`, and
+**EAV** is removed in the next release: `custom_fields:` is what to write (`eavIsRemovedNext` says it in `entity new`). `eav: true` gives the service `findByIdWithFields` (throws not-found on a missing row) / `listWithFields`, and
 create/update use cases accept a `fields` bag written through
 `FieldValueService.upsertFieldsTransactional` inside one transaction, after `requireFieldsWrite()` asked for its
 permissions: before the first write, because Redis and memory buses don't roll back. The service

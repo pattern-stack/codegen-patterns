@@ -29,7 +29,7 @@ import type { Context } from './context.js';
 import { invokeEntityNew } from './hygen.js';
 import { collectMergedEvents } from './event-codegen-generator.js';
 import { validateEntityEmits } from '../../parser/validate-emits.js';
-import { validateCustomFields } from '../../parser/validate-custom-fields.js';
+import { eavIsRemovedNext, validateCustomFields } from '../../parser/validate-custom-fields.js';
 import { inheritanceCounterparts, validateInheritance } from '../../parser/validate-inheritance.js';
 import { validateIndexNames } from '../../parser/validate-index-names.js';
 import { validateLinks } from '../../parser/validate-links.js';
@@ -258,6 +258,7 @@ export function modelRejections(
 		...(tenant.kind === 'refused' ? [] : validatePeople(definitions, { ...tenancy, ...project, links: junctions.map((j) => j.name) })),
 		// EAV-1: a custom-field value table left open gives away what the owners' and the definitions' YAMLs say is somebody's.
 		...validateCustomFields(definitions, project),
+		...eavIsRemovedNext(definitions),
 		// DDL-1: index names are the database's, not a table's, so two entities anywhere in the set can't share one.
 		...validateIndexNames(entities, { tenancyColumn, target: targetPairRow(configOrDefaults(ctx.config).target) }),
 	];

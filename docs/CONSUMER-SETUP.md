@@ -2226,6 +2226,8 @@ The **first** pattern in the list wins the base-class selection. Subsequent patt
 
 ## EAV dual-write — opt-in per entity
 
+**`eav:` is removed in the next release.** Write new custom fields with `custom_fields:`; the entities skill's `custom-fields.md`, "From `eav:`", says what replaces each key.
+
 Two YAML flags light up the EAV (entity-attribute-value) surface. Both default to `false` — entities that don't declare them get the non-EAV shape unchanged.
 
 **`api: false` on `field_value` or `field_definition` takes away their own routes only:** custom fields are still read through the

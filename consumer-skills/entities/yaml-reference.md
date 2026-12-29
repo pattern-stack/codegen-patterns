@@ -1399,7 +1399,7 @@ declare `created_at` / `updated_at` yourself as fields (for example, when the ta
 
 The entity keeps its columns under `fields:`; a custom field is one added while the app runs. Each entity with
 `custom_fields:` gets two tables, one row per value in a column of the value's type and one per chosen option, every id a key.
-A record's values are under `fields`, in a create, an update and every answer: `custom-fields.md` has the whole of it. An app on `eav:` stays on it.
+A record's values are under `fields`, in a create, an update and every answer: `custom-fields.md` has the whole of it, and "From `eav:`" there says what to write in place of each older key.
 
 ```yaml
 # customer.yaml
@@ -1427,7 +1427,9 @@ relationships:
   on a database kept by `push`, drop `field_definitions_entity_type_check` and `field_definitions_type_check` by hand first.
   After a bulk load, run `ANALYZE`.
 
-## EAV (custom fields)
+## EAV (custom fields, the older way)
+
+**It is removed in the next release.** Write anything new with `custom_fields:` (above).
 
 Two independent flags:
 

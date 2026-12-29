@@ -16,7 +16,9 @@ import type { CommandClass } from 'clipanion';
 import entityNoun from '../../cli/commands/entity.js';
 import projectNoun from '../../cli/commands/project.js';
 import { setJsonMode } from '../../cli/ui/json.js';
+import { eavIsRemovedNext } from '../../parser/validate-custom-fields.js';
 import { grantEverything } from '../../../test/_grant-everything';
+import { exampleDefinitions } from '../_custom-fields';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -149,4 +151,28 @@ describe('`project inspect --kind analyze`, which runs no other check of `entity
 			}, 60_000);
 		}
 	}
+});
+
+/** One line for the whole project, and only from the command that generates: `--strict` in an app's CI goes on passing. */
+describe('`eav:` is removed in the next release', () => {
+	const SAYS = "'eav:' is removed in the next release, and 'field_value' and 'lead' use it. Write new custom fields with 'custom_fields:'. ";
+	const lineIn = (out: string) => out.split(SAYS).length - 1;
+
+	it('`entity new` says it once, in its text and in `--json`, and generates', async () => {
+		const root = project('pattern-stack', CLOSED, NO_WRITES);
+		const json = await run(['entity', 'new', '--all', '--dry-run', '--json', '--cwd', root]);
+		expect((JSON.parse(json.out).warnings as string[]).filter((w) => w.startsWith(SAYS))).toHaveLength(1);
+		setJsonMode(false);
+		const text = await run(['entity', 'new', '--all', '--force', '--cwd', root]);
+		expect([json.code, text.code, lineIn(text.out.replace(/\s+/g, ' '))]).toEqual([0, 0, 1]);
+	}, 60_000);
+
+	it('`entity validate` does not', async () => {
+		const { out } = await run(['entity', 'validate', '--json', '--cwd', project('pattern-stack', CLOSED, NO_WRITES)]);
+		expect([JSON.parse(out).valid, lineIn(out)]).toEqual([true, 0]);
+	}, 60_000);
+
+	it('a project with `custom_fields:` hears nothing of it', () => {
+		expect(eavIsRemovedNext(exampleDefinitions().map((d) => ({ definition: d })))).toEqual([]);
+	});
 });
