@@ -414,3 +414,6 @@ export * from '@gen/modules/field-options/field-option.entity';
 // UNIQUE-1: a unique per person, with the tenant and the person each empty or not.
 export * from '@gen/modules/tasks/task.entity';
 export * from '@gen/modules/todos/todo.entity';
+// UNIQUE-1: a unique over the live rows, and a one-to-one key beside one.
+export * from '@gen/modules/bookmarks/bookmark.entity';
+export * from '@gen/modules/bookmark-covers/bookmark-cover.entity';

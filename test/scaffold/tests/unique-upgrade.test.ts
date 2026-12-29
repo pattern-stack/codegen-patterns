@@ -1,9 +1,12 @@
 /**
- * UNIQUE-1, step A: an app whose database has rows takes the per-person uniques with no question asked.
+ * UNIQUE-1: an app whose database has rows takes the per-person uniques (step A) and the uniques over the live rows alone
+ * (step B) with no question asked.
  *
  * A rule with `user: false` renders as every rule did before, so it makes the old tables. Taking the word off is the upgrade:
  * each rule is made again with the person last, under the name it had, so drizzle-kit never asks "rename or create", which
  * without a terminal would stop it.
+ *
+ * Step B is the same with `after_delete: taken`, which renders a `soft_delete` entity's rule as it was before.
  *
  * Real projects: YAML, `entity new`, the project's own drizzle-kit, a database of their own on the suite's server.
  *
@@ -82,6 +85,10 @@ async function project(name: string) {
       const { status, out } = run('bun', [join(REPO, 'src/cli/index.ts'), 'entity', 'new', '--all', '--force']);
       if (status !== 0) throw new Error(`entity new exited ${status}\n${out}`);
     },
+    push(): void {
+      const { status, out } = run('bun', [join(REPO, 'src/cli/index.ts'), 'project', 'database', '--push']);
+      if (status !== 0) throw new Error(`project database --push exited ${status}\n${out}`);
+    },
     /** One run with no terminal and no answers given: a question stops it with exit 2, which fails here. */
     kit(...args: string[]): string {
       const { status, out } = run(join(REPO, 'node_modules/.bin/drizzle-kit'), [...args, '--config', 'drizzle.config.ts']);
@@ -131,9 +138,41 @@ const insert = (p: Project, table: string, userId: string, tenantId: string | nu
       (error: { code?: string }) => error.code,
     );
 
-/** The two ways an app changes its database. */
+/** A `soft_delete` entity of one rule over `name`, and one with a `where:` of its own; `word` is `after_delete: taken` for the old form. */
+const soft = (name: string, tenant: object | boolean, word: { after_delete?: 'taken' }) => ({
+  entity: { name, plural: `${name}s` },
+  ...(tenant === false ? {} : { tenant_scoped: tenant }),
+  behaviors: ['soft_delete'],
+  fields: { name: { type: 'string', required: true, max_length: 255 }, slot: { type: 'integer', default: 1 } },
+  unique_indexes: [
+    { fields: ['name'], ...word },
+    { fields: ['slot', 'name'], where: 'slot > 0', name: `${name}s_slot_uniq`, ...word },
+  ],
+});
+
+/** The same three tenants: the first goes from one constraint to two partial indexes. */
+const softYaml = (word: { after_delete?: 'taken' }) => ({
+  poster: soft('poster', { nullable: true }, word),
+  ticket: soft('ticket', true, word),
+  banner: soft('banner', false, word),
+});
+const SOFT_TABLES = ['posters', 'tickets', 'banners'];
+
+const add = (p: Project, table: string, tenantId: string | null = TENANT) =>
+  p
+    .rows(
+      table === 'banners'
+        ? `INSERT INTO banners (name) VALUES ('Taxes')`
+        : `INSERT INTO ${table} (name, tenant_id) VALUES ('Taxes', ${tenantId === null ? 'NULL' : `'${tenantId}'`})`,
+    )
+    .then(
+      () => 'made',
+      (error: { code?: string }) => error.code,
+    );
+
+/** The two ways an app changes its database: codegen's own push, which also brings the indexes drizzle-kit leaves out, and a migration. */
 const WAYS: [string, (p: Project) => void][] = [
-  ['push', (p) => void p.kit('push')],
+  ['push', (p) => p.push()],
   [
     'generate and migrate',
     (p) => {
@@ -189,6 +228,43 @@ d('UNIQUE-1: the upgrade onto tables with rows', () => {
         expect(await p.rows('SELECT (SELECT count(*) FROM labels)::int AS labels, (SELECT count(*) FROM chores)::int AS chores')).toEqual([
           { labels: 4, chores: 2 },
         ]);
+      },
+      TIMEOUT,
+    );
+
+    test(
+      `by ${way}: a deleted row's value is freed, under the old names, with no question, and a second push finds nothing`,
+      async () => {
+        const p = await project(`unique_upgrade_${process.pid}_live_${way.startsWith('push') ? 'push' : 'migrate'}`);
+        p.write(softYaml({ after_delete: 'taken' }));
+        apply(p);
+        for (const table of SOFT_TABLES) expect(await add(p, table)).toBe('made');
+        expect(await add(p, 'posters', null)).toBe('made');
+        for (const table of SOFT_TABLES) await p.rows(`UPDATE ${table} SET deleted_at = now()`);
+        // The old tables: a deleted row keeps its value.
+        for (const table of SOFT_TABLES) expect(await add(p, table)).toBe('23505');
+        const before = await uniques(p);
+        expect(Object.values(before).filter((def) => def.includes('deleted_at'))).toEqual([]);
+        expect(before.banners_slot_uniq).toContain('WHERE (slot > 0)');
+
+        p.write(softYaml({}));
+        apply(p);
+        const after = await uniques(p);
+        for (const name of Object.keys(before)) expect(after[name]).toContain('deleted_at IS NULL');
+        // The rows of no tenant have their own index now.
+        expect(Object.keys(after)).toHaveLength(Object.keys(before).length + 1);
+
+        for (const attempt of [1, 2]) {
+          expect([attempt, p.kit('push')]).toEqual([attempt, expect.stringContaining('No changes detected')]);
+        }
+        expect(await uniques(p)).toEqual(after);
+
+        for (const table of SOFT_TABLES) {
+          expect(await add(p, table)).toBe('made');
+          expect(await add(p, table)).toBe('23505');
+        }
+        expect(await add(p, 'posters', null)).toBe('made');
+        expect(await add(p, 'posters', null)).toBe('23505');
       },
       TIMEOUT,
     );

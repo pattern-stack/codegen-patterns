@@ -260,6 +260,8 @@ export function validateVersions(entities: ParsedEntity[], options: ValidateVers
 					),
 					tenant: !isTenantScoped(e.tenantScoped) ? null : u.acrossTenants ? 'global' : { name: 'tenant', prop: 'tenant', nullable: true },
 					person: null,
+					// A part's copy lives, so its rule still has to name the part's key: the live rows are no way out (UNIQUE-1).
+					live: null,
 					where: u.where === undefined ? null : [{ text: u.where }],
 					nullsNotDistinct: u.nullsNotDistinct,
 					names: { name: u.at, noTenantName: u.at },

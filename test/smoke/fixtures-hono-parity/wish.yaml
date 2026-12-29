@@ -1,4 +1,5 @@
 # Hono parity (UNIQUE-1): a name is one person's in a workspace; a `code` is one for everybody in it (`user: false`).
+# Both are free again once their row is deleted.
 entity:
   name: wish
   plural: wishes
@@ -8,6 +9,7 @@ tenant_scoped: true
 
 behaviors:
   - user_tracking
+  - soft_delete
 
 fields:
   name: { type: string, required: true, max_length: 255, unique: true }

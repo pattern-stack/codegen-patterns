@@ -16,14 +16,16 @@
  * the columns that can be empty, and we never make such a rule NULLS NOT DISTINCT: only the author's
  * `nulls_not_distinct: true` does.
  *
+ * **A soft-deleted row's value is free again** (UNIQUE-1): on a `soft_delete` entity `<deleted_at> IS NULL` is ANDed onto
+ * the author's `where:`, so the rule is partial and covers the live rows alone ({@link liveOfRule}).
+ *
  * A rule the author made global (`tenant: false`) is the same rule on an entity with no tenant, and its fact says so.
  *
- * Facts, never a target's text (ADR-047): a renderer writes each. Hygen-safe: reached from `entity-locals.js`; its
- * imports are types.
+ * Facts, never a target's text (ADR-047): a renderer writes each. Hygen-safe: reached from `entity-locals.js`.
  */
 
 import type { ColumnFact } from '../tables/types.js';
-import type { PredicateSegment } from './predicate.js';
+import { type PredicateSegment, tokenizePredicate } from './predicate.js';
 import type { KeyTarget, UniqueFact } from './types.js';
 
 export type UniqueColumn = Pick<ColumnFact, 'name' | 'prop' | 'nullable'>;
@@ -44,8 +46,10 @@ export interface UniqueRule {
 	readonly tenant: UniqueColumn | 'global' | null;
 	/** The person's column when each person has their own values ({@link personOfRule}); `null` when the rule has none. */
 	readonly person: UniqueColumn | null;
-	/** The `where:` of a partial rule, tokenized; `null` when it covers every row. */
+	/** The `where:` the author wrote, tokenized; `null` when they wrote none. */
 	readonly where: readonly PredicateSegment[] | null;
+	/** The entity's own `deleted_at` when the rule covers its live rows alone ({@link liveOfRule}); `null` when it covers all. */
+	readonly live: UniqueColumn | null;
 	/** `nulls_not_distinct:` as the author wrote it; `undefined` when they did not. */
 	readonly nullsNotDistinct: boolean | undefined;
 	readonly names: UniqueNames;
@@ -67,6 +71,34 @@ export function personOfRule(
 	if (userColumn === null || entry.tenant === false || entry.user === false) return null;
 	const listed = entry.fields.some((key) => (typeof key === 'string' ? key : key.field) === userColumn.name);
 	return listed ? null : userColumn;
+}
+
+/**
+ * The column that says a row is deleted, when a rule covers the live rows alone, or `null`: the entity's own `deleted_at`,
+ * unless the rule keeps deleted rows' values (`after_delete: taken`, a `natural_key`) or its `where:` names the column
+ * itself, so the author has decided. `deletedColumn` is `null` on a table with no `deleted_at`. The one decision, for the
+ * printed uniques, the names `validate-index-names.ts` reads and the refusals.
+ */
+export function liveOfRule(
+	entry: { readonly natural_key?: boolean; readonly after_delete?: 'taken'; readonly where?: string },
+	deletedColumn: UniqueColumn | null,
+): UniqueColumn | null {
+	if (deletedColumn === null || entry.natural_key === true || entry.after_delete === 'taken') return null;
+	return entry.where !== undefined && namesColumn(entry.where, deletedColumn) ? null : deletedColumn;
+}
+
+/** Whether raw SQL names the column, as a predicate's own tokenizer reads it. SQL it can't read names nothing: it is refused elsewhere. */
+function namesColumn(sql: string, column: UniqueColumn): boolean {
+	try {
+		return tokenizePredicate(sql, new Map([[column.name, column.prop]])).some((segment) => 'column' in segment);
+	} catch {
+		return false;
+	}
+}
+
+/** `<where> AND <deleted_at> IS NULL`, the author's predicate parenthesised. */
+function amongLiveRows(where: UniqueRule['where'], live: UniqueColumn | null): UniqueRule['where'] {
+	return live === null ? where : andIsNull(where, live);
 }
 
 /**
@@ -115,14 +147,15 @@ export function eavValueNames(table: string): UniqueNames {
 	return uniqueNames(table, [], null, `uq_${table}_current_value`);
 }
 
-/** `<where> AND <tenant> IS NULL`, the author's predicate parenthesised. */
-function amongRowsWithNoTenant(where: UniqueRule['where'], tenant: UniqueColumn): PredicateSegment[] {
-	const noTenant: PredicateSegment[] = [{ column: tenant.name, prop: tenant.prop }, { text: ' IS NULL' }];
-	return where === null ? noTenant : [{ text: '(' }, ...where, { text: ') AND ' }, ...noTenant];
+/** `<where> AND <column> IS NULL`, the predicate so far parenthesised. */
+function andIsNull(where: UniqueRule['where'], column: UniqueColumn): PredicateSegment[] {
+	const isNull: PredicateSegment[] = [{ column: column.name, prop: column.prop }, { text: ' IS NULL' }];
+	return where === null ? isNull : [{ text: '(' }, ...where, { text: ') AND ' }, ...isNull];
 }
 
 export function uniqueFactsOf(rule: UniqueRule): readonly UniqueFact[] {
-	const { tenant, where, nullsNotDistinct, names } = rule;
+	const { tenant, nullsNotDistinct, names } = rule;
+	const where = amongLiveRows(rule.where, rule.live);
 	const target = (key: UniqueKey): KeyTarget => ('expression' in key ? { expression: key.expression } : { column: key.name, prop: key.prop });
 	const { person } = rule;
 	const all = person === null ? rule.keys : [...rule.keys, person];
@@ -141,5 +174,5 @@ export function uniqueFactsOf(rule: UniqueRule): readonly UniqueFact[] {
 	if (nullsNotDistinct !== undefined || perTenant === null) return [own];
 	if (person === null && where === null && all.every((key) => !('expression' in key) && !key.nullable)) return [{ ...own, nullsNotDistinct: true }];
 	if (!perTenant.nullable) return [own];
-	return [own, { ...own, name: names.noTenantName, keys, where: amongRowsWithNoTenant(where, perTenant), tenant: 'none' }];
+	return [own, { ...own, name: names.noTenantName, keys, where: andIsNull(where, perTenant), tenant: 'none' }];
 }

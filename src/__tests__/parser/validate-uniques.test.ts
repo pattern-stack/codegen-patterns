@@ -1,5 +1,5 @@
 /**
- * UNIQUE-1: every text of the spec's "What is refused" for step A, word for word, and every `<fix>` they print applied to
+ * UNIQUE-1: every text of the spec's "What is refused", word for word, and every `<fix>` they print applied to
  * the YAML: the validator then says nothing and the backend generates.
  */
 
@@ -445,5 +445,155 @@ describe('unique_empties_on_delete', () => {
 	it('says nothing under `restrict`, or of a target whose delete empties nothing', async () => {
 		await generates(...child('restrict'));
 		expect(check(...child('set_null', entity('place', { behaviors: ['soft_delete'] })))).toEqual([]);
+	});
+});
+
+const SOFT = { behaviors: ['soft_delete'] };
+const BOTH = { behaviors: ['user_tracking', 'soft_delete'] };
+
+/** Each entry any of the messages says to write, written alone, passes every validator and generates. */
+const everyFixPasses = async (messages: { message: string }[], written: (entry: Doc) => Doc[]) => {
+	for (const { message } of messages) for (const fix of fixesOf(message)) await generates(...written(fix));
+};
+
+describe('unique_after_delete', () => {
+	const project = (entry: Doc) =>
+		entity('project', { ...SOFT, fields: { parent_id: { type: 'uuid', nullable: true }, name: required() }, unique_indexes: [entry] });
+	const rule = { fields: ['parent_id', 'name'], nulls_not_distinct: true };
+
+	it('refuses nulls_not_distinct over the live rows, and prints the entry that keeps them taken', async () => {
+		const issue = only(project(rule));
+		expect(issue.message).toBe(
+			"'project' unique_indexes[0] (parent_id, name): 'nulls_not_distinct: true' can't be written for the live rows alone, so a " +
+				"deleted row keeps its value. Say so: { fields: [parent_id, name], nulls_not_distinct: true, after_delete: taken }.",
+		);
+		await everyFixPasses([issue], (fix) => [project(fix)]);
+	});
+
+	it('on a part of one person`s rows, every fix of both refusals passes alone', async () => {
+		const note = entity('note', OWN);
+		const line = (entry: Doc) => part('note_line', 'note', { ...SOFT, fields: { code: required() }, unique_indexes: [entry] });
+		const issues = check(note, line({ fields: ['code'], nulls_not_distinct: true }));
+		expect(issues.map((i) => i.type)).toEqual(['unique_after_delete', 'unique_person_on_owner']);
+		expect(issues[0]!.message).toEndWith('Say so: { fields: [code], nulls_not_distinct: true, user: false, after_delete: taken }.');
+		expect(issues[1]!.message).toContain('Write unique_indexes: [{ fields: [note_id, code], nulls_not_distinct: true, after_delete: taken }]');
+		await everyFixPasses(issues, (fix) => [note, line(fix)]);
+	});
+});
+
+describe('unique_deleted_elsewhere', () => {
+	const line = (entry: Doc, extra: Doc = {}) => part('note_line', 'note', { fields: { code: required() }, unique_indexes: [entry], ...extra });
+	const gone = entity('note', SOFT);
+
+	it('on a part: prints the rule per owner, and the rule kept taken', async () => {
+		const issue = only(gone, line({ fields: ['code'] }));
+		expect(issue.type).toBe('unique_deleted_elsewhere');
+		expect(issue.message).toBe(
+			"'note_line' unique_indexes[0] (code): a row here is deleted with its 'note' and doesn't say so itself, so its value stays " +
+				'taken. Write { fields: [note_id, code] } for one per note, or keep the value taken: ' +
+				'{ fields: [code], after_delete: taken }.',
+		);
+		await everyFixPasses([issue], (fix) => [gone, line(fix)]);
+		await generates(gone, line({ fields: ['code'], natural_key: true }));
+	});
+
+	it('on a field`s `unique: true`, which moves to an entry either way', async () => {
+		const field = (extra: Doc) => part('note_line', 'note', extra);
+		const issue = only(gone, field({ fields: { code: { ...required(), unique: true } } }));
+		expect(issue.message).toEndWith(
+			"Take 'unique: true' off 'fields.code' and write unique_indexes: [{ fields: [note_id, code] }] for one per note, or " +
+				"keep the value taken: take 'unique: true' off 'fields.code' and write unique_indexes: [{ fields: [code], after_delete: taken }].",
+		);
+		await everyFixPasses([issue], (fix) => [gone, field({ fields: { code: required() }, unique_indexes: [fix] })]);
+	});
+
+	it('over the tenant column alone, where the owner`s key takes its place', async () => {
+		const note = entity('note', { ...SOFT, tenant_scoped: true });
+		const scoped = (entry: Doc) => part('note_line', 'note', { tenant_scoped: true, unique_indexes: [entry] });
+		const issue = only(note, scoped({ fields: ['tenant_id'] }));
+		expect(fixesOf(issue.message).map((f) => f.fields)).toEqual([['note_id'], ['tenant_id']]);
+		await everyFixPasses([issue], (fix) => [note, scoped(fix)]);
+	});
+
+	it('on a part with a soft_delete of its own, a where: that names deleted_at will do', async () => {
+		await generates(gone, line({ fields: ['code'], name: 'code_live', where: 'deleted_at IS NULL' }, SOFT));
+	});
+
+	const kinds = { type: 'enum', choices: ['memo'], required: true };
+	const memo = (entry: Doc) => entity('memo', { inherits: 'document', fields: { code: required() }, unique_indexes: [entry] });
+	const movedTo = (base: Doc) => [
+		entity('document', { ...base, fields: { ...base.fields, code: required() }, unique_indexes: [{ fields: ['code'] }] }),
+		entity('memo', { inherits: 'document' }),
+	];
+
+	it('on a kind: keep it taken, or move it to the base', async () => {
+		const base = entity('document', { ...SOFT, discriminator: 'kind', fields: { kind: kinds } });
+		const issue = only(base, memo({ fields: ['code'] }));
+		expect(issue.message).toBe(
+			"'memo' unique_indexes[0] (code): a row here is deleted with its 'document' and doesn't say so itself, so its value stays " +
+				"taken. Keep the value taken: { fields: [code], after_delete: taken }. Or move the field and its unique to 'document'.",
+		);
+		await everyFixPasses([issue], (fix) => [base, memo(fix)]);
+		await generates(...movedTo(base));
+	});
+
+	it('on a kind of one person`s soft-deleted rows, every fix of both refusals passes alone', async () => {
+		const base = entity('document', { ...BOTH, discriminator: 'kind', fields: { kind: kinds } });
+		const issues = check(base, memo({ fields: ['code'] }));
+		expect(issues.map((i) => i.type)).toEqual(['unique_deleted_elsewhere', 'unique_person_elsewhere']);
+		expect(issues[0]!.message).toContain('{ fields: [code], user: false, after_delete: taken }');
+		await everyFixPasses(issues, (fix) => [base, memo(fix)]);
+		await generates(...movedTo(base));
+	});
+
+	it('on a kind whose base goes with another row, the move is not offered: the base would refuse it too', async () => {
+		const base = part('document', 'note', { discriminator: 'kind', fields: { kind: kinds } });
+		const issue = only(gone, base, memo({ fields: ['code'] }));
+		expect(issue.message).not.toContain('move the field');
+		await everyFixPasses([issue], (fix) => [gone, base, memo(fix)]);
+	});
+
+	it('the <fix> of a per-person refusal says taken too, so that it generates', async () => {
+		const note = entity('note', BOTH);
+		const issues = check(note, line({ fields: ['code'] }));
+		expect(issues.map((i) => i.type)).toEqual(['unique_deleted_elsewhere', 'unique_person_on_owner']);
+		expect(issues[1]!.message).toEndWith('{ fields: [code], user: false, after_delete: taken }.');
+		await everyFixPasses(issues, (fix) => [note, line(fix)]);
+	});
+});
+
+describe('unique_after_delete_nothing', () => {
+	const tag = (extra: Doc, rule: Doc) => entity('tag', { fields: { code: required() }, unique_indexes: [rule], ...extra });
+
+	it('where no row is soft-deleted', async () => {
+		expect(only(tag({}, { fields: ['code'], after_delete: 'taken' })).message).toBe(
+			"'tag' unique_indexes[0]: 'after_delete: taken' says nothing here, because no row is soft-deleted: remove it.",
+		);
+		await generates(tag({}, { fields: ['code'] }));
+	});
+
+	it('on a natural_key', async () => {
+		expect(only(tag(SOFT, { fields: ['code'], natural_key: true, after_delete: 'taken' })).message).toBe(
+			"'tag' unique_indexes[0]: 'after_delete: taken' says nothing here, because a natural_key always stays taken: remove it.",
+		);
+		await generates(tag(SOFT, { fields: ['code'], natural_key: true }));
+	});
+});
+
+describe('a soft-deleted entity`s unique and what reads it', () => {
+	const contact = (rule: Doc) => entity('contact', { ...SOFT, fields: { code: required() }, unique_indexes: [rule] });
+	const order = entity('order', { fields: { contact_code: { type: 'string', foreign_key: 'contacts.code' } } });
+
+	it('a key can`t point at a partial one: the <fix> says taken', async () => {
+		const issue = only(contact({ fields: ['code'] }), order);
+		expect(issue.type).toBe('unique_pointed_at');
+		expect(issue.message).toEndWith('unique_indexes[0] as { fields: [code], after_delete: taken }.');
+		await generates(contact(fixOf(issue.message)), order);
+	});
+
+	it('a has_one onto a person`s rows is held by a unique over the live ones', async () => {
+		const project = entity('project', { relationships: { setting: { type: 'has_one', target: 'setting', foreign_key: 'project_id' } } });
+		const setting = entity('setting', { ...BOTH, fields: { project_id: required('uuid') }, unique_indexes: [{ fields: ['project_id'], user: false }] });
+		expect(check(project, setting)).toEqual([]);
 	});
 });

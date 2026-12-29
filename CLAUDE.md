@@ -189,6 +189,8 @@ entity declares it. `created_by` / `updated_by` are ordinary fields.
 - **A unique on such a table is per person** (UNIQUE-1, `docs/specs/UNIQUE-1.md`): the person is the last key, under the
   name the index had without it, unless the entry says `user: false`; a part's or a kind's says which
   (`uniqueReach`, `src/parser/validate-uniques.ts`). A `unique: true` finder reads two and throws `SeveralRowsError`.
+- **On a `soft_delete` table a unique covers the live rows alone** (`liveOfRule`, `uniqueFactsOf`), unless it is a
+  `natural_key` or says `after_delete: taken`; a part's or a kind's says how its rows go.
 
 **The tenant's own table (TEN-2, `docs/specs/TEN-2.md`).** The entity the tenant column points at is the tenant:
 `tenantEntityOf` (`src/schema/tenant-entity.ts`) is the one derivation, and nothing in the YAML names it. Its scope is
@@ -337,7 +339,7 @@ is the design and, in its "as built" notes, the truth; `consumer-skills/entities
   `<table>_<column>_in` (`src/derived/constraints/choices.ts`); there are no Postgres enum types. A key that carries a
   kind is `ON UPDATE CASCADE`, and a `checks:` entry or index `where:` that compares the column with an unknown choice is
   refused (`known-choices.ts`). The subsystem tables do the same (`runtime/choice-check.ts`), and a
-  push swaps a check whose choices changed (`src/cli/shared/check-swap.ts`).
+  push swaps a check whose choices changed (`src/cli/shared/rule-swap.ts`, which does the same for a changed index).
 - **`natural_key: true`** on one `unique_indexes` entry (every column NOT NULL, or the entry says `nulls_not_distinct: true`, R11) makes **`upsertByNaturalKey` exist on
   every entity that has one**, family or not (`{ row, created }`). A child gets it through its **base's** key: the base on its key,
   then the child on `id`, in one transaction (`{ row, created, baseCreated }`); a child of a keyless base has none. A soft-deleted match is updated and stays deleted; another kind under the key is

@@ -18,7 +18,7 @@ import type { AnalysisIssue, ParsedEntity } from '../analyzer/types.js';
 import { defaultIndexName, type LookupIndex, lookupIndexOf, lookupOn, type Reference, referencesToIndex, servedByAnotherIndex, tenantIndexColumns } from '../derived/constraints/declared.js';
 import { DEFAULT_INDEX_METHOD, INDEX_METHODS } from '../derived/constraints/index-methods.js';
 import { deriveEntityKeys, keyColumnNullable, type KeyContext } from '../derived/constraints/keys.js';
-import { eavValueNames, identityNames, keysBesideTenant, personOfRule, uniqueFactsOf, type UniqueNames, uniqueNames, type UniqueRule } from '../derived/constraints/uniques.js';
+import { eavValueNames, identityNames, keysBesideTenant, liveOfRule, personOfRule, type UniqueColumn, uniqueFactsOf, type UniqueNames, uniqueNames, type UniqueRule } from '../derived/constraints/uniques.js';
 import { deriveVersionConstraints } from '../derived/constraints/versions.js';
 import { customFieldKeyUniques } from '../derived/tables/custom-fields.js';
 import { getBehavior } from '../behaviors/index.js';
@@ -51,7 +51,9 @@ export function plainIndexesOf(entity: ParsedEntity, base: ParsedEntity | undefi
 	// `user_tracking` indexes the user column, whether the behavior added it or the YAML declares it (USER-1).
 	const user = userColumnOf({ entity: { pattern: entity.pattern, patterns: entity.patterns }, behaviors: entity.behaviors });
 	const fields = new Map([...entity.fields].map(([name, f]) => [name, name === user?.column ? { ...f, index: true } : f]));
-	const served = servedByAnotherIndex(fields, tenantColumn);
+	// A field's `unique: true` on a soft_delete entity covers the live rows alone, so it serves no lookup (UNIQUE-1).
+	const partialUniques = new Set(deletedColumnOf(entity) === null ? [] : [...fields].filter(([, f]) => f.unique).map(([name]) => name));
+	const served = servedByAnotherIndex(fields, tenantColumn, partialUniques);
 	const ofColumn = (column: string, source: string): NamedIndex => ({ name: defaultIndexName(entity.table, [column]), source, lookup: lookupOn([column]) });
 	const keys = new Map([...entity.relationships.values()].filter((r) => holdsKey(r)).map((r) => [r.foreignKey, r]));
 	const indexOf = (column: string) => {
@@ -106,6 +108,10 @@ export function plainIndexesOf(entity: ParsedEntity, base: ParsedEntity | undefi
 
 const behaviorsOf = (entity: ParsedEntity) => resolvedBehaviorNames(entity.behaviors, { pattern: entity.pattern, patterns: entity.patterns });
 
+/** The `deleted_at` of the entity's own table, or `null`: a family child's is its base's (UNIQUE-1). */
+const deletedColumnOf = (entity: ParsedEntity): UniqueColumn | null =>
+	!entity.inherits && behaviorsOf(entity).includes('soft_delete') ? { name: 'deleted_at', prop: 'deletedAt', nullable: true } : null;
+
 /**
  * Whether a column of the entity's own table can be empty, whatever made it. A field, a key, the tenant column and a column a
  * `match:` derives are the key derivation's to say (KEY-1: a tenant column nobody declares is NOT NULL); a behavior's is its own.
@@ -125,6 +131,7 @@ export function uniqueIndexesOf(entity: ParsedEntity, base: ParsedEntity | undef
 	const tenant = tenantColumn === null ? null : column(tenantColumn);
 	const user = userColumnOf({ entity: { pattern: entity.pattern, patterns: entity.patterns }, behaviors: entity.behaviors });
 	const person = user === null ? null : column(user.column);
+	const deleted = deletedColumnOf(entity);
 	const named = (source: string, rule: Omit<UniqueRule, 'names'>, names: UniqueNames): NamedIndex[] =>
 		uniqueFactsOf({ ...rule, names }).map((fact) => ({ name: fact.name, source, lookup: lookupIndexOf(fact, options.target) }));
 
@@ -142,7 +149,7 @@ export function uniqueIndexesOf(entity: ParsedEntity, base: ParsedEntity | undef
 			const columns = f.name === tenantColumn ? [] : [f.name];
 			return named(
 				`field '${f.name}' (unique: true)`,
-				{ keys: columns.map(column), tenant, person: personOfRule({ fields: [f.name] }, person), where: null, nullsNotDistinct: undefined },
+				{ keys: columns.map(column), tenant, person: personOfRule({ fields: [f.name] }, person), live: liveOfRule({}, deleted), where: null, nullsNotDistinct: undefined },
 				uniqueNames(entity.table, columns, tenantColumn, undefined),
 			);
 		}),
@@ -156,6 +163,7 @@ export function uniqueIndexesOf(entity: ParsedEntity, base: ParsedEntity | undef
 					keys: listed.map((key) => (typeof key === 'string' ? column(key) : { expression: [] })),
 					tenant: isGlobal ? 'global' : tenant,
 					person: personOfRule(entry, person),
+					live: liveOfRule(entry, deleted),
 					where: entry.where === undefined ? null : [{ text: entry.where }],
 					nullsNotDistinct: entry.nulls_not_distinct,
 				},
@@ -165,14 +173,14 @@ export function uniqueIndexesOf(entity: ParsedEntity, base: ParsedEntity | undef
 		...(entity.eavValueTable
 			? named(
 					'its custom-field key',
-					{ keys: EAV_VALUE_KEY.map(column), tenant, person: null, where: null, nullsNotDistinct: undefined },
+					{ keys: EAV_VALUE_KEY.map(column), tenant, person: null, live: null, where: null, nullsNotDistinct: undefined },
 					eavValueNames(entity.table),
 				)
 			: []),
 		...(behaviors.includes('external_id_tracking')
 			? named(
 					'its external id',
-					{ keys: ['provider', 'external_id'].map((name) => ({ name, prop: name, nullable: true })), tenant, person: null, where: null, nullsNotDistinct: undefined },
+					{ keys: ['provider', 'external_id'].map((name) => ({ name, prop: name, nullable: true })), tenant, person: null, live: null, where: null, nullsNotDistinct: undefined },
 					identityNames(entity.table, tenantColumn !== null),
 				)
 			: []),

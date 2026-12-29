@@ -190,6 +190,8 @@ export interface ParsedUniqueIndex {
 	tenant?: false;
 	/** `false`: one value for everybody, not one per person (UNIQUE-1). */
 	user?: false;
+	/** `taken`: a soft-deleted row keeps its value (UNIQUE-1). */
+	after_delete?: 'taken';
 }
 
 export interface ParsedQuery {

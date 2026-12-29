@@ -116,7 +116,7 @@ import { deriveRanges } from '../../../../src/derived/constraints/range.js';
 import { onDeleteAction } from '../../../../src/derived/constraints/on-delete.js';
 import { answerColumns, declaredTimes, hiddenColumns, inputColumns, outputColumns } from '../../../../src/derived/tables/columns.js';
 import { entityTableColumns } from '../../../../src/derived/tables/entity.js';
-import { eavValueNames, identityNames, NO_TENANT_SUFFIX, keysBesideTenant, personOfRule, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
+import { eavValueNames, identityNames, NO_TENANT_SUFFIX, keysBesideTenant, liveOfRule, personOfRule, uniqueFactsOf, uniqueNames } from '../../../../src/derived/constraints/uniques.js';
 import { DECIMAL_TEXT, INTEGER_LIMITS } from '../../../../src/schema/field-range.js';
 import { quoteLiteral, textChoicesColumn } from '../../../../src/targets/drizzle/postgres/columns.js';
 import { quoteSql } from '../../../../src/derived/constraints/choices.js';
@@ -810,8 +810,8 @@ function checkRecord(expr, name, source, comment = null) {
  * `unique: true` lowered by `fieldUniqueEntries` (#511), the top-level `unique_indexes:` entries, then the ones the
  * generator declares: a custom-field value table's key (`eavValueEntries`) and the `external_id_tracking` identity
  * (`identityEntries`). Each entry is
- * `{ fields, name?, where?, nulls_not_distinct?, tenant?, user?, natural_key?, names?, note?, source }`; `names` and `note` are
- * the generator's own.
+ * `{ fields, name?, where?, nulls_not_distinct?, tenant?, user?, after_delete?, natural_key?, names?, note?, source }`; `names`
+ * and `note` are the generator's own.
  *
  * What an entry becomes, one constraint or two, and what they are called is `uniqueFactsOf` / `uniqueNames`
  * (`src/derived/constraints/uniques.ts`, the one owner of when two empty values collide). The builder and its text are
@@ -828,7 +828,7 @@ function checkRecord(expr, name, source, comment = null) {
  */
 function processUniqueIndexes(
   entries,
-  { table, userColumn, constraints },
+  { table, userColumn, softDelete, constraints },
 ) {
   const { entityName, tableName, columns: tableColumns, tenantColumn } = table;
   const columnByName = new Map(tableColumns.map((c) => [c.name, c]));
@@ -837,6 +837,10 @@ function processUniqueIndexes(
   // UNIQUE-1: the column that says whose row it is, when the entity has one of its own.
   const person = userColumn === null ? null : columnByName.get(userColumn);
   if (person === undefined) throw new Error(`[codegen] '${entityName}': the user column '${userColumn}' is not a column of '${tableName}'.`);
+
+  // UNIQUE-1: the column that says the row is deleted, when the entity's own table has one.
+  const deleted = softDelete ? columnByName.get('deleted_at') : null;
+  if (deleted === undefined) throw new Error(`[codegen] '${entityName}': soft_delete, and '${tableName}' has no deleted_at.`);
 
   return entries.flatMap((ui) => {
     const label = `[codegen] '${entityName}' ${ui.source}`;
@@ -880,6 +884,7 @@ function processUniqueIndexes(
       keys: targets.map((on) => ('column' in on ? columnByName.get(on.column) : on)),
       tenant: isGlobal ? 'global' : tenant,
       person: personOfRule(ui, person),
+      live: liveOfRule(ui, deleted),
       where,
       nullsNotDistinct: ui.nulls_not_distinct,
       names:
@@ -893,7 +898,8 @@ function processUniqueIndexes(
         comment: [ui.note, comment, fact.person ? 'user_tracking: each person has their own' : null].filter(Boolean).join('; ') || null,
         expr,
         builder,
-        partial: fact.where !== null,
+        // A rule the author narrowed, or its second index: what the generator narrowed to the live rows is still the same rule.
+        partial: where !== null || fact.tenant === 'none',
         fact,
         columns: fact.keys.map(targetText),
         source: ui.source,
@@ -915,6 +921,7 @@ function identityEntries({ hasExternalIdTracking, tableName, tenantColumn }) {
     {
       fields: ['provider', 'external_id'],
       user: false, // UNIQUE-1: the identity is not per person here; a sync's own step adds that.
+      after_delete: 'taken', // and a deleted row keeps it: a sync would otherwise bring back what a person deleted.
       names: identityNames(tableName, tenantColumn !== null),
       note: 'external_id_tracking behavior — ON CONFLICT target for integrationUpsert',
       source: 'external_id_tracking',
@@ -933,6 +940,7 @@ function eavValueEntries({ eavValueTable, tableName }) {
     {
       fields: [...EAV_VALUE_KEY],
       user: false,
+      after_delete: 'taken',
       names: eavValueNames(tableName),
       note: 'eav_value_table: one current value per owner and field — ON CONFLICT target for upsertCurrentValues',
       source: 'eav_value_table',
@@ -2123,7 +2131,9 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
   // drizzleChain of the rendered (non-belongs_to) columns in place. Skip FK
   // imports for tables belongs_to already imports to avoid duplicate import
   // lines.
-  const suppressedIndexNames = servedByAnotherIndex(Object.entries(fields || {}), ownTenantColumn);
+  // A field's `unique: true` on a soft_delete entity covers the live rows alone, so it serves no lookup (UNIQUE-1).
+  const partialUniques = new Set(hasSoftDelete ? fieldUniqueEntries(fields).flatMap((entry) => entry.fields) : []);
+  const suppressedIndexNames = servedByAnotherIndex(Object.entries(fields || {}), ownTenantColumn, partialUniques);
   const fieldFeatures = processFieldFeatures(
     nonFkFields,
     fields,
@@ -2358,7 +2368,7 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
       ...eavValueEntries({ eavValueTable, tableName: entityTableName }),
       ...identityEntries({ hasExternalIdTracking, tableName: entityTableName, tenantColumn: ownTenantColumn }),
     ],
-    { table: ruledTable, userColumn: userColumnOf(definition)?.column ?? null, constraints },
+    { table: ruledTable, userColumn: userColumnOf(definition)?.column ?? null, softDelete: hasSoftDelete, constraints },
   );
 
   // FIELDS-1: what the entity that defines custom fields, and the one holding their options, must keep true.

@@ -1,0 +1,29 @@
+# UNIQUE-1: a soft-deleted row's `name` is free again, `serial` is never used twice, and `handle` is the natural key, which
+# stays taken. unique-after-delete.test.ts, over HTTP and through the repository.
+entity:
+  name: bookmark
+  plural: bookmarks
+  pattern: Metadata
+
+tenant_scoped: true
+
+behaviors: [timestamps, soft_delete]
+
+fields:
+  name:
+    type: string
+    required: true
+    max_length: 255
+  serial:
+    type: string
+    required: true
+    max_length: 64
+  handle:
+    type: string
+    required: true
+    max_length: 64
+
+unique_indexes:
+  - { fields: [name] }
+  - { fields: [serial], after_delete: taken }
+  - { fields: [handle], natural_key: true }

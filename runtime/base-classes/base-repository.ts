@@ -716,6 +716,9 @@ export abstract class BaseRepository<
   /**
    * Bring a soft-deleted row in the caller's scope back, and return it; `null` when no deleted row has the id. No
    * service, route or command calls it, and it records no event. Throws on an entity with no `soft_delete`.
+   *
+   * A unique covers the live rows alone (UNIQUE-1), so another row may have taken the value since: the driver's 23505
+   * is thrown, which both HTTP layers answer with a 409.
    */
   async restore(id: string, tx?: DrizzleTx): Promise<TEntity | null> {
     if (!this.behaviors.softDelete) {

@@ -4,6 +4,42 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A soft-deleted row's unique value is free again (UNIQUE-1)
+
+Spec: `docs/specs/UNIQUE-1.md`, step B; the author's view is "Uniqueness" in `consumer-skills/entities/yaml-reference.md`.
+
+#### Changed
+
+- **On a `soft_delete` entity a unique covers the live rows alone,** so a new row can take a deleted row's value.
+  `restore(id)` is then a 409 if it did. **Write `after_delete: taken` where a value must never be used twice.** A
+  `natural_key` and `external_id_tracking` stay taken. A `where: "deleted_at IS NULL"` written by hand still works. You can
+  take it out; keep the entry's `name:`, or drizzle-kit asks whether the index was renamed.
+- **Refused at generation:** `nulls_not_distinct: true` over live rows; a unique on a part or a kind of soft-deleted rows
+  until it names the owner's key or says `after_delete: taken`; `after_delete: taken` where it says nothing.
+- **Such a unique is no conflict target:** `upsertMany` over its columns throws, a field's `unique: true` included, and a
+  hand-written `ON CONFLICT` fails. Say `after_delete: taken` to keep it whole.
+- A field's `unique: true` over live rows no longer serves as the index of its column: an `index: true` beside it prints,
+  and a reference gets `<table>_<col>_idx`.
+
+#### Upgrading
+
+A migration, or `codegen project database --push`, drops each such index and makes it again under the same name, and asks
+nothing. Every new rule is weaker, so no row can stop it. Once two rows, one of them deleted, hold one value, the old unique
+can't be built again.
+
+- **A bare `drizzle-kit push` leaves an index that had a `where:` as it was, and says nothing.** Use codegen's push.
+- **On SQLite, drop each unique index of a `soft_delete` entity before you apply the `.sql` files again:** they only create
+  what is missing, so the old rule would stay.
+- Where the tenant can be empty, one rule becomes two indexes, and the second's name ends in `_no_tenant`. A `name:` too long
+  for that is refused: shorten it.
+
+### A push brings a changed index (DATABASE-1)
+
+`codegen project database --push`, `codegen dev up` and Studio now replace an index whose `where:`, order or expression changed
+under one name, as they do a changed CHECK. drizzle-kit leaves both as they were. A unique that rows refuse keeps its old rule,
+and the push fails with the query that lists the values. `--json` has them in
+`indexesChanged` and `rulesLeft`.
+
 ### Two writes in each other's way (RETRY-1)
 
 Spec: `docs/specs/RETRY-1.md`. A write that Postgres ends to break a deadlock (`40P01`), or for a serialization failure

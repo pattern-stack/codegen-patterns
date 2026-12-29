@@ -1529,6 +1529,11 @@
             "type": "boolean",
             "const": false
           },
+          "after_delete": {
+            "description": "taken: a soft-deleted row keeps its value, so it is never used twice. Left out, the rule covers the live rows alone on a soft_delete entity (a natural_key always stays taken)",
+            "type": "string",
+            "const": "taken"
+          },
           "natural_key": {
             "description": "The ON CONFLICT target of the pair upsert. At most one per entity; every column NOT NULL, unless nulls_not_distinct: true makes an empty value a value; a child declares none (RFC-0006 R11)",
             "type": "boolean"

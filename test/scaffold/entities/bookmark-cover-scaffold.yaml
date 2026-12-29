@@ -1,0 +1,21 @@
+# UNIQUE-1: a one-to-one key whose unique covers the live rows alone. A parent's delete needs an index over every row, so
+# the key has one of its own.
+entity:
+  name: bookmark_cover
+  plural: bookmark_covers
+
+tenant_scoped: true
+
+behaviors: [soft_delete]
+
+fields:
+  bookmark_id:
+    type: uuid
+    required: true
+    unique: true
+
+relationships:
+  bookmark:
+    type: belongs_to
+    target: bookmark
+    foreign_key: bookmark_id

@@ -28,5 +28,6 @@ relationships:
 unique_indexes:
   - fields: [code]
     user: false
+    after_delete: taken # its checklist is soft-deleted, and the tag doesn't say so itself
   - fields: [checklist_id, name]
     natural_key: true
