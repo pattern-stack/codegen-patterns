@@ -38,6 +38,8 @@ const route = feedRoutes({ feeds: FEEDS, settings: { electricUrl: 'http://electr
 
 /** Every request of the page's for a feed. */
 const asked: { feed: string | null; path: string; params: string[]; signIn: string | null; method: string }[] = [];
+/** What each row says, behind more than 64 plain letters: the page looks at an answer's two ends before the library reads it. */
+const SAID = 'Brötchen für Zoë 🍞';
 /** Holds back the answers with rows until it is let go. */
 let held: Promise<void> | null = null;
 /** What the page wrote over REST. */
@@ -51,7 +53,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 		if (url.searchParams.get('live') === 'true') return left;
 		const name = asking;
 		const from = url.searchParams.get('offset') === '-1';
-		const value = { id: '1', name, account_id: '1', opportunity_id: '1', tag_id: '1', role: 'main' };
+		const value = { id: '1', name, account_id: '1', opportunity_id: '1', tag_id: '1', role: 'main', said: SAID };
 		return Response.json([...(from ? [{ key: '1', value, headers: { operation: 'insert' } }] : []), { headers: { control: 'up-to-date' } }], {
 			headers: { 'electric-handle': 'h1', 'electric-offset': '1_0', 'electric-schema': '{}', 'electric-up-to-date': '' },
 		});
@@ -103,6 +105,7 @@ auth.signIn('ada');
 generated.setSession('ada');
 await until('the rows of whoever signed in', () => names().length === 1);
 same('whose rows', names(), ['ada']);
+same('letters outside ASCII', [...opportunityCollection.values()].map((row) => (row as unknown as { said: string }).said), [SAID]);
 same('nothing is wrong with the feed', generated.feedProblem('opportunities'), null);
 const [first] = asked;
 same('the first request', { ...first, params: first!.params.sort() }, { feed: 'opportunities', path: '/api/sync/shape', params: ['feed', 'log', 'offset'], signIn: 'ada', method: 'GET' });
