@@ -458,7 +458,7 @@ describe('natural_key: emits the upsert and nothing else (S4)', () => {
 		expect(read('items/item.entity.ts')).toContain(
 			"unique('items_source_group_key_uniq').on(tCols.source, tCols.groupKey, tCols.userId).nullsNotDistinct()",
 		);
-		expect(read('items/item.repository.ts')).toContain("this.upsertRow(input, { conflictTarget: ['source', 'groupKey', 'userId'], emptyValuesEqual: true }, tx)");
+		expect(read('items/item.repository.ts')).toContain("this.upsertRow(input, { conflictTarget: ['source', 'groupKey', 'userId'], emptyValuesEqual: true }, tx, { rewrite: via === PAIR_TOUCH })");
 	});
 
 	it("a base whose user is its owner's (a part, USER-1): its upsert is the runtime's, which reads the owner's scope from `behaviors`", () => {
@@ -487,10 +487,10 @@ describe('natural_key: emits the upsert and nothing else (S4)', () => {
 		// What the guard and the read behind it are: `upsert.spec.ts`, on the runtime that holds them.
 		expect(item).toContain('ownerScope: ITEMS_SCOPE.ownerScope,');
 		expect(item).toContain("protected override readonly discriminator = 'kind';");
-		expect(item).toContain("this.upsertRow(input, { conflictTarget: ['source'] }, tx)");
+		expect(item).toContain("this.upsertRow(input, { conflictTarget: ['source'] }, tx, { rewrite: via === PAIR_TOUCH })");
 		// The child's own conflict carries it too, on a savepoint: its base's row is written first.
 		const book = text('books/book.repository.ts');
-		expect(book).toContain('setWhere: this.scopeAnd(),');
+		expect(book).toContain("setWhere: and(this.scopeAnd(), this.differs(this.comparedColumns(own, ['id']))),");
 		expect(imported(book)).toEqual(expect.arrayContaining(['inSavepointAgain', 'OutOfScopeWriteError']));
 	});
 });

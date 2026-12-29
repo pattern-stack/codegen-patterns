@@ -43,7 +43,7 @@ function makeMockRepo(overrides: Partial<IBaseRepository<TestEntity>> = {}): IBa
     findForWrite: mock(async () => null),
     tenantOf: () => undefined,
     isTenantItself: false,
-    isEncrypted: () => false,
+    isDeleted: () => false, isEncrypted: () => false,
     transaction: async (fn) => fn({}),
     ...overrides,
   };

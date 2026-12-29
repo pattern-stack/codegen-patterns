@@ -203,12 +203,13 @@ export class PriceChangeRepository extends BaseRepository<PriceChange, typeof pr
    * One statement, `INSERT … ON CONFLICT (priceListId, entry) DO UPDATE` (RFC-0006 §4.2): the natural key
    * is the declared `natural_key` index, tenant-prefixed, so one tenant's upsert never touches another's row.
    * Rows are only ever added (`insert_only`): a row that is there is returned as it is, whatever the input says of it.
-   * `created` is true when the row was inserted. One out of the caller's scope is `OutOfScopeWriteError`, with nothing of it.
+   * `created` is true when the row was inserted, and only then is `changed`. One out of the caller's scope is
+   * `OutOfScopeWriteError`, with nothing of it.
    */
   async upsertByNaturalKey(
     input: globalThis.Partial<PriceChange>,
     tx?: DrizzleTx,
-  ): Promise<{ row: PriceChange; created: boolean }> {
+  ): Promise<{ row: PriceChange; created: boolean; changed: boolean }> {
     return this.upsertRow(input, { conflictTarget: ['priceListId', 'entry'] }, tx);
   }
 

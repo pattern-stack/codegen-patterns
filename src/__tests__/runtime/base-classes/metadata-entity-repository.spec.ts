@@ -30,15 +30,20 @@ function makeDb() {
 		insert: () => ({
 			values: (values: Row[]) => ({
 				onConflictDoUpdate: ({ target, setWhere }: { target: Array<{ name: string }>; setWhere?: SQL }) => ({
-					returning: async () => {
-						const where = setWhere === undefined ? '' : new PgDialect().sqlToQuery(setWhere).sql;
-						statements.push({ values, target: target.map((c) => c.name), where });
-						return values.map((v, i) => ({ id: String(i), ...v, upsertCreated: true }));
+					// Run when awaited: the repository also asks a statement how many values it binds, and runs nothing then.
+					returning: () => {
+						const run = async () => {
+							const where = setWhere === undefined ? '' : new PgDialect().sqlToQuery(setWhere).sql;
+							statements.push({ values, target: target.map((c) => c.name), where });
+							return values.map((v, i) => ({ id: String(i), ...v, upsertCreated: true }));
+						};
+						return { toSQL: () => ({ params: [] }), then: (done: (rows: any[]) => unknown, failed: (error: unknown) => unknown) => run().then(done, failed) };
 					},
 				}),
 			}),
 		}),
 		select: () => ({ from: () => ({ where: async () => [{ named: 'e' }] }) }),
+		transaction: async (run: (tx: unknown) => Promise<unknown>): Promise<unknown> => run(db),
 	};
 	return { db, statements };
 }

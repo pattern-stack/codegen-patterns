@@ -175,7 +175,7 @@ emits:
   - contact_deleted
 ```
 
-Each entry must resolve to an `events/<type>.yaml` with `direction: change` and `aggregate: contact`, or codegen hard-errors. The entity's generated service then publishes `<entity>_created`, `_updated` and `_deleted` in the write's transaction, whoever calls it: a route, a command, a job or your own use case. An upsert publishes none of them.
+Each entry must resolve to an `events/<type>.yaml` with `direction: change` and `aggregate: contact`, or codegen hard-errors. The entity's generated service then publishes `<entity>_created`, `_updated` and `_deleted` in the write's transaction, whoever calls it: a route, a command, a job or your own use case. An upsert by natural key publishes `_created` or `_updated`, whichever it did and the entity declares, and nothing when no value changed or the row is soft-deleted (`typed-bus-and-outbox.md`, "An upsert, and an import"). `upsertMany` publishes none.
 
 What fills each payload field, the first that fits:
 

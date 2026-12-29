@@ -165,7 +165,7 @@ describe('who opens a transaction in the base classes', () => {
 			workspaces: calls('subsystems/identity/workspace-service.ts'),
 		}).toEqual({
 			// The two that run once: `transaction()`, which an app may call, and a delete that is inside `changing` already.
-			repository: { inTransaction: 2, inSavepointAgain: 2, inTransactionAgain: 1, onceMore: 3 },
+			repository: { inTransaction: 2, inSavepointAgain: 2, inTransactionAgain: 2, onceMore: 3 },
 			versions: { inTransactionAgain: 1 },
 			customFields: { inTransactionAgain: 2 },
 			integrated: { inTransactionAgain: 2, onceMore: 1 },

@@ -102,18 +102,19 @@ export class CatalogEntryService extends WithAnalytics(
     return this.deleteRow(id, tx);
   }
 
-  // RFC-0006 §4.2 — `natural_key: true`: one statement, `INSERT … ON CONFLICT … DO UPDATE`, and its events beside it.
+  // RFC-0006 §4.2 — `natural_key: true`: one statement, `INSERT … ON CONFLICT … DO UPDATE`, and beside it the events of
+  // what it changed: none for a row that was already so.
   async upsertByNaturalKey(
     input: globalThis.Partial<CatalogEntry>,
     tx?: DrizzleTx,
-  ): Promise<{ row: CatalogEntry; created: boolean }> {
+  ): Promise<{ row: CatalogEntry; created: boolean; changed: boolean }> {
     this.access.require('catalog_entry.create');
     this.access.require('catalog_entry.update');
     return this.writing(tx, async (handle) => {
       const result = await this.repository.upsertByNaturalKey(input, handle);
-      await this.emitUpserted(result.row, result.created, result.created, handle);
+      await this.emitUpserted(result, handle);
       return result;
-    }, undefined, { again: true });
+    }, ['created', 'updated'], { again: true });
   }
 
   // BaseService records each write's lifecycle events (created/updated/deleted +

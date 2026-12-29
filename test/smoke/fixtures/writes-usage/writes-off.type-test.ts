@@ -19,9 +19,9 @@ export class AuditTrail extends AuditEntryService {
   recordOnce(input: Parameters<AuditEntryRepository['upsertByNaturalKey']>[0], tx?: DrizzleTx) {
     return this.writing(tx, async (handle) => {
       const result = await this.repository.upsertByNaturalKey(input, handle);
-      await this.emitUpserted(result.row, result.created, result.created, handle);
+      await this.emitUpserted(result, handle);
       return result;
-    });
+    }, ['created', 'updated']);
   }
 }
 

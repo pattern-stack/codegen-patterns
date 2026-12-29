@@ -8,6 +8,24 @@ How to publish events transactionally, how the outbox drain works, how to subscr
 
 A generated service does this for you: `create`, `update`, `delete`, the upserts and a junction's `attach` / `detach` / `setPrimary` record their events in the write's transaction. Don't publish an event the entity already `emits:` beside a call to its service, or it is recorded twice.
 
+### An upsert, and an import
+
+`upsertByNaturalKey` publishes what a create or an update publishes: the lifecycle event, and `_created` or `_updated` if `emits:` declares it. When no value changed it publishes nothing and leaves `updated_at` alone. A soft-deleted row is changed and stays deleted: that publishes the lifecycle event and not the declared one, since a job it starts would find no row. **If your code publishes the declared event beside the upsert, take that out.** It returns `{ row, created, changed }` (`yaml-reference.md`, "`natural_key: true`").
+
+So **an import of 2,000 new rows starts 2,000 runs of a job triggered by `_created`**, one for each row. The same file again starts none. `upsertMany` publishes nothing, so it starts none either.
+
+Row by row, the first runs start while the rest is still coming in. A job that needs the whole file: write the file in one transaction, and nothing starts before all of it is there. Or start a job of your own after the import.
+
+```ts
+// A method on the purchases service. One transaction: whole or not at all. Sort the file by its key first,
+// so that two imports at once don't deadlock.
+async importFile(rows: Partial<Purchase>[]): Promise<void> {
+  await this.repository.transaction(async (tx) => {
+    for (const row of rows) await this.upsertByNaturalKey(row, tx);
+  });
+}
+```
+
 **Every one of them takes `tx` last.** A use case that makes two service calls opens the transaction and passes its handle to both; the writes and all their events then commit together or not at all:
 
 ```ts

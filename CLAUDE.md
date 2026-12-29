@@ -341,8 +341,8 @@ is the design and, in its "as built" notes, the truth; `consumer-skills/entities
   refused (`known-choices.ts`). The subsystem tables do the same (`runtime/choice-check.ts`), and a
   push swaps a check whose choices changed (`src/cli/shared/rule-swap.ts`, which does the same for a changed index).
 - **`natural_key: true`** on one `unique_indexes` entry (every column NOT NULL, or the entry says `nulls_not_distinct: true`, R11) makes **`upsertByNaturalKey` exist on
-  every entity that has one**, family or not (`{ row, created }`). A child gets it through its **base's** key: the base on its key,
-  then the child on `id`, in one transaction (`{ row, created, baseCreated }`); a child of a keyless base has none. A soft-deleted match is updated and stays deleted; another kind under the key is
+  every entity that has one**, family or not (`{ row, created, changed }`). A child gets it through its **base's** key: the base on its key,
+  then the child on `id`, in one transaction (`{ row, created, baseCreated, changed }`); a child of a keyless base has none. An unchanged row isn't written: `changed: false`, no event, no new `updated_at`. A soft-deleted match is updated and stays deleted; another kind under the key is
   `KindMismatchError`, and a row `update()` would not match is `OutOfScopeWriteError` (§ Upserts).
 - **A hard delete that cascades to a child takes its base row too** (FAM-1, `docs/specs/FAM-1.md`). The child's key points at
   its base, so a cascade by a key of the child's OWN (`part_of`, `on_delete: cascade`) leaves the base row. `deriveCascades`

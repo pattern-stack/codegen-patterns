@@ -99,9 +99,11 @@ describe("the tenant's own table", () => {
 		const { repo, sent } = household();
 		// This client answers with no row, which reads as one the guard left alone. The statement is what says it had none.
 		await expect(as(ANN, () => withAllTenants(() => run(repo)))).rejects.toBeInstanceOf(OutOfScopeWriteError);
-		expect(sent).toHaveLength(1);
+		// The write, and for the two repository upserts the read behind a row it did not return (IMPORT-1).
+		expect(sent).toHaveLength(_name === 'integrationUpsertOne' ? 1 : 2);
 		const { text, values } = sent[0]!;
-		expect(text).toMatch(/on conflict \(("slug"|"provider","external_id")\) do update set (?!.* where )/);
+		// Nothing in the statement's `where` says whose household.
+		expect(text).toMatch(/on conflict \(("slug"|"provider","external_id")\) do update set (?!.* where .*"households"\."id" =)/);
 		expect(values).not.toContain(ANN);
 	});
 
@@ -120,7 +122,7 @@ describe("the tenant's own table", () => {
 	it.each(UPSERTS)('%s: its key as declared, for a unique over all tenants, and only the caller’s row updated', async (_name, run) => {
 		const { repo, sent } = household();
 		await expect(as(ANN, () => run(repo))).rejects.toBeInstanceOf(OutOfScopeWriteError);
-		expect(sent).toHaveLength(1);
+		expect(sent).toHaveLength(_name === 'integrationUpsertOne' ? 1 : 2);
 		const { text, values } = sent[0]!;
 		expect(text).toMatch(/on conflict \(("slug"|"provider","external_id")\) do update set /);
 		expect(text.split(' do update set ')[1]).toContain(`"households"."id" = $${values.indexOf(ANN) + 1}`);

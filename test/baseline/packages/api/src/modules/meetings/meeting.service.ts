@@ -153,18 +153,18 @@ export class MeetingService extends WithAnalytics(
     return this.deleteRow(id, tx);
   }
 
-  /** Base on its natural key, then this table on `id`, one transaction; records `created` / `updated` under both names in it. */
+  /** Base on its natural key, then this table on `id`, one transaction; what changed is published in it, and nothing when nothing did. */
   async upsertByNaturalKey(
     input: MeetingCreate,
     tx?: DrizzleTx,
-  ): Promise<{ row: MeetingFlat; created: boolean; baseCreated: boolean }> {
+  ): Promise<{ row: MeetingFlat; created: boolean; changed: boolean; baseCreated: boolean }> {
     this.access.require('meeting.create');
     this.access.require('meeting.update');
     return this.writing(tx, async (handle) => {
       const result = await this.repository.upsertByNaturalKey(input, handle);
-      await this.emitUpserted(result.row, result.created, result.baseCreated, handle);
+      await this.emitUpserted(result, handle);
       return result;
-    }, undefined, { again: true });
+    }, ['created', 'updated'], { again: true });
   }
 
   // BaseService records each write's lifecycle events (created/updated/deleted +

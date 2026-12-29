@@ -201,10 +201,10 @@ export class HouseholdService extends BaseService<HouseholdRepository, Household
 		this.access.require('household.create');
 		this.access.require('household.update');
 		return this.writing(undefined, async (tx) => {
-			const { row, created } = await this.repository.upsertByNaturalKey(input, tx);
-			await this.emitUpserted(row, created, created, tx);
-			return { row, created };
-		});
+			const result = await this.repository.upsertByNaturalKey(input, tx);
+			await this.emitUpserted(result, tx);
+			return result;
+		}, ['created', 'updated']);
 	}
 }
 

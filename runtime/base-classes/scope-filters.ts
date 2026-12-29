@@ -517,8 +517,13 @@ export async function rowsNamed(
   values: readonly unknown[],
   where: SQL | undefined,
 ): Promise<(value: unknown) => boolean> {
-  const rows = await on.select({ named: col }).from(table).where(and(inArray(col, [...new Set(values)]), where));
-  const there = new Set((rows as { named: unknown }[]).map((row) => keyOf(col, row.named)));
+  const asked = [...new Set(values)];
+  const there = new Set<unknown>();
+  // A batch is of any size, and a statement binds no more than 65,535 values, the scope's among them.
+  for (let at = 0; at < asked.length; at += 30_000) {
+    const rows = await on.select({ named: col }).from(table).where(and(inArray(col, asked.slice(at, at + 30_000)), where));
+    for (const row of rows as { named: unknown }[]) there.add(keyOf(col, row.named));
+  }
   return (value) => there.has(keyOf(col, value));
 }
 

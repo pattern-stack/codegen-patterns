@@ -158,7 +158,7 @@ Behavior:
 - If present, each entry must resolve to an `events/<type>.yaml` with `direction: change` and `aggregate: contact`. Missing → codegen hard error.
 - If absent, the entity publishes no typed event. Its lifecycle events (`contact.created`, `contact.field_changed`: untyped, audit tier) are recorded either way, unless it says `generate: { lifecycle_events: false }`.
 
-The generated **service** publishes (LAYER-3), in the write's transaction, so every caller of `service.create`, `update` or `delete` records the event. It prints one row per write event `emits:` names; `BaseService` supplies `options` (the `tx`, and who is signed in):
+The generated **service** publishes (LAYER-3), in the write's transaction, so every caller of `service.create`, `update`, `delete` or `upsertByNaturalKey` records the event. An upsert records `created` or `updated` by what it did, and nothing when no value changed (`emitUpserted`, IMPORT-1; a soft-deleted row records its lifecycle event and not the declared one); `upsertMany` records nothing. It prints one row per write event `emits:` names; `BaseService` supplies `options` (the `tx`, and who is signed in):
 
 ```ts
 protected override readonly typedWriteEvents: TypedWriteEvents<Contact> = {

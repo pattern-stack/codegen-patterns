@@ -103,17 +103,18 @@ export class PriceListLineService extends WithAnalytics(
     return this.deleteRow(id, tx);
   }
 
-  // RFC-0006 §4.2 — `natural_key: true`: one statement, `INSERT … ON CONFLICT … DO UPDATE`, and its events beside it.
+  // RFC-0006 §4.2 — `natural_key: true`: one statement, `INSERT … ON CONFLICT … DO UPDATE`, and beside it the events of
+  // what it changed: none for a row that was already so.
   async upsertByNaturalKey(
     input: globalThis.Partial<PriceListLine>,
     tx?: DrizzleTx,
-  ): Promise<{ row: PriceListLine; created: boolean }> {
+  ): Promise<{ row: PriceListLine; created: boolean; changed: boolean }> {
     this.access.require('price_list.update');
     return this.writing(tx, async (handle) => {
       const result = await this.repository.upsertByNaturalKey(input, handle);
-      await this.emitUpserted(result.row, result.created, result.created, handle);
+      await this.emitUpserted(result, handle);
       return result;
-    }, undefined, { again: true });
+    }, ['created', 'updated'], { again: true });
   }
 
   /**

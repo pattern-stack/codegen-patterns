@@ -204,7 +204,7 @@ d('insert_only — a row is added, and nothing changes it', () => {
 			const before = await rows();
 			published = [];
 			const again = await service.upsertByNaturalKey({ priceListId: list.id, entry: 1, note: 'rewritten', vendorId: null });
-			expect(again).toEqual({ created: false, row: added });
+			expect(again).toEqual({ created: false, changed: false, row: added });
 			expect(await rows()).toEqual(before);
 			expect(published).toEqual([]);
 		});
@@ -251,7 +251,7 @@ d('insert_only — a row is added, and nothing changes it', () => {
 		}
 		// The batch's new row went with it.
 		expect(await stored()).toEqual(before);
-		expect(await asUser(USER_A, () => diary.upsertByNaturalKey({ entry: 1, note: 'again' }))).toEqual({ created: false, row: mine });
+		expect(await asUser(USER_A, () => diary.upsertByNaturalKey({ entry: 1, note: 'again' }))).toEqual({ created: false, changed: false, row: mine });
 	});
 
 	test('another tenant’s upsert on the same key never reaches the row', async () => {
@@ -275,7 +275,7 @@ d('insert_only — a log under a version', () => {
 		const { version, remark } = await book(A);
 		await as(A, async () => {
 			const again = { handbookVersionId: version.id, entry: 1, text: 'rewritten' };
-			expect(await remarks.upsertByNaturalKey(again)).toEqual({ created: false, row: remark });
+			expect(await remarks.upsertByNaturalKey(again)).toEqual({ created: false, changed: false, row: remark });
 			expect(await outcome(() => remarks.update(remark.id, { text: 'x' }))).toBe('insert_only');
 			await handbookVersions.publish(version.id);
 			const before = await stored();

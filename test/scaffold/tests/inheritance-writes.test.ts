@@ -355,6 +355,73 @@ d('A7 — upsertByNaturalKey', () => {
   });
 });
 
+d('IMPORT-1 — a child\u2019s upsert says what it changed, and writes only that', () => {
+  /** What would show a write: each row's version and, on the base, its time. */
+  const versions = async () => ({
+    base: (await rows('SELECT xmin::text AS xmin, updated_at FROM communications'))[0],
+    child: (await rows('SELECT xmin::text AS xmin FROM meetings'))[0],
+  });
+  const upsert = (over: Record<string, unknown> = {}) => asA(() => meetingRepo().upsertByNaturalKey(meetingInput(over)));
+  const age = () => rows(`UPDATE communications SET updated_at = '2020-01-01T00:00:00Z'`);
+  const flagsOf = ({ created, changed, baseCreated }: any) => ({ created, changed, baseCreated });
+
+  test('neither: nothing is written, and the flat row comes back', async () => {
+    const first = await upsert({ link: 'https://a.example' });
+    expect(flagsOf(first)).toEqual({ created: true, changed: true, baseCreated: true });
+    await age();
+    const before = await versions();
+    const again = await upsert({ link: 'https://a.example' });
+    expect(flagsOf(again)).toEqual({ created: false, changed: false, baseCreated: false });
+    expect(again.row).toMatchObject({ id: first.row.id, title: 'standup', link: 'https://a.example', kind: 'meeting' });
+    expect(await versions()).toEqual(before);
+  });
+
+  test('only the base: the child row keeps its version', async () => {
+    await upsert();
+    await age();
+    const before = await versions();
+    const again = await upsert({ occurredAt: new Date('2026-05-05T00:00:00Z') });
+    expect(flagsOf(again)).toEqual({ created: false, changed: true, baseCreated: false });
+    expect((await versions()).child).toEqual(before.child);
+    expect(new Date(again.row.updatedAt).getUTCFullYear()).toBeGreaterThan(2020);
+  });
+
+  test('only the child: the pair’s time, which is the base’s, moves too', async () => {
+    await upsert();
+    await age();
+    const before = await versions();
+    const again = await upsert({ title: 'renamed' });
+    expect(flagsOf(again)).toEqual({ created: false, changed: true, baseCreated: false });
+    expect(again.row.title).toBe('renamed');
+    expect(new Date(again.row.updatedAt).getUTCFullYear()).toBeGreaterThan(2020);
+    expect((await versions()).base.xmin).not.toBe(before.base.xmin);
+  });
+
+  test('a child created under a base that is there is created and changed', async () => {
+    const first = await upsert();
+    await rows('DELETE FROM meetings');
+    await age();
+    const again = await upsert();
+    expect(flagsOf(again)).toEqual({ created: true, changed: true, baseCreated: false });
+    expect(again.row.id).toBe(first.row.id);
+    expect(await count('communications', `updated_at > '2025-01-01'`)).toBe(1);
+  });
+
+  test('a soft-deleted match: unchanged; changed and still deleted', async () => {
+    const { meeting, participant } = await seedPartFamily();
+    const part = (over: Record<string, unknown> = {}) =>
+      asA(() => partRepo().upsertByNaturalKey(partInput(meeting.id, participant.id, over) as any));
+    const first = await part();
+    await asA(() => partRepo().delete(first.row.id));
+    const before = await rows('SELECT xmin::text AS xmin FROM transcript_communication_parts');
+    expect(flagsOf(await part())).toEqual({ created: false, changed: false, baseCreated: false });
+    expect(await rows('SELECT xmin::text AS xmin FROM transcript_communication_parts')).toEqual(before);
+    expect(flagsOf(await part({ text: 'edited' }))).toEqual({ created: false, changed: true, baseCreated: false });
+    expect(await count('communication_parts', `id = '${first.row.id}' AND deleted_at IS NOT NULL`)).toBe(1);
+    expect(await count('transcript_communication_parts', `text = 'edited'`)).toBe(1);
+  });
+});
+
 d('A5 — the derived `match:` column is filled by the insert', () => {
   test('communication_participant: create passes no communication_kind and the row carries it', async () => {
     await db().execute(sql`INSERT INTO communication_participant_roles (id, kind, role) VALUES (${ids.meetingRole}, 'meeting', 'host')`);
@@ -630,8 +697,9 @@ d('the emitted SQL (RFC-0006 §4.2)', () => {
       expect(recorder.statements).toHaveLength(4);
       expect(baseUpsert).toMatch(/^insert into "communications" \(/);
       expect(baseUpsert).toContain('on conflict ("tenant_id","source","external_id") do update set');
-      // It updates only a row of the same kind that `update()` would match: the tenant's (UPSERT-1).
-      expect(baseUpsert).toMatch(/ where \(\("communications"\."kind" = excluded\."kind"\) and \("communications"\."tenant_id" = \$\d+\)\) returning /);
+      // It updates only a row of the same kind that `update()` would match: the tenant's (UPSERT-1), and only when a
+      // value it names differs (IMPORT-1).
+      expect(baseUpsert).toMatch(/ where \(\(\(\("communications"\."kind" = excluded\."kind"\) and \("communications"\."tenant_id" = \$\d+\)\)\) and \(\("communications"\."occurred_at"\) is distinct from \(excluded\."occurred_at"\)\)\) returning /);
       expect(baseUpsert).toContain('returning');
       expect(baseUpsert).toContain('(xmax = 0)');
       // `SET` never rewrites the key, the kind, the tenant or created_at.

@@ -344,7 +344,12 @@ export function holdsInserted(column: PgColumn, value: unknown): SQL {
  * through the base (RFC-0006 §4.1).
  */
 export const PAIR_WRITE: unique symbol = Symbol('pair-write');
-export type PairWrite = typeof PAIR_WRITE;
+/**
+ * {@link PAIR_WRITE}, and the base row is written though nothing of it differs: a child's `upsertByNaturalKey` that
+ * changed only the child, so the pair's times, which are the base's, move as an update of it would move them (IMPORT-1).
+ */
+export const PAIR_TOUCH: unique symbol = Symbol('pair-touch');
+export type PairWrite = typeof PAIR_WRITE | typeof PAIR_TOUCH;
 
 /**
  * Refuse a write through a BASE that names a kind with a child table
@@ -359,7 +364,7 @@ export function assertBaseOnlyKind(
   createPathByKind: Readonly<Record<string, string>>,
   via?: PairWrite,
 ): void {
-  if (via === PAIR_WRITE) return;
+  if (via === PAIR_WRITE || via === PAIR_TOUCH) return;
   if (typeof kind === 'string' && Object.prototype.hasOwnProperty.call(createPathByKind, kind)) {
     throw new KindRequiresChildError(entity, kind, createPathByKind[kind]!);
   }

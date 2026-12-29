@@ -97,13 +97,13 @@ export class PriceChangeService extends WithAnalytics(
   async upsertByNaturalKey(
     input: globalThis.Partial<PriceChange>,
     tx?: DrizzleTx,
-  ): Promise<{ row: PriceChange; created: boolean }> {
+  ): Promise<{ row: PriceChange; created: boolean; changed: boolean }> {
     this.access.require('price_list.update');
     return this.writing(tx, async (handle) => {
       const result = await this.repository.upsertByNaturalKey(input, handle);
-      if (result.created) await this.emitUpserted(result.row, result.created, result.created, handle);
+      await this.emitUpserted(result, handle);
       return result;
-    }, undefined, { again: true });
+    }, ['created', 'updated'], { again: true });
   }
 
   // BaseService records each write's lifecycle events (created/updated/deleted +

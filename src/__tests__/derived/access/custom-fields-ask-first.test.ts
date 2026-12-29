@@ -33,7 +33,7 @@ describe('a record sent with custom fields', () => {
 		const did: string[] = [];
 		const row = { id: ID, userId: ID, name: 'a' };
 		const write = async () => (did.push('row'), row);
-		const leads = { create: write, update: write, findForWrite: async () => row, tenantOf: () => undefined, isEncrypted: () => false };
+		const leads = { create: write, update: write, findForWrite: async () => row, tenantOf: () => undefined, isDeleted: () => false, isEncrypted: () => false };
 		const eventBus = { publishMany: async (events: { type: string }[]) => void did.push(...events.map((e) => e.type)) };
 		const service = Object.assign(new classes['LeadService']!(leads), { eventBus });
 		const values = { upsertCurrentValues: async (rows: { value: unknown }[]) => void did.push(...rows.map((r) => `field ${JSON.stringify(r.value)}`)) };

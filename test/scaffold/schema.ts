@@ -430,3 +430,6 @@ export * from '@gen/modules/field-values/field-value.entity';
 // UNIQUE-1: a unique over the live rows, and a one-to-one key beside one.
 export * from '@gen/modules/bookmarks/bookmark.entity';
 export * from '@gen/modules/bookmark-covers/bookmark-cover.entity';
+// IMPORT-1: a user-tracked family base with a natural key.
+export * from '@gen/modules/stamps/stamp.entity';
+export * from '@gen/modules/ink-stamps/ink-stamp.entity';

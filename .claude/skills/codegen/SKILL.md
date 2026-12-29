@@ -428,7 +428,7 @@ All families get `findById`, `findByIds`, `list`, `count`, `exists`, `create`,
 
 **Upserts (UPSERT-1, `docs/specs/UPSERT-1.md`).** One statement in `BaseRepository`, under every generated upsert
 (`upsertRows`, a batch, in a savepoint of a caller's transaction; `upsertRow`, one row, under `upsertByNaturalKey`, without one): `upsertMany(rows, ['key'], tx)` (Metadata only; it looks the columns up in the printed `uniqueKeys`),
-`upsertByNaturalKey` and `upsertCurrentValues`. `conflictSet` is what an upsert may set, `conflictTarget` where it
+`upsertByNaturalKey` and `upsertCurrentValues`. A row whose compared values are the same is left alone (`differs`); `created` and `changed` say what happened, a batch is written in one order and cut to Postgres's 65,535 bound values, and the service publishes only for a changed row (IMPORT-1, `docs/specs/IMPORT-1.md`). `conflictSet` is what an upsert may set, `conflictTarget` where it
 conflicts, and its `WHERE` is `scopeAnd()` plus the kind (`discriminator`, printed on a family base). Its rows are stamped and
 their owners checked as `create` does it (`stampScope`, `assertFollowedReadable`, USER-1). Never write a second `ON CONFLICT` in a
 template. `integrationUpsertOne` shares the target and the guard; what it sets is its own. A row with an empty value in its key is

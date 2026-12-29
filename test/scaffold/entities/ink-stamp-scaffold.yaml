@@ -1,0 +1,10 @@
+entity:
+  name: ink_stamp
+  plural: ink_stamps
+
+inherits: { base: stamp, as: ink }
+
+fields:
+  colour:
+    type: string
+    nullable: true

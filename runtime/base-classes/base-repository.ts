@@ -10,14 +10,15 @@
  * NOT @Injectable — concrete repositories are @Injectable and inject DRIZZLE.
  */
 import { onceMore } from '../given-up';
-import { and, asc, desc, eq, getColumns, getTableName, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getColumns, getTableName, inArray, is, isNotNull, isNull, ne, or, sql, SQL } from 'drizzle-orm';
+import { getTableConfig } from 'drizzle-orm/pg-core';
 import type {
   AnyPgSelectQueryBuilder,
   PgColumn,
   PgSelectKind,
   PgTable,
 } from 'drizzle-orm/pg-core';
-import type { AnyColumn, AnyRelations, InferSelectModel, SQL } from 'drizzle-orm';
+import type { AnyColumn, AnyRelations, InferSelectModel } from 'drizzle-orm';
 import type { DrizzleClient, DrizzleTx } from '../types/drizzle';
 import { driverErrorOf, MissingReferenceError } from '../db-constraint-errors';
 import {
@@ -129,6 +130,59 @@ export const WRITES_FIELDS: unique symbol = Symbol('writesFields');
  */
 const laterThanStored = (column: AnyColumn, now: Date): SQL => sql`greatest(${sql.param(now, column)}, ${column} + interval '1 millisecond')`;
 
+/** What one statement may bind: Postgres counts a statement's parameters in 16 bits. */
+export const MOST_BOUND_VALUES = 65_535;
+
+/** By code unit, not by locale: every process has to agree on it. */
+const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The name of the keys an upsert reads by, joined beside its table: no table's, which starts with a letter. */
+const UPSERT_KEYS = sql.raw('_upsert_keys');
+
+/**
+ * The depth of each node of a graph given by what stands above each one: 0 with nothing above, else one more than the
+ * deepest above it. The nodes of a ring share one depth. Without recursion: a chain is as long as a batch.
+ */
+function depthsOf(above: ReadonlyArray<readonly number[]>): number[] {
+  const depths = new Array<number>(above.length).fill(0);
+  // Tarjan's strongly connected components: a ring is found whole, and after all that stands above it.
+  const seen = new Array<number | undefined>(above.length);
+  const low = new Array<number>(above.length).fill(0);
+  const open: number[] = [];
+  const isOpen = new Array<boolean>(above.length).fill(false);
+  let count = 0;
+  const path: { node: number; next: number }[] = [];
+  const enter = (node: number) => {
+    low[node] = seen[node] = count++;
+    isOpen[node] = true;
+    open.push(node);
+    path.push({ node, next: 0 });
+  };
+  for (let start = 0; start < above.length; start++) {
+    if (seen[start] === undefined) enter(start);
+    while (path.length > 0) {
+      const at = path.at(-1)!;
+      const to = above[at.node]![at.next++];
+      if (to !== undefined) {
+        if (seen[to] === undefined) enter(to);
+        else if (isOpen[to]) low[at.node] = Math.min(low[at.node]!, seen[to]!);
+        continue;
+      }
+      path.pop();
+      const from = path.at(-1);
+      if (from !== undefined) low[from.node] = Math.min(low[from.node]!, low[at.node]!);
+      if (low[at.node] !== seen[at.node]) continue;
+      const ring = open.splice(open.lastIndexOf(at.node));
+      for (const node of ring) isOpen[node] = false;
+      const inRing = new Set(ring);
+      let depth = 0;
+      for (const node of ring) for (const up of above[node]!) if (!inRing.has(up)) depth = Math.max(depth, depths[up]! + 1);
+      for (const node of ring) depths[node] = depth;
+    }
+  }
+  return depths;
+}
+
 /**
  * Behavior flags for the repository. Controls automatic timestamp injection,
  * soft-delete filtering, and the two ambient scope axes.
@@ -218,10 +272,21 @@ export interface ConflictKey {
 }
 
 /** One statement of a batch upsert: the rows that share it, and where each stands in the batch. */
-interface UpsertStatement {
+export interface UpsertStatement {
   readonly at: number[];
   readonly values: Record<string, unknown>[];
   readonly conflict: { target: PgColumn[]; targetWhere?: SQL; set: Record<string, unknown> };
+  /** The columns whose new value has to differ for the row already there to be written; `null`: write it whatever. */
+  readonly compared: readonly string[] | null;
+  /** The key columns these rows leave empty: the read that follows matches them with `IS NULL`. */
+  readonly empty: readonly string[];
+}
+
+/** One row of an upsert: whether it was inserted, and whether anything was written. An inserted row is changed. */
+export interface Upserted<TRow> {
+  row: TRow;
+  created: boolean;
+  changed: boolean;
 }
 
 /**
@@ -742,8 +807,8 @@ export abstract class BaseRepository<
 
   /**
    * Insert each row, or update the row already under its key. `key` is a unique the table declares; the family bases
-   * and the generated repositories each name theirs. The result is in input order, and `created` says whether the row
-   * was inserted.
+   * and the generated repositories each name theirs. The result is in input order: `created` says whether the row
+   * was inserted, `changed` whether anything was written.
    *
    *   - A row may name another of its batch by the `id` the batch gives it: such a key is asked after the write, and
    *     must be among the ids written (REF-2).
@@ -753,12 +818,16 @@ export abstract class BaseRepository<
    *   - Each row is stamped as `create()` stamps it, and an owner it names is one the caller can read
    *     ({@link assertFollowedReadable}). A soft-deleted owner counts as one, which it doesn't for an `update()`: a
    *     sync may write a part back whole whatever became of its owner.
+   *   - A row whose named values are the ones there is left alone: no new `updated_at`, no new row version, and
+   *     `changed: false`. Postgres compares them, so `12.5` is `12.50`. A row that names only its key is never changed.
    *   - It updates a row only where `update()` would, and only one of the same kind ({@link conflictGuard}). A row it
-   *     leaves alone is not returned, and throws `OutOfScopeWriteError` or `KindMismatchError`. A row it updates keeps its
+   *     may not write throws `OutOfScopeWriteError` or `KindMismatchError`, equal values or not. A row it updates keeps its
    *     user, whomever the input names: a job may write anyone's row, a request only what its requester may. A part goes
    *     under the owner its row names, as an `update()` moves it.
    *   - One key twice is `RepeatedKeyError`. Postgres decides what "the same" is: `21000` inside a statement, one `id`
    *     returned twice across two.
+   *   - It is written in an order of its own ({@link upsertStatements}), so a unique value can't move from one row to
+   *     another inside one batch.
    *   - The batch lands whole or not at all. In a caller's transaction it runs in a savepoint, whatever its size, so a
    *     caller that catches any refusal can go on, one by Postgres included. {@link upsertRow} is one row without that.
    *     Batches on one transaction go one after another, never in parallel (`inSavepoint` says why).
@@ -769,15 +838,10 @@ export abstract class BaseRepository<
     inputs: ReadonlyArray<Partial<TEntity>>,
     key: ConflictKey,
     tx?: DrizzleTx,
-  ): Promise<Array<{ row: TEntity; created: boolean }>> {
+  ): Promise<Array<Upserted<TEntity>>> {
     if (inputs.length === 0) return [];
     const statements = this.upsertStatements(inputs, key);
-    const wholeByItself =
-      !this.namesItsOwnRows(inputs) &&
-      tx === undefined &&
-      (inputs.length === 1 || (statements.length === 1 && this.conflictGuard(statements[0]!.conflict.targetWhere) === undefined));
     try {
-      if (wholeByItself) return await this.writeUpsert(undefined, statements, key);
       return await inSavepointAgain(this.db, tx, (t) => this.writeUpsert(t, statements, key));
     } catch (error) {
       if (driverErrorOf(error, ['21000']) === null) throw error;
@@ -786,19 +850,21 @@ export abstract class BaseRepository<
   }
 
   /**
-   * {@link upsertRows} for one row, as one statement: a refusal of its own writes nothing and leaves the caller's
-   * transaction usable, and an error Postgres raises ends it, as `create()`'s does. A row that names itself by its own
-   * `id` is written and then asked, so it is taken back in a savepoint.
+   * {@link upsertRows} for one row: the write, and for a row it did not write a read, in the caller's transaction or
+   * one of its own. A refusal of its own writes nothing and leaves the caller's transaction usable, and an error
+   * Postgres raises ends it, as `create()`'s does. A row that names itself by its own `id` is written and then asked,
+   * so it is taken back in a savepoint.
    */
   protected async upsertRow(
     input: Partial<TEntity>,
     key: ConflictKey,
     tx?: DrizzleTx,
-  ): Promise<{ row: TEntity; created: boolean }> {
-    const statements = this.upsertStatements([input], key);
-    const [written] = this.namesItsOwnRows([input])
-      ? await inSavepointAgain(this.db, tx, (t) => this.writeUpsert(t, statements, key))
-      : await this.writeUpsert(tx, statements, key);
+    /** `rewrite`: write the row that is there also when nothing of it differs. A child's upsert asks its base to. */
+    options: { rewrite?: boolean } = {},
+  ): Promise<Upserted<TEntity>> {
+    const statements = this.upsertStatements([input], key, options.rewrite === true);
+    const write = (t: DrizzleTx) => this.writeUpsert(t, statements, key);
+    const [written] = this.namesItsOwnRows([input]) ? await inSavepointAgain(this.db, tx, write) : await inTransactionAgain(this.db, tx, write);
     return written!;
   }
 
@@ -808,10 +874,10 @@ export abstract class BaseRepository<
    * that doesn't is refused ({@link assertUpsertKeepsVersion}).
    */
   private async writeUpsert(
-    tx: DrizzleTx | undefined,
+    tx: DrizzleTx,
     statements: readonly UpsertStatement[],
     key: ConflictKey,
-  ): Promise<Array<{ row: TEntity; created: boolean }>> {
+  ): Promise<Array<Upserted<TEntity>>> {
     const everyRow = statements.flatMap(({ values }) => values);
     const { version } = this.behaviors;
     if (version !== undefined) assertUpsertKeepsVersion(version, this.tableRef, key.conflictTarget, this.constructor.name);
@@ -819,19 +885,29 @@ export abstract class BaseRepository<
     const later = await this.assertBatchFollowsReadable(everyRow, key, this.runner(tx));
     return this.changing(everyRow.map((input) => ({ kind: 'create' as const, input })), tx, async (handle) => {
       const on = this.runner(handle);
-      const written: Array<{ row: TEntity; created: boolean }> = [];
+      const written: Array<Upserted<TEntity>> = [];
       const ids = new Set<unknown>();
-      for (const { at, values, conflict } of statements) {
-        const rows = await on
-          .insert(this.tableRef)
-          .values(values)
-          .onConflictDoUpdate({ ...conflict, setWhere: this.conflictGuard(conflict.targetWhere) })
-          .returning({ ...getColumns(this.tableRef), upsertCreated: sql<boolean>`(xmax = 0)` });
-        if (rows.length < values.length) throw await this.upsertRefusal(on, values, key, ids);
-        rows.forEach(({ upsertCreated, ...row }, i) => {
-          ids.add((row as { id: unknown }).id);
-          written[at[i]!] = { row: row as TEntity, created: upsertCreated };
-        });
+      const place = (at: number, row: unknown, created: boolean, changed: boolean) => {
+        ids.add((row as { id: unknown }).id);
+        written[at] = { row: row as TEntity, created, changed };
+      };
+      for (const statement of statements) {
+        const { at, values } = statement;
+        const rows = await this.upsertOf(on, statement);
+        const wrote = rows.map(({ upsertCreated, ...row }) => ({ row: row as { id: unknown }, created: upsertCreated as boolean }));
+        if (wrote.length === values.length) {
+          wrote.forEach(({ row, created }, i) => place(at[i]!, row, created, true));
+          continue;
+        }
+        // Postgres returns neither a row that was already so nor one the guard refused. Both are locked until this
+        // transaction ends, so this read finds them as the write did.
+        const there = await this.underKeys(on, statement, key);
+        if (there.length < values.length) throw await this.upsertRefusal(on, values, key, ids);
+        const byId = new Map(wrote.map((one) => [one.row.id, one]));
+        for (const { upsertAt, ...row } of there) {
+          const one = byId.get((row as { id: unknown }).id);
+          place(at[Number(upsertAt)]!, one?.row ?? row, one?.created ?? false, one !== undefined);
+        }
       }
       if (ids.size < written.length) throw new RepeatedKeyError(this.entityName, this.keyColumns(key));
       // A row the batch named by an `id` it did not keep was never written: the upsert found it by another unique.
@@ -840,6 +916,48 @@ export abstract class BaseRepository<
       }
       return written;
     });
+  }
+
+  /** The columns of `input` that say whether an upsert of it changes anything. `updated_at` is set on every write. */
+  protected comparedColumns(input: Record<string, unknown>, keyColumns: readonly string[]): string[] {
+    return this.takenFromInput(input, keyColumns).filter((name) => !(this.behaviors.timestamps && name === 'updatedAt'));
+  }
+
+  /** `DO UPDATE`'s second condition: some compared column gets another value. With none, the row there is never written. */
+  protected differs(compared: readonly string[]): SQL {
+    if (compared.length === 0) return sql`false`;
+    const columns = compared.map((name) => this.col(name));
+    const there = sql.join(columns.map((col) => sql`${col}`), sql`, `);
+    const given = sql.join(columns.map((col) => sql`excluded.${sql.identifier(col.name)}`), sql`, `);
+    return sql`(${there}) is distinct from (${given})`;
+  }
+
+  /**
+   * The row under each input's key that this statement may write, with the input's number (`upsertAt`). The keys go in
+   * as a `VALUES` list, so Postgres compares them as it did for the write. One row under two inputs comes back twice.
+   * The conditions are {@link conflictGuard}'s, with the kind written as a value: a read has no `excluded`.
+   */
+  protected underKeys(on: DrizzleClient, { values, conflict, empty }: UpsertStatement, key: ConflictKey) {
+    const names = this.keyColumns(key);
+    const given = names.filter((name) => !empty.includes(name)).map((name) => ({ name, col: this.col(name) }));
+    const tuples = values.map((row, at) => {
+      const cells = given.map(({ name, col }) => {
+        const value = insertedValue(col, row[name]);
+        return sql`cast(${is(value, SQL) ? value : sql.param(value, col)} as ${sql.raw(col.getSQLType())})`;
+      });
+      return sql`(${sql.join([sql.raw(String(at)), ...cells], sql`, `)})`;
+    });
+    const aliases = sql.raw(['at', ...given.map((_, i) => `k${i}`)].join(', '));
+    const matches = and(
+      ...given.map(({ col }, i) => sql`${col} = ${UPSERT_KEYS}.${sql.identifier(`k${i}`)}`),
+      ...empty.map((name) => isNull(this.col(name))),
+    );
+    const kind = this.discriminator === null ? undefined : eq(this.col(this.discriminator), this.insertedKind(values[0]!));
+    return on
+      .select({ ...getColumns(this.tableRef), upsertAt: sql<number>`${UPSERT_KEYS}.at` })
+      .from(this.tableRef as PgTable)
+      .innerJoin(sql`(values ${sql.join(tuples, sql`, `)}) as ${UPSERT_KEYS}(${aliases})`, matches!)
+      .where(and(conflict.targetWhere, kind, this.scopeAnd()));
   }
 
   /**
@@ -852,10 +970,20 @@ export abstract class BaseRepository<
     input: Record<string, unknown>,
     keyColumns: readonly string[],
   ): Record<string, unknown> {
+    const excluded: Record<string, unknown> = {};
+    for (const name of this.takenFromInput(input, keyColumns)) {
+      excluded[name] = sql`excluded.${sql.identifier(this.col(name).name)}`;
+    }
+    return this.setOrNoOp(this.deriveColumns(excluded, 'update'));
+  }
+
+  /**
+   * The columns an upsert takes from its input: what {@link conflictSet} sets, and what {@link differs} compares. None
+   * for rows that are only ever added (`insert_only`): the one that is there keeps every value, `updated_at` too.
+   */
+  private takenFromInput(input: Record<string, unknown>, keyColumns: readonly string[]): string[] {
     const { behaviors } = this;
-    // Rows that are only ever added (`insert_only`): the one that is there keeps every value, `updated_at` too. Still a
-    // `DO UPDATE`, so `conflictGuard` says which row may be answered with.
-    if (behaviors.insertOnly !== undefined) return this.setOrNoOp({});
+    if (behaviors.insertOnly !== undefined) return [];
     const kept = new Set<string | null>([
       'id',
       behaviors.timestamps ? 'createdAt' : null,
@@ -864,12 +992,9 @@ export abstract class BaseRepository<
       behaviors.tenantScoped ? behaviors.tenantColumn : null,
       behaviors.userTracking ? USER_KEY : null,
     ]);
-    const excluded: Record<string, unknown> = {};
-    for (const [name, value] of Object.entries(this.withTimestamps(input, 'update'))) {
-      if (value === undefined || kept.has(name)) continue;
-      excluded[name] = sql`excluded.${sql.identifier(this.col(name).name)}`;
-    }
-    return this.setOrNoOp(this.deriveColumns(excluded, 'update'));
+    return Object.entries(this.withTimestamps(input, 'update'))
+      .filter(([name, value]) => value !== undefined && !kept.has(name))
+      .map(([name]) => name);
   }
 
   /** A `DO UPDATE`'s set, or with nothing to set a no-op one, so RETURNING still yields the row. */
@@ -936,25 +1061,122 @@ export abstract class BaseRepository<
   }
 
   /**
-   * A batch as statements: the rows that set the same columns on the same target, and on a family base the same kind.
-   * A batch has one target, except inside `withAllTenants()`, where each row names its tenant.
+   * A batch as statements: the rows that name the same columns, set the same ones on the same target, leave the same key
+   * columns empty, and on a family base are of the same kind. A batch has one target, except inside `withAllTenants()`,
+   * where each row names its tenant.
+   *
+   * Every batch is written in one order, so that two of the same rows, naming the same columns, can't deadlock: by how deep a row stands in
+   * the batch ({@link depthsInBatch}), so that a parent is written before its child, then by the text of its shape, then
+   * by the text of its key. Postgres locks in the order it is given the rows, so any order both batches follow will do,
+   * whatever Postgres's own is. A statement is a run of one shape in that order. `at` keeps each row's place in the
+   * caller's order.
+   *
+   * A statement holds no more rows than its bound values allow ({@link MOST_BOUND_VALUES}), so a batch is of any size.
    */
-  private upsertStatements(inputs: ReadonlyArray<Partial<TEntity>>, key: ConflictKey): UpsertStatement[] {
-    const statements = new Map<string, UpsertStatement>();
-    inputs.forEach((entity, at) => {
+  private upsertStatements(inputs: ReadonlyArray<Partial<TEntity>>, key: ConflictKey, rewrite = false): UpsertStatement[] {
+    const names = this.keyColumns(key);
+    const rows = inputs.map((entity, at) => {
       const input = entity as Record<string, unknown>;
       const values = this.insertValues(input);
       this.assertCanConflict(key, values);
       const target = this.conflictTarget(key, values);
       const set = this.conflictSet(input, key.conflictTarget);
+      const compared = rewrite ? null : this.comparedColumns(input, key.conflictTarget);
+      const keyValues = names.map((name) => insertedValue(this.col(name), values[name]));
+      const empty = names.filter((_, i) => keyValues[i] === null);
       const kind = this.insertedKind(values);
-      const shape = JSON.stringify([Object.keys(set).sort(), target.targetWhere !== undefined, kind]);
-      const statement = statements.get(shape) ?? { at: [], values: [], conflict: { ...target, set } };
-      statement.at.push(at);
-      statement.values.push(values);
-      statements.set(shape, statement);
+      const named = Object.keys(values).filter((name) => values[name] !== undefined);
+      const shape = JSON.stringify([named.sort(), Object.keys(set).sort(), compared && [...compared].sort(), target.targetWhere !== undefined, kind, empty]);
+      // The key as the driver binds it. A column left to an SQL default has no text, and its rows stay as they came.
+      const order = JSON.stringify(
+        names.map((name, i) => {
+          const value = keyValues[i];
+          return value === null || is(value, SQL) ? null : String(this.col(name).mapToDriverValue(value));
+        }),
+      );
+      return { at, values, shape, order, statement: { conflict: { ...target, set }, compared, empty } };
     });
-    return [...statements.values()];
+    const depths = this.depthsInBatch(rows.map(({ values }) => values));
+    rows.sort((a, b) => depths[a.at]! - depths[b.at]! || byText(a.shape, b.shape) || byText(a.order, b.order));
+    // Asked of Drizzle: a column left out is the word `default` and binds nothing, a `match:` column binds some. The
+    // rows of one shape bind the same number. The read after the write binds each row's key, so that is counted too.
+    const mostOfShape = new Map<string, number>();
+    const mostRows = ({ shape, statement, values }: (typeof rows)[number]) => {
+      let most = mostOfShape.get(shape);
+      if (most === undefined) {
+        const bound = this.upsertOf(this.runner(undefined), { ...statement, values: [values] }).toSQL().params.length;
+        mostOfShape.set(shape, (most = Math.floor(MOST_BOUND_VALUES / (bound + names.length))));
+      }
+      return most;
+    };
+    const statements: UpsertStatement[] = [];
+    let last: string | undefined;
+    for (const row of rows) {
+      const statement = statements.at(-1);
+      // The number is asked only for a second row: one row is one statement whatever it binds.
+      if (statement !== undefined && row.shape === last && statement.values.length < mostRows(row)) {
+        statement.at.push(row.at);
+        statement.values.push(row.values);
+      } else {
+        statements.push({ ...row.statement, at: [row.at], values: [row.values] });
+        last = row.shape;
+      }
+    }
+    return statements;
+  }
+
+  /**
+   * How deep each row of a batch stands in it, by this table's foreign keys onto itself: 0 for a row that names no other
+   * row of the batch, else one more than the deepest it names. Rows that name each other in a ring are as deep as one
+   * another, so the ring is written as it would be with no order of its own. A value the database works out (a `match:`
+   * column) isn't compared, and an empty one names no row.
+   */
+  private depthsInBatch(rows: ReadonlyArray<Record<string, unknown>>): number[] {
+    const flat = () => rows.map(() => 0);
+    if (rows.length < 2) return flat();
+    const properties = Object.entries(getColumns(this.tableRef) as Record<string, PgColumn>);
+    const property = (name: string) => properties.find(([, col]) => col.name === name)![0];
+    const selves = getTableConfig(this.tableRef as PgTable)
+      .foreignKeys.map((fk) => fk.reference())
+      .filter((reference) => reference.foreignTable === this.tableRef);
+    if (selves.length === 0) return flat();
+    const above: number[][] = rows.map(() => []);
+    for (const { columns, foreignColumns } of selves) {
+      const pairs = columns.map((col, i) => ({ from: property(col.name), to: property(foreignColumns[i]!.name), col: foreignColumns[i] as PgColumn }));
+      const text = (row: Record<string, unknown>, named: typeof pairs, side: 'from' | 'to') => {
+        const values = named.map((pair) => ({ col: pair.col, value: insertedValue(pair.col, row[pair[side]]) }));
+        if (values.some(({ value }) => value === null || is(value, SQL))) return undefined;
+        return JSON.stringify(values.map(({ col, value }) => String(keyOf(col, value))));
+      };
+      // The rows by the values of one set of referenced columns, built when a row first names them.
+      const indexes = new Map<string, Map<string, number>>();
+      rows.forEach((row, i) => {
+        const named = pairs.filter((pair) => !is(row[pair.from], SQL));
+        const wanted = named.length === 0 ? undefined : text(row, named, 'from');
+        if (wanted === undefined) return;
+        const of = named.map((pair) => pair.to).join();
+        let index = indexes.get(of);
+        if (index === undefined) {
+          indexes.set(of, (index = new Map()));
+          for (const [j, other] of rows.entries()) {
+            const has = text(other, named, 'to');
+            if (has !== undefined) index.set(has, j);
+          }
+        }
+        const parent = index.get(wanted);
+        if (parent !== undefined && parent !== i) above[i]!.push(parent);
+      });
+    }
+    return depthsOf(above);
+  }
+
+  /** The `INSERT … ON CONFLICT DO UPDATE` of one statement, as {@link writeUpsert} runs it. */
+  private upsertOf(on: DrizzleClient, { values, conflict, compared }: Pick<UpsertStatement, 'values' | 'conflict' | 'compared'>) {
+    return on
+      .insert(this.tableRef)
+      .values(values as Record<string, unknown>[])
+      .onConflictDoUpdate({ ...conflict, setWhere: and(this.conflictGuard(conflict.targetWhere), compared === null ? undefined : this.differs(compared)) })
+      .returning({ ...getColumns(this.tableRef), upsertCreated: sql<boolean>`(xmax = 0)` });
   }
 
   /**
@@ -989,7 +1211,9 @@ export abstract class BaseRepository<
       const underItsKey = (row: Record<string, unknown>) =>
         and(...this.keyColumns(key).map((name) => holdsInserted(this.col(name), row[name])));
       const theirs = this.scopeAnd(undefined);
-      const known = theirs === undefined || ids.size === 0 ? theirs : or(theirs, inArray(this.col('id'), [...ids]));
+      // One parameter for them all: a batch is of any size, and a statement binds no more than 65,535 values.
+      const id = this.col('id');
+      const known = theirs === undefined || ids.size === 0 ? theirs : or(theirs, sql`${id} = any(cast(${sql.param([...ids])} as ${sql.raw(id.getSQLType())}[]))`);
       const others = await on
         .select({ id: this.col('id') })
         .from(this.tableRef)
@@ -1082,6 +1306,15 @@ export abstract class BaseRepository<
   /** Whether this repository's rows are the tenants themselves (TEN-2). Its service asks: a new row is in no requester's tenant. */
   get isTenantItself(): boolean {
     return isTenantItself(this.behaviors);
+  }
+
+  /**
+   * Whether `row` is soft-deleted, by its own `soft_delete` or a family child's base's: no read finds it, and an
+   * `update()` can't reach it. An upsert can.
+   */
+  isDeleted(row: TEntity): boolean {
+    const { softDelete, baseScope } = this.behaviors;
+    return (softDelete || baseScope?.scope.softDelete === true) && ((row as { deletedAt?: unknown }).deletedAt ?? null) !== null;
   }
 
   /** Whether `key` of a row is an encrypted column, a family child's base's too: what its events leave out (LAYER-3). */
