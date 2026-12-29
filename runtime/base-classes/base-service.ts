@@ -29,7 +29,9 @@
 import { Access } from '../access/access';
 import { NotFoundError } from '../errors';
 import type { DomainEvent, DrizzleTransaction, IEventBus } from '../subsystems/events/event-bus.protocol';
+import type { DrizzleTx } from '../types/drizzle';
 import { entitySnapshot, diffSnapshots, diffWithCustomFields, buildLifecycleEvent, buildChangeEvents } from './lifecycle-events';
+import { madeRowId, rememberMadeRow } from './made-rows';
 import { assertGeneratedReadsOwned, assertInheritedReadsAsk, declareLibraryReads, GENERATED_READS, overrideBetween, refuseOlderGeneratedCode } from './read-surface';
 import { aboutUntenantedRow, tryGetRequester, withTenantScope } from './tenant-context';
 
@@ -132,6 +134,8 @@ const GENERATED_WRITES = {
   create: 'To wrap it, override `createRow` instead.',
   update: 'To wrap it, override `updateRow` instead.',
   delete: 'To wrap it, override `deleteRow` instead.',
+  createWithOwner: 'To wrap it, override `createRow` instead.',
+  requireCreateWithOwner: 'To narrow who may save it with its owner, override `createRow` and check there.',
   upsertByNaturalKey: "Give yours a name of its own, over `this.writing(…)` and the repository's `upsertByNaturalKey`.",
 } as const;
 
@@ -329,6 +333,7 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
       async (handle): Promise<WrittenRow<TRepo>> => {
         const row = await this.repository.create(input as Partial<TEntity>, handle);
         await this.recordWrite('created', row, undefined, handle);
+        if (this.entityName) rememberMadeRow(handle, row, this.entityName);
         return row as WrittenRow<TRepo>;
       },
       'created',
@@ -397,6 +402,30 @@ export abstract class BaseService<TRepo extends IBaseRepository<TEntity>, TEntit
   /** The error for an id that no live row in the caller's scope has. The one text: `Contact <id> not found`. */
   protected notFound(id: string): NotFoundError {
     return new NotFoundError(`${this.entityLabel ?? this.entityName ?? 'Row'} ${id} not found`);
+  }
+
+  // ==========================================================================
+  // A row saved with its owner (PART-4)
+  // ==========================================================================
+
+  /** Runs `fn` in a transaction, and hands it the handle the writes take. For a caller that saves more than one row. */
+  inTransaction<T>(fn: (tx: DrizzleTx) => Promise<T>): Promise<T> {
+    return this.repository.transaction((tx) => fn(tx as DrizzleTx));
+  }
+
+  /**
+   * The id of `owner`, a row an `ownerEntity`'s create made on `tx`: what a part's `createWithOwner` takes, and nothing
+   * else. A row read back, a copy, and a row of another transaction are refused.
+   */
+  protected ownerMadeHere(owner: object, ownerEntity: string, tx: DrizzleTx): string {
+    const id = madeRowId(tx, owner, ownerEntity);
+    if (id !== undefined) return id;
+    throw new Error(
+      `${this.constructor.name}.createWithOwner takes the row that ${ownerEntity}'s create returned on this same transaction, ` +
+        'that object itself, and this is not it: it was read back, copied or made on another transaction, or an override ' +
+        'of `createRow` returned another object than the one `super.createRow` gave it. To add to a ' +
+        `${ownerEntity} that is already there, call \`create\`, which asks for its \`update\`.`,
+    );
   }
 
   // ==========================================================================

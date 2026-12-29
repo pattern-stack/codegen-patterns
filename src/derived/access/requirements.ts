@@ -27,7 +27,7 @@
  * Pure, and in the package's `files`: the templates import it.
  */
 
-import { ACTIONS, actionGatingUseCase, actionsGatingService, actionsReachingKindRows, type ActionName } from '../../access/actions.js';
+import { ACTIONS, actionGatingUseCase, actionsGatingService, actionsReachingKindRows, asksAsItsOwner, type ActionName } from '../../access/actions.js';
 import { grantsItsKinds } from '../../schema/access-rules.js';
 import { inheritanceChildrenOf, inheritsOf, type InheritanceChild } from '../../schema/inheritance.js';
 import { comesWithOwner, partsOf, type OwnedPart } from '../../schema/parts.js';
@@ -220,9 +220,22 @@ export function requirementsFor(definitions: Iterable<AccessEntityInput>): Requi
 			.filter((tree) => tree.version === version)
 			.flatMap(({ parts }) => [version, ...parts.map((part) => part.entity)].flatMap((entity) => resolve(entity, 'create').map(({ permission }) => ({ permission, copies: entity }))));
 
+	/**
+	 * What a part's method that is part of an operation on its owner asks (`asOwner`): what that action asks on the owner,
+	 * and the part's own permission too when it keeps one.
+	 */
+	const asOwners = (entity: string, action: ActionName): Requirement[] => {
+		const owner = ownerOf(entity) ?? unreachable(`'${entity}' is saved with its owner, and has none`);
+		return distinct([
+			...resolve(owner, action, [entity]).map((r) => ({ permission: r.permission, through: [entity, ...(r.through ?? [owner])] })),
+			...(declares(entity, action) ? [{ permission: permissionName(entity, action) }] : []),
+		]);
+	};
+
 	const ofMethod: Requirements['ofMethod'] = (entity, method) => {
 		const actions = actionsGatingService(method);
 		if (actions.length === 0) return null;
+		if (actions.some((action) => asksAsItsOwner(action, method.kind))) return distinct(actions.flatMap((action) => asOwners(entity, action)));
 		const copies = method.kind === 'version_operation' && VERSION_OPERATIONS.some((o) => o.name === method.name && o.copiesParts);
 		return distinct([
 			...requires(entity, actions, actionsReachingKindRows({ layer: 'service', kind: method.kind })),

@@ -30,13 +30,14 @@ A permission is atomic and named `<entity>.<action>`.
 ### `ACTIONS` (`src/access/actions.ts`)
 
 One row per built-in action. A row says what the action means, whether it writes, the effect of a command it gates,
-what a part's operation gated by it checks on the part's owner, the generated operations it gates, by derived kind, and
-which of a base's operations among those reach a kind's row (`onKindRows`).
+what a part's operation gated by it checks on the part's owner (`onOwner`), which of a part's operations are part of the
+operation on the owner itself and ask for this same action there (`asOwner`, PART-4), the generated operations it gates,
+by derived kind, and which of a base's operations among those reach a kind's row (`onKindRows`).
 
 | Action | About | Writes | Command effect | On a part's owner | Gates: use cases | Gates: service methods |
 |---|---|---|---|---|---|---|
 | `read` | See it. | no | `read` | `read` | `find_by_id`, `list`, `find_by_id_with_fields`, `list_with_fields`, `query`, `search` | `read`, `get`, `page`, `search`, `finder`, `junction_list`, `eav_read`, `with_base`, `list_flat`, `count_flat`, `all_kinds`, `kind_by_id`, `list_kind`, `count_kind`, `orphans` |
-| `create` | Add one. | yes | `side-effect` | `update` | `create` | `create`, `upsert_own`, `upsert_add`, `upsert_through_base`, `eav_write`, `eav_ask` |
+| `create` | Add one. | yes | `side-effect` | `update` | `create` | `create`, `create_with_owner`, `create_with_owner_ask`, `upsert_own`, `upsert_add`, `upsert_through_base`, `eav_write`, `eav_ask` |
 | `update` | Change one. | yes | `idempotent` | `update` | `update` | `update`, `upsert_own`, `upsert_through_base`, `eav_write`, `eav_ask`, `junction_attach`, `junction_detach`, `junction_set_primary`, `version_operation` |
 | `delete` | Remove one. | yes | `side-effect` | `update` | `delete` | `delete` |
 
@@ -140,6 +141,8 @@ permissions:
 
 A part has no permission of its own. A part's read checks its owner's `read`; a part's create, update or delete
 checks its owner's `update` (the row's `onOwner`). A chain resolves upward to the first entity that is not a part.
+One case differs: a part saved in its owner's own create (`createWithOwner`, PART-4) checks the owner's `create`, and the
+part's own `create` too when it declares one.
 
 A part "declares its own" by naming a built-in action in `permissions:`:
 

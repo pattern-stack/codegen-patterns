@@ -979,6 +979,30 @@
 						"layer": "use_case",
 						"name": "CreateInvoiceUseCase",
 						"kind": "create"
+					},
+					{
+						"entity": "invoice_line",
+						"layer": "service",
+						"name": "createWithOwner",
+						"kind": "create_with_owner"
+					},
+					{
+						"entity": "invoice_line",
+						"layer": "service",
+						"name": "requireCreateWithOwner",
+						"kind": "create_with_owner_ask"
+					},
+					{
+						"entity": "invoice_note",
+						"layer": "service",
+						"name": "createWithOwner",
+						"kind": "create_with_owner"
+					},
+					{
+						"entity": "invoice_note",
+						"layer": "service",
+						"name": "requireCreateWithOwner",
+						"kind": "create_with_owner_ask"
 					}
 				]
 			},
@@ -3211,6 +3235,36 @@
 			{
 				"entity": "invoice_line",
 				"layer": "service",
+				"name": "createWithOwner",
+				"kind": "create_with_owner",
+				"requires": [
+					{
+						"permission": "invoice.create",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
+				]
+			},
+			{
+				"entity": "invoice_line",
+				"layer": "service",
+				"name": "requireCreateWithOwner",
+				"kind": "create_with_owner_ask",
+				"requires": [
+					{
+						"permission": "invoice.create",
+						"through": [
+							"invoice_line",
+							"invoice"
+						]
+					}
+				]
+			},
+			{
+				"entity": "invoice_line",
+				"layer": "service",
 				"name": "get",
 				"kind": "get",
 				"requires": [
@@ -3426,6 +3480,36 @@
 				"requires": [
 					{
 						"permission": "invoice_note.delete"
+					}
+				]
+			},
+			{
+				"entity": "invoice_note",
+				"layer": "service",
+				"name": "createWithOwner",
+				"kind": "create_with_owner",
+				"requires": [
+					{
+						"permission": "invoice.create",
+						"through": [
+							"invoice_note",
+							"invoice"
+						]
+					}
+				]
+			},
+			{
+				"entity": "invoice_note",
+				"layer": "service",
+				"name": "requireCreateWithOwner",
+				"kind": "create_with_owner_ask",
+				"requires": [
+					{
+						"permission": "invoice.create",
+						"through": [
+							"invoice_note",
+							"invoice"
+						]
 					}
 				]
 			},

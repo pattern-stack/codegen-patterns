@@ -69,6 +69,7 @@
     "src/derived/api/names.ts",
     "src/derived/api/entity.ts",
     "src/derived/api/exposure.ts",
+    "src/derived/api/parts-in-create.ts",
     "src/derived/api/versions.ts",
     "src/derived/wiring/classes.ts",
     "src/derived/wiring/types.ts",

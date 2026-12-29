@@ -116,6 +116,34 @@ export class PriceListLineService extends WithAnalytics(
     });
   }
 
+  /**
+   * A new price_list_line of a price_list_version made on `tx`, in the price_list_version's own create: it asks what that create asks, and
+   * refuses a price_list_version from anywhere else. To add one to a price_list_version that is already there, call `create`.
+   */
+  async createWithOwner(
+    owner: { readonly id: string },
+    input: globalThis.Omit<CreatePriceListLineDto & globalThis.Partial<PriceListLine>, 'priceListVersionId'>,
+    tx: DrizzleTx,
+  ): Promise<PriceListLine> {
+    this.access.require('price_list.update');
+    const ownerId = this.ownerMadeHere(owner, 'price_list_version', tx);
+    return this.createRow(
+      {
+        ...input,
+        priceListVersionId: ownerId,
+      } as globalThis.Parameters<PriceListLineRepository['create']>[0],
+      tx,
+    );
+  }
+
+  /**
+   * Asks for what `createWithOwner` asks, and writes nothing. For the owner's create, before its first write: a refusal
+   * after it would leave the owner's event out, on a bus that isn't part of the transaction.
+   */
+  requireCreateWithOwner(): void {
+    this.access.require('price_list.update');
+  }
+
   // BaseService records each write's lifecycle events (created/updated/deleted +
   // per-field changes) in the write's transaction, when the events subsystem is
   // installed.

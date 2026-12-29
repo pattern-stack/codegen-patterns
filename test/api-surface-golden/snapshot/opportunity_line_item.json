@@ -290,6 +290,61 @@
 				}
 			},
 			{
+				"name": "createWithOwner",
+				"kind": "create_with_owner",
+				"emitted": true,
+				"params": [
+					{
+						"name": "owner"
+					},
+					{
+						"name": "input"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "opportunity_line_item",
+					"layer": "repository",
+					"method": "create"
+				},
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "opportunity_line_item"
+						},
+						"path": [
+							"relationships",
+							"opportunity"
+						]
+					}
+				}
+			},
+			{
+				"name": "requireCreateWithOwner",
+				"kind": "create_with_owner_ask",
+				"emitted": true,
+				"params": [],
+				"returns": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "opportunity_line_item"
+						},
+						"path": [
+							"relationships",
+							"opportunity"
+						]
+					}
+				}
+			},
+			{
 				"name": "get",
 				"kind": "get",
 				"emitted": true,
@@ -429,6 +484,56 @@
 			}
 		}
 	],
+	"inOwnersCreate": {
+		"owner": "opportunity",
+		"part": "opportunity_line_item",
+		"relationship": "opportunity",
+		"inverse": "line_items",
+		"keyProperty": "opportunityId",
+		"tenantProperty": null,
+		"userProperty": null,
+		"ways": {
+			"rest": {
+				"taken": true,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "opportunity_line_item"
+					},
+					"path": [
+						"relationships",
+						"opportunity"
+					]
+				}
+			},
+			"trpc": {
+				"taken": true,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "opportunity_line_item"
+					},
+					"path": [
+						"relationships",
+						"opportunity"
+					]
+				}
+			},
+			"mcp": {
+				"taken": true,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "opportunity_line_item"
+					},
+					"path": [
+						"relationships",
+						"opportunity"
+					]
+				}
+			}
+		}
+	},
 	"commands": [
 		{
 			"name": "opportunity-line-item find",

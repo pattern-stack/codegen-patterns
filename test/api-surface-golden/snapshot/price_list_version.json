@@ -942,6 +942,59 @@
 			}
 		}
 	],
+	"inOwnersCreate": {
+		"owner": "price_list",
+		"part": "price_list_version",
+		"relationship": "price_list",
+		"inverse": "versions",
+		"keyProperty": "priceListId",
+		"tenantProperty": null,
+		"userProperty": null,
+		"ways": {
+			"rest": {
+				"taken": false,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "price_list_version"
+					},
+					"path": [
+						"relationships",
+						"price_list",
+						"type"
+					]
+				}
+			},
+			"trpc": {
+				"taken": false,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "price_list_version"
+					},
+					"path": [
+						"relationships",
+						"price_list",
+						"type"
+					]
+				}
+			},
+			"mcp": {
+				"taken": false,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "price_list_version"
+					},
+					"path": [
+						"relationships",
+						"price_list",
+						"type"
+					]
+				}
+			}
+		}
+	},
 	"commands": [
 		{
 			"name": "price-list-version find",

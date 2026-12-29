@@ -352,6 +352,61 @@
 				}
 			},
 			{
+				"name": "createWithOwner",
+				"kind": "create_with_owner",
+				"emitted": true,
+				"params": [
+					{
+						"name": "owner"
+					},
+					{
+						"name": "input"
+					},
+					{
+						"name": "tx"
+					}
+				],
+				"returns": "one",
+				"delegatesTo": {
+					"entity": "price_list_line",
+					"layer": "repository",
+					"method": "create"
+				},
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_line"
+						},
+						"path": [
+							"relationships",
+							"price_list_version"
+						]
+					}
+				}
+			},
+			{
+				"name": "requireCreateWithOwner",
+				"kind": "create_with_owner_ask",
+				"emitted": true,
+				"params": [],
+				"returns": "none",
+				"origin": {
+					"from": "yaml",
+					"at": {
+						"doc": {
+							"kind": "entity",
+							"name": "price_list_line"
+						},
+						"path": [
+							"relationships",
+							"price_list_version"
+						]
+					}
+				}
+			},
+			{
 				"name": "get",
 				"kind": "get",
 				"emitted": true,
@@ -491,6 +546,56 @@
 			}
 		}
 	],
+	"inOwnersCreate": {
+		"owner": "price_list_version",
+		"part": "price_list_line",
+		"relationship": "price_list_version",
+		"inverse": "lines",
+		"keyProperty": "priceListVersionId",
+		"tenantProperty": null,
+		"userProperty": null,
+		"ways": {
+			"rest": {
+				"taken": true,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "price_list_line"
+					},
+					"path": [
+						"relationships",
+						"price_list_version"
+					]
+				}
+			},
+			"trpc": {
+				"taken": true,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "price_list_line"
+					},
+					"path": [
+						"relationships",
+						"price_list_version"
+					]
+				}
+			},
+			"mcp": {
+				"taken": true,
+				"at": {
+					"doc": {
+						"kind": "entity",
+						"name": "price_list_line"
+					},
+					"path": [
+						"relationships",
+						"price_list_version"
+					]
+				}
+			}
+		}
+	},
 	"commands": [
 		{
 			"name": "price-list-line find",

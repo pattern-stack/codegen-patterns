@@ -44,6 +44,17 @@ Now a row stays while something on the page reads it.
 - `describe_entities` gives a number's lowest and highest value (`min`, `max`), from the YAML. For a decimal nothing said so before the write was refused.
 - A tool that needs a workspace on a connection that names none now says where to name it (the `X-Workspace` header, or the path), since no tool takes one.
   Run `codegen entity new --all`, and with `runtime: vendored` `codegen project update` first.
+
+### A part's service can save it with its owner (PART-4, step 2)
+
+Spec: `docs/specs/PART-4.md`. No route takes parts in a body yet.
+
+- A part that an owner's create takes has `createWithOwner(owner, input, tx)` on its service, and
+  `requireCreateWithOwner()`. `owner` is the row the owner's `create` returned on `tx`, that object itself. It asks what
+  creating the owner asks, not the owner's `update`.
+- `BaseService` has `inTransaction(fn)`.
+- New runtime file `base-classes/made-rows.ts`: an app that vendors the runtime gets it with the base classes.
+
 ### A part's `inverse:` is no column of its owner (PART-4, step 1)
 
 An `inverse:` with the name of one of the owner's columns, or of its base's, is now a generation error (P7). Before,

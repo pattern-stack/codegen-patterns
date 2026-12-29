@@ -33,6 +33,17 @@ const ID = '00000000-0000-4000-8000-000000000001';
 const ARGUMENTS: Readonly<Record<string, unknown>> = { id: ID, ids: [ID], tx: undefined, opts: undefined };
 const argument = (name: string): unknown => (name in ARGUMENTS ? ARGUMENTS[name] : {});
 
+/**
+ * What a method does for somebody who holds its permissions, when it is not to reach the repository: an owner that no
+ * create made is refused (PART-4), and an ask writes nothing.
+ */
+const WITHOUT_REPOSITORY: Partial<Record<string, string>> = { create_with_owner: 'refused the owner', create_with_owner_ask: 'answered' };
+const ended = (reached: unknown): unknown => {
+	if (reached instanceof TouchedError) return 'the repository';
+	if (reached instanceof Error && /create returned on this same transaction/.test(reached.message)) return 'refused the owner';
+	return typeof reached === 'object' && reached !== null && 'answered' in reached ? 'answered' : reached;
+};
+
 /** What a call as somebody who holds `holds` ends in. */
 const outcome = (holds: readonly string[], call: () => unknown): Promise<unknown> =>
 	asActor({ holds }, async () => {
@@ -78,7 +89,7 @@ describe("the baseline's services", () => {
 					expect({ method: m.name, without: missing, refusedFor: await refusedFor(all) }).toEqual({ method: m.name, without: missing, refusedFor: missing });
 				}
 				const reached = await outcome(own, call);
-				expect({ method: m.name, holding: own, reached: reached instanceof TouchedError ? 'the repository' : reached }).toEqual({ method: m.name, holding: own, reached: 'the repository' });
+				expect({ method: m.name, holding: own, reached: ended(reached) }).toEqual({ method: m.name, holding: own, reached: WITHOUT_REPOSITORY[m.kind] ?? 'the repository' });
 				ran++;
 			}
 			expect(ran).toBe(derived.length);

@@ -232,6 +232,8 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	{ runtime: 'base-classes/versions.ts', target: 'base-classes/versions.ts' },
 	{ runtime: 'base-classes/version-states.ts', target: 'base-classes/version-states.ts' },
 	{ runtime: 'base-classes/base-service.ts', target: 'base-classes/base-service.ts' },
+	// The rows a create made, by transaction (PART-4) — imported by base-service.ts.
+	{ runtime: 'base-classes/made-rows.ts', target: 'base-classes/made-rows.ts' },
 	// The generated read surface's ownership check — imported by base-repository.ts and base-service.ts (READ-1 §3.4)
 	{ runtime: 'base-classes/read-surface.ts', target: 'base-classes/read-surface.ts' },
 	{ runtime: 'base-classes/integrated-entity-repository.ts', target: 'base-classes/integrated-entity-repository.ts' },

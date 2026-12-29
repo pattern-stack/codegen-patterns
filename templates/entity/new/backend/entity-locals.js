@@ -67,6 +67,7 @@ import { forwarderNames } from '../../../../src/patterns/pattern-definition.js';
 import { resolvePatternComposition } from '../../../../src/patterns/resolve-composition.js';
 import '../../../../src/patterns/library/index.js';
 import { deriveEntityApiSurface } from '../../../../src/derived/api/entity.js';
+import { inOwnersCreate } from '../../../../src/derived/api/parts-in-create.js';
 import { isCascadeTarget } from '../../../../src/derived/cascades/index.js';
 import { exposure } from '../../../../src/derived/api/exposure.js';
 import { projectWaysIn } from '../../../../src/targets/ways-in.js';
@@ -2749,6 +2750,8 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     inheritanceBase,
     discriminatorKinds: discriminatorKindsOf(definition, entityLookup?.definitions ? entityLookup.definitions() : []),
     asksRowKind: asksRowKind(definition, wholeSet),
+    // PART-4: a part some way in takes in its owner's create gets `createWithOwner`.
+    inOwnersCreate: inOwnersCreate(entityName, { definitions: wholeSet, tenancyColumn: projectTenancyColumn }),
     entityLookup: (name) => (entityLookup ? entityLookup(name) : null),
   };
   const apiSurface = deriveEntityApiSurface(apiInput);
