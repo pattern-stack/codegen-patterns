@@ -292,7 +292,7 @@ describe('custom fields in the row types (FIELDS-2)', () => {
 		for (const name of ['Purchase', 'PurchaseSummary', 'PurchaseDetailed']) expect(has('rows/purchase.ts', name)).toBe(true);
 		expect(has('rows/purchase.ts', 'PurchaseReference')).toBe(false);
 		expect(has('rows/purchase-line.ts', 'PurchaseLineAsPart')).toBe(true);
-		expect(out.get('rows/purchase.ts')).toContain("import type { CustomFields as RuntimeCustomFields } from '../api/client';");
+		expect(out.get('rows/purchase.ts')).toContain("import type { CustomFields as RuntimeCustomFields } from '../request';");
 	});
 
 	it('are picked for the kept row only where a list row has them', () => {

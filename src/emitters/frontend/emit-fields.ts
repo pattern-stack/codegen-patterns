@@ -62,6 +62,9 @@ import { resolvableRels } from './emit-store';
 import { isVersionOf } from '../../schema/relationship-kinds.js';
 import { VERSION_COLUMNS } from '../../schema/versions.js';
 
+/** The type file, among the entities' own. */
+export const FIELD_META_FILE = 'field-meta.ts';
+
 const SOURCE_DESC_SET = 'the entity set';
 
 /**
@@ -399,7 +402,7 @@ export function emitFields(ctx: FrontendEmitContext, outDir: string, write: Writ
 	const entities = sortEntities(ctx.entities);
 	const written: string[] = [];
 
-	const typePath = join(fieldsDir, 'field-meta.ts');
+	const typePath = join(fieldsDir, FIELD_META_FILE);
 	write(typePath, buildFieldMetaTypeFile());
 	written.push(typePath);
 

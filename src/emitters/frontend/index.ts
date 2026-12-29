@@ -29,7 +29,8 @@ import { emitStore } from './emit-store';
 import { emitFields } from './emit-fields';
 import { emitProviders } from './emit-providers';
 import { emitIndex } from './emit-index';
-import { writeFile, type WriteFile } from './emit-utils';
+import { writeFile } from './emit-utils';
+import { BuiltTree } from './one-name-each';
 
 export type {
 	CatalogCategoryConfig,
@@ -143,14 +144,11 @@ export interface EmitFrontendSetResult {
 	graph: ClientGraph | null;
 }
 
-/** Builds a file and keeps nothing: the dry run's writer. */
-const planFile: WriteFile = () => {};
-
 /**
  * Emit the full frontend set into `outDir`. Returns every written path in a
  * deterministic order, and the client graph — the CLI surfaces its warnings and
  * deferrals. Re-running with the same context produces byte-identical output.
- * `dryRun` builds every file and writes none.
+ * Every file is built before the first is written, so a set that is refused leaves nothing behind. `dryRun` writes none.
  *
  * The client relation graph is built ONCE, before anything is written, and
  * threaded through every step that needs it. Two reasons it has to be first:
@@ -164,7 +162,8 @@ export function emitFrontendSetWithGraph(
 	outDir: string,
 	opts: { dryRun?: boolean } = {},
 ): EmitFrontendSetResult {
-	const write = opts.dryRun ? planFile : writeFile;
+	const tree = new BuiltTree();
+	const write = tree.add;
 	const graph: ClientGraph | null = ctx.definitions ? buildClientGraph(ctx) : null;
 	const graphResult = emitGraph(ctx, outDir, graph, write);
 	const live = emitLive(ctx, outDir, graph, write);
@@ -188,6 +187,7 @@ export function emitFrontendSetWithGraph(
 		...graphResult.written,
 		...emitIndex(ctx, outDir, { graph: graphResult.written.length > 0, live: live.length > 0, rows: rows.length > 0, customFields: customFields.length > 0 }, write),
 	];
+	tree.writeWith(opts.dryRun ? null : writeFile);
 	return { written, graph };
 }
 

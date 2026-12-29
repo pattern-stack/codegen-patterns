@@ -92,7 +92,7 @@ describe('the two targets', () => {
 describe('an entity called `page`', () => {
 	it('keeps its row type: the client’s envelope is imported under another name', () => {
 		const api = file(hono, 'api/page.ts');
-		expect(api).toContain("type Page as RuntimePage, request, toListQueryString } from './client';");
+		expect(api).toContain("type Page as RuntimePage, request, toListQueryString } from '../request';");
 		expect(api).toMatch(/^import type \{ Page, PageSummary, PageDetailed \} from '\.\.\/rows\/page';$/m);
 		expect(api).toContain('Promise<RuntimePage<PageSummary>>');
 	});

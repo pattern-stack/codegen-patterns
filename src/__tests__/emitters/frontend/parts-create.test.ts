@@ -30,7 +30,7 @@ describe('the api client of an owner with parts', () => {
 	});
 
 	it('takes the query props off the rows of a list', () => {
-		expect(file('api/client.ts')).toContain('JSON.stringify(columnsOf(body, lists))');
+		expect(file('request.ts')).toContain('JSON.stringify(columnsOf(body, lists))');
 	});
 });
 

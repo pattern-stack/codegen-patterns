@@ -67,7 +67,7 @@ describe.each(Object.entries(PROJECTS))('the %s frontend', (_name, files) => {
 	});
 
 	it('drops what a request of an ended session answers, every page of a list too', () => {
-		expect(file('api/client.ts')).toContain('return inThisSession()(send<T>(method, path, body, dates, lists));');
+		expect(file('request.ts')).toContain('return inThisSession()(send<T>(method, path, body, dates, lists));');
 		const lists = [...files].filter(([path, text]) => path.startsWith('api/') && text.includes('listAll: async'));
 		expect(lists.length).toBeGreaterThan(10);
 		for (const [path, text] of lists) {

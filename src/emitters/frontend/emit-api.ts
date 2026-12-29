@@ -1,7 +1,7 @@
 /**
  * Frontend emitter — REST api client (ADR-038, FE-2).
  *
- * Emits `api/client.ts` (base fetch transport, over `server.ts`), a
+ * Emits `request.ts` (base fetch transport, over `server.ts`), a
  * per-entity `api/<entity>.ts` (list/get/create/update/delete against the
  * generated NestJS controller routes), and `api/index.ts` (barrel).
  *
@@ -15,12 +15,12 @@ import { sortEntities } from './types';
 import { projectRows, ROWS_DIR, rowProps, shapeDates } from './emit-rows';
 import { SERVER_MODULE } from './emit-server';
 import { SESSION_MODULE } from './emit-session';
-import { flatChild, entityRoutes, hasCustomFields, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
+import { REQUEST_MODULE, flatChild, entityRoutes, hasCustomFields, withBanner, writeFile, writeInputs, type WriteFile } from './emit-utils';
 
 const SOURCE_DESC_SET = 'the entity set';
 
 /**
- * The types `api/client.ts` exports (one is a class), the last two only where an entity has custom fields. A row type of the same name is an
+ * The types `request.ts` exports (one is a class), the last two only where an entity has custom fields. A row type of the same name is an
  * entity's, which the root barrel lets win.
  */
 export const CLIENT_TYPES = ['DatePaths', 'InputOf', 'ListQuery', 'Page', 'RequestIssue', 'RequestProblem', 'CustomFields', 'CustomFieldsInput'] as const;
@@ -39,12 +39,12 @@ export type CustomFieldsInput = globalThis.Record<string, string | number | bool
 `;
 
 /**
- * `api/client.ts` — the base fetch transport. Where a request goes and who it says is asking are `server.ts`'s.
+ * `request.ts` — the base fetch transport. It is at the root and not in `api/`, where an entity called `client` or `request` would
+ * be written over it. Where a request goes and who it says is asking are `server.ts`'s.
  */
 export function buildClientFile(ctx: FrontendEmitContext): string {
-
-	const body = `import { toServer } from '../${SERVER_MODULE}';
-import { inThisSession } from '../${SESSION_MODULE}';
+	const body = `import { toServer } from './${SERVER_MODULE}';
+import { inThisSession } from './${SESSION_MODULE}';
 
 /** Hard upper bound on a single list fetch — mirrors the backend pageSize clamp. */
 export const MAX_PAGE_SIZE = 200;
@@ -386,7 +386,7 @@ ${lists.length > 0 ? `\n/** A flat create body, with the parts saved with it. */
 		...(list ? ['toListQueryString'] : []),
 	];
 
-	const body = `import { ${imports.join(', ')} } from './client';
+	const body = `import { ${imports.join(', ')} } from '../${REQUEST_MODULE}';
 ${list ? `import { inThisSession } from '../${SESSION_MODULE}';\n` : ''}import type { ${own.join(', ')} } from '../${ROWS_DIR}/${entity.fileStem}';
 ${baseImport}${partImports}${flatTypes}${inputTypes}
 ${constants ? `\n/** Which parts of each route's answer are dates. */\n${constants}` : ''}export const ${camelName}Api = {
@@ -399,24 +399,24 @@ ${listMethod}${getMethod}${createMethod}${updateMethod}${deleteMethod}};
 export function buildApiIndexFile(ctx: FrontendEmitContext): string {
 	const entities = sortEntities(ctx.entities);
 	const lines = [
-		"export * from './client';",
+		`export * from '../${REQUEST_MODULE}';`,
 		...entities.map((e) => `export * from './${e.fileStem}';`),
 	];
 	return withBanner(SOURCE_DESC_SET, `${lines.join('\n')}\n`);
 }
 
 /**
- * Emit `api/client.ts`, `api/<entity>.ts` (sorted), and `api/index.ts` into
- * `<outDir>/api`. Returns written paths.
+ * Emit `request.ts`, `api/<entity>.ts` (sorted), and `api/index.ts` into
+ * `outDir`. Returns written paths.
  */
 export function emitApi(ctx: FrontendEmitContext, outDir: string, write: WriteFile = writeFile): string[] {
 	const apiDir = join(outDir, 'api');
 	const entities = sortEntities(ctx.entities);
 	const written: string[] = [];
 
-	const clientPath = join(apiDir, 'client.ts');
-	write(clientPath, buildClientFile(ctx));
-	written.push(clientPath);
+	const requestPath = join(outDir, `${REQUEST_MODULE}.ts`);
+	write(requestPath, buildClientFile(ctx));
+	written.push(requestPath);
 
 	for (const entity of entities) {
 		const entityPath = join(apiDir, `${entity.fileStem}.ts`);

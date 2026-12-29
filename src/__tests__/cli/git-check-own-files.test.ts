@@ -399,7 +399,7 @@ describe('an edited file outside the backend folders', () => {
 	};
 	const client = (repo: string) => {
 		const record = JSON.parse(read(repo, '.git/codegen/written.json')) as Record<string, string>;
-		const found = Object.keys(record).find((f) => f.endsWith('api/client.ts'));
+		const found = Object.keys(record).find((f) => f.endsWith('generated/request.ts'));
 		expect(found).toBeDefined();
 		return found!;
 	};

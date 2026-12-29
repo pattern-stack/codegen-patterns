@@ -26,7 +26,7 @@ describe('the generated tree', () => {
 	it('asks for each feed in one place, at the address of every other request', () => {
 		const { files } = treeOf({});
 		expect([...files].filter(([, text]) => text.includes('/sync/shape')).map(([path]) => path)).toEqual(['sync/live.ts']);
-		expect([...files].filter(([, text]) => /\bfetch\(/.test(text)).map(([path]) => path).sort()).toEqual(['api/client.ts', 'sync/live.ts']);
+		expect([...files].filter(([, text]) => /\bfetch\(/.test(text)).map(([path]) => path).sort()).toEqual(['request.ts', 'sync/live.ts']);
 		expect([...files].filter(([, text]) => text.includes('getAuthorizationHeader()')).map(([path]) => path)).toEqual(['server.ts']);
 	});
 });

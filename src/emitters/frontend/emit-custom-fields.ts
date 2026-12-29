@@ -9,14 +9,14 @@ import { join } from 'node:path';
 import type { FrontendEmitContext } from './types';
 import { SERVER_MODULE } from './emit-server';
 import { SESSION_MODULE } from './emit-session';
-import { hasCustomFields, withBanner, writeFile, type WriteFile } from './emit-utils';
+import { REQUEST_MODULE, hasCustomFields, withBanner, writeFile, type WriteFile } from './emit-utils';
 
 export const CUSTOM_FIELDS_MODULE = 'custom-fields';
 
 export function buildCustomFieldsFile(): string {
 	const body = `import { useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
-import { problemOf } from './api/client';
+import { problemOf } from './${REQUEST_MODULE}';
 import { queryClient } from './query-client';
 import { toServer } from './${SERVER_MODULE}';
 import { currentSession, inThisSession, onSession, sessionNumber } from './${SESSION_MODULE}';

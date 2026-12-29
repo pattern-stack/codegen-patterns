@@ -1,6 +1,6 @@
 /**
  * Frontend emitter: `server.ts`, how a request reaches the app. The base URL, the sign-in and the workspace are put on in
- * one place, and both halves of the browser go through it: the REST client (`api/client.ts`) and the feeds (`sync/live.ts`).
+ * one place, and both halves of the browser go through it: the REST client (`request.ts`) and the feeds (`sync/live.ts`).
  */
 
 import { join } from 'node:path';

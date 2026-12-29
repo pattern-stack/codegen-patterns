@@ -155,7 +155,7 @@ describe('inherits on the client graph — the child accessor (§3.4)', () => {
 		emitFrontendSet(load(dir), out);
 		const api = readFileSync(join(out, 'api/book.ts'), 'utf-8');
 		expect(api).toContain('RuntimeInputOf<BookWithBase,');
-		expect(api).toMatch(/^import \{[^}]*type InputOf[^}]*\} from '\.\/client';$/m);
+		expect(api).toMatch(/^import \{[^}]*type InputOf[^}]*\} from '\.\.\/request';$/m);
 	});
 
 	it('names a child whose plural is not `<name>s` from its own YAML', () => {
