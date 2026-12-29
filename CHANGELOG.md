@@ -235,6 +235,10 @@ A generated hook's `error`, and what an api call rejects with, said `POST /recei
 
 **It costs requests:** while rows change, at most two list requests a second from each open page, none from a tab in the background. A query of your own over the collection (`useLiveQuery`) needs none.
 
+### A page that was offline has the new rows as soon as it is online
+
+A live page asked again after a pause that grows to half a minute, so after ten seconds without a connection it took up to eleven more to be right. It waits for the browser to say that it is online now, and asks at once. Generate again.
+
 ### Adding a column to a live entity no longer empties the open pages
 
 After a migration Electric doesn't know a new column for up to a minute. It refused the feed, the app passed that on as the page's own mistake, and every open page dropped its rows until somebody loaded it anew. The app answers
