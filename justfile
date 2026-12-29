@@ -199,8 +199,9 @@ test-family:
 test-post-publish:
     bun test/post-publish/run-tarball-smoke.ts
 
-# Run scaffold integration tests (requires Docker). drizzle-kit reads @pattern-stack/jobs' built tables (JOBS-3).
-test-integration: build-jobs
+# Run scaffold integration tests (requires Docker). drizzle-kit reads @pattern-stack/jobs' built tables (JOBS-3), and the
+# pattern-stack app that boots reads @pattern-stack/wiring's build (DATABASE-1).
+test-integration: build-jobs build-wiring
     bun test/scaffold/run-integration.ts
 
 # Run integration tests, skip codegen (already generated)
@@ -576,7 +577,7 @@ db-down:
     : "${SCAFFOLD_COMPOSE_PROJECT:?harness-env produced no compose project}"
     docker compose -p "$SCAFFOLD_COMPOSE_PROJECT" -f test/scaffold/docker-compose.yml down -v
 
-# Push schema to scaffold Postgres
+# Push schema to scaffold Postgres. The schema only: `just test-integration` also applies the steps after it (DATABASE-1).
 db-push:
     #!/usr/bin/env bash
     set -euo pipefail

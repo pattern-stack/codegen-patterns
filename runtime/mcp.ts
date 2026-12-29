@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { done, refuse, type Command, type Outcome, type Refusal } from '@pattern-stack/wiring/commands';
 import { enterRequest } from './base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand } from './commands';
+import { logCrash } from './database-steps';
 import { pageWithDays, withDays, type DayMap } from './days';
 import { createLogger } from './logger';
 import type { WayInHandler } from './requester';
@@ -644,7 +645,7 @@ export async function callTool(tools: ReadonlyMap<string, ListedTool>, name: str
     const outcome = await called.call(args ?? {});
     return outcome.ok ? result(outcome.result) : refusalResult(outcome.refusal);
   } catch (crash: unknown) {
-    logger.error(`${name} crashed`, crash);
+    logCrash(logger, name, crash);
     const reads = called.listed.annotations?.readOnlyHint === true;
     const instead = reads ? 'try once more; if it fails again, whoever runs the app can see why in its log' : 'read the data again before you try again: part of the change may have been made';
     return result({ reason: 'failed', detail: 'the app failed while it ran this', instead }, true);

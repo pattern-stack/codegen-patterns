@@ -29,6 +29,7 @@ import { theme } from '../ui/theme.js';
 import { icons } from '../ui/icons.js';
 import { printError, printInfo, printSuccess, printWarning } from '../ui/output.js';
 import { accessStepReport, printAccessStep } from '../shared/project-access.js';
+import { printDatabaseStep } from '../shared/project-database.js';
 import { scopedClientWarnings } from '../shared/database-file.js';
 import { printSyncStep } from '../shared/project-sync.js';
 import { JUNCTION_STEPS, plannedFiles, runSteps, type StepResults } from '../shared/whole-set-steps.js';
@@ -302,6 +303,7 @@ export class JunctionNewCommand extends Command {
 					parents: parentNamesToRender,
 					...(composed ? { composition: planned, removed: composed.removed } : {}),
 					totals: { planned: validated.length },
+					database: results.barrels.database,
 					access: accessStepReport(results.access),
 					openapiGroups: results.openapiGroups.file,
 					sync: results.sync.report,
@@ -314,6 +316,7 @@ export class JunctionNewCommand extends Command {
 				printInfo(`and ${parentNamesToRender.length} parent entities re-rendered: ${parentNamesToRender.join(', ')}`);
 				for (const f of planned ?? []) printInfo(`[dry run] composition: ${path.relative(ctx.cwd, f)}`);
 				if (composed) printCompositionRemoved(ctx, composed, { dryRun: true });
+				printDatabaseStep(ctx, results.barrels.database, { dryRun: true });
 				printAccessStep(ctx, results.access, { dryRun: true });
 				printSyncStep(ctx, results.sync, { dryRun: true });
 			}
@@ -379,6 +382,7 @@ export class JunctionNewCommand extends Command {
 					schema: barrels.schemaBarrel,
 					entityCount: barrels.entityCount,
 				},
+				database: barrels.database,
 				access: accessStepReport(access),
 				openapiGroups: openapiGroups.file,
 				sync: sync.report,
@@ -388,6 +392,7 @@ export class JunctionNewCommand extends Command {
 
 		for (const warning of relations.warnings) printWarning(`relations: ${warning}`);
 		printInfo(`relations manifest regenerated → ${path.relative(ctx.cwd, relations.file)}`);
+		printDatabaseStep(ctx, barrels.database);
 		printAccessStep(ctx, access);
 		printSyncStep(ctx, sync);
 		const total = validated.length;

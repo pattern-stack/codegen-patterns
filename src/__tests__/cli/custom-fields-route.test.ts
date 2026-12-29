@@ -16,7 +16,9 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Hono } from 'hono';
 
 import { scopedClient } from '../../../runtime/base-classes/scoped-client';
+import { withRequester } from '../../../runtime/base-classes/tenant-context';
 import { AUTH_USER_CONTEXT, DRIZZLE } from '../../../runtime/constants/tokens';
+import { getLoggerFactory, setLoggerFactory } from '../../../runtime/logger';
 import type { RequesterPort } from '../../../runtime/requester';
 import { OPENAPI_REGISTRY, OpenApiRegistry } from '../../../runtime/shared/openapi';
 import type { IUserContext } from '../../../runtime/user-context';
@@ -24,6 +26,9 @@ import { grantEverything } from '../../../test/_grant-everything';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
 setDefaultTimeout(180_000);
+// The modules barrel binds Nest's logger for the whole process (DATABASE-1's boot line is logged through it).
+const loggerBefore = getLoggerFactory();
+afterAll(() => setLoggerFactory(loggerBefore));
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
 

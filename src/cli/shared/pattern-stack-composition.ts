@@ -274,6 +274,8 @@ function compositionInput(ctx: Context, plannedJobs?: PlannedJobFiles): Composit
 		modulesDir: layout.modules,
 		generatedDir: layout.generated,
 		...emitterOptions(mode),
+		// DATABASE-1: `database-steps.ts`, which the system imports, is written with the schema barrel, before this.
+		databaseSteps: { runtimeImport: runtimeImport(mode, 'database-steps') },
 		access: accessInput(ctx.config, mode),
 		events: patternStackEventsInput(ctx, layout.generated),
 		integration: patternStackIntegrationInput(ctx),

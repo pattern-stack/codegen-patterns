@@ -121,8 +121,11 @@ async function run() {
 
         // 5. Push schema
         console.log('==> Pushing schema...');
+        // The scaffold's drizzle.config.ts is its own folder's, not the generated project's (the repo root), so the push and
+        // the steps after it (DATABASE-1) are two commands here. `--apply` fails when a generated key is not in the database.
         await $`cd ${SCAFFOLD_DIR} && bun run drizzle-kit push --config drizzle.config.ts`.quiet();
-        console.log('    Schema pushed');
+        await $`cd ${REPO_ROOT} && bun src/cli/index.ts project database --apply --database-url ${ENV.SCAFFOLD_DATABASE_URL}`.quiet();
+        console.log('    Schema pushed, and the steps after it applied');
       } finally {
         // Restore config
         if (hadConfig) {

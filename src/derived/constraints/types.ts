@@ -142,3 +142,54 @@ export type ConstraintFact =
 	| { readonly kind: 'foreignKey'; readonly fact: ForeignKeyFact }
 	| { readonly kind: 'check'; readonly fact: CheckFact }
 	| { readonly kind: 'range'; readonly fact: RangeFact };
+
+/** One composite key as the database stores it (DATABASE-1). SQL names. */
+export interface StoredKey {
+	/** What it is about: `notes.order`. */
+	readonly on: string;
+	readonly table: string;
+	readonly name: string;
+	/** The key's columns, in order, and what each points at. */
+	readonly columns: readonly string[];
+	readonly target: string;
+	readonly targetColumns: readonly string[];
+	readonly onDelete: ReferentialAction;
+	/** The columns an emptied reference clears, when that is fewer than all of them. */
+	readonly clears: readonly string[] | null;
+	/** The CHECKs that stand in where a column beside a set reference can be NULL. */
+	readonly needs: readonly StoredNeed[];
+	/** Its columns that have a default: added to a table with rows, they are filled. */
+	readonly filled: readonly string[];
+}
+
+/**
+ * A tenant's, a reference's or a key's column that is generated NOT NULL, whether or not a key of its own table carries it.
+ * Postgres doesn't check a key with a NULL in it, so a key holds only while its columns are.
+ */
+export interface StoredRequired {
+	/** What it is about: `note.tenant_id`. */
+	readonly on: string;
+	readonly table: string;
+	readonly column: string;
+	/** It has a default, so adding it to a table with rows fills it. */
+	readonly filled: boolean;
+	/**
+	 * It is the tenant, or a column of a key of several, so a row without it is held to nothing. `false`: a reference whose key is
+	 * that one column. An empty one names no row, so nothing crosses.
+	 */
+	readonly holds: boolean;
+}
+
+/** An entity's table, or one of its custom fields'. */
+export interface StoredTable {
+	/** The entity's name; the table's own where no YAML names it. */
+	readonly on: string;
+	readonly table: string;
+}
+
+/** `CHECK (<reference> IS NULL OR <column> IS NOT NULL)`, by name. */
+export interface StoredNeed {
+	readonly check: string;
+	readonly reference: string;
+	readonly column: string;
+}

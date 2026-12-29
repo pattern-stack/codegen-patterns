@@ -392,11 +392,10 @@ relationships:
 `on_delete:` is `restrict` (the default: the delete is refused with a 409), `no_action`, `cascade` (this row goes too) or
 `set_null` (needs `nullable: true`).
 
-- **`set_null` empties the reference.** Every other column of its key must be required, or a delete could
+- **`set_null` empties the reference and nothing else.** Every other column of its key must be required, or a delete could
   leave the reference pointing at nothing; generation says which one isn't.
-  On a reference held to its tenant it doesn't work yet on Postgres: Drizzle can't print a key that empties the reference alone, so
-  Postgres empties the tenant too, which can't be empty, and refuses to delete such a parent (a 500, nothing is lost). This isn't
-  released before the change that cures it.
+  Drizzle can't print such a key, so it is made after the schema: push with `codegen project database --push`, or run
+  `--apply` after a migration. Skipped, deleting the parent is a 500, and the app's log names the key and the command.
 - **Generation doesn't see one case: a delete that empties the *parent's* own tenant column** (the column is a `belongs_to` with
   `set_null`). A row that points at that parent is held to the tenant it had, so the delete is refused with a 409 that names it,
   unless this row's own tenant column cascades from the same delete.

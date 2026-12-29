@@ -8,12 +8,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync, spawn, spawnSync } from 'node:child_process';
-import { stripVTControlCharacters } from 'node:util';
 import { Command, Option } from 'clipanion';
 import type { CommandClass } from 'clipanion';
 
 import { DATABASE_URL_ENV } from '../../derived/settings/index.js';
 import { loadContext, type Context } from '../shared/context.js';
+import { pushDatabase } from '../shared/project-database.js';
 import { projectLayout } from '../shared/project-layout.js';
 import { drizzleConfigFile } from '../shared/drizzle-config.js';
 import { otherDrizzleInstalled } from '../shared/installed-drizzle.js';
@@ -42,55 +42,35 @@ const PID_FILE = '.dev-app.pid';
 // ---------------------------------------------------------------------------
 
 /**
- * What `codegen dev up` will do about the schema push, or `null` when it will
- * do nothing.
- *
- * `project init` emits no `drizzle.config.ts` and writes no `package.json`, so
- * on a fresh scaffold this returns `null` and no push is attempted at all —
- * drizzle-kit only becomes relevant once the consumer authors the config
- * themselves, which is the point `docs/consumer/drizzle.md` tells them to
- * install a kit matching the ORM line.
- *
- * `bunx --no-install` runs the project's OWN drizzle-kit. A bare `bunx` fetches
- * `@latest` into a machine-global cache when the project has none, pairing a
- * kit with an ORM line it was never built for (#688).
+ * Push the schema to the database `dev up` started and do the steps after it, or say why not. `null` when the database is as
+ * generated.
  */
-export function drizzlePushPlan(
-	cwd: string,
-): { configFile: string; command: string } | null {
-	const configFile = drizzleConfigFile(cwd);
-	if (configFile === null) return null;
-	return {
-		configFile,
-		command: `bunx --no-install drizzle-kit push --config ${configFile}`,
-	};
+async function pushDevDatabase(ctx: Context, databaseUrl: string): Promise<string | null> {
+	try {
+		const { push, applied } = await pushDatabase(ctx, { databaseUrl });
+		if (!push.ok) return push.message;
+		const left = (applied?.left ?? []).filter((step) => step.severity === 'error');
+		return left.length === 0 ? null : left.map((step) => `${step.on}: ${step.missing}`).join('\n');
+	} catch (err: unknown) {
+		return err instanceof Error ? err.message : String(err);
+	}
 }
-
-/** How long a command `codegen dev` runs may take before it is stopped. */
-const COMMAND_LIMIT_MS = 30_000;
-/** How much of a failed push's stdout is shown: its end, since drizzle-kit prints its progress there, step after step. */
-const PUSH_PROGRESS_SHOWN = 600;
 
 /**
- * What `codegen dev up` says when the push command fails, or is stopped for taking longer than `limitMs`. Its stderr comes
- * first and is never cut: drizzle-kit writes only what went wrong there, and for a refused statement that is the reason and
- * then the whole SQL, so no cut of a fixed length is sure to keep the reason.
+ * Push, then start the app: never on a database that isn't the one it was generated for. `null` for a step there is none of.
+ * False when the push failed.
  */
-export function drizzlePushError(output: { stdout: string; stderr: string }, stoppedAfterMs?: number): string {
-	const [progress, wrong] = [output.stdout, output.stderr].map((text) => stripVTControlCharacters(text).trim()) as [string, string];
-	const end = progress.length > PUSH_PROGRESS_SHOWN ? `…${progress.slice(-PUSH_PROGRESS_SHOWN)}` : progress;
-	const said = [wrong, end].filter((text) => text !== '').join('\n');
-	return stoppedAfterMs === undefined
-		? `schema push failed (is drizzle-kit installed in this project?): ${said}`
-		: `schema push timed out: it was stopped after ${stoppedAfterMs / 1000} s${said === '' ? '' : `. Its output ends: ${said}`}`;
+export async function pushThenStart(push: (() => Promise<string | null>) | null, start: (() => void) | null): Promise<boolean> {
+	if (push !== null && (await push()) !== null) return false;
+	start?.();
+	return true;
 }
 
-/** Run the push. Returns why it failed, or null. */
-export function pushSchema(command: string, cwd: string, env: NodeJS.ProcessEnv, limitMs = COMMAND_LIMIT_MS): string | null {
-	const push = runCmd(command, cwd, { env, limitMs });
-	if (push.ok) return null;
-	return drizzlePushError(push, push.timedOut ? limitMs : undefined);
-}
+/** What becomes of the app after a push that failed. One that was running already is not stopped, and that is said. */
+const appNotStarted = (runningPid: number | null): string =>
+	runningPid === null
+		? 'the app was not started, because the database is not as generated'
+		: `the app that was running already (PID ${runningPid}) goes on, over a database that is not as generated`;
 
 /** Why the project's next `generate` or `migrate` will be refused, or null. A push isn't, so it is only said. */
 export function migrationsWarning(configFile: string, cwd: string, env: NodeJS.ProcessEnv): string | null {
@@ -98,18 +78,20 @@ export function migrationsWarning(configFile: string, cwd: string, env: NodeJS.P
 	return oldMigrationsFolder(stdout + stderr);
 }
 
-function runCmd(cmd: string, cwd: string, opts?: { silent?: boolean; env?: NodeJS.ProcessEnv; limitMs?: number }): {
+/** How long a command `codegen dev` runs may take before it is stopped. The push has its own, longer one (`pushDatabase`). */
+const COMMAND_LIMIT_MS = 30_000;
+
+function runCmd(cmd: string, cwd: string, opts?: { silent?: boolean; env?: NodeJS.ProcessEnv }): {
 	ok: boolean;
 	stdout: string;
 	stderr: string;
 	code: number;
-	timedOut: boolean;
 } {
 	const parts = cmd.split(' ');
 	const r = spawnSync(parts[0], parts.slice(1), {
 		cwd,
 		encoding: 'utf-8',
-		timeout: opts?.limitMs ?? COMMAND_LIMIT_MS,
+		timeout: COMMAND_LIMIT_MS,
 		...(opts?.env ? { env: opts.env } : {}),
 	});
 	const timedOut = (r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT';
@@ -120,7 +102,6 @@ function runCmd(cmd: string, cwd: string, opts?: { silent?: boolean; env?: NodeJ
 		// A command that never ran wrote nothing: why it didn't is the only reason there is.
 		stderr: r.stderr || (timedOut ? '' : (r.error?.message ?? '')),
 		code: r.status ?? 1,
-		timedOut,
 	};
 }
 
@@ -145,8 +126,8 @@ export function devStackEnv(pgPort: number, redisPort: number): Record<string, s
 }
 
 /**
- * The one environment of the push and the app: the caller's, with the dev stack's own database, Redis and port over it. So
- * neither reaches what the shell or `.env` names (#693).
+ * The app's environment: the caller's, with the dev stack's own database, Redis and port over it, so it reaches the database
+ * the schema was just pushed to and never what the shell or `.env` names (#693).
  */
 function devEnv(ctx: Context): NodeJS.ProcessEnv {
 	return { ...process.env, ...devStackEnv(getPgPort(ctx), getRedisPort(ctx)), PORT: String(getAppPort(ctx)) };
@@ -379,39 +360,51 @@ export class DevUpCommand extends Command {
 		if (!pgReady) printWarning('postgres did not become healthy in time');
 		if (!redisReady) printWarning('redis did not become healthy in time');
 
-		// 4. Run schema push/migration if drizzle config exists
-		const pushPlan = drizzlePushPlan(ctx.cwd);
+		// 4. Push the schema and do the steps after it (DATABASE-1), if there is a drizzle config: to the database this
+		// command just started, the one the app below gets (#693), never to whatever the shell's DATABASE_URL names.
 		let schema: { pushed: boolean; error: string | null } | null = null;
+		let appError: string | null = null;
 		// Nothing fails on these now; something later does, or answers wrongly.
-		const warnings = [otherDrizzleInstalled(projectLayout(ctx.cwd, ctx.config).backendSrc)];
-		if (pushPlan) {
-			printInfo('pushing database schema...');
-			const error = pushSchema(pushPlan.command, ctx.cwd, devEnv(ctx));
-			schema = { pushed: error === null, error };
-			warnings.push(migrationsWarning(pushPlan.configFile, ctx.cwd, devEnv(ctx)));
-			// An error, and still not the end: the app starts, over the schema the database has.
-			if (error !== null) printError(error);
-			else printSuccess('schema pushed');
-		}
-		const said = warnings.filter((warning) => warning !== null);
-		for (const warning of said) printWarning(warning);
+		const warnings: string[] = [];
+		const warn = (warning: string | null) => {
+			if (warning === null) return;
+			warnings.push(warning);
+			printWarning(warning);
+		};
+		warn(otherDrizzleInstalled(projectLayout(ctx.cwd, ctx.config).backendSrc));
+		const configFile = drizzleConfigFile(ctx.cwd);
+		const push =
+			configFile === null
+				? null
+				: async () => {
+						printInfo('pushing database schema...');
+						const error = await pushDevDatabase(ctx, devStackEnv(pgPort, redisPort)[DATABASE_URL_ENV]!);
+						schema = { pushed: error === null, error };
+						if (error === null) printSuccess('schema pushed');
+						else {
+							if (!this.noApp) appError = appNotStarted(readAppPid(ctx.cwd));
+							printError(`${appError ?? 'the database is not as generated'}:\n${error}`);
+						}
+						warn(migrationsWarning(configFile, ctx.cwd, devEnv(ctx)));
+						return error;
+					};
 
 		// 5. Start the app (unless --no-app)
-		let appError: string | null = null;
-		if (!this.noApp) {
+		const start = () => {
 			const existingPid = readAppPid(ctx.cwd);
 			if (existingPid) {
 				if (!isJsonMode()) printInfo(`app already running (PID ${existingPid})`);
-			} else {
-				printInfo('starting the app...');
-				const app = startApp(ctx);
-				if (app.pid === null) {
-					appError = app.error;
-					printError(app.error);
-				} else if (app.healthy) printSuccess(`app running on port ${appPort} (PID ${app.pid})`);
-				else printWarning(`app started (PID ${app.pid}) but not responding yet — check logs with: codegen dev logs`);
+				return;
 			}
-		}
+			printInfo('starting the app...');
+			const app = startApp(ctx);
+			if (app.pid === null) {
+				appError = app.error;
+				printError(app.error);
+			} else if (app.healthy) printSuccess(`app running on port ${appPort} (PID ${app.pid})`);
+			else printWarning(`app started (PID ${app.pid}) but not responding yet — check logs with: codegen dev logs`);
+		};
+		const pushed = await pushThenStart(push, this.noApp ? null : start);
 
 		// 6. Show status
 		if (isJsonMode()) {
@@ -420,7 +413,7 @@ export class DevUpCommand extends Command {
 				postgres: { port: pgPort, healthy: pgReady },
 				redis: { port: redisPort, healthy: redisReady },
 				schema,
-				warnings: said,
+				warnings,
 				app: this.noApp ? null : { port: appPort, pid: readAppPid(ctx.cwd), error: appError },
 			});
 		} else {
@@ -428,7 +421,7 @@ export class DevUpCommand extends Command {
 			renderDevStatus(ctx);
 		}
 
-		return schema?.error || appError ? 1 : 0;
+		return pushed && appError === null ? 0 : 1;
 	}
 }
 

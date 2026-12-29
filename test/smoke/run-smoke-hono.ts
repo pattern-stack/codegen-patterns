@@ -182,7 +182,7 @@ function onPostgres(tmpDir: string, name: string, check: string, allRefused = fa
 	admin(`CREATE DATABASE ${dbName}`);
 	const dbUrl = POSTGRES_URL!.replace(/\/[^/?]*(\?|$)/, `/${dbName}$1`);
 	try {
-		execSync('bunx drizzle-kit push --force', { cwd: tmpDir, stdio: 'inherit', env: { ...process.env, DATABASE_URL: dbUrl } });
+		execSync(`${CLI} project database --push`, { cwd: tmpDir, stdio: 'inherit', env: { ...process.env, DATABASE_URL: dbUrl } });
 		// The identity project has a feed (its scoped entity syncs), so its app doesn't start without Electric's address. No check asks this one.
 		const electric = { ELECTRIC_URL: 'http://127.0.0.1:1', ELECTRIC_INSECURE: 'true' };
 		runWatched(tmpDir, name, 'resolved', [check, dbUrl], electric, allRefused ? holdNoWork : holdActors);

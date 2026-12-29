@@ -96,7 +96,7 @@ Common fixes:
 | App won't start | Check `.dev-app.log` for the error, fix code, `codegen dev restart` |
 | DB connection refused | `codegen dev down && codegen dev up` |
 | Port in use | `kill $(lsof -t -i :3000)` then `codegen dev restart` |
-| Schema mismatch | `DATABASE_URL="..." bunx drizzle-kit push` |
+| Schema mismatch, or `[database] not as generated` in the log | `DATABASE_URL="..." codegen project database --push` |
 | Missing module | Check NestJS module imports in `src/app.module.ts` |
 | Redis connection failed | `docker restart codegen-dev-redis` |
 

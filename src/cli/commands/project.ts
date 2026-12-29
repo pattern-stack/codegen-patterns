@@ -68,6 +68,7 @@ import { SUBSYSTEMS } from '../shared/subsystem-detect.js';
 import { ProjectUpgradeOpenapiCommand } from './project-upgrade-openapi.js';
 import { ProjectUpgradeAuthCommand } from './project-upgrade-auth.js';
 import { ProjectUpdateCommand } from './project-update.js';
+import { ProjectDatabaseCommand } from './project-database.js';
 import { ProjectSettingsCommand } from './project-settings.js';
 import { ProjectAccessCommand } from './project-access.js';
 import { ProjectSyncCommand } from './project-sync.js';
@@ -344,7 +345,7 @@ export class ProjectInitCommand extends Command {
 		);
 		console.log(`  3. ${theme.system('bunx tsc --noEmit')} to verify the scaffold typechecks`);
 		console.log(
-			`  4. Set ${theme.system('DATABASE_URL')} in .env, then ${theme.system('bunx drizzle-kit push')} to create the tables and ${theme.system(`bun ${path.relative(ctx.cwd, projectLayout(ctx.cwd, ctx.config).mainTs)}`)} to run`,
+			`  4. Set ${theme.system('DATABASE_URL')} in .env, then ${theme.system('codegen project database --push')} to create the tables and ${theme.system(`bun ${path.relative(ctx.cwd, projectLayout(ctx.cwd, ctx.config).mainTs)}`)} to run`,
 		);
 		if (plan.summary.httpSignInStep) console.log(`  5. Say who is asking: ${plan.summary.httpSignInStep}`);
 
@@ -1119,6 +1120,7 @@ const projectNoun: NounModule = {
 		ProjectUpgradeOpenapiCommand,
 		ProjectUpgradeAuthCommand,
 		ProjectUpdateCommand,
+		ProjectDatabaseCommand,
 		ProjectSettingsCommand,
 		ProjectAccessCommand,
 		ProjectSyncCommand,

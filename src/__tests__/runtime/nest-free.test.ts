@@ -48,6 +48,8 @@ const ENTRIES = [
   'known-errors.ts',
   // ID-1, WAYS-1: the requester port, and the answer every way in gives a refusal.
   'requester.ts',
+  // DATABASE-1: what an app asks of its database at start.
+  'database-steps.ts',
   // H-1b: the Hono view of the commands.
   'http/hono.ts',
   'trpc.ts',

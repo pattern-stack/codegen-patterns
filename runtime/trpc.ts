@@ -17,6 +17,7 @@ import type { z } from 'zod';
 import type { Command, Outcome, Refusal } from '@pattern-stack/wiring/commands';
 import { enterRequest, type RequesterContext } from './base-classes/tenant-context';
 import { attempt, expectCommand, invokeCommand } from './commands';
+import { logCrash } from './database-steps';
 import type { ConstraintViolationStatus } from './db-constraint-errors';
 import type { AppErrorStatus } from './errors';
 import { createLogger } from './logger';
@@ -141,7 +142,7 @@ export function trpcWayIn(appRouter: AnyRouter, app: unknown): WayInHandler {
         router: appRouter,
         createContext,
         onError: ({ error, path }) => {
-          if (error.code === 'INTERNAL_SERVER_ERROR') logger.error(`${path ?? 'a request'} crashed`, error.cause ?? error);
+          if (error.code === 'INTERNAL_SERVER_ERROR') logCrash(logger, path ?? 'a request', error.cause ?? error);
         },
       });
     let asking: Outcome<RequesterContext>;

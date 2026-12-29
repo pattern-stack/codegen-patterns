@@ -2551,7 +2551,9 @@ export function buildBackendLocals(ownDefinition, baseLocals) {
     const columns = [key.column, ...key.beside.map(([l]) => l)];
     const targetColumns = ['id', ...key.beside.map(([, t]) => t)];
     tableConstraints.push({
-      comment: null,
+      comment: key.clears
+        ? `set null: database.sql, applied after the schema, makes this empty ${key.clears.join(', ')} alone`
+        : null,
       expr: fkExpr(name, columns, rel.relatedTable, sqlTableOf(key.target), targetColumns, key.onDelete, key.clears),
       name,
       builder: 'foreignKey',

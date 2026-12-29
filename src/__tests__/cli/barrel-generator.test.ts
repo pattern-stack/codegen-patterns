@@ -133,7 +133,7 @@ describe('buildModulesBarrel — content shape', () => {
 		expect(pkg).toContain("import { KnownErrorsModule } from '@pattern-stack/codegen/runtime/nest-error-filter';");
 		expect(pkg).toContain("import { AccessModule } from '@pattern-stack/codegen/runtime/nest-access.module';");
 		expect(pkg).toContain("import { DEFAULT_ROLE, ROLE_GRANTS } from './permissions';");
-		expect(pkg).toContain(`GENERATED_MODULES = [\n\tKnownErrorsModule,\n\t${ACCESS_ENTRY},\n\tAccountsModule,\n]`);
+		expect(pkg).toContain(`GENERATED_MODULES = [\n\tKnownErrorsModule,\n\tDatabaseStepsModule.forRoot(DATABASE_CHECKS),\n\t${ACCESS_ENTRY},\n\tAccountsModule,\n]`);
 		// Nest runs one filter per exception, so a second filter module would answer by its place in this list.
 		expect(pkg.match(/import \{ \w+ \} from '@pattern-stack\/codegen\/runtime\/[^']*filter'/g)).toHaveLength(1);
 		const vendored = buildModulesBarrel(entities, 'src/generated/modules.ts', DEFAULT_PATHS, 'vendored', 'config');
@@ -166,7 +166,7 @@ describe('buildModulesBarrel — content shape', () => {
 
 	test("an empty entity set still lists the runtime's modules (no error)", () => {
 		const out = buildModulesBarrel([], 'src/generated/modules.ts', DEFAULT_PATHS, 'package', 'config');
-		expect(out).toContain(`export const GENERATED_MODULES = [\n\tKnownErrorsModule,\n\t${ACCESS_ENTRY},\n] as const;`);
+		expect(out).toContain(`export const GENERATED_MODULES = [\n\tKnownErrorsModule,\n\tDatabaseStepsModule.forRoot(DATABASE_CHECKS),\n\t${ACCESS_ENTRY},\n] as const;`);
 	});
 
 	test("refuses an entity whose module would take a runtime module's name, naming both", () => {

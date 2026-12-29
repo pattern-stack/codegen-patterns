@@ -80,11 +80,11 @@ curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/
 
 ## Schema Push
 
-If a `drizzle.config.ts` exists, `codegen dev up` runs `bunx --no-install drizzle-kit push` automatically after Postgres is healthy — the project's own drizzle-kit, never a globally fetched `@latest`. It pushes to the dev stack's database, whatever `DATABASE_URL` the shell or `.env` holds. A push that fails (no drizzle-kit in the project's dependencies, say), or that is stopped after 30 s, is an error that shows its stderr, whole, and the end of its stdout: the app still starts, `--json` carries `schema: { pushed, error }`, and the command exits 1.
+If a `drizzle.config.ts` exists, `codegen dev up` pushes the schema to the Postgres it started, whatever `DATABASE_URL` the shell or `.env` holds, as `codegen project database --push` does: the project's own drizzle-kit (never a globally fetched `@latest`), then the steps after the schema (`<generated>/database.sql`). When that fails, `dev up` prints both of drizzle-kit's streams, doesn't start the app, and exits 1; `--json` carries `schema: { pushed, error }`, and `app.error` says why there is no app.
 
 Manual push:
 ```bash
-DATABASE_URL="postgres://postgres:postgres@localhost:5433/codegen_dev" bunx drizzle-kit push --config drizzle.config.ts
+DATABASE_URL="postgres://postgres:postgres@localhost:5433/codegen_dev" codegen project database --push
 ```
 
 ## Debugging Common Issues
@@ -101,7 +101,9 @@ DATABASE_URL="postgres://postgres:postgres@localhost:5433/codegen_dev" bunx driz
 
 ### Schema push fails
 1. Check drizzle.config.ts exists and is valid
-2. Run manually with verbose: `DATABASE_URL="..." bunx drizzle-kit push --config drizzle.config.ts --verbose`
+2. Run it alone: `DATABASE_URL="..." codegen project database --push`. It prints what drizzle-kit said; a question about a renamed
+   column or table is yours to answer in a terminal.
+3. `codegen project database` lists what the database still lacks after its schema.
 
 ### Redis not responding
 1. Check container: `docker ps | grep codegen-dev-redis`

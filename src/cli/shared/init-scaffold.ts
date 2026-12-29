@@ -23,6 +23,7 @@ import {
 	FRONTEND_EMITTED_DEPS,
 	FRONTEND_LOCKSTEP_DEPS,
 } from '../../emitters/frontend/deps.js';
+import { DATABASE_STEPS_FILE, renderDatabaseStepsModule } from '../../emitters/database/index.js';
 import { buildApiIncludes, emptyRelationsManifest, RELATIONS_MANIFEST_FILE } from '../../emitters/relations/index.js';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../config/drizzle-version.js';
 import { DEFAULT_CODEGEN_CONFIG, parseCodegenConfigText } from '../../config/project-config.js';
@@ -365,6 +366,10 @@ export const VENDORED_RUNTIME_FILES: VendoredRuntimeFile[] = [
 	// first).
 	{ runtime: 'db-constraint-errors.ts', target: 'db-constraint-errors.ts' },
 	{ runtime: 'nest-error-filter.ts', target: 'nest-error-filter.ts', wirings: ['nest'] },
+	// DATABASE-1: what the app asks of its database at boot (the modules barrel lists the module; the `databaseSteps`
+	// system calls the function).
+	{ runtime: 'database-steps.ts', target: 'database-steps.ts' },
+	{ runtime: 'nest-database-steps.ts', target: 'nest-database-steps.ts', wirings: ['nest'] },
 	// OPENAPI-3: shared error response schema referenced by every generated
 	// controller's 4xx `@ApiResponse` `$ref`. Auto-registered in the registry
 	// constructor so consumer projects expose `ErrorResponseDto` on
@@ -1178,9 +1183,10 @@ export function drizzleConfigContent(schemaRelPath: string, settingsImport: stri
 	return `import { defineConfig } from 'drizzle-kit';
 import { loadSettings } from '${settingsImport}';
 
-// drizzle-kit's entry point. \`bunx drizzle-kit push\` applies the generated schema to
-// ${DATABASE_URL_ENV} (a dev-loop convenience); \`bunx drizzle-kit generate\` writes reviewable
-// migrations to ./drizzle. Codegen writes this file once; it is yours to edit.
+// drizzle-kit's entry point. \`codegen project database --push\` applies the generated schema, and what the
+// database needs after it, to ${DATABASE_URL_ENV} (a dev-loop convenience). \`bunx drizzle-kit generate\` writes
+// reviewable migrations to ./drizzle; after one, run \`codegen project database --apply\`. Codegen writes this
+// file once; it is yours to edit.
 export default defineConfig({
   schema: '${schema}',
   out: './drizzle',
@@ -1485,6 +1491,13 @@ export async function buildInitPlan(
 		const barrel = path.join(layout.generated, 'modules.ts');
 		const content = buildModulesBarrel([], relOf(cwd, barrel), configOrDefaults(configInEffect).paths, runtimeMode, roleSourceOf(configInEffect?.access));
 		entries.push(fileEntry(cwd, barrel, content, { force }));
+		// What it asks of the database (DATABASE-1), which that barrel imports: nothing yet. Never forced: over a project with
+		// entities it would stop asking until the next `entity new`.
+		entries.push(
+			fileEntry(cwd, path.join(layout.generated, DATABASE_STEPS_FILE), renderDatabaseStepsModule([], runtimeImport(runtimeMode, 'database-steps')), {
+				skipReason: 'exists — `entity new` keeps it current',
+			}),
+		);
 	}
 	// The schema barrels, over no entity and no subsystem yet, from the builders that keep them current. The subsystems'
 	// one is never forced: over a project with subsystems it would drop their tables until the next command.

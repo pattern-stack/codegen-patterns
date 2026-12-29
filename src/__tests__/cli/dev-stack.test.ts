@@ -1,10 +1,11 @@
 /**
  * `codegen dev` runs everything against its own stack, and the app from the project's own path (CLI-2 §5, #693, #527). The
- * real CLI with stand-ins for `docker`, `bunx`, `bun` and `curl` first on `PATH`: each writes down how it was called, and
- * no container, database or app is ever started.
+ * real CLI with stand-ins for `docker`, `bunx`, `bun` and `curl` first on `PATH`, and for the project's `pg`: each writes
+ * down how it was called, and no container, database or app is ever started. What a push asks and does with real answers is
+ * `dev-drizzle-push.test.ts`'s and `test/scaffold/tests/project-database.test.ts`'s.
  */
 import { afterAll, expect, test } from 'bun:test';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,12 +22,13 @@ const STACK_URL = 'postgres://postgres:postgres@localhost:5999/codegen_dev';
 let made = 0;
 const version = (v: string) => JSON.stringify({ version: v });
 /**
- * A project whose backend is in `apps/api/src`, and the stand-ins; `push` is what the schema push exits with. `oldFolder`: its
- * drizzle-kit finds the migrations folder an older one's. `installed`: what else is in its
+ * A project whose backend is in `apps/api/src`, and the stand-ins; `push` is what drizzle-kit's push exits with, `running` the
+ * app's process. `oldFolder`: its drizzle-kit finds the migrations folder an older one's. `installed`: what else is in its
  * folders, a `package.json` by its path; codegen's own drizzle-orm is at the root. `needsUrl`: its drizzle.config.ts throws with
  * no DATABASE_URL but the stack's.
  */
-function project({ push = 0, drizzleConfig = true, bun = true, oldFolder = false, needsUrl = false, installed = {} as Record<string, string> } = {}) {
+interface Project { push?: number; drizzleConfig?: boolean; bun?: boolean; running?: number; oldFolder?: boolean; needsUrl?: boolean; installed?: Record<string, string> }
+function project({ push = 0, drizzleConfig = true, bun = true, running, oldFolder = false, needsUrl = false, installed = {} }: Project = {}) {
 	const dir = path.join(temp, `app-${++made}`);
 	const bin = path.join(dir, 'bin');
 	const log = path.join(dir, 'calls.jsonl');
@@ -38,13 +40,27 @@ function project({ push = 0, drizzleConfig = true, bun = true, oldFolder = false
 	write('apps/api/src/main.ts', 'export {};\n');
 	for (const [rel, text] of Object.entries({ 'node_modules/drizzle-orm': version(DRIZZLE_VERSION), ...installed })) write(`${rel}/package.json`, text);
 	if (drizzleConfig) write('drizzle.config.ts', 'export default {};\n');
-	const standIn = (name: string, body: string) =>
-		write(`bin/${name}`, `#!/bin/sh\nprintf '{"name":"${name}","args":"%s","db":"%s","port":"%s"}\\n' "$*" "$DATABASE_URL" "$PORT" >> '${log}'\n${body}\n`, 0o755);
+	if (running !== undefined) write('.dev-app.pid', String(running));
+	// What the rows and the foreign keys are asked with: a database with nothing in it.
+	write(
+		'node_modules/pg/index.js',
+		`exports.Client = class {
+			constructor({ connectionString }) { require('fs').appendFileSync('${log}', JSON.stringify({ name: 'pg', args: '', db: connectionString, port: '' }) + '\\n'); }
+			on() {}
+			async connect() {}
+			async query() { return { rows: [] }; }
+			async end() {}
+		};\n`,
+	);
+	const standIn = (name: string, body: string, first = '') =>
+		write(`bin/${name}`, `#!/bin/sh\n${first}printf '{"name":"${name}","args":"%s","db":"%s","port":"%s"}\\n' "$*" "$DATABASE_URL" "$PORT" >> '${log}'\n${body}\n`, 0o755);
 	standIn('docker', 'case "$*" in *redis-cli*) echo PONG;; esac');
 	const url = needsUrl ? `[ "$DATABASE_URL" = '${STACK_URL}' ] || { echo 'DATABASE_URL is not set' >&2; exit 1; }; ` : '';
 	const check = url + (oldFolder ? `echo 'drizzle/1_first/snapshot.json is not of the latest version, please run "drizzle-kit up"' >&2; exit 1` : 'exit 0');
-	standIn('bunx', `case "$*" in *' check '*) ${check};; esac\n${push === 0 ? 'exit 0' : `echo 'no such kit' >&2\nexit ${push}`}`);
-	if (bun) standIn('bun', 'exit 0');
+	const pushes = push === 0 ? `case "$*" in *--explain*) echo '{"status":"no_changes","dialect":"postgresql"}';; esac` : `echo 'no such kit' >&2\nexit ${push}`;
+	standIn('bunx', `case "$*" in *' check '*) ${check};; esac\n${pushes}`);
+	// It also reads the drizzle config for the push: this one names what the environment says, as the generated one does.
+	if (bun) standIn('bun', 'exit 0', `case "$*" in *dbCredentials*) printf '{"url":"%s"}' "$DATABASE_URL"; exit 0;; esac\n`);
 	standIn('curl', 'printf 200');
 	const codegen = (...args: string[]) => {
 		const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, ...args], {
@@ -71,10 +87,10 @@ function project({ push = 0, drizzleConfig = true, bun = true, oldFolder = false
 test("dev up: the push and the app get the stack's database, whatever the shell has; the app is the project's own main.ts", () => {
 	const { codegen, calls } = project();
 	const { code, stdout } = codegen('dev', 'up', '--json');
-	expect(calls('bunx')).toEqual([
-		expect.objectContaining({ args: '--no-install drizzle-kit push --config drizzle.config.ts', db: STACK_URL }),
-		expect.objectContaining({ args: '--no-install drizzle-kit check --config drizzle.config.ts' }),
-	]);
+	const push = '--no-install drizzle-kit push --config drizzle.config.ts';
+	const check = '--no-install drizzle-kit check --config drizzle.config.ts';
+	expect(calls('bunx').map(({ args, db }) => [args, db])).toEqual([[`${push} --explain --output json`, STACK_URL], [push, STACK_URL], [check, STACK_URL]]);
+	expect(calls('pg').map((c) => c.db)).toEqual([STACK_URL]);
 	expect(calls('bun')).toEqual([{ name: 'bun', args: 'apps/api/src/main.ts', db: STACK_URL, port: '5998' }]);
 	expect(JSON.parse(stdout)).toMatchObject({ command: 'dev up', schema: { pushed: true, error: null }, warnings: [] });
 	expect(code).toBe(0);
@@ -87,17 +103,41 @@ test('dev restart: the same start', () => {
 	expect(calls('bunx')).toEqual([]);
 }, 30_000);
 
-test('a push that fails is an error: said in both modes, exit 1, and the app still starts', () => {
+// The app is not started over a database that isn't the one it was generated for (DATABASE-1): a push that failed half way
+// may have left it without the keys that hold a row to its tenant.
+test('a push that fails is an error: said in both modes, exit 1, and the app is not started', () => {
 	for (const flags of [[], ['--json']]) {
 		const { codegen, calls } = project({ push: 1 });
 		const { code, stdout, out } = codegen('dev', 'up', ...flags);
 		expect(code).toBe(1);
 		expect(out).toContain('no such kit');
-		expect(out).toContain('drizzle-kit');
-		expect(calls('bun')).toHaveLength(1);
+		expect(calls('bun')).toEqual([]);
 		if (flags.length > 0) {
-			expect(JSON.parse(stdout)).toMatchObject({ command: 'dev up', schema: { pushed: false, error: expect.stringContaining('no such kit') } });
+			expect(JSON.parse(stdout)).toMatchObject({ command: 'dev up', schema: { pushed: false, error: expect.stringContaining('no such kit') }, app: { pid: null, error: 'the app was not started, because the database is not as generated' } });
+		} else {
+			expect(out).toContain('the app was not started, because the database is not as generated');
 		}
+	}
+}, 60_000);
+
+test('an app that is running already is left running when the push fails, and that is said with its PID', () => {
+	const app = spawn('sleep', ['60'], { stdio: 'ignore' });
+	const pid = app.pid!;
+	try {
+		const said = `the app that was running already (PID ${pid}) goes on, over a database that is not as generated`;
+		const text = project({ push: 1, running: pid });
+		const { code, out } = text.codegen('dev', 'up');
+		expect([code, text.calls('bun')]).toEqual([1, []]);
+		expect(out).toContain(said);
+		expect(out).not.toContain('was not started');
+
+		const json = project({ push: 1, running: pid }).codegen('dev', 'up', '--json');
+		expect(json.code).toBe(1);
+		expect(JSON.parse(json.stdout)).toMatchObject({ schema: { pushed: false }, app: { pid, error: said } });
+		expect([app.exitCode, app.signalCode]).toEqual([null, null]);
+		expect(() => process.kill(pid, 0)).not.toThrow();
+	} finally {
+		app.kill();
 	}
 }, 60_000);
 
@@ -150,14 +190,20 @@ test('with no drizzle config there is nothing to push, and that is no failure', 
 
 test('with no bun on the PATH the app never starts, and that is said: no crash, no "PID undefined"', () => {
 	const why = "the app was not started: 'bun' could not be run (is it on your PATH?)";
-	const text = project({ bun: false }).codegen('dev', 'up');
+	const text = project({ bun: false, drizzleConfig: false }).codegen('dev', 'up');
 	expect(text.code).toBe(1);
 	expect(text.out).toContain(why);
 	expect(text.out).not.toMatch(/undefined|ENOENT|\n\s+at /);
 
-	const up = project({ bun: false }).codegen('dev', 'up', '--json');
+	const up = project({ bun: false, drizzleConfig: false }).codegen('dev', 'up', '--json');
 	expect(up.code).toBe(1);
-	expect(JSON.parse(up.stdout)).toMatchObject({ command: 'dev up', schema: { pushed: true }, app: { pid: null, error: why } });
+	expect(JSON.parse(up.stdout)).toMatchObject({ command: 'dev up', schema: null, app: { pid: null, error: why } });
+
+	// With a schema to push, bun is what reads the drizzle config, so that is where it stops.
+	const push = project({ bun: false }).codegen('dev', 'up');
+	expect(push.code).toBe(1);
+	expect(push.out).toContain("could not read drizzle.config.ts: 'bun' could not be run (is it on your PATH?)");
+	expect(push.out).not.toMatch(/undefined|ENOENT|\n\s+at /);
 
 	const restart = project({ bun: false }).codegen('dev', 'restart', '--json');
 	expect(restart.code).toBe(1);

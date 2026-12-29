@@ -445,9 +445,13 @@ uncommitted file codegen didn't make.
   config that does gets a warning from `entity new`, `junction new` and
   `subsystem install` with the line to write. Run `entity new --all` before you change it, or the
   next migration drops the subsystems' tables.
-- **Migrations are not `drizzle-kit push` in shared/CI/prod.** Generate
-  reviewable SQL with Atlas (`atlas migrate diff` → review → `atlas migrate
-  apply`). `push` is dev-loop-only.
+- **Push with `codegen project database --push`, never a bare `drizzle-kit push`**: it also does what the schema can't
+  say (`<generated>/database.sql`). A push is dev-loop-only, and one that fails halfway isn't undone: where the rows matter,
+  `drizzle-kit generate` and `migrate`, or reviewable SQL with Atlas
+  (`atlas migrate diff` → review → `atlas migrate apply`), then `codegen project database --apply`, and end the deploy
+  with `--check`, which names every key that isn't in the database as generated.
+- **`[database] not as generated: …` in the app's log** names a key a migration or a push never brought, or
+  `database.sql` not applied. The line says which command fixes it.
 - **When a release moves Drizzle, do that first and alone,** with the codegen you have (from 0.37.1; from an older one, take both in one step).
   1. With the old kit, `bunx drizzle-kit generate`: it must find nothing, or commit and apply what it writes.
   2. Exact `drizzle-orm` and `drizzle-kit`, no `^`, then `bunx drizzle-kit up` and `bunx drizzle-kit generate`, which must find nothing. Read the app's own queries against the

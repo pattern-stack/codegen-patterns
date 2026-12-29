@@ -279,7 +279,7 @@ async function freshDatabase(dir: string, name: string): Promise<string> {
 	await admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
 	await admin(`CREATE DATABASE ${name}`);
 	const url = databaseUrl(name);
-	run('bunx drizzle-kit push --force', dir, { DATABASE_URL: url });
+	run(`${CLI} project database --push`, dir, { DATABASE_URL: url });
 	return url;
 }
 

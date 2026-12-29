@@ -31,6 +31,8 @@ export const TARGET_PAIRS = [
 		printsLists: true,
 		/** What `indexes:` can say here (DDL-1, `IndexSupport`): its methods, where NULLs go in each order, operator classes. */
 		indexes: { methods: ['btree', 'gin'], nulls: { asc: 'last', desc: 'first' }, opclass: true },
+		/** Whether a project needs things of this database that its ORM's schema can't say (DATABASE-1). */
+		stepsAfterSchema: true,
 		/** What `entity new` emits: the whole Nest app (`nest`), or the storage layer only (`storage`). */
 		layers: 'nest',
 		/** Whether Electric can stream its rows (`sync: electric`, SYNC-1): it follows Postgres's write-ahead log. */
@@ -50,6 +52,8 @@ export const TARGET_PAIRS = [
 		printsLists: false,
 		/** One kind of index; its CREATE INDEX refuses NULLS FIRST / LAST and has no operator classes. */
 		indexes: { methods: ['btree'], nulls: null, opclass: false },
+		/** The generated DDL already says everything, and the database is a file: there is no server to ask. */
+		stepsAfterSchema: false,
 		/**
 		 * The storage layer only: `sqliteTable` modules, `<entity>.sql`, the schema barrel. The Nest layers are
 		 * `node-postgres`-typed through runtime/base-classes; a SQLite project's stores come from `wiring: pattern-stack` (G7).

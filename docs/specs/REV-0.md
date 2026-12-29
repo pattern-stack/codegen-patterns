@@ -65,11 +65,11 @@ Measured by running `project init --yes` into an empty project:
 Adding a pin would therefore mean `project init` taking ownership of the consumer's `package.json`, which is a
 different decision from this review nit, and it would still not make `dev up` push (no config file).
 
-What is asserted instead, in `src/__tests__/cli/dev-drizzle-push.test.ts` against two small exported helpers
-(`drizzlePushPlan` / `drizzlePushWarning` in `dev.ts`): a fresh scaffold plans **no** push; with a config file the
-command is exactly `bunx --no-install drizzle-kit push --config <file>` and names no `@latest`; a `.js` config is
-accepted; and the warning names drizzle-kit as the likely cause while keeping the underlying stderr. A real push needs
-Docker and a live Postgres, so it stays out of `test-all` (which is Docker-free).
+What is asserted instead, in `src/__tests__/cli/dev-drizzle-push.test.ts` against `drizzlePushPlan` and `pushSchema`
+(`src/cli/shared/drizzle-kit.ts`): a fresh scaffold plans **no** push; with a config file the command is exactly
+`bunx --no-install drizzle-kit push --config <file>` and names no `@latest`; a `.js` config is accepted; and a failed push
+keeps drizzle-kit's own reason. A real push needs Docker and a live Postgres, so it stays out of `test-all` (which is
+Docker-free).
 
 ## Found while implementing
 

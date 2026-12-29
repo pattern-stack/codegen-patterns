@@ -1,7 +1,8 @@
 /**
  * The keys an entity's relationships hold (KEY-1, `docs/specs/KEY-1.md`): which columns each foreign key carries beside its
  * reference, what the key is called, what an emptied reference clears, and which of those columns can be NULL. The ONE
- * derivation: the table's constraint block, the parents' `unique(id, …)` and the cross-entity validator all read it.
+ * derivation: the table's constraint block, the parents' `unique(id, …)`, the cross-entity validator and the steps after the
+ * schema (DATABASE-1) all read it.
  *
  * A key is the reference, then its `match:` columns, then the tenant. The tenant is there when both entities are
  * tenant-scoped and the relationship doesn't say `cross_tenant: true`: Postgres then refuses a row that points into another

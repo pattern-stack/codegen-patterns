@@ -2,6 +2,9 @@
  * KEY-1: a row can only point at a row in its own tenant, against real Postgres, over generated tables, repositories and
  * routes. Raw SQL where the point is that the database itself refuses; the repositories and HTTP where the point is the answer.
  *
+ * `set_null` on a held reference needs what `database.sql` holds (DATABASE-1): `run-integration.ts` applies it after the
+ * push, with `codegen project database --apply`.
+ *
  * Gated behind SCAFFOLD_INTEGRATION=1 — see ./_skip-guard.ts.
  */
 import 'reflect-metadata';
@@ -320,6 +323,52 @@ d('a column beside the reference: a note about a customer names only that custom
     await insert('paper_lines', { ...line, quote_id: quote });
     expect(await refused(() => insert('paper_lines', { ...line, quote_id: foreign }))).toMatchObject({ code: '23503', constraint: 'paper_lines_quote_paper_id_tenant_id_fk' });
   });
+});
+
+d('on_delete: set_null empties the reference and nothing else in the row', () => {
+  test('a key with the tenant beside it (a self-reference)', async () => {
+    const parent = await insert('folders', { name: 'p', tenant_id: A });
+    const child = await insert('folders', { name: 'c', parent_id: parent, tenant_id: A });
+    await rows(`DELETE FROM folders WHERE id = '${parent}'`);
+    expect(await rows(`SELECT parent_id, tenant_id FROM folders WHERE id = '${child}'`)).toEqual([{ parent_id: null, tenant_id: A }]);
+  });
+
+  test('another key beside it, and one shared by two references', async () => {
+    const a = await world(A);
+    await insert('notes', { ...noteOf(a, { order_id: a.order }), tenant_id: A });
+    await rows(`DELETE FROM orders WHERE id = '${a.order}'`);
+    expect(await rows('SELECT order_id, customer_id, tenant_id FROM notes')).toEqual([{ order_id: null, customer_id: a.customer, tenant_id: A }]);
+
+    const paper = await insert('papers', { name: 'p', tenant_id: A });
+    const section = await insert('paper_sections', { name: 's', paper_id: paper, tenant_id: A });
+    const quote = await insert('paper_quotes', { name: 'q', paper_id: paper, tenant_id: A });
+    await insert('paper_lines', { text: 't', paper_id: paper, section_id: section, quote_id: quote, tenant_id: A });
+    await rows(`DELETE FROM paper_sections WHERE id = '${section}'`);
+    expect(await rows('SELECT section_id, quote_id, paper_id FROM paper_lines')).toEqual([{ section_id: null, quote_id: quote, paper_id: paper }]);
+  });
+});
+
+d('two cascades meet: deleting a project deletes its people and its boards, and a card is on both', () => {
+  const KEYS = [
+    ['project_cards_board_fk', '(board_id, tenant_id) REFERENCES project_boards (id, tenant_id) ON DELETE CASCADE'],
+    ['project_cards_assignee_fk', '(assignee_id, tenant_id) REFERENCES project_members (id, tenant_id) ON DELETE SET NULL (assignee_id)'],
+    ['project_cards_reporter_fk', '(reporter_id, tenant_id) REFERENCES project_members (id, tenant_id) ON DELETE CASCADE'],
+  ] as const;
+  // Postgres fires a delete's cascades in the order the keys were created.
+  for (const [order, keys] of [['as generated', KEYS], ['the other way round', [...KEYS].reverse()]] as const) {
+    test(`with its keys created ${order}, all of it goes`, async () => {
+      for (const [name] of keys) await rows(`ALTER TABLE project_cards DROP CONSTRAINT "${name}"`);
+      for (const [name, body] of keys) await rows(`ALTER TABLE project_cards ADD CONSTRAINT "${name}" FOREIGN KEY ${body}`);
+      const project = await insert('projects', { name: 'p', tenant_id: A });
+      const [assignee, reporter] = [0, 1].map(() => insert('project_members', { name: 'm', project_id: project, tenant_id: A }));
+      const board = await insert('project_boards', { name: 'b', project_id: project, tenant_id: A });
+      await insert('project_cards', { title: 't', board_id: board, assignee_id: await assignee!, reporter_id: await reporter!, tenant_id: A });
+      await rows(`DELETE FROM projects WHERE id = '${project}'`);
+      for (const table of ['projects', 'project_members', 'project_boards', 'project_cards']) {
+        expect(`${table}: ${(await rows(`SELECT count(*)::int AS n FROM ${table}`))[0].n}`).toBe(`${table}: 0`);
+      }
+    });
+  }
 });
 
 d('a row with no tenant', () => {

@@ -18,6 +18,7 @@ import { theme } from '../ui/theme.js';
 import type { Context } from './context.js';
 import { printCompositionRemoved, printPatternStackComposition } from './pattern-stack-composition.js';
 import { accessStepReport, printAccessStep } from './project-access.js';
+import { printDatabaseStep } from './project-database.js';
 import { projectLayout } from './project-layout.js';
 import { printRemoved } from './removed-files.js';
 import { printSyncStep } from './project-sync.js';
@@ -39,8 +40,9 @@ interface TargetReport<R> {
 const shown = (ctx: Context, file: string) => path.relative(ctx.cwd, file);
 const arrow = (file: string) => console.log(`  ${theme.muted(icons.arrow)} ${file}`);
 
-/** The steps every target but a storage-only one has, as their payload keys. */
-const accessAndSync = (r: Pick<ResultsOf<'nest'>, 'access' | 'openapiGroups' | 'sync'>): Payload => ({
+/** The steps every target but a storage-only one has, and what the barrels write beside the schema, as their payload keys. */
+const wholeSetKeys = (r: Pick<ResultsOf<'nest'>, 'barrels' | 'access' | 'openapiGroups' | 'sync'>): Payload => ({
+	database: r.barrels.database,
 	access: accessStepReport(r.access),
 	openapiGroups: r.openapiGroups.file,
 	sync: r.sync.report,
@@ -58,6 +60,7 @@ const storageNote = (ctx: Context) =>
 const storageJson: PhaseReport<ResultsOf<'storage'>>['json'] = (_ctx, r) => ({
 	storageOnly: true,
 	barrels: { modules: null, schema: r.barrels.schemaBarrel, schemaFiles: r.barrels.schemaFiles, entityCount: r.barrels.entityCount },
+	database: r.barrels.database,
 	sync: r.sync.report,
 });
 
@@ -65,6 +68,7 @@ const storage: TargetReport<ResultsOf<'storage'>> = {
 	planned: {
 		json: storageJson,
 		text(ctx, r) {
+			printDatabaseStep(ctx, r.barrels.database, { dryRun: true });
 			printSyncStep(ctx, r.sync, { dryRun: true });
 			printInfo(`[dry run] ${storageNote(ctx)}`);
 		},
@@ -72,6 +76,7 @@ const storage: TargetReport<ResultsOf<'storage'>> = {
 	done: {
 		json: storageJson,
 		text(ctx, r) {
+			printDatabaseStep(ctx, r.barrels.database);
 			printSyncStep(ctx, r.sync);
 			console.log('');
 			printInfo(`${storageNote(ctx)} Wrote ${shown(ctx, r.barrels.schemaBarrel)}.`);
@@ -110,12 +115,13 @@ const patternStack: TargetReport<ResultsOf<'pattern-stack'>> = {
 			...patternStackFiles(ctx, r),
 			frontend: frontendJson(r.frontend),
 			removed: r.composition.removed,
-			...accessAndSync(r),
+			...wholeSetKeys(r),
 		}),
 		text(ctx, r) {
 			printAccessStep(ctx, r.access, { dryRun: true });
 			printSyncStep(ctx, r.sync, { dryRun: true });
 			for (const f of r.barrels.schemaFiles) printInfo(`[dry run] schema: ${shown(ctx, f)}`);
+			printDatabaseStep(ctx, r.barrels.database, { dryRun: true });
 			for (const [group, files] of Object.entries(patternStackFiles(ctx, r))) {
 				for (const f of files) printInfo(`[dry run] ${group}: ${shown(ctx, f)}`);
 			}
@@ -144,9 +150,10 @@ const patternStack: TargetReport<ResultsOf<'pattern-stack'>> = {
 			needs: composition.needs,
 			undescribed: composition.undescribed,
 			frontend: frontendJson(r.frontend),
-			...accessAndSync(r),
+			...wholeSetKeys(r),
 		}),
 		text(ctx, r) {
+			printDatabaseStep(ctx, r.barrels.database);
 			printSyncStep(ctx, r.sync);
 			for (const warning of r.relations.warnings) printWarning(`relations: ${warning}`);
 			printAccessStep(ctx, r.access);
@@ -207,7 +214,7 @@ const nest: TargetReport<ResultsOf<'nest'>> = {
 				apiIncludesFile: r.relations.includesFile,
 				warnings: r.relations.warnings,
 			},
-			...accessAndSync(r),
+			...wholeSetKeys(r),
 			eventCodegen: r.events && {
 				outputDir: r.events.outputDir,
 				eventCount: r.events.eventCount,
@@ -235,6 +242,7 @@ const nest: TargetReport<ResultsOf<'nest'>> = {
 			printInfo(`Barrels (${r.barrels.entityCount} entities):`);
 			arrow(r.barrels.modulesBarrel);
 			r.barrels.schemaFiles.forEach(arrow);
+			printDatabaseStep(ctx, r.barrels.database, { dryRun: true });
 			if (r.semantic && 'failed' in r.semantic) printWarning(`semantic model emission failed — ${r.semantic.failed}`);
 			else if (r.semantic) {
 				printInfo(
@@ -273,9 +281,10 @@ const nest: TargetReport<ResultsOf<'nest'>> = {
 			},
 			frontend: frontendJson(r.frontend),
 			removed: nestRemovedFiles(r),
-			...accessAndSync(r),
+			...wholeSetKeys(r),
 		}),
 		text(ctx, r) {
+			printDatabaseStep(ctx, r.barrels.database);
 			printSyncStep(ctx, r.sync);
 			for (const warning of r.relations.warnings) printWarning(`relations: ${warning}`);
 			printAccessStep(ctx, r.access);

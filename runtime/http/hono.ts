@@ -19,6 +19,7 @@ import type { z } from 'zod';
 import type { Command, Outcome } from '@pattern-stack/wiring/commands';
 import { enterRequest, namesNobody, NOBODY, withNoRequester, type RequesterContext } from '../base-classes/tenant-context';
 import { attempt, invalidInput, invokeCommand, type CommandHttp } from '../commands';
+import { logCrash } from '../database-steps';
 import { BadRequestError, errorBody, ForbiddenError, type ErrorBodyStatus } from '../errors';
 import { knownErrorAnswer } from '../known-errors';
 import { createLogger } from '../logger';
@@ -172,7 +173,7 @@ export function useNestFallbacks(app: Hono): void {
     const known = knownErrorAnswer(err);
     if (known) return nestJson(c, known.body, known.status);
     // A crash is the server's fault: logged, and answered without its detail, as Nest's exception filter does.
-    logger.error(`${c.req.method} ${c.req.path} crashed`, err);
+    logCrash(logger, `${c.req.method} ${c.req.path}`, err);
     return nestJson(c, { statusCode: 500, message: 'Internal server error' }, 500);
   });
 }

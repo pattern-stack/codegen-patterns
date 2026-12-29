@@ -44,6 +44,7 @@ export const notes = pgTable(
       columns: [tCols.customerId, tCols.tenantId],
       foreignColumns: [customers.id, customers.tenantId],
     }).onDelete('cascade'),
+    // set null: database.sql, applied after the schema, makes this empty order_id alone
     foreignKey({
       name: 'notes_order_customer_id_tenant_id_fk',
       columns: [tCols.orderId, tCols.customerId, tCols.tenantId],

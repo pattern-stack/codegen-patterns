@@ -15,9 +15,11 @@ import { NestFactory } from '@nestjs/core';
 import { Access, type GrantResolver } from '../../../runtime/access';
 import { withRequester, type RequesterContext } from '../../../runtime/base-classes/tenant-context';
 import { ACCESS } from '../../../runtime/constants/tokens';
+import { getLoggerFactory, setLoggerFactory } from '../../../runtime/logger';
 import { buildModulesBarrel } from '../../cli/shared/barrel-generator';
 import { planComposition } from '../../emitters/composition/emit-composition';
 import { renderPermissionsModule } from '../../emitters/access';
+import { DATABASE_STEPS_FILE, renderDatabaseStepsModule } from '../../emitters/database';
 import { accessOf, entity, oneRole } from '../derived/access/_access';
 
 const REPO = path.resolve(import.meta.dir, '../../..');
@@ -75,9 +77,15 @@ describe('pattern-stack: the access system', () => {
 });
 
 describe('Nest: ACCESS, from the modules barrel', () => {
+	// The barrel's modules bind Nest's logger for the whole process.
+	const loggerBefore = getLoggerFactory();
+	afterAll(() => setLoggerFactory(loggerBefore));
+
 	it.each(APPS)('$app: boots, and gives any module the resolver with no import', async ({ access, reads }) => {
 		const barrel = buildModulesBarrel([], 'src/generated/modules.ts', { modules_dir: 'src/modules' }, 'vendored', 'config');
-		const dir = generated(access, { 'modules.ts': barrel });
+		// What the barrel imports beside `permissions.ts`; over no entity, so the database is asked nothing.
+		const steps = renderDatabaseStepsModule([], '@shared/database-steps');
+		const dir = generated(access, { 'modules.ts': barrel, [DATABASE_STEPS_FILE]: steps });
 		const { GENERATED_MODULES } = (await import(path.join(dir, 'modules.ts'))) as { GENERATED_MODULES: never[] };
 
 		@Controller()
