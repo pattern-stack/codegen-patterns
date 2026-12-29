@@ -253,6 +253,35 @@ await stays('the next person’s second page', () => held() === 'c1 c2 c3 c4' &&
 await again();
 await stays('and once the first page is asked for again', () => held() === 'c1 c2 c3 c4');
 
+// ---- The first page is the collection's own, though a list of the page was answered with the same rows before it: they stay
+// when that list is refused, and when it is left and forgotten.
+for (const [order, times] of globalThis.Object.entries({ 'the list first': { list: 40, one: 0, second: 0 }, 'the list last': { list: 0, one: 0, second: 40 } })) {
+	slow = times;
+	show(`oz, ${order}`, h(First));
+	await stays(`the first page, ${order}`, () => held() === 'c1 c2' && list === 'c1 c2');
+	await wait(60);
+	refuse = true;
+	void queryClient.refetchQueries({ queryKey: contactKeys.lists() });
+	await wait(60);
+	await stays(`the first page, its list refused, ${order}`, () => held() === 'c1 c2');
+	refuse = false;
+
+	other = contactCollection.subscribeChanges(() => {});
+	show(`pam, ${order}`, h(First));
+	await stays(`the first page, ${order}`, () => held() === 'c1 c2' && list === 'c1 c2');
+	await wait(60);
+	show(`pam, ${order}`, null);
+	await wait(5);
+	queryClient.removeQueries({ queryKey: contactKeys.lists() }); // As the library does five minutes after.
+	queryClient.setQueryData(['another entity'], order);
+	await wait(20);
+	await stays(`the first page, its list forgotten, ${order}`, () => held() === 'c1 c2');
+	other.unsubscribe();
+}
+slow = { list: 0, one: 0, second: 0 };
+show('quin', h(Second));
+await stays('a second page', () => held() === 'c1 c2 c3 c4');
+
 // ---- A row an app takes out by its own hand stays out.
 contactCollection.utils.writeDelete('c4');
 await stays('a row the app took out', () => held() === 'c1 c2 c3');

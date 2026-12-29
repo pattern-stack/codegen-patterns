@@ -149,7 +149,7 @@ export function ofEachSession<TOptions extends { sync: { sync: unknown }; utils:
 	optionsOf: (session: number, andElsewhere: AndElsewhere) => TOptions,
 ): TOptions {
 	let listed: globalThis.ReadonlySet<string> = new globalThis.Set();
-	/** The rows that came from elsewhere. */
+	/** The rows that came from elsewhere, some of them before the first page brought them too. */
 	let beside = new globalThis.Set<string>();
 	/** When an app took out a row itself. */
 	let byHand = new globalThis.Map<string, number>();
@@ -173,7 +173,7 @@ export function ofEachSession<TOptions extends { sync: { sync: unknown }; utils:
 			const look = (): void => {
 				const read = answeredWith(entity, 'all');
 				for (const id of read.keys()) if (!listed.has(id)) beside.add(id);
-				const gone = [...beside].filter((id) => !read.has(id) && isHeld(id));
+				const gone = [...beside].filter((id) => !listed.has(id) && !read.has(id) && isHeld(id));
 				if (gone.length > 0) own.utils.writeDelete(gone);
 				const missing = [...answeredWith(entity, 'active', byHand).values()].filter(({ id }) => !isHeld(id));
 				if (missing.length > 0) own.utils.writeUpsert(missing);
