@@ -238,6 +238,7 @@ The api client's own types are imported under `Runtime*` names, so an entity cal
 | 2 | The smoke with an empty `consumer/` but for the auth module. Each shape's nested dates over REST; a timestamp without a zone is equal both ways, with `TZ` set to New York |
 | 3 | The table of section 3, on a real Electric through the real client, in `just test-electric`. Shown to fail on the old set |
 | 4 | In the frontend smoke, on the emitted code: a refusal asked for once, one 401 and then rows, two 401s, a 409, a 503 with the rows staying; **a change of person with everything mounted, inside `<Session>` and beside it,** in StrictMode; a change at each step after an answer; a server render, `<Suspense>`, two `<Session>`s. A unit test holds that every generated project has the session, that what holds rows goes through it, and that no generated file needs the browser's types |
+| 4, whole | `test/integration/live-page.integration.test.ts`, in `just test-electric`: the generated page in React on the generated app, on Nest and on Hono, a real Postgres and a real Electric. A hidden note goes with its line and its link and comes back; one person in two workspaces, there and back; somebody taken out; a role that loses a right; a sign-in that fails for half a second; somebody else who signs in as a change arrives. Every render is kept, and none may hold a row that isn't its reader's |
 | 5 | What each page is sent, counted: its own project's rows and changes, and none of another's; a filter the feed doesn't take is a 400; no filter where one is needed is refused; two lists with one filter open one feed; how long a page waits for its own write, measured |
 | 6 | The two targets' trees compared byte for byte; `inWorkspace` run for each source. In `just test-smoke-hono`, the generated tree compiles, and its `api/` clients and hooks create, list, read, update and delete against `createApp` on a Postgres in the check's process, once for each `workspace_from` |
 
@@ -266,7 +267,6 @@ The run-time checks of steps 1, 2 and 4, and those of 5 to come, stand beside th
 
 ## Left
 
-- The generated frontend against the generated app on both targets, a real Postgres and a real Electric: two workspaces in one browser; a deleted row, a link and a part leave and come back; a member who is removed holds no row after the feed's next request.
 - Writes shown early. Rows kept between visits.
 - A row added and hidden in one transaction shows for a moment and is taken back. The guide says so.
-- Whoever is removed from a workspace gets at most the one answer that was already waiting, and then loses its rows.
+- Whoever is removed from a workspace gets at most the one answer that was already waiting, and then loses its rows. That request ends with the next change, or after some 20 seconds, so the rows stand that long, and a second more on Nest, where somebody taken out is nobody and is asked for once more. What was read over REST stays until the app says the session is over: nothing else tells the page.

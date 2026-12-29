@@ -1,6 +1,6 @@
 /**
  * `test/fixtures/feeds` generated once for each HTTP target and served (SYNC-2): the app a browser would talk to, over the
- * suite's Postgres and Electric. Each app's sign-in is `Authorization`, with a header for the workspace, read the way that target's
+ * suite's Postgres and Electric. Each app's sign-in reads two headers, `Authorization` and one for the workspace, where that target's
  * apps read who is asking.
  */
 import 'reflect-metadata';
@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path';
 import type { PgTable } from 'drizzle-orm/pg-core';
 
 import type { Feeds } from '../../runtime/sync/open-feed';
+import type { RequesterOutcome } from '../../runtime/requester';
 import type { IUserContext } from '../../runtime/user-context';
 import { tscGateErrors } from '../smoke/_consumer-errors';
 import type { ElectricDatabase } from './_electric';
@@ -26,13 +27,23 @@ export const WORKSPACE = 'x-workspace';
 
 type Asked = { readonly headers: Readonly<Record<string, string | undefined>> };
 
+/** The app's sign-in: who a request is from, by what its two headers say. Asked on every request. */
+export type SignIn = (user: string | undefined, workspace: string | undefined) => RequesterOutcome;
+
+export const NOT_SIGNED_IN: RequesterOutcome = { refusal: { reason: 'unauthenticated', detail: 'nobody is signed in', instead: 'sign in' } };
+/** Whoever the headers name, in the workspace they name. */
+const asTheySay: SignIn = (userId, tenantId) =>
+	userId === undefined ? NOT_SIGNED_IN : { requester: { userId, ...(tenantId === undefined ? {} : { tenantId }) } };
+
 export interface FeedApp {
 	readonly url: string;
 	stop(): Promise<unknown>;
 }
 export interface FeedProject {
 	/** Serves it over a database. Its other settings are in the environment by then. */
-	serve(databaseUrl: string): Promise<FeedApp>;
+	serve(databaseUrl: string, signIn?: SignIn): Promise<FeedApp>;
+	/** Its generated frontend. */
+	readonly frontend: string;
 	/** What its database holds before Electric first connects: its tables, and its generated `electric.sql`. */
 	database(): Promise<ElectricDatabase>;
 	/** Its feeds, as it lists them (`<generated>/sync/feeds.ts`). */
@@ -62,6 +73,7 @@ function generate(target: string | null): string {
 
 const project = (dir: string, serve: FeedProject['serve']): FeedProject => ({
 	serve,
+	frontend: join(dir, 'apps/frontend/src/generated'),
 	async database() {
 		const schema = (await import(join(dir, 'src/generated/schema.ts'))) as Record<string, PgTable>;
 		const { generateDrizzleJson, generateMigration } = await import('drizzle-kit/api-postgres');
@@ -81,21 +93,22 @@ const project = (dir: string, serve: FeedProject['serve']): FeedProject => ({
 /** Nest: the `AppModule` that `project init` writes, and the app's own sign-in beside it. */
 function nest(): FeedProject {
 	const dir = generate(null);
-	return project(dir, async (url) => {
+	return project(dir, async (url, signIn = asTheySay) => {
 		const { NestFactory } = await import('@nestjs/core');
 		process.env.DATABASE_URL = url;
 		const { AppModule } = (await import(join(dir, 'src/app.module.ts'))) as { AppModule: new () => unknown };
 		const { AUTH_USER_CONTEXT } = (await import(join(dir, 'src/shared/constants/tokens.ts'))) as typeof import('../../runtime/constants/tokens');
-		const signIn: IUserContext = {
+		// Nest's port has no word for a refusal: whoever is refused is nobody.
+		const users: IUserContext = {
 			getCurrentUserId: async (req) => (req as Asked).headers[USER] ?? '',
-			resolveRequester: async (req) => {
-				const { [USER]: userId, [WORKSPACE]: tenantId } = (req as Asked).headers;
-				return { userId, ...(tenantId === undefined ? {} : { tenantId }) };
+			resolveRequester: async ({ headers }: Asked) => {
+				const outcome = signIn(headers[USER], headers[WORKSPACE]);
+				return 'requester' in outcome ? outcome.requester : {};
 			},
 		};
 		class SignedInApp {}
 		const app = await NestFactory.create(
-			{ module: SignedInApp, imports: [AppModule], providers: [{ provide: AUTH_USER_CONTEXT, useValue: signIn }] },
+			{ module: SignedInApp, imports: [AppModule], providers: [{ provide: AUTH_USER_CONTEXT, useValue: users }] },
 			{ logger: ['error', 'warn'] },
 		);
 		await app.listen(0, '127.0.0.1');
@@ -106,19 +119,14 @@ function nest(): FeedProject {
 /** Hono: the composed app `project init` writes, and `createApp` with the app's own requester port, served as its `main.ts` does. */
 function hono(): FeedProject {
 	const dir = generate('{ database: postgres, orm: drizzle, wiring: pattern-stack, http: hono }');
-	return project(dir, async (url) => {
+	return project(dir, async (url, signIn = asTheySay) => {
 		const { serve } = await import('@hono/node-server');
 		const { composeApp } = (await import(join(dir, 'src/compose.ts'))) as { composeApp: (o: object) => { start(): Promise<void>; stop(): Promise<void> } };
 		const { createApp } = (await import(join(dir, 'src/generated/http.ts'))) as { createApp: (app: unknown, o: object) => { fetch: never } };
 		const app = composeApp({ databaseUrl: url });
 		await app.start();
 		const requester = {
-			resolve: async (request: { header(name: string): string | undefined }) => {
-				const userId = request.header(USER);
-				if (userId === undefined) return { refusal: { reason: 'unauthenticated', detail: 'nobody is signed in', instead: 'sign in' } };
-				const tenantId = request.header(WORKSPACE);
-				return { requester: { userId, ...(tenantId === undefined ? {} : { tenantId }) } };
-			},
+			resolve: async (request: { header(name: string): string | undefined }) => signIn(request.header(USER), request.header(WORKSPACE)),
 		};
 		const server = await new Promise<ReturnType<typeof serve>>((ready) => {
 			const s: ReturnType<typeof serve> = serve({ fetch: createApp(app, { listenOn: '127.0.0.1', requester }).fetch, port: 0, hostname: '127.0.0.1' }, () => ready(s));
