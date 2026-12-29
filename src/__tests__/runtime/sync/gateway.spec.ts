@@ -494,7 +494,11 @@ describe('how long it stays open', () => {
 		expect(await reading.text()).toBe('[');
 
 		asked = [];
-		await gateway()(request(WHOLE, '&live=true'), AbortSignal.abort());
+		// Left while it was looked up what they may read: a first load as well as one that waits.
+		for (const query of ['&live=true', '&offset=-1']) {
+			expect((await gateway()(request(WHOLE, query), AbortSignal.abort())).status).toBe(502);
+			expect((await gateway()(request(WHOLE, query, { signal: AbortSignal.abort() }))).status).toBe(502);
+		}
 		expect(asked).toEqual([]);
 		expect(logged).toEqual([]);
 	});
