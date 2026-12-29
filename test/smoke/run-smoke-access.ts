@@ -8,7 +8,7 @@
  *
  *   bun test/smoke/run-smoke-access.ts          (KEEP_SMOKE_DIR=1 keeps the project)
  */
-import { execSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +16,7 @@ import { parseDocument } from 'yaml';
 
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
 import { tscGateErrors } from './_consumer-errors';
+import { runCommand } from './_run-command';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI = `bun ${path.join(REPO_ROOT, 'src', 'cli', 'index.ts')}`;
@@ -41,7 +42,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codegen-smoke-access-'));
 const at = (...p: string[]) => path.join(dir, ...p);
 const run = (cmd: string, cwd = dir): void => {
 	console.log(`$ ${cmd}`);
-	execSync(cmd, { cwd, stdio: 'inherit', env });
+	runCommand(cmd, { cwd, stdio: 'inherit', env });
 };
 
 try {

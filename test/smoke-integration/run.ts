@@ -72,6 +72,7 @@ import { grantEverything } from '../_grant-everything';
 import { tscGateErrors } from '../smoke/_consumer-errors';
 import { addJobsPackage } from '../smoke/_package-runtime';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
+import { runCommand } from '../smoke/_run-command';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CLI_PATH = path.join(REPO_ROOT, 'src', 'cli', 'index.ts');
@@ -128,7 +129,7 @@ function logError(msg: string): void {
 
 function run(cmd: string, cwd: string): void {
 	log(`$ ${cmd}`);
-	execSync(cmd, { cwd, stdio: 'inherit', env: { ...process.env } });
+	runCommand(cmd, { cwd, stdio: 'inherit', env: { ...process.env } });
 }
 
 function runSilent(cmd: string, cwd: string): { code: number | null; out: string } {

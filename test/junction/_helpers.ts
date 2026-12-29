@@ -13,7 +13,6 @@
  * Set KEEP_SMOKE_DIR=1 to preserve the tmp dir after cleanup() is called.
  */
 
-import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,6 +21,7 @@ import { grantEverything } from '../_grant-everything';
 import { addJobsPackage, installPackageRuntime } from '../smoke/_package-runtime';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
 import { bindSmokeSignIn } from '../smoke/_sign-in';
+import { runCommand } from '../smoke/_run-command';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 export const CLI_PATH = path.join(REPO_ROOT, 'src', 'cli', 'index.ts');
@@ -325,7 +325,7 @@ export async function bootstrapJunctionProject(opts: BootstrapOptions): Promise<
 
   const run = (cmd: string): void => {
     log(`$ ${cmd}`);
-    execSync(cmd, { cwd: tmpDir, stdio: 'inherit', env: { ...process.env } });
+    runCommand(cmd, { cwd: tmpDir, stdio: 'inherit', env: { ...process.env } });
   };
 
   // 1. bun init
@@ -335,7 +335,7 @@ export async function bootstrapJunctionProject(opts: BootstrapOptions): Promise<
   run(`bun add ${RUNTIME_DEPS.join(' ')}`);
   run(`bun add -D ${DEV_DEPS.join(' ')}`);
   // JOBS-3: the custom layout installs jobs, whose runtime imports @pattern-stack/jobs.
-  if (layout === 'custom') addJobsPackage(tmpDir, (cmd, cwd) => execSync(cmd, { cwd, stdio: 'inherit' }));
+  if (layout === 'custom') addJobsPackage(tmpDir, (cmd, cwd) => runCommand(cmd, { cwd, stdio: 'inherit' }));
 
   // 3. codegen project init — `--runtime <mode>` (ADR-037). Package mode
   //    vendors nothing; the package comes from the in-repo runtime.

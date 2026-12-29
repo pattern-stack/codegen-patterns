@@ -23,7 +23,7 @@
  * pre-populated node_modules/ tarball (future optimization).
  */
 
-import { execSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,6 +33,7 @@ import { tscGateErrors } from './_consumer-errors';
 import { cli, installTarballs, TARBALL } from './_tarball';
 import { assertTimestampColumns, collectTimezoneOptOuts, projectBehaviorsTimezone } from './_timestamp-columns';
 import { DRIZZLE_KIT, DRIZZLE_ORM } from '../../src/config/drizzle-version';
+import { runCommand } from './_run-command';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 
@@ -123,7 +124,7 @@ function logError(msg: string): void {
 
 function run(cmd: string, cwd: string, env: NodeJS.ProcessEnv = {}): void {
 	log(`$ ${cmd}`);
-	execSync(cmd, {
+	runCommand(cmd, {
 		cwd,
 		stdio: 'inherit',
 		env: { ...process.env, ...env },

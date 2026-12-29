@@ -47,6 +47,9 @@ const never = new Promise<never>(() => {});
 /** The feeds Electric is making, and those it has made, by their rule. */
 const making = new Map<string, boolean>();
 const askedElectric: string[] = [];
+/** Until somebody was forgotten. A quick feed is made then, and not after some milliseconds: a slow machine asks later than that. */
+let somebodyForgotten = (): void => {};
+const forgotten = new Promise<void>((resolve) => (somebodyForgotten = resolve));
 /** A big table's feed, until Electric has made it: whoever asks waits for that. Null for a quick one, whose askers it forgets. */
 let bigTable: Promise<void> | null = null;
 async function electric(url: URL): Promise<Response> {
@@ -61,8 +64,11 @@ async function electric(url: URL): Promise<Response> {
 	if (made === undefined) {
 		making.set(rule, false);
 		// It goes on when whoever asked has left.
-		await wait(25).then(() => making.set(rule, true));
-	} else if (!made) return never;
+		await forgotten.then(() => making.set(rule, true));
+	} else if (!made) {
+		somebodyForgotten();
+		return never;
+	}
 	return loaded();
 }
 
