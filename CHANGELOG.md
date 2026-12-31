@@ -3023,7 +3023,7 @@ Spec: `docs/specs/J-3.md`.
 
 - Migrate: one new table (`job_run_calls`), three columns on `job_runs`, and three on `job_run_events`. An app's
   schema barrel re-exports the package's tables, so its next migration has them.
-- The codegen peer range is `@pattern-stack/jobs ^0.3.0`.
+- The codegen peer ranges are `@pattern-stack/jobs ^0.4.0` and `@pattern-stack/wiring ^0.2.0`.
 
 ### Fixed
 
