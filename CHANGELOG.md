@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.38.0] — 2026-12-30
+
 ### A row that every tenant shares takes no tenant's rows with it (KEY-1)
 
 Spec: `docs/specs/KEY-1.md`, "A shared row takes no tenant's rows". `vendor` belongs to no tenant, and each tenant's `price_line` points at one
