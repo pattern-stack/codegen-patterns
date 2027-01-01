@@ -179,6 +179,19 @@ describe.each(ZONES)('sessions in %s', (zone) => {
         expect([first.status, first.attempts]).toEqual(['running', 1]);
         expect(others).toEqual(Array.from({ length: 5 }, () => untouched));
       });
+
+      it('a sweep takes back at most 1,000 expired claims', async () => {
+        const h = pgHarness();
+        const runId = await planChunks(h, 1_200);
+        await pool.query(
+          `UPDATE job_run_chunks SET status = 'running', attempts = 1, lease_owner = 'gone',
+             lease_token = gen_random_uuid(), lease_expires_at = $1::timestamptz WHERE run_id = $2`,
+          [START.toISOString(), runId],
+        );
+        expect(await h.store.sweepExpired()).toBe(1_000);
+        expect((await chunkRows(runId)).filter((r) => r.status === 'running')).toHaveLength(200);
+        expect(await h.store.sweepExpired()).toBe(200);
+      });
     });
 
     it('the tables are the package’s: one open run per (tenant, job, dry, dedupe key) is a unique index', async () => {

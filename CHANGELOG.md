@@ -8,7 +8,8 @@ All notable changes to this project will be documented in this file.
 
 On Postgres, a claim could take every chunk that was due instead of the few it asked for, when Postgres had last counted
 the chunks table while it was nearly empty. A worker then got more work than it had room for, or left chunks leased to
-nobody until their lease ran out. Nothing to do when upgrading: it comes with the jobs package of this release.
+nobody until their lease ran out. The sweep of expired leases could pass its limit of 1,000 the same way. Nothing to do
+when upgrading: it comes with the jobs package of this release.
 
 ### The jobs engine's times are right on a Postgres that isn't on UTC
 

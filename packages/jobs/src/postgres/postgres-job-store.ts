@@ -2235,13 +2235,16 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
     const now = this.now();
     const rows = await rowsOf(
       this.db,
-      sql`UPDATE ${C} SET ${refOf(C.status)} = 'pending', ${sql.join(this.unleased(), sql`, `)},
-          ${refOf(C.runAt)} = ${tsOf(now)}, ${refOf(C.updatedAt)} = ${tsOf(now)}
-        WHERE (${C.runId}, ${C.step}, ${C.chunkIndex}) IN (
+      // Materialized for the claim's reason: the pick runs once, so a sweep never passes its limit.
+      sql`WITH pick AS MATERIALIZED (
           SELECT ${C.runId}, ${C.step}, ${C.chunkIndex} FROM ${C}
           WHERE ${C.status} = 'running' AND ${C.leaseExpiresAt} <= ${tsOf(now)}
           ORDER BY ${C.leaseExpiresAt} LIMIT ${SWEEP_LIMIT}
           FOR UPDATE SKIP LOCKED)
+        UPDATE ${C} SET ${refOf(C.status)} = 'pending', ${sql.join(this.unleased(), sql`, `)},
+          ${refOf(C.runAt)} = ${tsOf(now)}, ${refOf(C.updatedAt)} = ${tsOf(now)}
+        WHERE (${C.runId}, ${C.step}, ${C.chunkIndex}) IN (
+          SELECT ${refOf(C.runId)}, ${refOf(C.step)}, ${refOf(C.chunkIndex)} FROM pick)
         RETURNING 1 AS "one"`,
     );
     return rows.length;
