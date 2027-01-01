@@ -1199,6 +1199,47 @@ export function storeContract(make: () => StoreHarness): ContractCase[] {
     );
   });
 
+  it('every instant is read back as it was given: a run, a wait, a claim and a retry', async () => {
+    const h = make();
+    const { store, clock } = h;
+    const at = (d: Date | null | undefined) => d?.toISOString();
+    const in5s = () => new Date(clock.now().getTime() + 5_000);
+    const created = clock.now();
+    const run = await createdRun(store, newRun(h));
+    clock.advance(1);
+    const started = clock.now();
+    await store.transition(run.id, { to: 'running', from: 'pending' });
+    await store.startStep(run.id, { name: STEP, index: 1, kind: 'map' }, { attempts: 0 });
+    let back = await store.getRun(run.id);
+    assert.equal(at(back.createdAt), at(created));
+    assert.equal(at(back.startedAt), at(started));
+    assert.equal(at((await stepOf(store, run)).startedAt), at(started));
+
+    await store.planItems(run.id, STEP, page(0, 1, null));
+    const claim = one(await store.claimChunks('w', 1, 5_000));
+    assert.equal(at(claim.expiresAt), at(in5s()));
+    const retry = in5s();
+    await store.releaseChunk(claim, { kind: 'retry', at: retry, error: { type: 'X', message: 'x' } });
+    assert.equal(at((await store.chunks(run.id))[0]?.runAt), at(retry));
+
+    clock.advance(1);
+    const since = clock.now();
+    const wakeAt = in5s();
+    await store.park(
+      run.id,
+      { name: 'later', index: 2, kind: 'wait' },
+      { kind: 'signal', name: 'approve', wakeAt },
+    );
+    const wait = (await store.stepStates(run.id)).find((s) => s.name === 'later')?.wait;
+    assert.equal(at(wait?.since), at(since));
+    assert.equal(at(wait?.wakeAt), at(wakeAt));
+
+    clock.advance(1);
+    await store.transition(run.id, { to: 'canceled' });
+    back = await store.getRun(run.id);
+    assert.equal(at(back.completedAt), at(clock.now()));
+  });
+
   it('dueRunIds returns a waiting run once its wait is due, oldest first, keyset paged', async () => {
     const h = make();
     const { store, clock } = h;

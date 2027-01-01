@@ -3,6 +3,9 @@
  * tables (`@pattern-stack/jobs/postgres` `jobTables`, the ones a generated app's schema re-exports), created here by
  * drizzle-kit from those Drizzle definitions, so the DDL under test is the DDL an app migrates to.
  *
+ * All of it runs once per session time zone. A time the engine writes is an instant, whatever zone the server or the
+ * session is set to; on UTC alone, a time read as the session's own would pass.
+ *
  * Each case runs on empty job tables: `claimChunks` reads across tenants. Runs in CI's `test-integration` job
  * (`just test-jobs-integration`); without Docker it fails rather than skip, because a gate that can't run can't fail.
  */
@@ -23,9 +26,10 @@ import { jobsDdl, TENANTS, USER } from './_jobs-postgres';
 
 const START = new Date('2026-11-15T12:00:00Z');
 
+/** UTC, then one zone behind it and one ahead, neither by a whole hour. */
+const ZONES = ['UTC', 'America/St_Johns', 'Asia/Kathmandu'] as const;
+
 let container: import('@testcontainers/postgresql').StartedPostgreSqlContainer;
-let pool: Pool;
-let db: JobDatabase;
 
 beforeAll(async () => {
   const { PostgreSqlContainer } = await import('@testcontainers/postgresql');
@@ -33,56 +37,106 @@ beforeAll(async () => {
     .withWaitStrategy(Wait.forHealthCheck())
     .withStartupTimeout(60_000)
     .start();
-  pool = new Pool({ connectionString: container.getConnectionUri(), max: 20 });
-  db = drizzle({ client: pool }) as unknown as JobDatabase;
-  for (const statement of await jobsDdl()) await pool.query(statement);
+  const setup = new Pool({ connectionString: container.getConnectionUri(), max: 1 });
+  for (const statement of await jobsDdl()) await setup.query(statement);
+  await setup.end();
 }, 120_000);
 
 afterAll(async () => {
-  await pool?.end();
   await container?.stop();
 });
 
-const harness = (): StoreHarness => {
-  const clock = fakeClock(START);
-  return {
-    store: new PostgresJobStore(db, jobTables, { now: () => clock.now() }),
-    clock,
-    tenants: [TENANTS[0], TENANTS[1]],
-    user: USER,
+describe.each(ZONES)('sessions in %s', (zone) => {
+  let pool: Pool;
+  let db: JobDatabase;
+
+  beforeAll(() => {
+    pool = new Pool({ connectionString: container.getConnectionUri(), max: 20, options: `-c TimeZone=${zone}` });
+    db = drizzle({ client: pool }) as unknown as JobDatabase;
+  });
+
+  afterAll(async () => {
+    await pool?.end();
+  });
+
+  it('the sessions are in that zone', async () => {
+    expect((await pool.query('SHOW TimeZone')).rows).toEqual([{ TimeZone: zone }]);
+  });
+
+  const pgHarness = () => {
+    const clock = fakeClock(START);
+    return {
+      store: new PostgresJobStore(db, jobTables, { now: () => clock.now() }),
+      clock,
+      tenants: [TENANTS[0], TENANTS[1]] as [string, string],
+      user: USER,
+    };
   };
-};
+  const harness = (): StoreHarness => pgHarness();
 
-describe('PostgresJobStore on real Postgres', () => {
-  beforeEach(async () => {
-    await pool.query('DELETE FROM job_runs');
-    // Item results outlive their run (the cache), so a run's delete leaves them: clear them too.
-    await pool.query('DELETE FROM job_item_results');
+  describe('PostgresJobStore on real Postgres', () => {
+    beforeEach(async () => {
+      await pool.query('DELETE FROM job_runs');
+      // Item results outlive their run (the cache), so a run's delete leaves them: clear them too.
+      await pool.query('DELETE FROM job_item_results');
+    });
+
+    for (const c of storeContract(harness)) it(c.name, c.run, 30_000);
+
+    it('a deadline and an event’s time are the instants given, and the event pages start there', async () => {
+      const { store, clock } = pgHarness();
+      const deadline = new Date(START.getTime() + 5_000);
+      const { run } = await store.createRun({
+        jobKey: 'toy.zone',
+        jobVersion: 'v1',
+        input: {},
+        tenantId: TENANTS[0],
+        trigger: 'eval',
+        requestedBy: null,
+        chunkSize: 1,
+        budget: { maxItems: 1, deadline },
+      });
+      expect((await store.getRun(run.id)).budget.deadline).toEqual(deadline);
+
+      const base = { runId: run.id, tenantId: TENANTS[0], jobKey: run.jobKey };
+      await store.appendEvent({ ...base, type: 'run.started', at: clock.now() });
+      clock.advance(1);
+      await store.appendEvent({ ...base, type: 'run.completed', at: clock.now() });
+      const [first, second] = await store.listRunEvents({ runId: run.id, limit: 10 });
+      expect([first?.at, second?.at]).toEqual([START, clock.now()]);
+      expect(await store.listRunEvents({ runId: run.id, limit: 10, after: first })).toEqual([second!]);
+      expect(await store.listEvents({ limit: 10, before: second })).toEqual([first!]);
+
+      // And as the database holds it, for whoever reads the tables without the store.
+      const { rows } = await pool.query(
+        'SELECT created_at = $1::timestamptz AS created, deadline_at = $2::timestamptz AS deadline FROM job_runs',
+        [START.toISOString(), deadline.toISOString()],
+      );
+      expect(rows).toEqual([{ created: true, deadline: true }]);
+    });
+
+    it('the tables are the package’s: one open run per (tenant, job, dry, dedupe key) is a unique index', async () => {
+      const rows = await pool.query(
+        "SELECT indexname FROM pg_indexes WHERE tablename = 'job_runs' AND indexname = 'job_runs_one_open_per_dedupe_key'",
+      );
+      expect(rows.rowCount).toBe(1);
+      // The tenant is text: a non-uuid tenant id is a tenant.
+      await db.execute(sql`SELECT 1`);
+    });
   });
 
-  for (const c of storeContract(harness)) it(c.name, c.run, 30_000);
+  // JOBS-3's executor changes on Postgres: two in-process executors over one database act as two replicas (the open-run
+  // sweep, the advance lease, the scope hook). Real time: the store's clock is the system's.
+  describe('the in-process executor over PostgresJobStore', () => {
+    beforeEach(async () => {
+      await pool.query('DELETE FROM job_runs');
+      await pool.query('DELETE FROM job_item_results');
+    });
 
-  it('the tables are the package’s: one open run per (tenant, job, dry, dedupe key) is a unique index', async () => {
-    const rows = await pool.query(
-      "SELECT indexname FROM pg_indexes WHERE tablename = 'job_runs' AND indexname = 'job_runs_one_open_per_dedupe_key'",
-    );
-    expect(rows.rowCount).toBe(1);
-    // The tenant is text: a non-uuid tenant id is a tenant.
-    await db.execute(sql`SELECT 1`);
+    for (const c of executorContract(() => ({
+      store: new PostgresJobStore(db, jobTables),
+      tenants: [TENANTS[0], TENANTS[1]],
+    })))
+      it(c.name, c.run, 30_000);
   });
-});
-
-// JOBS-3's executor changes on Postgres: two in-process executors over one database act as two replicas (the open-run
-// sweep, the advance lease, the scope hook). Real time: the store's clock is the system's.
-describe('the in-process executor over PostgresJobStore', () => {
-  beforeEach(async () => {
-    await pool.query('DELETE FROM job_runs');
-    await pool.query('DELETE FROM job_item_results');
-  });
-
-  for (const c of executorContract(() => ({
-    store: new PostgresJobStore(db, jobTables),
-    tenants: [TENANTS[0], TENANTS[1]],
-  })))
-    it(c.name, c.run, 30_000);
 });
