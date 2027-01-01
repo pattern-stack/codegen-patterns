@@ -98,7 +98,7 @@ describe.each(ZONES)('sessions in %s', (zone) => {
       });
       expect((await store.getRun(run.id)).budget.deadline).toEqual(deadline);
 
-      const base = { runId: run.id, tenantId: TENANTS[0], jobKey: run.jobKey };
+      const base = { runId: run.id, tenantId: TENANTS[0], jobKey: run.jobKey, jobVersion: run.jobVersion };
       await store.appendEvent({ ...base, type: 'run.started', at: clock.now() });
       clock.advance(1);
       await store.appendEvent({ ...base, type: 'run.completed', at: clock.now() });
