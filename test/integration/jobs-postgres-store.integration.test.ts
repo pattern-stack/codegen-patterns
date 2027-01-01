@@ -115,6 +115,72 @@ describe.each(ZONES)('sessions in %s', (zone) => {
       expect(rows).toEqual([{ created: true, deadline: true }]);
     });
 
+    // A plan that runs the pick of a claim again for each row took every chunk, and Postgres chose one for a table it
+    // had last counted while no chunk was in it. So these cases put the table in that state first.
+    describe('on a table Postgres last counted empty', () => {
+      type Harness = ReturnType<typeof pgHarness>;
+
+      /** A running run whose map step has `n` chunks of one item, due now. */
+      const planChunks = async ({ store }: Harness, n: number): Promise<string> => {
+        const { run } = await store.createRun({
+          jobKey: 'toy.limit',
+          jobVersion: 'v1',
+          input: {},
+          tenantId: TENANTS[0],
+          trigger: 'eval',
+          requestedBy: null,
+          chunkSize: 1,
+          budget: { maxItems: n },
+        });
+        await store.transition(run.id, { to: 'running', from: 'pending' });
+        await store.startStep(run.id, { name: 'score', index: 0, kind: 'map' }, { attempts: 0 });
+        const refs = Array.from({ length: n }, (_, i) => `r${i}`);
+        await store.planItems(run.id, 'score', { refs, keys: refs, next: null });
+        return run.id;
+      };
+
+      beforeEach(async () => {
+        await planChunks(pgHarness(), 4);
+        await pool.query('DELETE FROM job_runs');
+        await pool.query('ANALYZE job_run_chunks');
+        const { rows } = await pool.query(
+          "SELECT relpages > 0 AS pages, reltuples::int AS counted FROM pg_class WHERE oid = 'job_run_chunks'::regclass",
+        );
+        expect(rows).toEqual([{ pages: true, counted: 0 }]);
+      });
+
+      const untouched = { status: 'pending', attempts: 0, lease_owner: null, lease_token: null };
+      const chunkRows = async (runId: string) =>
+        (
+          await pool.query(
+            'SELECT status, attempts, lease_owner, lease_token FROM job_run_chunks WHERE run_id = $1 ORDER BY chunk_index',
+            [runId],
+          )
+        ).rows;
+
+      for (const limit of [1, 2, 5])
+        it(`a claim of ${limit} takes ${limit} of 6 chunks, the first ones, and leaves the others as they were`, async () => {
+          const h = pgHarness();
+          const runId = await planChunks(h, 6);
+          const claims = await h.store.claimChunks('w', limit, 60_000);
+          expect(claims.map((c) => c.index)).toEqual(Array.from({ length: limit }, (_, i) => i));
+          const rows = await chunkRows(runId);
+          expect(rows.slice(0, limit).map((r) => [r.status, r.attempts])).toEqual(
+            Array.from({ length: limit }, () => ['running', 1]),
+          );
+          expect(rows.slice(limit)).toEqual(Array.from({ length: 6 - limit }, () => untouched));
+        });
+
+      it('a claim of one chunk, unnamed, leaves the others as they were', async () => {
+        const h = pgHarness();
+        const runId = await planChunks(h, 6);
+        expect((await h.store.claimChunk('w', 60_000))?.index).toBe(0);
+        const [first, ...others] = await chunkRows(runId);
+        expect([first.status, first.attempts]).toEqual(['running', 1]);
+        expect(others).toEqual(Array.from({ length: 5 }, () => untouched));
+      });
+    });
+
     it('the tables are the package’s: one open run per (tenant, job, dry, dedupe key) is a unique index', async () => {
       const rows = await pool.query(
         "SELECT indexname FROM pg_indexes WHERE tablename = 'job_runs' AND indexname = 'job_runs_one_open_per_dedupe_key'",

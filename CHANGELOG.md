@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A claim in the jobs engine takes no more chunks than it asked for
+
+On Postgres, a claim could take every chunk that was due instead of the few it asked for, when Postgres had last counted
+the chunks table while it was nearly empty. A worker then got more work than it had room for, or left chunks leased to
+nobody until their lease ran out. Nothing to do when upgrading: it comes with the jobs package of this release.
+
 ### The jobs engine's times are right on a Postgres that isn't on UTC
 
 For an app whose Postgres, or whose sessions, are set to another time zone. The store wrote each UTC time as the
