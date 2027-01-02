@@ -1,6 +1,6 @@
 {
   "name": "@pattern-stack/wiring",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Typed manifests and one flat composition, with no DI container: modules and systems declare what they need, compose builds them in dependency order, and start/stop run in that order and its reverse.",
   "type": "module",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "name": "@pattern-stack/codegen-crm",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "L2 CRM surface package for @pattern-stack/codegen — type-shaped CRM ports (field/picklist/association readers) and DI tokens. See ADR-036.",
   "type": "module",
   "license": "MIT",
