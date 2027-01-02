@@ -4,6 +4,11 @@
   "description": "Typed manifests and one flat composition, with no DI container: modules and systems declare what they need, compose builds them in dependency order, and start/stop run in that order and its reverse.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pattern-stack/codegen-patterns.git",
+    "directory": "packages/wiring"
+  },
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",

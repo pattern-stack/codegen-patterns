@@ -32,5 +32,10 @@
     "typescript": "^5.5.0",
     "vitest": "^3.0.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pattern-stack/codegen-patterns.git",
+    "directory": "packages/graph-components"
+  }
 }
