@@ -4,6 +4,31 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### A claim in the jobs engine takes no more chunks than it asked for
+
+On Postgres, a claim could take every chunk that was due instead of the few it asked for, when Postgres had last counted
+the chunks table while it was nearly empty. A worker then got more work than it had room for, or left chunks leased to
+nobody until their lease ran out. The sweep of expired leases could pass its limit of 1,000 the same way. Nothing to do
+when upgrading: it comes with the jobs package of this release.
+
+### The jobs engine's times are right on a Postgres that isn't on UTC
+
+For an app whose Postgres, or whose sessions, are set to another time zone. The store wrote each UTC time as the
+session's own, so every time in the job tables was off by that zone's offset. On UTC nothing changes.
+
+- Behind UTC, a wait of 5 seconds in Toronto took 5 hours and 5 seconds, a deadline held hours too long, and a list of
+  runs read in pages came back to the same runs.
+- Ahead of UTC, a deadline of less than the offset had passed when the run began, and such a list left runs out.
+- It comes with the jobs package of this release.
+
+#### Upgrading
+
+Only if your sessions aren't on UTC (`SHOW TimeZone`):
+
+- **Times written before stay off by the offset.** Let open runs finish first, or cancel them: one that is still open
+  keeps its old wait, deadline and lease. Ended runs and their events keep their old times too.
+- **Stop the old workers before the new ones start.** The two read each other's leases wrong, so a step could run twice.
+
 ### A row that every tenant shares takes no tenant's rows with it (KEY-1)
 
 Spec: `docs/specs/KEY-1.md`, "A shared row takes no tenant's rows". `vendor` belongs to no tenant, and each tenant's `price_line` points at one

@@ -1763,7 +1763,13 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
 
   // ── chunks ────────────────────────────────────────────────────────────────
 
-  /** The run layer's one-statement claim: eligible chunks of running runs, leased and spending an attempt each. */
+  /**
+   * The run layer's one-statement claim: eligible chunks of running runs, leased and spending an attempt each.
+   *
+   * The pick is `AS MATERIALIZED`, so it runs once whatever the plan. As a subquery it is an arm of the join, which a
+   * plan may run again for each row; with SKIP LOCKED each run passes over what the statement took already and picks
+   * other chunks, so the claim took more than `limit`.
+   */
   private async claim(
     owner: string,
     limit: number,
@@ -1781,26 +1787,28 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
     const ch = (col: Parameters<typeof refOf>[0]) => refOf(col, 'ch');
     const rows = await rowsOf(
       this.db,
-      sql`UPDATE ${C} c
+      sql`WITH pick AS MATERIALIZED (
+          SELECT ${ch(C.runId)}, ${ch(C.step)}, ${ch(C.chunkIndex)}
+          FROM ${C} ch JOIN ${R} r ON ${refOf(R.id, 'r')} = ${ch(C.runId)}
+          WHERE ${ch(C.status)} = 'pending' AND ${ch(C.runAt)} <= ${at} AND ${refOf(R.status, 'r')} = 'running'
+            ${ref ? sql`AND ${ch(C.runId)} = ${ref.runId} AND ${ch(C.step)} = ${ref.step} AND ${ch(C.chunkIndex)} = ${ref.index}` : sql``}
+            ${
+              jobKeys
+                ? sql`AND ${refOf(R.jobKey, 'r')} IN (${sql.join(
+                    jobKeys.map((k) => sql`${k}`),
+                    sql`, `,
+                  )})`
+                : sql``
+            }
+          ORDER BY ${ch(C.runAt)}, ${ch(C.runId)}, ${ch(C.step)}, ${ch(C.chunkIndex)}
+          LIMIT ${limit}
+          FOR UPDATE OF ch SKIP LOCKED)
+        UPDATE ${C} c
         SET ${refOf(C.status)} = 'running', ${refOf(C.leaseOwner)} = ${owner}, ${refOf(C.leaseToken)} = gen_random_uuid(),
           ${refOf(C.leaseExpiresAt)} = ${expires},
           ${refOf(C.attempts)} = ${c(C.attempts)} + 1, ${refOf(C.startedAt)} = coalesce(${c(C.startedAt)}, ${at}),
           ${refOf(C.updatedAt)} = ${at}
-        FROM (SELECT ${ch(C.runId)}, ${ch(C.step)}, ${ch(C.chunkIndex)}
-              FROM ${C} ch JOIN ${R} r ON ${refOf(R.id, 'r')} = ${ch(C.runId)}
-              WHERE ${ch(C.status)} = 'pending' AND ${ch(C.runAt)} <= ${at} AND ${refOf(R.status, 'r')} = 'running'
-                ${ref ? sql`AND ${ch(C.runId)} = ${ref.runId} AND ${ch(C.step)} = ${ref.step} AND ${ch(C.chunkIndex)} = ${ref.index}` : sql``}
-                ${
-                  jobKeys
-                    ? sql`AND ${refOf(R.jobKey, 'r')} IN (${sql.join(
-                        jobKeys.map((k) => sql`${k}`),
-                        sql`, `,
-                      )})`
-                    : sql``
-                }
-              ORDER BY ${ch(C.runAt)}, ${ch(C.runId)}, ${ch(C.step)}, ${ch(C.chunkIndex)}
-              LIMIT ${limit}
-              FOR UPDATE OF ch SKIP LOCKED) pick
+        FROM pick
         WHERE (${c(C.runId)}, ${c(C.step)}, ${c(C.chunkIndex)}) = (pick.${refOf(C.runId)}, pick.${refOf(C.step)}, pick.${refOf(C.chunkIndex)})
         RETURNING ${c(C.runId)} AS "runId", ${c(C.step)} AS "step", ${c(C.chunkIndex)} AS "chunkIndex",
           ${c(C.attempts)} AS "attempts", ${c(C.leaseToken)} AS "leaseToken", (extract(epoch from ${c(C.leaseExpiresAt)}) * 1000)::float8 AS "leaseExpiresAt",
@@ -2227,13 +2235,16 @@ export class PostgresJobStore implements JobStore, JobOperatorReads {
     const now = this.now();
     const rows = await rowsOf(
       this.db,
-      sql`UPDATE ${C} SET ${refOf(C.status)} = 'pending', ${sql.join(this.unleased(), sql`, `)},
-          ${refOf(C.runAt)} = ${tsOf(now)}, ${refOf(C.updatedAt)} = ${tsOf(now)}
-        WHERE (${C.runId}, ${C.step}, ${C.chunkIndex}) IN (
+      // Materialized for the claim's reason: the pick runs once, so a sweep never passes its limit.
+      sql`WITH pick AS MATERIALIZED (
           SELECT ${C.runId}, ${C.step}, ${C.chunkIndex} FROM ${C}
           WHERE ${C.status} = 'running' AND ${C.leaseExpiresAt} <= ${tsOf(now)}
           ORDER BY ${C.leaseExpiresAt} LIMIT ${SWEEP_LIMIT}
           FOR UPDATE SKIP LOCKED)
+        UPDATE ${C} SET ${refOf(C.status)} = 'pending', ${sql.join(this.unleased(), sql`, `)},
+          ${refOf(C.runAt)} = ${tsOf(now)}, ${refOf(C.updatedAt)} = ${tsOf(now)}
+        WHERE (${C.runId}, ${C.step}, ${C.chunkIndex}) IN (
+          SELECT ${refOf(C.runId)}, ${refOf(C.step)}, ${refOf(C.chunkIndex)} FROM pick)
         RETURNING 1 AS "one"`,
     );
     return rows.length;

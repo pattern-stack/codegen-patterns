@@ -40,8 +40,8 @@ export const refOf = (col: AnyPgColumn, alias?: string): SQL =>
     ? sql`${sql.identifier(alias)}.${sql.identifier(col.name)}`
     : sql`${sql.identifier(col.name)}`;
 
-/** A timestamp parameter: the store's clock, written as a UTC wall-clock `timestamp(3)`. */
-export const tsOf = (d: Date): SQL => sql`${d.toISOString()}::timestamp(3)`;
+/** A time as a parameter: an instant, as the columns hold it. A bare `timestamp` would be read in the session's zone. */
+export const tsOf = (d: Date): SQL => sql`${d.toISOString()}::timestamptz(3)`;
 
 /** `(a, b, c)` for an `IN`; callers guard the empty list. */
 /**
